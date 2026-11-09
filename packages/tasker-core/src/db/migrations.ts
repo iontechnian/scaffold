@@ -176,6 +176,13 @@ const migrations: Record<string, Migration> = {
         .execute();
     },
   },
+  "0005_status_descriptions": {
+    async up(db: Kysely<any>) {
+      // TASKER-5: a free-text description per status, so agents know what a status is for
+      // (spaces already have one).
+      await db.schema.alterTable("statuses").addColumn("description", "text").execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {
@@ -190,6 +197,7 @@ export async function migrateToLatest(db: Kysely<any>): Promise<void> {
     provider,
     migrationTableName: "tasker_migrations",
     migrationLockTableName: "tasker_migrations_lock",
+    allowUnorderedMigrations: true,
   });
   const { error, results } = await migrator.migrateToLatest();
   const failed = results?.find((r) => r.status === "Error");

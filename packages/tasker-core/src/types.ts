@@ -56,6 +56,8 @@ export interface StatusDTO {
   category: StatusCategory;
   color: string | null;
   position: number;
+  /** What this status means in the space's workflow (null when unset). */
+  description: string | null;
 }
 
 export interface ListDTO {
@@ -71,6 +73,8 @@ export interface SpaceDTO {
   key: string;
   name: string;
   description: string | null;
+  /** Present (true) only for archived spaces, which listSpaces/get_overview hide by default. */
+  archived?: boolean;
   statuses: StatusDTO[];
   lists: ListDTO[];
 }
@@ -168,6 +172,7 @@ export const statusInput = z.object({
   name: z.string().min(1).max(40),
   category: z.enum(STATUS_CATEGORIES),
   color: z.string().optional(),
+  description: z.string().max(2000).optional().describe("What this status means in the workflow, for humans and agents."),
 });
 
 export const createSpaceShape = {
@@ -344,6 +349,69 @@ export const getActivityShape = {
   since: z.string().optional().describe("Activity id cursor (from a previous `cursor`) or ISO timestamp; returns only newer entries."),
   limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
 };
+
+// ---------------------------------------------------------------------------
+// Space settings (TASKER-5): editing a space and its workflow statuses.
+// Exposed over HTTP for the web UI only; not MCP tools until there are roles (TASKER-11).
+// ---------------------------------------------------------------------------
+
+const spaceRef = z.string().min(1).describe('Space key (e.g. "WEB"), name, or id.');
+const statusRef = z.string().min(1).describe('Status name (case-insensitive) or id ("sts_..."). Categories are not accepted here.');
+const statusColor = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/)
+  .nullable()
+  .optional()
+  .describe('Hex colour like "#3b82f6"; null falls back to the category colour.');
+const describedText = z
+  .string()
+  .max(2000)
+  .nullable()
+  .optional()
+  .describe("Plain-language explanation for humans and agents of what this is for and when to use it. Empty or null clears it.");
+
+export const updateSpaceShape = {
+  space: spaceRef,
+  name: z.string().min(1).max(80).optional().describe("New display name. The key never changes, because task refs depend on it."),
+  description: describedText,
+  archived: z.boolean().optional().describe("true hides the space from listings and get_overview; false restores it."),
+};
+
+export const createStatusShape = {
+  space: spaceRef,
+  name: z.string().min(1).max(40).describe("Unique (case-insensitive) within the space."),
+  category: z.enum(STATUS_CATEGORIES).describe("The fixed category agents use to reason about this status."),
+  color: statusColor,
+  description: describedText,
+  position: z.number().int().min(0).optional().describe("0-based place in the workflow. Defaults to the end."),
+};
+
+export const updateStatusShape = {
+  space: spaceRef,
+  status: statusRef,
+  name: z.string().min(1).max(40).optional().describe("New name, unique (case-insensitive) within the space."),
+  category: z.enum(STATUS_CATEGORIES).optional().describe("New category. Tasks in this status follow it (done/cancelled set completed_at)."),
+  color: statusColor,
+  description: describedText,
+  position: z.number().int().min(0).optional().describe("0-based place in the workflow."),
+};
+
+export const reorderStatusesShape = {
+  space: spaceRef,
+  order: z.array(statusRef).min(1).describe("Every status of the space exactly once, in the new order (names or ids)."),
+};
+
+export const deleteStatusShape = {
+  space: spaceRef,
+  status: statusRef,
+  move_to: statusRef.optional().describe("Required when tasks use the status: the status (name or id) to move them to."),
+};
+
+export type UpdateSpaceInput = z.infer<z.ZodObject<typeof updateSpaceShape>>;
+export type CreateStatusInput = z.infer<z.ZodObject<typeof createStatusShape>>;
+export type UpdateStatusInput = z.infer<z.ZodObject<typeof updateStatusShape>>;
+export type ReorderStatusesInput = z.infer<z.ZodObject<typeof reorderStatusesShape>>;
+export type DeleteStatusInput = z.infer<z.ZodObject<typeof deleteStatusShape>>;
 
 export type CreateSpaceInput = z.infer<z.ZodObject<typeof createSpaceShape>>;
 export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;
