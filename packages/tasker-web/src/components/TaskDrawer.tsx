@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, type CommentKind, type FieldDTO, type FieldValue, type Overview, type Priority, type TaskDetail, type TaskLink } from "../api";
 import { Avatar, CATEGORY_COLOR, Icon, Markdown, PriorityFlag, timeAgo } from "../util";
 import { ActivityRow } from "./ActivityFeed";
+import { Checklist } from "./Checklist";
 
 interface Props {
   taskRef: string;
@@ -158,6 +159,8 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onChanged
             <Section title="Description">
               <EditableMarkdown value={task.description ?? ""} onSave={(description) => update({ description })} />
             </Section>
+
+            <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 
             <Section title={`Subtasks${task.subtasks.length ? ` · ${task.subtasks.filter((s) => s.status_category === "done").length}/${task.subtasks.length}` : ""}`}>
               <LinkList links={task.subtasks} onOpen={onOpen} />

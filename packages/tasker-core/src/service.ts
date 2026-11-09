@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
 import { migrateToLatest } from "./db/migrations.js";
-import type { CustomFieldsTable, DB, ListsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
+import type { ChecklistItemsTable, CustomFieldsTable, DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
 import { invalid, notFound, TaskerError } from "./errors.js";
 import { newId } from "./ids.js";
 import { BUILTIN_PLAYBOOKS, INSTANCE_SCOPE, PLAYBOOK_NAMES, type PlaybookName } from "./playbooks.js";
@@ -41,6 +41,17 @@ import {
   type TaskLink,
   type TaskSummary,
   type UpdateTaskInput,
+  viewFilters,
+  type CreateViewInput,
+  type DeleteViewInput,
+  type ListViewsInput,
+  type QueryViewInput,
+  type UpdateViewInput,
+  type ViewDTO,
+  type ViewFilters,
+  type ChecklistItemDTO,
+  type ChecklistProgress,
+  type EditChecklistInput,
   type CreateFieldInput,
   type FieldDTO,
   type FieldType,
@@ -563,6 +574,7 @@ export class TaskerService {
   // -------------------------------------------------------------------------
 
   async queryTasks(input: QueryTasksInput): Promise<{ tasks: TaskSummary[]; total: number; has_more: boolean }> {
+    if (input.view) input = await this.withViewFilters(input);
     const db = this.db;
     let q = this.taskQuery(db);
     let space: SpacesTable | null = null;
@@ -727,6 +739,7 @@ export class TaskerService {
       blocking: await links(blocking),
       comments,
       recent_activity: activity,
+      checklist: await this.checklistItems(db, row.id),
       ...(await this.customReviewProcess(row.space_id)),
     };
   }
@@ -812,6 +825,7 @@ export class TaskerService {
         for (const tag of new Set((node.tags ?? []).map(normalizeTag).filter(Boolean))) {
           await trx.insertInto("task_tags").values({ task_id: id, tag }).execute();
         }
+        await this.insertChecklistItems(trx, id, node.checklist ?? [], 0, ts);
         for (const dep of node.depends_on ?? []) {
           const target = await this.resolveTaskRow(trx, dep);
           await trx.insertInto("task_dependencies").values({ task_id: id, depends_on_id: target.id, created_at: ts }).execute();
@@ -1119,6 +1133,368 @@ export class TaskerService {
   }
 
   // -------------------------------------------------------------------------
+  // Saved views (TASKER-6): named, shared query_tasks filters. Anyone can edit them (no roles yet).
+  // Filters are stored as given (names, not ids) so views survive renames where possible, and
+  // "me" is resolved per viewer when the view runs.
+  // -------------------------------------------------------------------------
+
+  /** Every view, or one space's views plus the instance-wide ones. Instance-wide first, then by space and position. */
+  async listViews(input: ListViewsInput = {}): Promise<ViewDTO[]> {
+    const sp = input.space ? await this.resolveSpace(this.db, input.space) : null;
+    let q = this.viewQuery(this.db);
+    if (sp) q = q.where("v.scope", "in", [sp.id, INSTANCE_SCOPE]);
+    const rows = await q
+      .orderBy(sql`case when v.scope = ${INSTANCE_SCOPE} then 0 else 1 end`)
+      .orderBy("s.key")
+      .orderBy("v.position")
+      .orderBy("v.name")
+      .execute();
+    return rows.map(viewDto);
+  }
+
+  async createView(input: CreateViewInput): Promise<ViewDTO> {
+    const name = viewName(input.name);
+    const id = await this.db.transaction().execute(async (trx) => {
+      const sp = input.space ? await this.resolveSpace(trx, input.space) : null;
+      const scope = sp?.id ?? INSTANCE_SCOPE;
+      const filters = await this.checkViewFilters(trx, input.filters, sp);
+      await this.assertViewNameFree(trx, scope, name, sp);
+      const max = await trx.selectFrom("saved_views").select((eb) => eb.fn.max("position").as("p")).where("scope", "=", scope).executeTakeFirst();
+      const ts = now();
+      const id = newId("view");
+      await trx
+        .insertInto("saved_views")
+        .values({ id, name, scope, filters: JSON.stringify(filters), position: Number(max?.p ?? -1) + 1, created_by: this.actor.id, created_at: ts, updated_at: ts })
+        .execute();
+      await this.log(trx, {
+        space_id: sp?.id,
+        action: "view_created",
+        summary: `${this.who} saved view "${name}" ${sp ? `in ${sp.key}` : "for the whole instance"}: ${describeViewFilters(filters)}`,
+        changes: { filters: [null, filters] },
+      });
+      return id;
+    });
+    return this.viewById(this.db, id);
+  }
+
+  async updateView(input: UpdateViewInput): Promise<ViewDTO> {
+    const id = await this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveView(trx, input.view);
+      const sp = row.scope === INSTANCE_SCOPE ? null : await this.spaceById(trx, row.scope);
+      const patch: Partial<SavedViewsTable> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+      const parts: string[] = [];
+      if (input.name !== undefined) {
+        const name = viewName(input.name);
+        if (name !== row.name) {
+          await this.assertViewNameFree(trx, row.scope, name, sp, row.id);
+          patch.name = name;
+          changes.name = [row.name, name];
+          parts.push(`renamed to "${name}"`);
+        }
+      }
+      if (input.filters !== undefined) {
+        const before = storedViewFilters(row.filters);
+        const filters = await this.checkViewFilters(trx, input.filters, sp);
+        const json = JSON.stringify(filters);
+        if (json !== JSON.stringify(before)) {
+          patch.filters = json;
+          changes.filters = [before, filters];
+          parts.push(`filters now ${describeViewFilters(filters)}`);
+        }
+      }
+      if (input.position !== undefined && input.position !== row.position) {
+        patch.position = input.position;
+        changes.position = [row.position, input.position];
+        parts.push(`position ${row.position} → ${input.position}`);
+      }
+      if (parts.length) {
+        await trx.updateTable("saved_views").set({ ...patch, updated_at: now() }).where("id", "=", row.id).execute();
+        await this.log(trx, {
+          space_id: sp?.id,
+          action: "view_updated",
+          summary: `${this.who} updated view "${row.name}"${sp ? ` in ${sp.key}` : ""}: ${parts.join("; ")}`,
+          changes,
+        });
+      }
+      return row.id;
+    });
+    return this.viewById(this.db, id);
+  }
+
+  async deleteView(input: DeleteViewInput): Promise<{ deleted: ViewDTO }> {
+    return this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveView(trx, input.view);
+      const dto = await this.viewById(trx, row.id);
+      await trx.deleteFrom("saved_views").where("id", "=", row.id).execute();
+      await this.log(trx, {
+        space_id: row.scope === INSTANCE_SCOPE ? undefined : row.scope,
+        action: "view_deleted",
+        summary: `${this.who} deleted view "${dto.name}"${dto.space ? ` in ${dto.space}` : ""}`,
+        changes: { filters: [dto.filters, null] },
+      });
+      return { deleted: dto };
+    });
+  }
+
+  /** Run a saved view's filters through queryTasks as the calling actor ("me" = the caller). */
+  async queryView(input: QueryViewInput): Promise<{ view: ViewDTO; tasks: TaskSummary[]; total: number; has_more: boolean }> {
+    const row = await this.resolveView(this.db, input.view);
+    const view = await this.viewById(this.db, row.id);
+    return { view, ...(await this.queryTasks({ view: row.id, limit: input.limit, offset: input.offset })) };
+  }
+
+  /** query_tasks with `view`: the view's filters, overridden by any argument the caller passed. */
+  private async withViewFilters(input: QueryTasksInput): Promise<QueryTasksInput> {
+    const { view, ...explicit } = input;
+    const row = await this.resolveView(this.db, view!);
+    const base: QueryTasksInput = storedViewFilters(row.filters);
+    // A space view without its own space filter is about that space.
+    if (!base.space && row.scope !== INSTANCE_SCOPE) base.space = (await this.spaceById(this.db, row.scope)).key;
+    const overrides = Object.fromEntries(Object.entries(explicit).filter(([, v]) => v !== undefined));
+    return { ...base, ...overrides };
+  }
+
+  private viewQuery(db: Db) {
+    return db
+      .selectFrom("saved_views as v")
+      .leftJoin("spaces as s", "s.id", "v.scope")
+      .select(["v.id", "v.name", "v.scope", "v.filters", "v.position", "v.created_by", "v.created_at", "v.updated_at", "s.key as space_key"]);
+  }
+
+  private async viewById(db: Db, id: string): Promise<ViewDTO> {
+    return viewDto(await this.viewQuery(db).where("v.id", "=", id).executeTakeFirstOrThrow());
+  }
+
+  /** A view by id, by "KEY/name", or by name (case-insensitive) when that is unambiguous. */
+  private async resolveView(db: Db, ref: string): Promise<SavedViewsTable> {
+    const r = ref.trim();
+    if (r.startsWith("view_")) {
+      const row = await db.selectFrom("saved_views").selectAll().where("id", "=", r).executeTakeFirst();
+      if (row) return row;
+    }
+    let name = r;
+    let scope: string | null = null;
+    const slash = r.indexOf("/");
+    if (slash > 0) {
+      const sp = await db.selectFrom("spaces").select("id").where("key", "=", r.slice(0, slash).trim().toUpperCase()).executeTakeFirst();
+      if (sp) {
+        scope = sp.id;
+        name = r.slice(slash + 1).trim();
+      }
+    }
+    let q = db.selectFrom("saved_views").selectAll().where((eb) => eb(eb.fn("lower", ["name"]), "=", name.toLowerCase()));
+    if (scope) q = q.where("scope", "=", scope);
+    const matches = await q.execute();
+    if (matches.length === 1) return matches[0]!;
+    const all = (await this.viewQuery(db).orderBy("v.name").execute()).map(viewDto);
+    const label = (v: ViewDTO) => (v.space ? `${v.space}/${v.name}` : v.name);
+    if (matches.length > 1) {
+      const options = all.filter((v) => matches.some((m) => m.id === v.id)).map((v) => `"${label(v)}" (${v.id})`);
+      throw new TaskerError("AMBIGUOUS", `Several saved views are named "${name}".`, `Use "KEY/name" or the view id: ${options.join(", ")}.`);
+    }
+    throw notFound(
+      `Saved view "${r}"`,
+      all.length ? `Saved views: ${all.map((v) => `"${label(v)}"`).join(", ")}.` : "No saved views exist yet; people save them from the web UI.",
+    );
+  }
+
+  private async assertViewNameFree(db: Db, scope: string, name: string, sp: SpacesTable | null, exceptId?: string) {
+    let q = db
+      .selectFrom("saved_views")
+      .select(["id", "name"])
+      .where("scope", "=", scope)
+      .where((eb) => eb(eb.fn("lower", ["name"]), "=", name.toLowerCase()));
+    if (exceptId) q = q.where("id", "!=", exceptId);
+    const dup = await q.executeTakeFirst();
+    if (dup) {
+      throw new TaskerError(
+        "CONFLICT",
+        `A saved view named "${dup.name}" already exists ${sp ? `in ${sp.key}` : "instance-wide"}.`,
+        `Pick another name, or update the existing view (${dup.id}) instead.`,
+      );
+    }
+  }
+
+  /** Validate filters against the query_tasks shape and check that the space/list they name exist. */
+  private async checkViewFilters(db: Db, raw: unknown, sp: SpacesTable | null): Promise<ViewFilters> {
+    const parsed = viewFilters.safeParse(raw ?? {});
+    if (!parsed.success) {
+      throw invalid(
+        "Invalid view filters.",
+        `Allowed filters: ${Object.keys(viewFilters.shape).join(", ")}; each takes the same values as query_tasks.`,
+        parsed.error.issues,
+      );
+    }
+    const filters = compactViewFilters(parsed.data);
+    let space = sp;
+    if (filters.space) {
+      const fsp = await this.resolveSpace(db, filters.space);
+      if (sp && fsp.id !== sp.id) {
+        throw invalid(`A view in ${sp.key} can't filter on space ${fsp.key}.`, `Drop the space filter, or save the view in ${fsp.key} or instance-wide.`);
+      }
+      space = fsp;
+    }
+    if (filters.list) await this.resolveList(db, space, filters.list);
+    if (filters.assignee && !["me", "none"].includes(filters.assignee.trim().toLowerCase())) normalizeActorId(filters.assignee);
+    return filters;
+  }
+
+  // -------------------------------------------------------------------------
+  // Checklists (TASKER-13)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Add, tick, untick, rename, move and remove checklist items in one transaction with one
+   * activity entry. Item refs (index, text or id) resolve against the checklist as it was
+   * before this call, so indexes from get_task stay valid even when the call adds or removes items.
+   */
+  async editChecklist(input: EditChecklistInput): Promise<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }> {
+    const ops = [input.add, input.check, input.uncheck, input.remove, input.rename, input.move];
+    if (!ops.some((o) => o?.length)) {
+      throw invalid("Nothing to change.", "Pass at least one of add, check, uncheck, remove, rename or move.");
+    }
+    const added = (input.add ?? []).map((t) => t.trim());
+    if (added.some((t) => !t)) throw invalid("Checklist item text cannot be empty.", "Pass non-empty strings in add.");
+
+    const result = await this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveTaskRow(trx, input.task);
+      const ref = refOf(row);
+      const items = await this.checklistRows(trx, row.id);
+      const before = progressOf(items);
+      const resolve = (r: string | number) => resolveChecklistItem(items, r, ref);
+
+      const ts = now();
+      const ticked = new Map<string, string>();
+      const unticked = new Map<string, string>();
+      const renamed: string[] = [];
+      const moved: string[] = [];
+      const removed = new Map<string, string>();
+      const patches = new Map<string, Partial<ChecklistItemsTable>>();
+      const patch = (id: string, p: Partial<ChecklistItemsTable>) => patches.set(id, { ...patches.get(id), ...p, updated_at: ts });
+
+      for (const r of input.check ?? []) {
+        const it = resolve(r);
+        if (it.checked === 1 || ticked.has(it.id)) continue;
+        patch(it.id, { checked: 1, checked_by: this.actor.id, checked_at: ts });
+        ticked.set(it.id, it.text);
+      }
+      for (const r of input.uncheck ?? []) {
+        const it = resolve(r);
+        if (ticked.has(it.id)) {
+          // Ticked and unticked in the same call: they cancel out.
+          ticked.delete(it.id);
+          const { checked: _c, checked_by: _b, checked_at: _a, ...rest } = patches.get(it.id)!;
+          patches.set(it.id, rest);
+          continue;
+        }
+        if (it.checked === 0 || unticked.has(it.id)) continue;
+        patch(it.id, { checked: 0, checked_by: null, checked_at: null });
+        unticked.set(it.id, it.text);
+      }
+      for (const { item, text } of input.rename ?? []) {
+        const it = resolve(item);
+        const next = text.trim();
+        if (!next) throw invalid("Checklist item text cannot be empty.", "To delete an item, use remove instead.");
+        if (next === (patches.get(it.id)?.text ?? it.text)) continue;
+        patch(it.id, { text: next });
+        renamed.push(`"${clip(it.text)}" → "${clip(next)}"`);
+      }
+      for (const r of input.remove ?? []) {
+        const it = resolve(r);
+        removed.set(it.id, it.text);
+      }
+
+      // Reorder in memory, then rewrite the positions that changed.
+      const order = items.filter((it) => !removed.has(it.id));
+      for (const { item, position } of input.move ?? []) {
+        const it = resolve(item);
+        if (removed.has(it.id)) continue;
+        const from = order.findIndex((o) => o.id === it.id);
+        const to = Math.min(position, order.length) - 1;
+        if (from === to) continue;
+        order.splice(from, 1);
+        order.splice(to, 0, it);
+        moved.push(`"${clip(it.text)}" to ${to + 1}`);
+      }
+      if (moved.length) order.forEach((it, i) => it.position !== i && patch(it.id, { position: i }));
+
+      for (const id of removed.keys()) {
+        patches.delete(id);
+        ticked.delete(id);
+        unticked.delete(id);
+      }
+      if (removed.size) await trx.deleteFrom("checklist_items").where("id", "in", [...removed.keys()]).execute();
+      for (const [id, p] of patches) {
+        if (Object.keys(p).length > 1) await trx.updateTable("checklist_items").set(p).where("id", "=", id).execute();
+      }
+      const maxPos = order.reduce((m, it) => Math.max(m, patches.get(it.id)?.position ?? it.position), -1);
+      await this.insertChecklistItems(trx, row.id, added, maxPos + 1, ts);
+
+      const quote = (texts: Iterable<string>) => [...texts].map((t) => `"${clip(t)}"`).join(", ");
+      const parts: string[] = [];
+      if (added.length) parts.push(added.length > 3 ? `added ${added.length} items` : `added ${quote(added)}`);
+      if (ticked.size) parts.push(`ticked ${quote(ticked.values())}`);
+      if (unticked.size) parts.push(`unticked ${quote(unticked.values())}`);
+      if (renamed.length) parts.push(`renamed ${renamed.join(", ")}`);
+      if (moved.length) parts.push(`moved ${moved.join(", ")}`);
+      if (removed.size) parts.push(`removed ${quote(removed.values())}`);
+
+      const checklist = await this.checklistItems(trx, row.id);
+      const after = { done: checklist.filter((c) => c.checked).length, total: checklist.length };
+      if (parts.length) {
+        await trx.updateTable("tasks").set({ updated_at: ts }).where("id", "=", row.id).execute();
+        await this.log(trx, {
+          task_id: row.id,
+          space_id: row.space_id,
+          action: "checklist_edited",
+          summary: `${this.who} ${parts.join("; ")} on ${ref} (${after.done}/${after.total})`,
+          changes: { checklist: [`${before.done}/${before.total}`, `${after.done}/${after.total}`] },
+        });
+      }
+      // Nothing changed (everything was already in the requested state): no activity entry.
+      return { task: ref, ...after, checklist };
+    });
+    return result;
+  }
+
+  private checklistRows(db: Db, taskId: string): Promise<ChecklistItemsTable[]> {
+    return db.selectFrom("checklist_items").selectAll().where("task_id", "=", taskId).orderBy("position").orderBy("id").execute();
+  }
+
+  private async checklistItems(db: Db, taskId: string): Promise<ChecklistItemDTO[]> {
+    return (await this.checklistRows(db, taskId)).map((r, i) => ({
+      id: r.id,
+      index: i + 1,
+      text: r.text,
+      checked: Number(r.checked) === 1,
+      checked_by: r.checked_by,
+      checked_at: r.checked_at,
+    }));
+  }
+
+  private async insertChecklistItems(db: Db, taskId: string, texts: string[], startPosition: number, ts: string) {
+    const rows = texts.map((t) => t.trim()).filter(Boolean);
+    for (const [i, text] of rows.entries()) {
+      await db
+        .insertInto("checklist_items")
+        .values({
+          id: newId("chk"),
+          task_id: taskId,
+          text,
+          position: startPosition + i,
+          checked: 0,
+          checked_by: null,
+          checked_at: null,
+          created_by: this.actor.id,
+          created_at: ts,
+          updated_at: ts,
+        })
+        .execute();
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Custom fields (TASKER-14). Typed per-space fields; values live in task_field_values as
   // normalised text so equality filters work identically on every dialect.
   // -------------------------------------------------------------------------
@@ -1423,8 +1799,16 @@ export class TaskerService {
     const tags = new Map<string, string[]>();
     const subs = new Map<string, { open: number; total: number }>();
     const blocked = new Set<string>();
+    const checklists = new Map<string, ChecklistProgress>();
     const fieldValues = new Map<string, Record<string, FieldValue>>();
     for (const part of chunk(ids)) {
+      const counts = await db
+        .selectFrom("checklist_items")
+        .select(["task_id", (eb) => eb.fn.sum<number>("checked").as("done"), (eb) => eb.fn.countAll<number>().as("total")])
+        .where("task_id", "in", part)
+        .groupBy("task_id")
+        .execute();
+      for (const c of counts) checklists.set(c.task_id, { done: Number(c.done ?? 0), total: Number(c.total) });
       const values = await db
         .selectFrom("task_field_values as fv")
         .innerJoin("custom_fields as f", "f.id", "fv.field_id")
@@ -1516,6 +1900,7 @@ export class TaskerService {
       lease_owner: activeLease(r, at)?.owner ?? null,
       position: r.position,
       updated_at: r.updated_at,
+      ...(checklists.has(r.id) ? { checklist: checklists.get(r.id)! } : {}),
       ...(fieldValues.has(r.id) ? { fields: fieldValues.get(r.id) } : {}),
     }));
   }
@@ -1750,6 +2135,43 @@ function defaultStatus(statuses: StatusesTable[]): StatusesTable {
   return statuses.find((s) => s.category === "todo") ?? statuses.find((s) => !isClosed(s.category)) ?? statuses[0]!;
 }
 
+// Checklists (TASKER-13)
+function progressOf(items: { checked: number }[]): ChecklistProgress {
+  return { done: items.filter((i) => Number(i.checked) === 1).length, total: items.length };
+}
+
+const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}...` : t);
+
+/** Find a checklist item by 1-based index, id, or exact text (case-insensitive when unambiguous). */
+function resolveChecklistItem(items: ChecklistItemsTable[], ref: string | number, taskRef: string): ChecklistItemsTable {
+  const fail = (message: string, code: "NOT_FOUND" | "AMBIGUOUS" = "NOT_FOUND") =>
+    new TaskerError(
+      code,
+      message,
+      items.length
+        ? `Refer to an item by its index, exact text or id. ${taskRef} has: ${items.map((it, i) => `${i + 1}. "${clip(it.text)}"${Number(it.checked) === 1 ? " [x]" : ""}`).join(", ")}.`
+        : `${taskRef} has no checklist items yet; add some with edit_checklist (add).`,
+    );
+  const byIndex = (n: number) => {
+    const it = items[n - 1];
+    if (!it) throw fail(`${taskRef} has no checklist item ${n}${items.length ? ` (it has ${items.length})` : ""}.`);
+    return it;
+  };
+  if (typeof ref === "number") return byIndex(ref);
+  const r = ref.trim();
+  if (r.startsWith("chk_")) {
+    const it = items.find((i) => i.id === r);
+    if (!it) throw fail(`Checklist item ${r} is not on ${taskRef}.`);
+    return it;
+  }
+  for (const match of [items.filter((i) => i.text === r), items.filter((i) => i.text.toLowerCase() === r.toLowerCase())]) {
+    if (match.length === 1) return match[0]!;
+    if (match.length > 1) throw fail(`Several checklist items on ${taskRef} read "${r}"; use its index or id instead.`, "AMBIGUOUS");
+  }
+  if (/^\d+$/.test(r)) return byIndex(Number(r));
+  throw fail(`No checklist item "${r}" on ${taskRef}.`);
+}
+
 function sameSet(a: string[], b: string[]) {
   return a.length === b.length && a.every((x) => b.includes(x));
 }
@@ -1759,6 +2181,52 @@ function describeChanges(changes: Record<string, [unknown, unknown]>): string {
   return Object.entries(changes)
     .map(([k, [a, b]]) => (k === "description" || k === "metadata" ? `${k} edited` : `${k} ${fmt(a)} → ${fmt(b)}`))
     .join("; ");
+}
+
+// Saved views (TASKER-6) helpers
+
+function viewName(raw: string): string {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (!name) throw invalid("View name is empty.", 'Give the view a short name, e.g. "Needs review".');
+  if (name.length > 80) throw invalid("View name is too long (max 80 characters).", "Use a shorter name.");
+  if (name.includes("/")) throw invalid(`View name "${name}" contains "/".`, 'Leave out "/": it separates the space key from the name in "KEY/name" references.');
+  return name;
+}
+
+/** Drop empty values so stored filters only hold what actually narrows the query. */
+function compactViewFilters(f: ViewFilters): ViewFilters {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(f)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (typeof v === "string" && !v.trim()) continue;
+    if (Array.isArray(v) && !v.length) continue;
+    out[k] = typeof v === "string" ? v.trim() : v;
+  }
+  return out as ViewFilters;
+}
+
+/** Stored filters, re-validated so an outdated or hand-edited row can't break queries. */
+function storedViewFilters(text: string): ViewFilters {
+  const parsed = viewFilters.safeParse(parseJson(text) ?? {});
+  return parsed.success ? compactViewFilters(parsed.data) : {};
+}
+
+function viewDto(r: SavedViewsTable & { space_key: string | null }): ViewDTO {
+  return {
+    id: r.id,
+    name: r.name,
+    space: r.scope === INSTANCE_SCOPE ? null : (r.space_key ?? null),
+    filters: storedViewFilters(r.filters),
+    position: Number(r.position),
+    created_by: r.created_by,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  };
+}
+
+function describeViewFilters(f: ViewFilters): string {
+  const parts = Object.entries(f).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(", ") : String(v)}`);
+  return parts.length ? parts.join("; ") : "no filters";
 }
 
 // ---------------------------------------------------------------------------

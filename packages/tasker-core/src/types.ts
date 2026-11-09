@@ -115,6 +115,8 @@ export interface TaskSummary {
   lease_owner: string | null;
   position: number;
   updated_at: string;
+  /** Checklist progress; present only when the task has checklist items. */
+  checklist?: ChecklistProgress;
   /** Custom field values by field name; present only when the task has any. */
   fields?: Record<string, FieldValue>;
 }
@@ -151,7 +153,7 @@ export interface ActivityDTO {
   created_at: string;
 }
 
-export interface TaskDetail extends TaskSummary {
+export interface TaskDetail extends Omit<TaskSummary, "checklist"> {
   description: string | null;
   start_at: string | null;
   estimate_minutes: number | null;
@@ -168,8 +170,25 @@ export interface TaskDetail extends TaskSummary {
   blocking: TaskLink[];
   comments: CommentDTO[];
   recent_activity: ActivityDTO[];
+  /** Checklist items in order; `index` is the 1-based number edit_checklist accepts. */
+  checklist: ChecklistItemDTO[];
   /** The space's customised review conventions; absent when the built-in defaults apply. */
   process?: { review: string; source: "space" | "instance" };
+}
+
+// Checklists (TASKER-13)
+export interface ChecklistProgress {
+  done: number;
+  total: number;
+}
+
+export interface ChecklistItemDTO {
+  id: string;
+  index: number;
+  text: string;
+  checked: boolean;
+  checked_by: string | null;
+  checked_at: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,6 +251,7 @@ interface NewTaskInput {
   priority?: Priority;
   assignees?: string[];
   tags?: string[];
+  checklist?: string[];
   due_at?: string;
   start_at?: string;
   estimate_minutes?: number;
@@ -249,6 +269,7 @@ export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
     priority: priority.optional(),
     assignees: z.array(z.string()).optional().describe('Actor ids. "me" means the caller.'),
     tags: z.array(z.string()).optional(),
+    checklist: z.array(z.string().min(1).max(500)).max(100).optional().describe('Checklist items (steps to tick off while working), e.g. ["tests pass", "docs updated"].'),
     due_at: isoDate.optional(),
     start_at: isoDate.optional(),
     estimate_minutes: z.number().int().positive().optional(),
@@ -277,6 +298,7 @@ export const queryTasksShape = {
   priority: z.array(priority).optional(),
   parent: z.string().optional().describe('Only subtasks of this task ref, or "none" for top-level tasks only.'),
   text: z.string().optional().describe("Case-insensitive search over title and description."),
+  view: z.string().optional().describe('Saved view (name, "KEY/name" or view id) whose filters to start from; any other argument you pass overrides that filter.'),
   ready_only: z.boolean().optional().describe("Only open, unblocked tasks with no open subtasks: work that can start now."),
   include_closed: z.boolean().optional().describe("Include done/cancelled tasks (excluded by default)."),
   include_archived: z.boolean().optional(),
@@ -415,6 +437,86 @@ export const getActivityShape = {
   limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
 };
 
+// ---------------------------------------------------------------------------
+// Saved views (TASKER-6)
+// ---------------------------------------------------------------------------
+
+/** The query_tasks filters a saved view can store. Picked from queryTasksShape so they never drift. */
+export const viewFilters = z
+  .object(queryTasksShape)
+  .pick({ space: true, list: true, assignee: true, tags: true, priority: true, status: true, text: true, ready_only: true, include_closed: true })
+  .strict()
+  .describe('Stored as given (names, not ids). "me" as assignee means whoever runs the view.');
+
+const viewRef = z.string().min(1).describe('Saved view id ("view_..."), name, or "KEY/name" for a view in a space.');
+
+export const listViewsShape = {
+  space: z.string().optional().describe("Space key/name/id: return that space's views plus the instance-wide ones. Omit for every view."),
+};
+
+export const createViewShape = {
+  name: z.string().min(1).max(80).describe('Name shown in the sidebar, e.g. "Needs review". Unique per space (or instance-wide), ignoring case.'),
+  space: z.string().optional().describe("Space key/name/id the view belongs to. Omit for an instance-wide view."),
+  filters: viewFilters,
+};
+
+export const updateViewShape = {
+  view: viewRef,
+  name: z.string().min(1).max(80).optional(),
+  filters: viewFilters.optional().describe("Replaces all stored filters."),
+  position: z.number().int().optional().describe("Sort order in the sidebar."),
+};
+
+export const deleteViewShape = {
+  view: viewRef,
+};
+
+export const queryViewShape = {
+  view: viewRef,
+  limit: queryTasksShape.limit,
+  offset: queryTasksShape.offset,
+};
+
+export interface ViewDTO {
+  id: string;
+  name: string;
+  /** Space key, or null for an instance-wide view. */
+  space: string | null;
+  filters: ViewFilters;
+  position: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ViewFilters = z.infer<typeof viewFilters>;
+export type ListViewsInput = z.infer<z.ZodObject<typeof listViewsShape>>;
+export type CreateViewInput = z.infer<z.ZodObject<typeof createViewShape>>;
+export type UpdateViewInput = z.infer<z.ZodObject<typeof updateViewShape>>;
+export type DeleteViewInput = z.infer<z.ZodObject<typeof deleteViewShape>>;
+export type QueryViewInput = z.infer<z.ZodObject<typeof queryViewShape>>;
+
+// Checklists (TASKER-13)
+const checklistItemRef = z
+  .union([z.number().int().min(1), z.string().min(1)])
+  .describe('A checklist item: its 1-based index as shown in get_task (e.g. 2), its exact text, or its id "chk_...".');
+
+export const editChecklistShape = {
+  task: taskRef,
+  add: z.array(z.string().min(1).max(500)).max(100).optional().describe("New items, appended to the end in this order."),
+  check: z.array(checklistItemRef).optional().describe("Items to tick."),
+  uncheck: z.array(checklistItemRef).optional().describe("Items to untick."),
+  remove: z.array(checklistItemRef).optional().describe("Items to delete."),
+  rename: z
+    .array(z.object({ item: checklistItemRef, text: z.string().min(1).max(500).describe("The new text.") }))
+    .optional()
+    .describe("Change the text of existing items."),
+  move: z
+    .array(z.object({ item: checklistItemRef, position: z.number().int().min(1).describe("1-based target position.") }))
+    .optional()
+    .describe("Reorder items."),
+};
+
 export type CreateSpaceInput = z.infer<z.ZodObject<typeof createSpaceShape>>;
 export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;
 export type CreateTasksInput = z.infer<z.ZodObject<typeof createTasksShape>>;
@@ -425,6 +527,7 @@ export type ClaimTaskInput = z.infer<z.ZodObject<typeof claimTaskShape>>;
 export type ReleaseTaskInput = z.infer<z.ZodObject<typeof releaseTaskShape>>;
 export type AddCommentInput = z.infer<z.ZodObject<typeof addCommentShape>>;
 export type SetDependencyInput = z.infer<z.ZodObject<typeof setDependencyShape>>;
+export type EditChecklistInput = z.infer<z.ZodObject<typeof editChecklistShape>>;
 export interface AccessTokenDTO {
   id: string;
   actor: string;

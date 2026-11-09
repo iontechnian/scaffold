@@ -118,6 +118,11 @@ function Card({ task: t, kinds, onOpen }: { task: TaskSummary; kinds: Map<string
             <Icon name="check" size={11} /> {t.subtasks_total - t.subtasks_open}/{t.subtasks_total}
           </span>
         )}
+        {t.checklist && (
+          <span className={`chip checklist-chip ${t.checklist.done === t.checklist.total ? "complete" : ""}`} title="Checklist items done">
+            ☑ {t.checklist.done}/{t.checklist.total}
+          </span>
+        )}
         {due && <span className={`chip ${due.overdue && !closed ? "overdue" : ""}`}>{due.label}</span>}
         {t.tags.slice(0, 3).map((tag) => (
           <span key={tag} className="chip tag">

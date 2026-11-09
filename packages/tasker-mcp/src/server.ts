@@ -17,6 +17,7 @@ import {
   updateTaskShape,
   actingAsShape,
   registerAgentShape,
+  editChecklistShape,
   createFieldShape,
   updateFieldShape,
 } from "@scaffold/tasker-core";
@@ -30,7 +31,7 @@ Custom fields: a space can define typed fields (text, number, select, date); get
 Recommended workflow:
 1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
 2. To pick up work: claim_task (no args = best ready task for you). Claiming leases the task to you, assigns you and moves it to in_progress so other agents skip it. Claim again to renew a long-running lease.
-3. While working, log meaningful progress with add_comment (kind "progress"); record important choices with kind "decision"; if you need a human, use kind "question" and move the task to review.
+3. While working, log meaningful progress with add_comment (kind "progress"); record important choices with kind "decision"; if you need a human, use kind "question" and move the task to review. If the task has a checklist, tick items with edit_checklist as you finish them.
 4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
 5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
 
@@ -234,6 +235,19 @@ export function createMcpServer(svc: TaskerService): McpServer {
         return { isError: true, content: [{ type: "text" as const, text: serialize(payload) }] };
       }
     },
+  );
+
+  // Checklists (TASKER-13)
+  server.registerTool(
+    "edit_checklist",
+    {
+      title: "Edit a task's checklist",
+      description:
+        "Add, tick, untick, rename, reorder or remove checklist items on a task, all in one call. Refer to items by their 1-based index from get_task (easiest), their exact text, or their id. Indexes refer to the checklist as it was before this call. Returns the updated checklist with done/total.",
+      inputSchema: { ...editChecklistShape, ...actingAsShape },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run((s, a) => s.editChecklist(a)),
   );
 
   // --- Custom fields (TASKER-14) ---

@@ -18,6 +18,11 @@ async function admin<T>(fn: (client: any) => Promise<T>): Promise<T> {
   }
 }
 
+/** Runs one statement as the test database's owner (Postgres only). */
+export async function adminQuery(text: string): Promise<void> {
+  await admin((c) => c.query(text));
+}
+
 /** Returns a database URL for one test plus a cleanup function. */
 export async function freshDatabase(): Promise<{ url: string; drop: () => Promise<void> }> {
   if (!PG_URL) return { url: "sqlite::memory:", drop: async () => {} };
