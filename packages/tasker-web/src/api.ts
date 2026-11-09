@@ -10,6 +10,8 @@ import type {
   TaskerService,
   UpdateTaskInput,
   CommentKind,
+  ChecklistItemDTO,
+  EditChecklistInput,
 } from "@scaffold/tasker-core";
 
 export type {
@@ -23,6 +25,9 @@ export type {
 };
 export type { StatusCategory, Priority, StatusDTO, TaskLink } from "@scaffold/tasker-core";
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
+// Checklists (TASKER-13)
+export type { ChecklistItemDTO };
+export type EditChecklistOps = Omit<EditChecklistInput, "task">;
 
 export class ApiError extends Error {
   constructor(
@@ -88,4 +93,7 @@ export const api = {
   },
   createSpace: (input: { name: string; key?: string; description?: string }) => req<SpaceDTO>("POST", "/api/spaces", input),
   createList: (input: { space: string; name: string; description?: string }) => req<ListDTO>("POST", "/api/lists", input),
+  // Checklists (TASKER-13)
+  editChecklist: (ref: string, ops: EditChecklistOps) =>
+    req<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }>("POST", `/api/tasks/${enc(ref)}/checklist`, ops),
 };
