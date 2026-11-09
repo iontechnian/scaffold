@@ -1,0 +1,11 @@
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); font-weight: 550; font-size: 13px; }
+.btn:hover { border-color: var(--border-strong); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-3); }
+.btn.small { height: 26px; padding: 0 8px; font-size: 12px; }
+.link { color: var(--accent-text); font-weight: 550; }
+.link:hover { text-decoration: underline; }
+.link.small { font-size: 12px; font-weight: 500; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

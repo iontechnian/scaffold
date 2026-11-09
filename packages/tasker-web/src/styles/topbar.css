@@ -1,0 +1,27 @@
+/* ---------- topbar ---------- */
+.topbar { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+.crumbs { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.crumbs h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: -0.015em; }
+.space-key { font: 600 11px var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; color: var(--text-2); }
+.toolbar { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 32px; color: var(--text-3); background: var(--bg); }
+.search input { border: 0; outline: 0; width: 180px; color: var(--text); }
+.toggle { display: flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; cursor: pointer; }
+.toggle input { accent-color: var(--accent); }
+.segmented { display: flex; background: var(--panel-2); border-radius: 8px; padding: 2px; }
+.segmented button { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; color: var(--text-2); font-size: 13px; }
+.segmented button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+
+.quickadd { display: flex; align-items: center; gap: 8px; margin: 14px 24px 0; padding: 0 12px; height: 38px; border: 1px dashed var(--border-strong); border-radius: 9px; color: var(--text-3); }
+.quickadd:focus-within { border-style: solid; border-color: var(--accent); }
+.quickadd input { border: 0; outline: 0; flex: 1; color: var(--text); }
+
+.banner { margin: 12px 24px 0; padding: 9px 12px; border-radius: 8px; background: var(--panel-2); color: var(--text-2); font-size: 13px; }
+.banner.error { background: var(--danger-soft); color: var(--danger); cursor: pointer; }
+.drawer .banner { margin: 0 0 12px; }
+.empty { margin: auto; text-align: center; color: var(--text-2); padding: 40px; max-width: 420px; }
+.empty h2 { color: var(--text); font-size: 18px; margin: 0 0 6px; }
+.empty.small { margin: 40px auto; }
+
+.spinner { width: 14px; height: 14px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
