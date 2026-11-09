@@ -1,4 +1,5 @@
-import type { Overview } from "../api";
+import { useEffect, useState } from "react";
+import { api, type Overview, type SpaceDTO } from "../api";
 import type { Route } from "../App";
 import { Avatar, Icon } from "../util";
 
@@ -13,6 +14,11 @@ interface Props {
 }
 
 export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSignOut }: Props) {
+  const [showArchived, setShowArchived] = useState(false);
+  const [archived, setArchived] = useState<SpaceDTO[]>([]);
+  useEffect(() => {
+    if (showArchived) api.spaces(true).then((all) => setArchived(all.filter((s) => s.archived)), () => setArchived([]));
+  }, [showArchived, overview]);
   const active = (v: Route["view"], space?: string, list?: string) =>
     route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
 
@@ -61,6 +67,13 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
                 <button className="icon-btn reveal" title="New list" onClick={() => onNewList(s.key)}>
                   <Icon name="plus" size={13} />
                 </button>
+                <button
+                  className={`icon-btn ${route.view === "settings" && route.space === s.key ? "on" : "reveal"}`}
+                  title="Space settings"
+                  onClick={() => navigate({ view: "settings", space: s.key, list: undefined })}
+                >
+                  <Icon name="gear" size={13} />
+                </button>
               </div>
               {(route.space === s.key || s.lists.length > 1) &&
                 s.lists.map((l) => (
@@ -72,6 +85,26 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
             </div>
           );
         })}
+        <button className="nav-item archived-toggle" onClick={() => setShowArchived((v) => !v)}>
+          <Icon name="archive" size={13} /> {showArchived ? "Hide archived" : "Archived spaces"}
+        </button>
+        {showArchived &&
+          (archived.length ? (
+            archived.map((s) => (
+              <button
+                key={s.id}
+                className={`nav-item list ${route.view === "settings" && route.space === s.key ? "active" : ""}`}
+                title="Open settings to unarchive"
+                onClick={() => navigate({ view: "settings", space: s.key, list: undefined })}
+              >
+                <span className="truncate">
+                  {s.key} · {s.name}
+                </span>
+              </button>
+            ))
+          ) : (
+            <div className="nav-item list muted">None</div>
+          ))}
       </nav>
 
       {overview && (
