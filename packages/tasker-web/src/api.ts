@@ -15,6 +15,9 @@ import type {
   ViewDTO,
   ChecklistItemDTO,
   EditChecklistInput,
+  UpdateSpaceInput,
+  CreateStatusInput,
+  UpdateStatusInput,
 } from "@scaffold/tasker-core";
 
 export type {
@@ -38,6 +41,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public hint?: string,
+    /** Structured error details from the server, e.g. { tasks_using_status } when deleting a status. */
+    public details?: unknown,
   ) {
     super(message);
   }
@@ -74,7 +79,7 @@ async function req<T>(method: string, path: string, body?: unknown, token = sess
   const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => null);
   if (res.status === 401) throw new AuthRequired(data?.message ?? "Sign in required.", data?.hint);
-  if (!res.ok) throw new ApiError(data?.message ?? res.statusText, data?.hint);
+  if (!res.ok) throw new ApiError(data?.message ?? res.statusText, data?.hint, data?.details);
   return data as T;
 }
 
@@ -106,4 +111,15 @@ export const api = {
   // Checklists (TASKER-13)
   editChecklist: (ref: string, ops: EditChecklistOps) =>
     req<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }>("POST", `/api/tasks/${enc(ref)}/checklist`, ops),
+
+  // Space settings (TASKER-5)
+  spaces: (includeArchived = false) => req<SpaceDTO[]>("GET", `/api/spaces${includeArchived ? "?include_archived=true" : ""}`),
+  space: (space: string) => req<SpaceDTO>("GET", `/api/spaces/${enc(space)}`),
+  updateSpace: (space: string, patch: Omit<UpdateSpaceInput, "space">) => req<SpaceDTO>("PATCH", `/api/spaces/${enc(space)}`, patch),
+  createStatus: (space: string, input: Omit<CreateStatusInput, "space">) => req<SpaceDTO>("POST", `/api/spaces/${enc(space)}/statuses`, input),
+  updateStatus: (space: string, status: string, patch: Omit<UpdateStatusInput, "space" | "status">) =>
+    req<SpaceDTO>("PATCH", `/api/spaces/${enc(space)}/statuses/${enc(status)}`, patch),
+  reorderStatuses: (space: string, order: string[]) => req<SpaceDTO>("PUT", `/api/spaces/${enc(space)}/statuses/order`, { order }),
+  deleteStatus: (space: string, status: string, move_to?: string) =>
+    req<SpaceDTO>("DELETE", `/api/spaces/${enc(space)}/statuses/${enc(status)}`, move_to ? { move_to } : {}),
 };

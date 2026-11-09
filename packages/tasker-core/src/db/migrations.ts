@@ -246,6 +246,13 @@ const migrations: Record<string, Migration> = {
       await db.schema.createIndex("task_field_values_field_value_idx").on("task_field_values").columns(["field_id", "value"]).execute();
     },
   },
+  "0005_status_descriptions": {
+    async up(db: Kysely<any>) {
+      // TASKER-5: a free-text description per status, so agents know what a status is for
+      // (spaces already have one).
+      await db.schema.alterTable("statuses").addColumn("description", "text").execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {

@@ -6,13 +6,14 @@ import { TaskDrawer } from "./components/TaskDrawer";
 import { ActivityFeed } from "./components/ActivityFeed";
 import { Sidebar } from "./components/Sidebar";
 import { Modal } from "./components/Modal";
+import { SpaceSettings } from "./components/SpaceSettings";
 import { Icon } from "./util";
 import { FilterBar } from "./components/FilterBar";
 import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "./components/ViewDialogs";
 import { defaultFilters, fromView, hasFilters, readFilters, routeForView, sameFilters, toQuery, toViewFilters, writeFilters, type UiFilters } from "./filters";
 import type { ViewDTO } from "./api";
 
-export type ViewKind = "space" | "mine" | "all" | "activity";
+export type ViewKind = "space" | "mine" | "all" | "activity" | "settings";
 export interface Route {
   view: ViewKind;
   space?: string;
@@ -216,7 +217,7 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
   const list = space?.lists.find((l) => l.id === route.list);
 
   useEffect(() => {
-    if (route.view === "activity") return;
+    if (route.view === "activity" || route.view === "settings") return;
     let cancelled = false;
     setLoading(true);
     const filtered = hasFilters(route.filters);
@@ -292,7 +293,9 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
 
   const title = activeView
     ? activeView.name
-    : route.view === "mine" ? "My tasks" : route.view === "activity" ? "Activity" : route.view === "all" ? "All tasks" : space ? (list ? `${space.name} / ${list.name}` : space.name) : "…";
+    : route.view === "settings"
+      ? `${space?.name ?? route.space ?? ""} settings`
+      : route.view === "mine" ? "My tasks" : route.view === "activity" ? "Activity" : route.view === "all" ? "All tasks" : space ? (list ? `${space.name} / ${list.name}` : space.name) : "…";
 
   return (
     <div className="app">
@@ -311,7 +314,7 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
       <main className="main">
         <header className="topbar">
           <div className="crumbs">
-            {space && route.view === "space" && <span className="space-key">{space.key}</span>}
+            {(route.view === "space" || route.view === "settings") && route.space && <span className="space-key">{route.space}</span>}
             <h1>{title}</h1>
             {activeView && (
               <span className="view-badge" title={viewModified ? "The filters differ from the saved view" : "Saved view, shared with everyone"}>
@@ -320,7 +323,14 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
             )}
             {loading && <span className="spinner" aria-label="Loading" />}
           </div>
-          {route.view !== "activity" && (
+          {route.view === "settings" && space && (
+            <div className="toolbar">
+              <button className="btn" onClick={() => navigate({ view: "space", list: undefined })}>
+                <Icon name="board" size={14} /> Back to board
+              </button>
+            </div>
+          )}
+          {route.view !== "activity" && route.view !== "settings" && (
             <div className="toolbar">
               <div className="search">
                 <Icon name="search" size={14} />
@@ -369,7 +379,9 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
 
         {route.view === "space" && space && <QuickAdd onAdd={quickAdd} placeholder={`Add a task to ${list?.name ?? space.name}…`} />}
 
-        {overview && overview.spaces.length === 0 && route.view !== "activity" ? (
+        {route.view === "settings" && route.space ? (
+          <SpaceSettings spaceKey={route.space} tick={tick} onChanged={refresh} onAuthRequired={onAuthRequired} />
+        ) : overview && overview.spaces.length === 0 && route.view !== "activity" ? (
           <div className="empty">
             <h2>No spaces yet</h2>
             <p>Spaces group related work (a project, a product, an area). Agents can create them too.</p>

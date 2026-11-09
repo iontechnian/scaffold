@@ -38,6 +38,7 @@ npm test
 
 - **Space** (e.g. `WEB`) → **List** → **Task** → **Subtasks**. Tasks get human-friendly refs like `WEB-12`.
 - **Statuses** are custom per space, but every status maps to a fixed **category**: `backlog | todo | in_progress | review | done | cancelled`. Agents can always say `"done"` without knowing a space's status names.
+- **Space settings** (gear next to a space in the web UI): rename and describe a space, archive or unarchive it, and add, rename, recolour, re-categorise, describe, reorder and delete its statuses (tasks in a deleted status move to one you pick). A space always keeps at least one To do, In progress and Done status. Space and status **descriptions** show up in `get_overview` and `space://KEY`, so agents know what a space or status is for. Editing happens in the UI (HTTP API) only for now, not over MCP.
 - **Actors**: every write is attributed to a human or agent; everything lands in an **activity log**.
 - **Dependencies**: `A depends_on B`. A task is *blocked* while it (or any ancestor) has an open dependency. *Ready* = open, unblocked, no open subtasks.
 - **Claims/leases**: `claim_task` atomically leases a task to an agent (assigns it, moves it to in progress) so parallel agents never collide. Leases expire, so crashed agents don't hold work forever.
