@@ -44,6 +44,7 @@ npm test
 - **Claims/leases**: `claim_task` atomically leases a task to an agent (assigns it, moves it to in progress) so parallel agents never collide. Leases expire, so crashed agents don't hold work forever.
 - **Comment kinds**: `comment | progress | question | decision | result`, which lets humans skim what an agent did and where it needs input.
 - **Metadata**: free-form JSON per task for agent bookkeeping (branch, PR URL, files touched).
+- **Custom fields**: typed fields per space (`text | number | select | date`), defined with the `create_field` / `update_field` tools (or `POST/PATCH /api/spaces/:space/fields`). Set values with `fields: {"Effort": 3, "Area": "Backend"}` on `create_tasks` / `update_task` (`null` clears one), and filter with `query_tasks` `fields` (a value for equality, an array for any-of). `get_overview` lists each space's fields; the web UI shows them as list columns and in the task drawer.
 
 ### Use it from an agent (MCP)
 
@@ -56,6 +57,8 @@ claude mcp add scaffold-tasker --scope user -e TASKER_ACTOR=claude-code -- node 
 ```
 
 Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
+
+Checklists: `edit_checklist` adds, ticks, unticks, renames, moves and removes a task's checklist items in one call (refer to items by their 1-based index from `get_task`, their exact text, or their id). `create_tasks` takes an optional `checklist: string[]` per task, and task summaries show `checklist: { done, total }` when a task has one.
 
 Resources: every task is readable as `task://WEB-12` (same JSON as `get_task`) and every space as `space://WEB` (statuses, lists and open top-level tasks), so clients can attach them as context. In Claude Code, type `@` and pick a task. Listing shows the 100 most recently updated open tasks; refs autocomplete.
 
@@ -99,6 +102,8 @@ npm run tasker:web        # http://127.0.0.1:4317
 ```
 
 Board (drag cards between statuses), list view, task drawer (edit everything, comment, subtasks), and an activity feed. It polls the activity log, so changes made by agents appear live.
+
+**Saved views:** filter the board or list (assignee, status, priority, tags, ready, closed) and choose **Save as view**. Views appear in the sidebar under their space, or under *Views* for instance-wide ones. Everyone on the instance shares them, and the filters are kept in the URL, so a reload or shared link keeps them. Agents run a view with `query_tasks({ view: "Needs review" })` (or `"WEB/Needs review"`). Any other argument overrides that filter, and `"me"` means whoever runs it.
 
 UI development with hot reload: run `npm run dev -w @scaffold/tasker-server` and `npm run dev -w @scaffold/tasker-web` (http://localhost:5173).
 

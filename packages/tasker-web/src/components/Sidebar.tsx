@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Overview, type SpaceDTO } from "../api";
+import { api, type Overview, type SpaceDTO, type ViewDTO } from "../api";
 import type { Route } from "../App";
 import { Avatar, Icon } from "../util";
 
@@ -11,16 +11,36 @@ interface Props {
   onNewList: (spaceKey: string) => void;
   /** Present when signed in with an access token. */
   onSignOut?: () => void;
+  /** Saved views (TASKER-6), shared by everyone on the instance. */
+  views: ViewDTO[];
+  onOpenView: (view: ViewDTO) => void;
+  onRenameView: (view: ViewDTO) => void;
+  onDeleteView: (view: ViewDTO) => void;
 }
 
-export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSignOut }: Props) {
+export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSignOut, views, onOpenView, onRenameView, onDeleteView }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<SpaceDTO[]>([]);
   useEffect(() => {
     if (showArchived) api.spaces(true).then((all) => setArchived(all.filter((s) => s.archived)), () => setArchived([]));
   }, [showArchived, overview]);
   const active = (v: Route["view"], space?: string, list?: string) =>
-    route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
+    !route.saved && route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
+  const viewItem = (v: ViewDTO) => (
+    <div key={v.id} className={`nav-item view ${route.saved === v.id ? "active" : ""}`}>
+      <button className="space-link" onClick={() => onOpenView(v)} title={`Saved view: ${v.name}`}>
+        <Icon name="filter" size={13} />
+        <span className="truncate">{v.name}</span>
+      </button>
+      <button className="icon-btn reveal" title="Rename view" aria-label={`Rename view ${v.name}`} onClick={() => onRenameView(v)}>
+        <Icon name="edit" size={13} />
+      </button>
+      <button className="icon-btn reveal" title="Delete view" aria-label={`Delete view ${v.name}`} onClick={() => onDeleteView(v)}>
+        <Icon name="trash" size={13} />
+      </button>
+    </div>
+  );
+  const instanceViews = views.filter((v) => !v.space);
 
   return (
     <aside className="sidebar">
@@ -44,6 +64,15 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
           <Icon name="activity" /> Activity
         </button>
       </nav>
+
+      {instanceViews.length > 0 && (
+        <>
+          <div className="nav-heading">
+            <span>Views</span>
+          </div>
+          <nav className="nav views">{instanceViews.map(viewItem)}</nav>
+        </>
+      )}
 
       <div className="nav-heading">
         <span>Spaces</span>
@@ -82,6 +111,7 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
                     {!!l.open_tasks && <span className="count">{l.open_tasks}</span>}
                   </button>
                 ))}
+              {views.filter((v) => v.space === s.key).map(viewItem)}
             </div>
           );
         })}

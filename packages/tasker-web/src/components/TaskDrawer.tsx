@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type CommentKind, type Overview, type Priority, type TaskDetail, type TaskLink } from "../api";
+import { api, type CommentKind, type FieldDTO, type FieldValue, type Overview, type Priority, type TaskDetail, type TaskLink } from "../api";
 import { Avatar, CATEGORY_COLOR, Icon, Markdown, PriorityFlag, timeAgo } from "../util";
 import { ActivityRow } from "./ActivityFeed";
+import { Checklist } from "./Checklist";
 
 interface Props {
   taskRef: string;
@@ -159,6 +160,8 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onChanged
               <EditableMarkdown value={task.description ?? ""} onSave={(description) => update({ description })} />
             </Section>
 
+            <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
+
             <Section title={`Subtasks${task.subtasks.length ? ` · ${task.subtasks.filter((s) => s.status_category === "done").length}/${task.subtasks.length}` : ""}`}>
               <LinkList links={task.subtasks} onOpen={onOpen} />
               <AddSubtask
@@ -183,6 +186,18 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onChanged
                     <LinkList links={task.blocking} onOpen={onOpen} />
                   </>
                 )}
+              </Section>
+            )}
+
+            {space && space.fields.length > 0 && (
+              <Section title="Fields">
+                <dl className="props">
+                  {space.fields.map((f) => (
+                    <Prop key={f.id} label={f.name}>
+                      <FieldInput field={f} value={task.fields?.[f.name]} onSave={(v) => update({ fields: { [f.name]: v } })} />
+                    </Prop>
+                  ))}
+                </dl>
               </Section>
             )}
 
@@ -431,5 +446,47 @@ function CommentComposer({ onPost }: { onPost: (body: string, kind: CommentKind)
         </button>
       </div>
     </div>
+  );
+}
+
+/** Editor for one custom field value (TASKER-14): the input matches the field type; empty clears it. */
+function FieldInput({ field, value, onSave }: { field: FieldDTO; value: FieldValue | undefined; onSave: (v: string | number | null) => void }) {
+  const current = value === undefined ? "" : String(value);
+  const [draft, setDraft] = useState(current);
+  useEffect(() => setDraft(current), [current]);
+  const title = field.description ?? undefined;
+
+  if (field.type === "select") {
+    return (
+      <select className="inline-input" title={title} value={current} onChange={(e) => onSave(e.target.value || null)}>
+        <option value="">—</option>
+        {(field.options ?? []).map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  if (field.type === "date") {
+    return <input type="date" className="inline-input" title={title} value={current.slice(0, 10)} onChange={(e) => onSave(e.target.value || null)} />;
+  }
+  const commit = () => {
+    const v = draft.trim();
+    if (v === current) return;
+    onSave(v === "" ? null : field.type === "number" ? Number(v) : v);
+  };
+  return (
+    <input
+      type={field.type === "number" ? "number" : "text"}
+      step="any"
+      className="inline-input field-input"
+      title={title}
+      placeholder="Empty"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
   );
 }

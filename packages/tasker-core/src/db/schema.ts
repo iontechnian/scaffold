@@ -131,6 +131,56 @@ export interface PlaybooksTable {
   updated_at: string;
 }
 
+export interface SavedViewsTable {
+  id: string;
+  name: string;
+  /** "*" for instance-wide, otherwise a space id. */
+  scope: string;
+  /** JSON object: a subset of the query_tasks filters, stored as given. */
+  filters: string;
+  position: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Checklists (TASKER-13)
+export interface ChecklistItemsTable {
+  id: string;
+  task_id: string;
+  text: string;
+  position: number;
+  /** 0 or 1. */
+  checked: number;
+  checked_by: string | null;
+  checked_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomFieldsTable {
+  id: string;
+  space_id: string;
+  name: string;
+  /** text | number | select | date */
+  type: string;
+  /** JSON array of allowed values (select fields only). */
+  options: string | null;
+  description: string | null;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+export interface TaskFieldValuesTable {
+  task_id: string;
+  field_id: string;
+  /** Normalised text: canonical number, YYYY-MM-DD or ISO datetime, select option, or text. */
+  value: string;
+}
+
 export interface DB {
   spaces: SpacesTable;
   statuses: StatusesTable;
@@ -144,4 +194,8 @@ export interface DB {
   activity: ActivityTable;
   api_tokens: ApiTokensTable;
   playbooks: PlaybooksTable;
+  saved_views: SavedViewsTable;
+  checklist_items: ChecklistItemsTable;
+  custom_fields: CustomFieldsTable;
+  task_field_values: TaskFieldValuesTable;
 }

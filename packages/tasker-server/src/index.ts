@@ -19,6 +19,12 @@ import {
   queryTasksShape,
   setDependencyShape,
   updateTaskShape,
+  createViewShape,
+  queryViewShape,
+  updateViewShape,
+  editChecklistShape,
+  createFieldShape,
+  updateFieldShape,
   updateSpaceShape,
   createStatusShape,
   updateStatusShape,
@@ -133,6 +139,21 @@ app.post("/api/tasks/:ref/dependencies", async (c) =>
   c.json(await c.get("svc").setDependency(await body(c, setDependencyShape, { task: c.req.param("ref") }))),
 );
 
+// Checklists (TASKER-13): one endpoint for every checklist operation (add/check/uncheck/remove/rename/move).
+app.get("/api/tasks/:ref/checklist", async (c) => c.json((await c.get("svc").getTask({ task: c.req.param("ref"), comment_limit: 0, activity_limit: 0 })).checklist));
+app.post("/api/tasks/:ref/checklist", async (c) =>
+  c.json(await c.get("svc").editChecklist(await body(c, editChecklistShape, { task: c.req.param("ref") }))),
+);
+
+// Custom fields (TASKER-14). Values are set through PATCH /api/tasks/:ref (`fields`).
+app.get("/api/spaces/:space/fields", async (c) =>
+  c.json(await c.get("svc").listFields({ space: c.req.param("space"), include_archived: c.req.query("include_archived") === "true" })),
+);
+app.post("/api/spaces/:space/fields", async (c) => c.json(await c.get("svc").createField(await body(c, createFieldShape, { space: c.req.param("space") })), 201));
+app.patch("/api/spaces/:space/fields/:field", async (c) =>
+  c.json(await c.get("svc").updateField(await body(c, updateFieldShape, { space: c.req.param("space"), field: c.req.param("field") }))),
+);
+
 app.get("/api/activity", async (c) => {
   const q = c.req.query();
   return c.json(
@@ -145,6 +166,13 @@ app.get("/api/activity", async (c) => {
     }),
   );
 });
+
+// Saved views (TASKER-6): shared by everyone on the instance; anyone can edit them.
+app.get("/api/views", async (c) => c.json(await c.get("svc").listViews({ space: c.req.query("space") || undefined })));
+app.post("/api/views", async (c) => c.json(await c.get("svc").createView(await body(c, createViewShape)), 201));
+app.patch("/api/views/:view", async (c) => c.json(await c.get("svc").updateView(await body(c, updateViewShape, { view: c.req.param("view") }))));
+app.delete("/api/views/:view", async (c) => c.json(await c.get("svc").deleteView({ view: c.req.param("view") })));
+app.post("/api/views/:view/query", async (c) => c.json(await c.get("svc").queryView(await body(c, queryViewShape, { view: c.req.param("view") }))));
 
 // --- Static web UI (single-page app) ---------------------------------------
 const MIME: Record<string, string> = {
