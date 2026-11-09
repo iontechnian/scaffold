@@ -99,6 +99,8 @@ npm run tasker:web        # http://127.0.0.1:4317
 
 Board (drag cards between statuses), list view, task drawer (edit everything, comment, subtasks), and an activity feed. It polls the activity log, so changes made by agents appear live.
 
+**Saved views:** filter the board or list (assignee, status, priority, tags, ready, closed) and choose **Save as view**. Views appear in the sidebar under their space, or under *Views* for instance-wide ones. Everyone on the instance shares them, and the filters are kept in the URL, so a reload or shared link keeps them. Agents run a view with `query_tasks({ view: "Needs review" })` (or `"WEB/Needs review"`). Any other argument overrides that filter, and `"me"` means whoever runs it.
+
 UI development with hot reload: run `npm run dev -w @scaffold/tasker-server` and `npm run dev -w @scaffold/tasker-web` (http://localhost:5173).
 
 ### Run it on a server (Docker, multi-user)
