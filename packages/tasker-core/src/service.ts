@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
 import { migrateToLatest } from "./db/migrations.js";
-import type { DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
+import type { ChecklistItemsTable, DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
 import { invalid, notFound, TaskerError } from "./errors.js";
 import { newId } from "./ids.js";
 import { BUILTIN_PLAYBOOKS, INSTANCE_SCOPE, PLAYBOOK_NAMES, type PlaybookName } from "./playbooks.js";
@@ -49,6 +49,9 @@ import {
   type UpdateViewInput,
   type ViewDTO,
   type ViewFilters,
+  type ChecklistItemDTO,
+  type ChecklistProgress,
+  type EditChecklistInput,
 } from "./types.js";
 
 type Db = Kysely<DB>;
@@ -719,6 +722,7 @@ export class TaskerService {
       blocking: await links(blocking),
       comments,
       recent_activity: activity,
+      checklist: await this.checklistItems(db, row.id),
       ...(await this.customReviewProcess(row.space_id)),
     };
   }
@@ -804,6 +808,7 @@ export class TaskerService {
         for (const tag of new Set((node.tags ?? []).map(normalizeTag).filter(Boolean))) {
           await trx.insertInto("task_tags").values({ task_id: id, tag }).execute();
         }
+        await this.insertChecklistItems(trx, id, node.checklist ?? [], 0, ts);
         for (const dep of node.depends_on ?? []) {
           const target = await this.resolveTaskRow(trx, dep);
           await trx.insertInto("task_dependencies").values({ task_id: id, depends_on_id: target.id, created_at: ts }).execute();
@@ -1315,6 +1320,159 @@ export class TaskerService {
     return filters;
   }
 
+  // -------------------------------------------------------------------------
+  // Checklists (TASKER-13)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Add, tick, untick, rename, move and remove checklist items in one transaction with one
+   * activity entry. Item refs (index, text or id) resolve against the checklist as it was
+   * before this call, so indexes from get_task stay valid even when the call adds or removes items.
+   */
+  async editChecklist(input: EditChecklistInput): Promise<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }> {
+    const ops = [input.add, input.check, input.uncheck, input.remove, input.rename, input.move];
+    if (!ops.some((o) => o?.length)) {
+      throw invalid("Nothing to change.", "Pass at least one of add, check, uncheck, remove, rename or move.");
+    }
+    const added = (input.add ?? []).map((t) => t.trim());
+    if (added.some((t) => !t)) throw invalid("Checklist item text cannot be empty.", "Pass non-empty strings in add.");
+
+    const result = await this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveTaskRow(trx, input.task);
+      const ref = refOf(row);
+      const items = await this.checklistRows(trx, row.id);
+      const before = progressOf(items);
+      const resolve = (r: string | number) => resolveChecklistItem(items, r, ref);
+
+      const ts = now();
+      const ticked = new Map<string, string>();
+      const unticked = new Map<string, string>();
+      const renamed: string[] = [];
+      const moved: string[] = [];
+      const removed = new Map<string, string>();
+      const patches = new Map<string, Partial<ChecklistItemsTable>>();
+      const patch = (id: string, p: Partial<ChecklistItemsTable>) => patches.set(id, { ...patches.get(id), ...p, updated_at: ts });
+
+      for (const r of input.check ?? []) {
+        const it = resolve(r);
+        if (it.checked === 1 || ticked.has(it.id)) continue;
+        patch(it.id, { checked: 1, checked_by: this.actor.id, checked_at: ts });
+        ticked.set(it.id, it.text);
+      }
+      for (const r of input.uncheck ?? []) {
+        const it = resolve(r);
+        if (ticked.has(it.id)) {
+          // Ticked and unticked in the same call: they cancel out.
+          ticked.delete(it.id);
+          const { checked: _c, checked_by: _b, checked_at: _a, ...rest } = patches.get(it.id)!;
+          patches.set(it.id, rest);
+          continue;
+        }
+        if (it.checked === 0 || unticked.has(it.id)) continue;
+        patch(it.id, { checked: 0, checked_by: null, checked_at: null });
+        unticked.set(it.id, it.text);
+      }
+      for (const { item, text } of input.rename ?? []) {
+        const it = resolve(item);
+        const next = text.trim();
+        if (!next) throw invalid("Checklist item text cannot be empty.", "To delete an item, use remove instead.");
+        if (next === (patches.get(it.id)?.text ?? it.text)) continue;
+        patch(it.id, { text: next });
+        renamed.push(`"${clip(it.text)}" → "${clip(next)}"`);
+      }
+      for (const r of input.remove ?? []) {
+        const it = resolve(r);
+        removed.set(it.id, it.text);
+      }
+
+      // Reorder in memory, then rewrite the positions that changed.
+      const order = items.filter((it) => !removed.has(it.id));
+      for (const { item, position } of input.move ?? []) {
+        const it = resolve(item);
+        if (removed.has(it.id)) continue;
+        const from = order.findIndex((o) => o.id === it.id);
+        const to = Math.min(position, order.length) - 1;
+        if (from === to) continue;
+        order.splice(from, 1);
+        order.splice(to, 0, it);
+        moved.push(`"${clip(it.text)}" to ${to + 1}`);
+      }
+      if (moved.length) order.forEach((it, i) => it.position !== i && patch(it.id, { position: i }));
+
+      for (const id of removed.keys()) {
+        patches.delete(id);
+        ticked.delete(id);
+        unticked.delete(id);
+      }
+      if (removed.size) await trx.deleteFrom("checklist_items").where("id", "in", [...removed.keys()]).execute();
+      for (const [id, p] of patches) {
+        if (Object.keys(p).length > 1) await trx.updateTable("checklist_items").set(p).where("id", "=", id).execute();
+      }
+      const maxPos = order.reduce((m, it) => Math.max(m, patches.get(it.id)?.position ?? it.position), -1);
+      await this.insertChecklistItems(trx, row.id, added, maxPos + 1, ts);
+
+      const quote = (texts: Iterable<string>) => [...texts].map((t) => `"${clip(t)}"`).join(", ");
+      const parts: string[] = [];
+      if (added.length) parts.push(added.length > 3 ? `added ${added.length} items` : `added ${quote(added)}`);
+      if (ticked.size) parts.push(`ticked ${quote(ticked.values())}`);
+      if (unticked.size) parts.push(`unticked ${quote(unticked.values())}`);
+      if (renamed.length) parts.push(`renamed ${renamed.join(", ")}`);
+      if (moved.length) parts.push(`moved ${moved.join(", ")}`);
+      if (removed.size) parts.push(`removed ${quote(removed.values())}`);
+
+      const checklist = await this.checklistItems(trx, row.id);
+      const after = { done: checklist.filter((c) => c.checked).length, total: checklist.length };
+      if (parts.length) {
+        await trx.updateTable("tasks").set({ updated_at: ts }).where("id", "=", row.id).execute();
+        await this.log(trx, {
+          task_id: row.id,
+          space_id: row.space_id,
+          action: "checklist_edited",
+          summary: `${this.who} ${parts.join("; ")} on ${ref} (${after.done}/${after.total})`,
+          changes: { checklist: [`${before.done}/${before.total}`, `${after.done}/${after.total}`] },
+        });
+      }
+      // Nothing changed (everything was already in the requested state): no activity entry.
+      return { task: ref, ...after, checklist };
+    });
+    return result;
+  }
+
+  private checklistRows(db: Db, taskId: string): Promise<ChecklistItemsTable[]> {
+    return db.selectFrom("checklist_items").selectAll().where("task_id", "=", taskId).orderBy("position").orderBy("id").execute();
+  }
+
+  private async checklistItems(db: Db, taskId: string): Promise<ChecklistItemDTO[]> {
+    return (await this.checklistRows(db, taskId)).map((r, i) => ({
+      id: r.id,
+      index: i + 1,
+      text: r.text,
+      checked: Number(r.checked) === 1,
+      checked_by: r.checked_by,
+      checked_at: r.checked_at,
+    }));
+  }
+
+  private async insertChecklistItems(db: Db, taskId: string, texts: string[], startPosition: number, ts: string) {
+    const rows = texts.map((t) => t.trim()).filter(Boolean);
+    for (const [i, text] of rows.entries()) {
+      await db
+        .insertInto("checklist_items")
+        .values({
+          id: newId("chk"),
+          task_id: taskId,
+          text,
+          position: startPosition + i,
+          checked: 0,
+          checked_by: null,
+          checked_at: null,
+          created_by: this.actor.id,
+          created_at: ts,
+          updated_at: ts,
+        })
+        .execute();
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Activity
@@ -1377,7 +1535,15 @@ export class TaskerService {
     const tags = new Map<string, string[]>();
     const subs = new Map<string, { open: number; total: number }>();
     const blocked = new Set<string>();
+    const checklists = new Map<string, ChecklistProgress>();
     for (const part of chunk(ids)) {
+      const counts = await db
+        .selectFrom("checklist_items")
+        .select(["task_id", (eb) => eb.fn.sum<number>("checked").as("done"), (eb) => eb.fn.countAll<number>().as("total")])
+        .where("task_id", "in", part)
+        .groupBy("task_id")
+        .execute();
+      for (const c of counts) checklists.set(c.task_id, { done: Number(c.done ?? 0), total: Number(c.total) });
       for (const a of await db.selectFrom("task_assignees").select(["task_id", "actor_id"]).where("task_id", "in", part).orderBy("assigned_at").execute()) {
         assignees.set(a.task_id, [...(assignees.get(a.task_id) ?? []), a.actor_id]);
       }
@@ -1459,6 +1625,7 @@ export class TaskerService {
       lease_owner: activeLease(r, at)?.owner ?? null,
       position: r.position,
       updated_at: r.updated_at,
+      ...(checklists.has(r.id) ? { checklist: checklists.get(r.id)! } : {}),
     }));
   }
 
@@ -1689,6 +1856,43 @@ function toActor(a: OpenOptions["actor"]): Actor {
 
 function defaultStatus(statuses: StatusesTable[]): StatusesTable {
   return statuses.find((s) => s.category === "todo") ?? statuses.find((s) => !isClosed(s.category)) ?? statuses[0]!;
+}
+
+// Checklists (TASKER-13)
+function progressOf(items: { checked: number }[]): ChecklistProgress {
+  return { done: items.filter((i) => Number(i.checked) === 1).length, total: items.length };
+}
+
+const clip = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}...` : t);
+
+/** Find a checklist item by 1-based index, id, or exact text (case-insensitive when unambiguous). */
+function resolveChecklistItem(items: ChecklistItemsTable[], ref: string | number, taskRef: string): ChecklistItemsTable {
+  const fail = (message: string, code: "NOT_FOUND" | "AMBIGUOUS" = "NOT_FOUND") =>
+    new TaskerError(
+      code,
+      message,
+      items.length
+        ? `Refer to an item by its index, exact text or id. ${taskRef} has: ${items.map((it, i) => `${i + 1}. "${clip(it.text)}"${Number(it.checked) === 1 ? " [x]" : ""}`).join(", ")}.`
+        : `${taskRef} has no checklist items yet; add some with edit_checklist (add).`,
+    );
+  const byIndex = (n: number) => {
+    const it = items[n - 1];
+    if (!it) throw fail(`${taskRef} has no checklist item ${n}${items.length ? ` (it has ${items.length})` : ""}.`);
+    return it;
+  };
+  if (typeof ref === "number") return byIndex(ref);
+  const r = ref.trim();
+  if (r.startsWith("chk_")) {
+    const it = items.find((i) => i.id === r);
+    if (!it) throw fail(`Checklist item ${r} is not on ${taskRef}.`);
+    return it;
+  }
+  for (const match of [items.filter((i) => i.text === r), items.filter((i) => i.text.toLowerCase() === r.toLowerCase())]) {
+    if (match.length === 1) return match[0]!;
+    if (match.length > 1) throw fail(`Several checklist items on ${taskRef} read "${r}"; use its index or id instead.`, "AMBIGUOUS");
+  }
+  if (/^\d+$/.test(r)) return byIndex(Number(r));
+  throw fail(`No checklist item "${r}" on ${taskRef}.`);
 }
 
 function sameSet(a: string[], b: string[]) {

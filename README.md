@@ -56,6 +56,8 @@ claude mcp add scaffold-tasker --scope user -e TASKER_ACTOR=claude-code -- node 
 
 Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
 
+Checklists: `edit_checklist` adds, ticks, unticks, renames, moves and removes a task's checklist items in one call (refer to items by their 1-based index from `get_task`, their exact text, or their id). `create_tasks` takes an optional `checklist: string[]` per task, and task summaries show `checklist: { done, total }` when a task has one.
+
 Resources: every task is readable as `task://WEB-12` (same JSON as `get_task`) and every space as `space://WEB` (statuses, lists and open top-level tasks), so clients can attach them as context. In Claude Code, type `@` and pick a task. Listing shows the 100 most recently updated open tasks; refs autocomplete.
 
 #### Prompts and playbooks (your team's process)

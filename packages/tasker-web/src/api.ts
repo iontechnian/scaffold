@@ -13,6 +13,8 @@ import type {
   CreateViewInput,
   UpdateViewInput,
   ViewDTO,
+  ChecklistItemDTO,
+  EditChecklistInput,
 } from "@scaffold/tasker-core";
 
 export type {
@@ -27,6 +29,9 @@ export type {
 export type { StatusCategory, Priority, StatusDTO, TaskLink } from "@scaffold/tasker-core";
 export type { QueryTasksInput, ViewDTO, ViewFilters } from "@scaffold/tasker-core";
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
+// Checklists (TASKER-13)
+export type { ChecklistItemDTO };
+export type EditChecklistOps = Omit<EditChecklistInput, "task">;
 
 export class ApiError extends Error {
   constructor(
@@ -97,4 +102,7 @@ export const api = {
   createView: (input: CreateViewInput) => req<ViewDTO>("POST", "/api/views", input),
   updateView: (id: string, patch: Omit<UpdateViewInput, "view">) => req<ViewDTO>("PATCH", `/api/views/${enc(id)}`, patch),
   deleteView: (id: string) => req<{ deleted: ViewDTO }>("DELETE", `/api/views/${enc(id)}`),
+  // Checklists (TASKER-13)
+  editChecklist: (ref: string, ops: EditChecklistOps) =>
+    req<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }>("POST", `/api/tasks/${enc(ref)}/checklist`, ops),
 };

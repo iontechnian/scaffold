@@ -59,6 +59,11 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
                             {t.subtasks_total - t.subtasks_open}/{t.subtasks_total}
                           </span>
                         )}
+                        {t.checklist && (
+                          <span className={`chip checklist-chip ${t.checklist.done === t.checklist.total ? "complete" : ""}`} title="Checklist items done">
+                            ☑ {t.checklist.done}/{t.checklist.total}
+                          </span>
+                        )}
                         {t.tags.map((tag) => (
                           <span key={tag} className="chip tag">
                             {tag}
