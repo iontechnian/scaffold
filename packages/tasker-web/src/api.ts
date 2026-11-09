@@ -10,6 +10,9 @@ import type {
   TaskerService,
   UpdateTaskInput,
   CommentKind,
+  CreateViewInput,
+  UpdateViewInput,
+  ViewDTO,
   ChecklistItemDTO,
   EditChecklistInput,
 } from "@scaffold/tasker-core";
@@ -24,6 +27,7 @@ export type {
   CommentKind,
 };
 export type { StatusCategory, Priority, StatusDTO, TaskLink } from "@scaffold/tasker-core";
+export type { QueryTasksInput, ViewDTO, ViewFilters } from "@scaffold/tasker-core";
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
 // Checklists (TASKER-13)
 export type { ChecklistItemDTO };
@@ -93,6 +97,11 @@ export const api = {
   },
   createSpace: (input: { name: string; key?: string; description?: string }) => req<SpaceDTO>("POST", "/api/spaces", input),
   createList: (input: { space: string; name: string; description?: string }) => req<ListDTO>("POST", "/api/lists", input),
+  // Saved views (TASKER-6)
+  views: () => req<ViewDTO[]>("GET", "/api/views"),
+  createView: (input: CreateViewInput) => req<ViewDTO>("POST", "/api/views", input),
+  updateView: (id: string, patch: Omit<UpdateViewInput, "view">) => req<ViewDTO>("PATCH", `/api/views/${enc(id)}`, patch),
+  deleteView: (id: string) => req<{ deleted: ViewDTO }>("DELETE", `/api/views/${enc(id)}`),
   // Checklists (TASKER-13)
   editChecklist: (ref: string, ops: EditChecklistOps) =>
     req<{ task: string; done: number; total: number; checklist: ChecklistItemDTO[] }>("POST", `/api/tasks/${enc(ref)}/checklist`, ops),

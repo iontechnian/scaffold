@@ -1,7 +1,7 @@
 # scaffold: notes for agents working in this repo
 
 - npm workspaces monorepo, TypeScript, ESM (`"type": "module"`, NodeNext resolution, relative imports end in `.js`). Node 22+ required (machine has 26 via nvm-windows; global default may be older).
-- Build: `npm run build` (core must build before mcp/server/web, since they consume `tasker-core/dist`). Test: `npm test` (vitest, in-memory SQLite by default). Against Postgres: `docker compose -f compose.test.yaml up -d --wait`, then `TASKER_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test` (one schema per test, see `tasker-core/test/db.ts`). Run both after storage or query changes.
+- Build: `npm run build` (core must build before mcp/server/web, since they consume `tasker-core/dist`). Test: `npm test` (vitest, in-memory SQLite by default). Against Postgres: `docker compose -f compose.test.yaml up -d --wait`, then `TASKER_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test` (one schema per test, see `tasker-core/test/db.ts`; several runs can share the database at once). Run both after storage or query changes.
 - MCP smoke test: `TASKER_DATABASE_URL=sqlite:<tmp>.db node packages/tasker-mcp/scripts/smoke.mjs`.
 
 ## Git, tasks and worktrees

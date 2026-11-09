@@ -17,8 +17,14 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await human.close();
-  await dropDb();
+  // Drop the schema even if beforeEach failed part-way, so failed runs leave nothing behind.
+  try {
+    await human?.close();
+  } finally {
+    await dropDb?.();
+    human = undefined!;
+    dropDb = undefined!;
+  }
 });
 
 const codeOf = async (p: Promise<unknown>) => {

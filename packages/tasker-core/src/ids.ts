@@ -27,7 +27,7 @@ function randomPart(len: number): string {
  * The prefix makes IDs self-describing for agents; lexical order == creation order,
  * which lets the activity log use IDs directly as pagination cursors.
  */
-export function newId(prefix: "spc" | "sts" | "lst" | "tsk" | "cmt" | "act" | "tok" | "pbk" | "chk"): string {
+export function newId(prefix: "spc" | "sts" | "lst" | "tsk" | "cmt" | "act" | "tok" | "pbk" | "view" | "chk"): string {
   const now = Date.now();
   if (now === lastTime) counter++;
   else {
