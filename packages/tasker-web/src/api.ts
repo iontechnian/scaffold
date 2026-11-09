@@ -28,6 +28,7 @@ export type {
 };
 export type { StatusCategory, Priority, StatusDTO, TaskLink } from "@scaffold/tasker-core";
 export type { QueryTasksInput, ViewDTO, ViewFilters } from "@scaffold/tasker-core";
+export type { FieldDTO, FieldValue } from "@scaffold/tasker-core";
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
 // Checklists (TASKER-13)
 export type { ChecklistItemDTO };

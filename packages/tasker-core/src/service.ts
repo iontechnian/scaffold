@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
 import { migrateToLatest } from "./db/migrations.js";
-import type { ChecklistItemsTable, DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
+import type { ChecklistItemsTable, CustomFieldsTable, DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
 import { invalid, notFound, TaskerError } from "./errors.js";
 import { newId } from "./ids.js";
 import { BUILTIN_PLAYBOOKS, INSTANCE_SCOPE, PLAYBOOK_NAMES, type PlaybookName } from "./playbooks.js";
@@ -52,6 +52,12 @@ import {
   type ChecklistItemDTO,
   type ChecklistProgress,
   type EditChecklistInput,
+  type CreateFieldInput,
+  type FieldDTO,
+  type FieldType,
+  type FieldValue,
+  type ListFieldsInput,
+  type UpdateFieldInput,
 } from "./types.js";
 
 type Db = Kysely<DB>;
@@ -619,6 +625,17 @@ export class TaskerService {
     }
     if (input.due_before) q = q.where("t.due_at", "<=", normalizeDate(input.due_before, "due_before")!);
     if (input.updated_since) q = q.where("t.updated_at", ">=", normalizeDate(input.updated_since, "updated_since")!);
+    for (const group of input.fields ? await this.fieldFilters(db, space, input.fields) : []) {
+      q = q.where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("task_field_values as fv")
+            .select("fv.task_id")
+            .whereRef("fv.task_id", "=", "t.id")
+            .where((e) => e.or(group.map((g) => e.and([e("fv.field_id", "=", g.field_id), e("fv.value", "in", g.values)])))),
+        ),
+      );
+    }
 
     switch (input.sort ?? "priority") {
       case "priority":
@@ -813,6 +830,7 @@ export class TaskerService {
           const target = await this.resolveTaskRow(trx, dep);
           await trx.insertInto("task_dependencies").values({ task_id: id, depends_on_id: target.id, created_at: ts }).execute();
         }
+        if (node.fields) await this.writeFieldValues(trx, space, id, node.fields);
         const ref = `${space.key}-${number}`;
         await this.log(trx, { task_id: id, space_id: space.id, action: "created", summary: `${this.who} created ${ref} "${node.title.trim()}"` });
         created.push(id);
@@ -937,6 +955,8 @@ export class TaskerService {
         for (const tag of nextTags) await trx.insertInto("task_tags").values({ task_id: row.id, tag }).execute();
         changes.tags = [currentTags, nextTags];
       }
+
+      if (input.fields) Object.assign(changes, await this.writeFieldValues(trx, space, row.id, input.fields));
 
       const changed = Object.keys(changes).length > 0;
       if (changed) {
@@ -1475,6 +1495,250 @@ export class TaskerService {
   }
 
   // -------------------------------------------------------------------------
+  // Custom fields (TASKER-14). Typed per-space fields; values live in task_field_values as
+  // normalised text so equality filters work identically on every dialect.
+  // -------------------------------------------------------------------------
+
+  async listFields(input: ListFieldsInput): Promise<FieldDTO[]> {
+    const space = await this.resolveSpace(this.db, input.space);
+    return (await this.fieldsFor(this.db, space.id, !!input.include_archived)).map((f) => fieldDto(f, space.key));
+  }
+
+  async createField(input: CreateFieldInput): Promise<FieldDTO> {
+    const name = input.name.trim();
+    if (!name) throw invalid("Field name is empty.", 'Pass a short name such as "Effort".');
+    const type = input.type;
+    let options: string[] | null = null;
+    if (type === "select") {
+      if (!input.options?.length) throw invalid(`Select field "${name}" needs options.`, 'Pass `options`, e.g. ["Low", "Medium", "High"].');
+      options = cleanOptions(input.options);
+    } else if (input.options !== undefined) {
+      throw invalid(`Only select fields take options; "${name}" is a ${type} field.`, 'Drop `options`, or use type "select".');
+    }
+    const created = await this.db.transaction().execute(async (trx) => {
+      const space = await this.resolveSpace(trx, input.space);
+      await this.assertFieldNameFree(trx, space, name);
+      const max = await trx.selectFrom("custom_fields").select((eb) => eb.fn.max("position").as("p")).where("space_id", "=", space.id).executeTakeFirst();
+      const ts = now();
+      const row: CustomFieldsTable = {
+        id: newId("fld"),
+        space_id: space.id,
+        name,
+        type,
+        options: options ? JSON.stringify(options) : null,
+        description: input.description?.trim() || null,
+        position: Number(max?.p ?? -1) + 1,
+        created_at: ts,
+        updated_at: ts,
+        archived_at: null,
+      };
+      await trx.insertInto("custom_fields").values(row).execute();
+      await this.log(trx, {
+        space_id: space.id,
+        action: "field_created",
+        summary: `${this.who} created ${type} field "${name}" in ${space.key}${options ? ` (options: ${options.join(", ")})` : ""}`,
+      });
+      return { row, key: space.key };
+    });
+    return fieldDto(created.row, created.key);
+  }
+
+  async updateField(input: UpdateFieldInput): Promise<FieldDTO> {
+    const result = await this.db.transaction().execute(async (trx) => {
+      const space = await this.resolveSpace(trx, input.space);
+      const field = await this.resolveField(trx, space, input.field);
+      const patch: Partial<CustomFieldsTable> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+
+      if (input.name !== undefined) {
+        const name = input.name.trim();
+        if (!name) throw invalid("Field name is empty.", "Pass a non-empty `name`, or omit it to keep the current one.");
+        if (name !== field.name) {
+          if (name.toLowerCase() !== field.name.toLowerCase()) await this.assertFieldNameFree(trx, space, name);
+          patch.name = name;
+          changes.name = [field.name, name];
+        }
+      }
+      if (input.options !== undefined) {
+        if (field.type !== "select") {
+          throw invalid(`Only select fields have options; "${field.name}" is a ${field.type} field.`, "Drop `options`. A field's type can't be changed.");
+        }
+        if (!input.options.length) throw invalid(`Select field "${field.name}" needs at least one option.`, "Archive the field instead if it's no longer used.");
+        const next = cleanOptions(input.options);
+        const prev = parseJson<string[]>(field.options) ?? [];
+        const renames: [string, string][] = [];
+        const removed: string[] = [];
+        for (const old of prev) {
+          const match = next.find((o) => o.toLowerCase() === old.toLowerCase());
+          if (!match) removed.push(old);
+          else if (match !== old) renames.push([old, match]);
+        }
+        if (removed.length) {
+          const used = await trx
+            .selectFrom("task_field_values as fv")
+            .innerJoin("tasks as t", "t.id", "fv.task_id")
+            .select(["fv.value", "t.number"])
+            .where("fv.field_id", "=", field.id)
+            .where("fv.value", "in", removed)
+            .orderBy("t.number")
+            .execute();
+          if (used.length) {
+            const refs = used.map((u) => `${space.key}-${u.number}`);
+            const values = [...new Set(used.map((u) => `"${u.value}"`))];
+            throw invalid(
+              `Can't remove option${values.length === 1 ? "" : "s"} ${values.join(", ")} from "${field.name}": ${used.length} task${used.length === 1 ? " uses" : "s use"} ${values.length === 1 ? "it" : "them"}.`,
+              `Set those tasks to another value (or null) with update_task first: ${refs.slice(0, 20).join(", ")}${refs.length > 20 ? ", ..." : ""}. To rename an option in place, change only its case.`,
+            );
+          }
+        }
+        for (const [from, to] of renames) {
+          await trx.updateTable("task_field_values").set({ value: to }).where("field_id", "=", field.id).where("value", "=", from).execute();
+        }
+        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+          patch.options = JSON.stringify(next);
+          changes.options = [prev, next];
+        }
+      }
+      if (input.description !== undefined) {
+        const desc = input.description?.trim() || null;
+        if (desc !== field.description) {
+          patch.description = desc;
+          changes.description = [field.description, desc];
+        }
+      }
+      if (input.position !== undefined && input.position !== field.position) {
+        patch.position = input.position;
+        changes.position = [field.position, input.position];
+      }
+      if (input.archived !== undefined && input.archived !== (field.archived_at !== null)) {
+        patch.archived_at = input.archived ? now() : null;
+        changes.archived = [field.archived_at !== null, input.archived];
+      }
+
+      if (Object.keys(changes).length) {
+        await trx.updateTable("custom_fields").set({ ...patch, updated_at: now() }).where("id", "=", field.id).execute();
+        await this.log(trx, {
+          space_id: space.id,
+          action: "field_updated",
+          summary: `${this.who} updated field "${field.name}" in ${space.key}: ${describeChanges(changes)}`,
+          changes,
+        });
+      }
+      return { id: field.id, key: space.key };
+    });
+    const row = await this.db.selectFrom("custom_fields").selectAll().where("id", "=", result.id).executeTakeFirstOrThrow();
+    return fieldDto(row, result.key);
+  }
+
+  private fieldsFor(db: Db, spaceId: string, includeArchived = false): Promise<CustomFieldsTable[]> {
+    let q = db.selectFrom("custom_fields").selectAll().where("space_id", "=", spaceId);
+    if (!includeArchived) q = q.where("archived_at", "is", null);
+    return q.orderBy("position").orderBy("id").execute();
+  }
+
+  private async assertFieldNameFree(db: Db, space: SpacesTable, name: string) {
+    const dup = await db
+      .selectFrom("custom_fields")
+      .select(["id", "name", "archived_at"])
+      .where("space_id", "=", space.id)
+      .where((eb) => eb(eb.fn("lower", ["name"]), "=", name.toLowerCase()))
+      .executeTakeFirst();
+    if (dup) {
+      throw new TaskerError(
+        "CONFLICT",
+        `Field "${dup.name}" already exists in ${space.key}${dup.archived_at ? " (archived)" : ""}.`,
+        dup.archived_at
+          ? `Restore it with update_field (field: "${dup.name}", archived: false), or pick another name.`
+          : `Pick another name, or use the existing field (${dup.id}).`,
+      );
+    }
+  }
+
+  /** Resolve a field by id or case-insensitive name within a space (archived ones included). */
+  private async resolveField(db: Db, space: SpacesTable, ref: string): Promise<CustomFieldsTable> {
+    const r = ref.trim();
+    const all = await this.fieldsFor(db, space.id, true);
+    const found = all.find((f) => f.id === r) ?? all.find((f) => f.name.toLowerCase() === r.toLowerCase());
+    if (found) return found;
+    throw notFound(`Field "${r}" in ${space.key}`, fieldsHint(all, space.key));
+  }
+
+  /**
+   * Validate and store custom field values for one task. Returns activity `changes` for the values
+   * that actually changed. `null` (or an empty text value) clears a value.
+   */
+  private async writeFieldValues(db: Db, space: SpacesTable, taskId: string, input: Record<string, string | number | null>) {
+    const changes: Record<string, [unknown, unknown]> = {};
+    const entries = Object.entries(input);
+    if (!entries.length) return changes;
+    const all = await this.fieldsFor(db, space.id, true);
+    const current = new Map(
+      (await db.selectFrom("task_field_values").select(["field_id", "value"]).where("task_id", "=", taskId).execute()).map((v) => [v.field_id, v.value]),
+    );
+    for (const [name, raw] of entries) {
+      const key = name.trim();
+      const field = all.find((f) => f.id === key) ?? all.find((f) => f.name.toLowerCase() === key.toLowerCase());
+      if (!field) throw invalid(`Unknown field "${name}" in ${space.key}.`, fieldsHint(all, space.key));
+      if (field.archived_at) {
+        throw invalid(`Field "${field.name}" in ${space.key} is archived.`, `Restore it with update_field (archived: false) first. ${fieldsHint(all, space.key)}`);
+      }
+      const next = raw === null ? null : normalizeFieldValue(field, raw);
+      const prev = current.get(field.id) ?? null;
+      if (prev === next) continue;
+      if (prev !== null) await db.deleteFrom("task_field_values").where("task_id", "=", taskId).where("field_id", "=", field.id).execute();
+      if (next !== null) {
+        await db.insertInto("task_field_values").values({ task_id: taskId, field_id: field.id, value: next }).execute();
+        current.set(field.id, next);
+      } else current.delete(field.id);
+      changes[`field ${field.name}`] = [prev === null ? null : fieldValueOut(field.type, prev), next === null ? null : fieldValueOut(field.type, next)];
+    }
+    return changes;
+  }
+
+  /**
+   * Turn a query_tasks `fields` filter into one group per requested name: a task must match every
+   * group, and within a group any (field id, normalised value) pair. Without `space`, a name matches
+   * the field of that name in every space.
+   */
+  private async fieldFilters(db: Db, space: SpacesTable | null, filter: Record<string, string | number | (string | number)[]>) {
+    const groups: { field_id: string; values: string[] }[][] = [];
+    const entries = Object.entries(filter);
+    if (!entries.length) return groups;
+    let q = db.selectFrom("custom_fields").selectAll();
+    if (space) q = q.where("space_id", "=", space.id);
+    const all = await q.orderBy("position").orderBy("id").execute();
+    for (const [name, raw] of entries) {
+      const key = name.trim();
+      const matches = all.filter((f) => f.id === key || f.name.toLowerCase() === key.toLowerCase());
+      const live = matches.filter((f) => !f.archived_at);
+      if (!live.length) {
+        if (matches.length) throw invalid(`Field "${matches[0]!.name}" is archived.`, "Restore it with update_field (archived: false) to filter on it.");
+        const hint = space
+          ? fieldsHint(all, space.key)
+          : `Known fields: ${[...new Set(all.filter((f) => !f.archived_at).map((f) => f.name))].join(", ") || "none"}. Pass \`space\` to see one space's fields with their types, or define one with create_field.`;
+        throw invalid(`Unknown field "${name}"${space ? ` in ${space.key}` : ""}.`, hint);
+      }
+      const rawValues = Array.isArray(raw) ? raw : [raw];
+      const group: { field_id: string; values: string[] }[] = [];
+      let firstError: unknown = null;
+      for (const f of live) {
+        try {
+          const values = [...new Set(rawValues.map((v) => normalizeFieldValue(f, v)).filter((v): v is string => v !== null))];
+          if (values.length) group.push({ field_id: f.id, values });
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
+      if (!group.length) {
+        if (firstError) throw firstError;
+        throw invalid(`Empty filter value for field "${name}".`, "Pass a value, or an array of values to match any of.");
+      }
+      groups.push(group);
+    }
+    return groups;
+  }
+
+  // -------------------------------------------------------------------------
   // Activity
   // -------------------------------------------------------------------------
 
@@ -1536,6 +1800,7 @@ export class TaskerService {
     const subs = new Map<string, { open: number; total: number }>();
     const blocked = new Set<string>();
     const checklists = new Map<string, ChecklistProgress>();
+    const fieldValues = new Map<string, Record<string, FieldValue>>();
     for (const part of chunk(ids)) {
       const counts = await db
         .selectFrom("checklist_items")
@@ -1544,6 +1809,16 @@ export class TaskerService {
         .groupBy("task_id")
         .execute();
       for (const c of counts) checklists.set(c.task_id, { done: Number(c.done ?? 0), total: Number(c.total) });
+      const values = await db
+        .selectFrom("task_field_values as fv")
+        .innerJoin("custom_fields as f", "f.id", "fv.field_id")
+        .select(["fv.task_id", "fv.value", "f.name", "f.type"])
+        .where("fv.task_id", "in", part)
+        .where("f.archived_at", "is", null)
+        .orderBy("f.position")
+        .orderBy("f.id")
+        .execute();
+      for (const v of values) fieldValues.set(v.task_id, { ...fieldValues.get(v.task_id), [v.name]: fieldValueOut(v.type, v.value) });
       for (const a of await db.selectFrom("task_assignees").select(["task_id", "actor_id"]).where("task_id", "in", part).orderBy("assigned_at").execute()) {
         assignees.set(a.task_id, [...(assignees.get(a.task_id) ?? []), a.actor_id]);
       }
@@ -1626,6 +1901,7 @@ export class TaskerService {
       position: r.position,
       updated_at: r.updated_at,
       ...(checklists.has(r.id) ? { checklist: checklists.get(r.id)! } : {}),
+      ...(fieldValues.has(r.id) ? { fields: fieldValues.get(r.id) } : {}),
     }));
   }
 
@@ -1654,6 +1930,7 @@ export class TaskerService {
         description: l.description,
         open_tasks: Number(open.find((o) => o.list_id === l.id)?.n ?? 0),
       })),
+      fields: (await this.fieldsFor(db, s.id)).map((f) => fieldDto(f, s.key)),
     };
   }
 
@@ -1950,4 +2227,90 @@ function viewDto(r: SavedViewsTable & { space_key: string | null }): ViewDTO {
 function describeViewFilters(f: ViewFilters): string {
   const parts = Object.entries(f).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(", ") : String(v)}`);
   return parts.length ? parts.join("; ") : "no filters";
+}
+
+// ---------------------------------------------------------------------------
+// Custom fields (TASKER-14)
+// ---------------------------------------------------------------------------
+
+function fieldDto(f: CustomFieldsTable, spaceKey: string): FieldDTO {
+  return {
+    id: f.id,
+    space: spaceKey,
+    name: f.name,
+    type: f.type as FieldType,
+    options: parseJson<string[]>(f.options),
+    description: f.description,
+    position: f.position,
+    archived: f.archived_at !== null,
+  };
+}
+
+function fieldValueOut(type: string, value: string): FieldValue {
+  return type === "number" ? Number(value) : value;
+}
+
+function describeField(f: CustomFieldsTable): string {
+  const options = f.type === "select" ? `: ${(parseJson<string[]>(f.options) ?? []).join(" | ")}` : "";
+  return `${f.name} (${f.type}${options})`;
+}
+
+function fieldsHint(all: CustomFieldsTable[], spaceKey: string): string {
+  const live = all.filter((f) => !f.archived_at);
+  return live.length
+    ? `Fields in ${spaceKey}: ${live.map(describeField).join(", ")}. Define new ones with create_field.`
+    : `${spaceKey} has no custom fields yet; define one with create_field.`;
+}
+
+function cleanOptions(options: string[]): string[] {
+  const out: string[] = [];
+  for (const raw of options) {
+    const o = raw.trim();
+    if (!o) throw invalid("Select options can't be empty.", "Remove the empty option.");
+    if (out.some((x) => x.toLowerCase() === o.toLowerCase())) throw invalid(`Duplicate select option "${o}".`, "Options must be unique (case-insensitive).");
+    out.push(o);
+  }
+  return out;
+}
+
+const NUMBER_RE = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Validate a raw value for a field and return its stored text form, or null to clear it. */
+function normalizeFieldValue(f: CustomFieldsTable, raw: string | number): string | null {
+  switch (f.type) {
+    case "number": {
+      const n = typeof raw === "number" ? raw : NUMBER_RE.test(raw.trim()) ? Number(raw.trim()) : NaN;
+      if (!Number.isFinite(n)) throw invalid(`"${raw}" is not a number (field "${f.name}").`, "Pass a number such as 3 or 2.5, or null to clear it.");
+      return String(n); // canonical: "3", "2.5", "1e+21"; String(-0) is "0"
+    }
+    case "date": {
+      const s = String(raw).trim();
+      const hint = 'Use "YYYY-MM-DD" (e.g. "2026-11-20") or a full ISO datetime (e.g. "2026-11-20T17:00:00Z"), or null to clear it.';
+      const m = DATE_RE.exec(s);
+      if (m) {
+        const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+        const date = new Date(Date.UTC(y, mo - 1, d));
+        if (date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d) return s;
+      } else if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}T/.test(s)) {
+        const date = new Date(s);
+        if (!Number.isNaN(date.getTime())) return date.toISOString();
+      }
+      throw invalid(`"${raw}" is not a valid date (field "${f.name}").`, hint);
+    }
+    case "select": {
+      const s = String(raw).trim();
+      const options = parseJson<string[]>(f.options) ?? [];
+      const match = options.find((o) => o.toLowerCase() === s.toLowerCase());
+      if (!match) {
+        throw invalid(`"${raw}" is not an option of "${f.name}".`, `Valid options: ${options.map((o) => `"${o}"`).join(", ")}. Add new ones with update_field (options).`);
+      }
+      return match;
+    }
+    default: {
+      const s = String(raw).trim();
+      if (s.length > 2000) throw invalid(`Value for "${f.name}" is too long (max 2000 characters).`, "Put long text in the description instead.");
+      return s || null;
+    }
+  }
 }

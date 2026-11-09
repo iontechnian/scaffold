@@ -180,6 +180,11 @@ input, textarea, select { background: transparent; }
 .listview tbody tr:hover { background: var(--panel-2); }
 .row-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; color: var(--text); }
 .w-ref { width: 84px; } .w-who { width: 120px; } .w-prio { width: 100px; } .w-due { width: 100px; } .w-upd { width: 100px; }
+/* Custom fields (TASKER-14) */
+.w-field { width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listview td.field-cell { font-size: 13px; color: var(--text-2); max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listview td.field-cell.num { font-variant-numeric: tabular-nums; }
+input.inline-input.field-input { cursor: text; width: 100%; max-width: 260px; }
 
 /* ---------- drawer ---------- */
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / 0.18); z-index: 10; }

@@ -73,6 +73,26 @@ export interface SpaceDTO {
   description: string | null;
   statuses: StatusDTO[];
   lists: ListDTO[];
+  /** Custom field definitions (non-archived), so agents know what they can set and filter on. */
+  fields: FieldDTO[];
+}
+
+// Custom fields (TASKER-14)
+export const FIELD_TYPES = ["text", "number", "select", "date"] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+/** A stored custom field value as returned in DTOs: numbers as JSON numbers, everything else as text. */
+export type FieldValue = string | number;
+
+export interface FieldDTO {
+  id: string;
+  space: string;
+  name: string;
+  type: FieldType;
+  /** Allowed values (select fields only). */
+  options: string[] | null;
+  description: string | null;
+  position: number;
+  archived: boolean;
 }
 
 export interface TaskSummary {
@@ -97,6 +117,8 @@ export interface TaskSummary {
   updated_at: string;
   /** Checklist progress; present only when the task has checklist items. */
   checklist?: ChecklistProgress;
+  /** Custom field values by field name; present only when the task has any. */
+  fields?: Record<string, FieldValue>;
 }
 
 export interface TaskLink {
@@ -214,6 +236,14 @@ export const createListShape = {
   description: z.string().optional(),
 };
 
+// Custom field values (TASKER-14), used by create_tasks, update_task and query_tasks.
+const fieldScalar = z.union([z.string(), z.number()]);
+const fieldValuesInput = z
+  .record(z.string(), fieldScalar.nullable())
+  .describe(
+    'Custom field values by field name, e.g. {"Effort": 3, "Area": "Backend", "Ship date": "2026-12-01"}. null clears a value. get_overview / getSpace list the fields of each space with their type and options.',
+  );
+
 interface NewTaskInput {
   title: string;
   description?: string;
@@ -228,6 +258,7 @@ interface NewTaskInput {
   metadata?: Record<string, unknown>;
   depends_on?: string[];
   subtasks?: NewTaskInput[];
+  fields?: Record<string, string | number | null>;
 }
 
 export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
@@ -245,6 +276,7 @@ export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
     metadata: z.record(z.string(), z.unknown()).optional().describe("Free-form JSON for agent bookkeeping (branch, PR url, files, ...)."),
     depends_on: z.array(taskRef).optional().describe("Existing tasks that must be done before this one can start."),
     subtasks: z.array(newTaskInput).optional().describe("Nested subtasks, created under this task in the same list."),
+    fields: fieldValuesInput.optional(),
   }),
 );
 
@@ -273,6 +305,7 @@ export const queryTasksShape = {
   due_before: isoDate.optional(),
   updated_since: isoDate.optional(),
   sort: z.enum(querySortValues).optional().describe("Default: priority (urgent first), then due date."),
+  fields: z.record(z.string(), z.union([fieldScalar, z.array(fieldScalar).min(1)])).optional().describe('Custom field filter by field name: a value means equality, an array means any of, e.g. {"Area": ["Backend", "Infra"], "Effort": 3}. Tasks must match every field given.'),
   limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
   offset: z.number().int().min(0).optional(),
 };
@@ -304,6 +337,7 @@ export const updateTaskShape = {
   metadata: z.record(z.string(), z.unknown()).optional().describe("Shallow-merged into existing metadata; a key set to null is removed."),
   position: z.number().int().optional().describe("Sort order within its status column."),
   archived: z.boolean().optional(),
+  fields: fieldValuesInput.optional(),
   expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the task changed since you read this version."),
   comment: z.string().optional().describe("Optional note explaining the change; stored as a comment."),
   comment_kind: z.enum(COMMENT_KINDS).optional(),
@@ -339,6 +373,42 @@ export const setDependencyShape = {
   depends_on: taskRef.describe("The task that must finish first."),
   remove: z.boolean().optional().describe("Remove the dependency instead of adding it."),
 };
+
+// ---------------------------------------------------------------------------
+// Custom fields (TASKER-14)
+// ---------------------------------------------------------------------------
+
+const fieldOptions = z
+  .array(z.string().min(1).max(100))
+  .max(200)
+  .describe("Allowed values for a select field, in display order. Matching is case-insensitive; values are stored with this spelling.");
+
+export const createFieldShape = {
+  space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
+  name: z.string().min(1).max(60).describe('Field name, unique within the space (case-insensitive), e.g. "Effort".'),
+  type: z.enum(FIELD_TYPES).describe("text | number | select | date. Can't be changed later."),
+  options: fieldOptions.optional().describe("Required for select fields: the allowed values, in display order."),
+  description: z.string().max(500).optional().describe("What the field means and how to fill it; agents read this."),
+};
+
+export const updateFieldShape = {
+  space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
+  field: z.string().min(1).describe("Field name (case-insensitive) or id (fld_...)."),
+  name: z.string().min(1).max(60).optional().describe("Rename the field. Values are kept."),
+  options: fieldOptions.optional().describe("Replace a select field's options. Removing an option that tasks still use fails; change only the case to rename it."),
+  description: z.string().max(500).nullable().optional().describe("null clears it."),
+  position: z.number().int().min(0).optional().describe("Display order among the space's fields."),
+  archived: z.boolean().optional().describe("Archive (hide) or restore the field. Stored values are kept."),
+};
+
+export const listFieldsShape = {
+  space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
+  include_archived: z.boolean().optional().describe("Also list archived fields."),
+};
+
+export type CreateFieldInput = z.infer<z.ZodObject<typeof createFieldShape>>;
+export type UpdateFieldInput = z.infer<z.ZodObject<typeof updateFieldShape>>;
+export type ListFieldsInput = z.infer<z.ZodObject<typeof listFieldsShape>>;
 
 /**
  * Added to every MCP tool. Lets several agent personas (planner, reviewer, ...) share one MCP

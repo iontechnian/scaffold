@@ -43,6 +43,7 @@ npm test
 - **Claims/leases**: `claim_task` atomically leases a task to an agent (assigns it, moves it to in progress) so parallel agents never collide. Leases expire, so crashed agents don't hold work forever.
 - **Comment kinds**: `comment | progress | question | decision | result`, which lets humans skim what an agent did and where it needs input.
 - **Metadata**: free-form JSON per task for agent bookkeeping (branch, PR URL, files touched).
+- **Custom fields**: typed fields per space (`text | number | select | date`), defined with the `create_field` / `update_field` tools (or `POST/PATCH /api/spaces/:space/fields`). Set values with `fields: {"Effort": 3, "Area": "Backend"}` on `create_tasks` / `update_task` (`null` clears one), and filter with `query_tasks` `fields` (a value for equality, an array for any-of). `get_overview` lists each space's fields; the web UI shows them as list columns and in the task drawer.
 
 ### Use it from an agent (MCP)
 
