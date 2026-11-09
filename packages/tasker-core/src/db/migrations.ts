@@ -176,6 +176,26 @@ const migrations: Record<string, Migration> = {
         .execute();
     },
   },
+  // Checklists (TASKER-13)
+  "0007_checklists": {
+    async up(db: Kysely<any>) {
+      // Lightweight checklist items inside a task: one flat, ordered list per task.
+      await db.schema
+        .createTable("checklist_items")
+        .addColumn("id", "text", (c) => c.primaryKey())
+        .addColumn("task_id", "text", (c) => c.notNull().references("tasks.id").onDelete("cascade"))
+        .addColumn("text", "text", (c) => c.notNull())
+        .addColumn("position", "integer", (c) => c.notNull())
+        .addColumn("checked", "integer", (c) => c.notNull().defaultTo(0))
+        .addColumn("checked_by", "text")
+        .addColumn("checked_at", "text")
+        .addColumn("created_by", "text", (c) => c.notNull())
+        .addColumn("created_at", "text", (c) => c.notNull())
+        .addColumn("updated_at", "text", (c) => c.notNull())
+        .execute();
+      await db.schema.createIndex("checklist_items_task_idx").on("checklist_items").column("task_id").execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {
@@ -190,6 +210,7 @@ export async function migrateToLatest(db: Kysely<any>): Promise<void> {
     provider,
     migrationTableName: "tasker_migrations",
     migrationLockTableName: "tasker_migrations_lock",
+    allowUnorderedMigrations: true,
   });
   const { error, results } = await migrator.migrateToLatest();
   const failed = results?.find((r) => r.status === "Error");

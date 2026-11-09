@@ -95,6 +95,8 @@ export interface TaskSummary {
   lease_owner: string | null;
   position: number;
   updated_at: string;
+  /** Checklist progress; present only when the task has checklist items. */
+  checklist?: ChecklistProgress;
 }
 
 export interface TaskLink {
@@ -129,7 +131,7 @@ export interface ActivityDTO {
   created_at: string;
 }
 
-export interface TaskDetail extends TaskSummary {
+export interface TaskDetail extends Omit<TaskSummary, "checklist"> {
   description: string | null;
   start_at: string | null;
   estimate_minutes: number | null;
@@ -146,8 +148,25 @@ export interface TaskDetail extends TaskSummary {
   blocking: TaskLink[];
   comments: CommentDTO[];
   recent_activity: ActivityDTO[];
+  /** Checklist items in order; `index` is the 1-based number edit_checklist accepts. */
+  checklist: ChecklistItemDTO[];
   /** The space's customised review conventions; absent when the built-in defaults apply. */
   process?: { review: string; source: "space" | "instance" };
+}
+
+// Checklists (TASKER-13)
+export interface ChecklistProgress {
+  done: number;
+  total: number;
+}
+
+export interface ChecklistItemDTO {
+  id: string;
+  index: number;
+  text: string;
+  checked: boolean;
+  checked_by: string | null;
+  checked_at: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +221,7 @@ interface NewTaskInput {
   priority?: Priority;
   assignees?: string[];
   tags?: string[];
+  checklist?: string[];
   due_at?: string;
   start_at?: string;
   estimate_minutes?: number;
@@ -218,6 +238,7 @@ export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
     priority: priority.optional(),
     assignees: z.array(z.string()).optional().describe('Actor ids. "me" means the caller.'),
     tags: z.array(z.string()).optional(),
+    checklist: z.array(z.string().min(1).max(500)).max(100).optional().describe('Checklist items (steps to tick off while working), e.g. ["tests pass", "docs updated"].'),
     due_at: isoDate.optional(),
     start_at: isoDate.optional(),
     estimate_minutes: z.number().int().positive().optional(),
@@ -345,6 +366,27 @@ export const getActivityShape = {
   limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
 };
 
+// Checklists (TASKER-13)
+const checklistItemRef = z
+  .union([z.number().int().min(1), z.string().min(1)])
+  .describe('A checklist item: its 1-based index as shown in get_task (e.g. 2), its exact text, or its id "chk_...".');
+
+export const editChecklistShape = {
+  task: taskRef,
+  add: z.array(z.string().min(1).max(500)).max(100).optional().describe("New items, appended to the end in this order."),
+  check: z.array(checklistItemRef).optional().describe("Items to tick."),
+  uncheck: z.array(checklistItemRef).optional().describe("Items to untick."),
+  remove: z.array(checklistItemRef).optional().describe("Items to delete."),
+  rename: z
+    .array(z.object({ item: checklistItemRef, text: z.string().min(1).max(500).describe("The new text.") }))
+    .optional()
+    .describe("Change the text of existing items."),
+  move: z
+    .array(z.object({ item: checklistItemRef, position: z.number().int().min(1).describe("1-based target position.") }))
+    .optional()
+    .describe("Reorder items."),
+};
+
 export type CreateSpaceInput = z.infer<z.ZodObject<typeof createSpaceShape>>;
 export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;
 export type CreateTasksInput = z.infer<z.ZodObject<typeof createTasksShape>>;
@@ -355,6 +397,7 @@ export type ClaimTaskInput = z.infer<z.ZodObject<typeof claimTaskShape>>;
 export type ReleaseTaskInput = z.infer<z.ZodObject<typeof releaseTaskShape>>;
 export type AddCommentInput = z.infer<z.ZodObject<typeof addCommentShape>>;
 export type SetDependencyInput = z.infer<z.ZodObject<typeof setDependencyShape>>;
+export type EditChecklistInput = z.infer<z.ZodObject<typeof editChecklistShape>>;
 export interface AccessTokenDTO {
   id: string;
   actor: string;

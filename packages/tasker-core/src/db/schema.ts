@@ -129,6 +129,21 @@ export interface PlaybooksTable {
   updated_at: string;
 }
 
+// Checklists (TASKER-13)
+export interface ChecklistItemsTable {
+  id: string;
+  task_id: string;
+  text: string;
+  position: number;
+  /** 0 or 1. */
+  checked: number;
+  checked_by: string | null;
+  checked_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DB {
   spaces: SpacesTable;
   statuses: StatusesTable;
@@ -142,4 +157,5 @@ export interface DB {
   activity: ActivityTable;
   api_tokens: ApiTokensTable;
   playbooks: PlaybooksTable;
+  checklist_items: ChecklistItemsTable;
 }
