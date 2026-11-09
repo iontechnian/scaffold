@@ -22,6 +22,7 @@ export type {
   CommentKind,
 };
 export type { StatusCategory, Priority, StatusDTO, TaskLink } from "@scaffold/tasker-core";
+export type { FieldDTO, FieldValue } from "@scaffold/tasker-core";
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
 
 export class ApiError extends Error {

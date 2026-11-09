@@ -1,4 +1,4 @@
-import type { Overview, SpaceDTO, TaskSummary } from "../api";
+import type { FieldDTO, FieldValue, Overview, SpaceDTO, TaskSummary } from "../api";
 import { Avatar, Icon, PriorityFlag, formatDue, timeAgo } from "../util";
 import { columnsFor } from "./Board";
 
@@ -11,6 +11,7 @@ interface Props {
 
 export function ListView({ tasks, space, actors, onOpen }: Props) {
   const kinds = new Map(actors.map((a) => [a.id, a]));
+  const fields = space?.fields ?? [];
   const groups = columnsFor(space)
     .map((c) => ({ ...c, items: tasks.filter(c.match) }))
     .filter((g) => g.items.length);
@@ -35,6 +36,11 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
                 <th className="w-who">Assignees</th>
                 <th className="w-prio">Priority</th>
                 <th className="w-due">Due</th>
+                {fields.map((f) => (
+                  <th key={f.id} className="w-field" title={f.description ?? undefined}>
+                    {f.name}
+                  </th>
+                ))}
                 <th className="w-upd">Updated</th>
               </tr>
             </thead>
@@ -77,6 +83,11 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
                       <PriorityFlag priority={t.priority} showLabel />
                     </td>
                     <td className={due?.overdue ? "overdue" : ""}>{due?.label ?? ""}</td>
+                    {fields.map((f) => (
+                      <td key={f.id} className={`field-cell${f.type === "number" ? " num" : ""}`}>
+                        {formatFieldValue(f, t.fields?.[f.name])}
+                      </td>
+                    ))}
                     <td className="muted">{timeAgo(t.updated_at)}</td>
                   </tr>
                 );
@@ -87,4 +98,11 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
       ))}
     </div>
   );
+}
+
+/** Custom field value for a table cell (TASKER-14). */
+function formatFieldValue(f: FieldDTO, v: FieldValue | undefined): string {
+  if (v === undefined) return "";
+  if (f.type === "date") return new Date(String(v).length === 10 ? `${v}T00:00:00` : String(v)).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return String(v);
 }
