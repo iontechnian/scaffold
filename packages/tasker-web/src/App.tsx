@@ -7,6 +7,10 @@ import { ActivityFeed } from "./components/ActivityFeed";
 import { Sidebar } from "./components/Sidebar";
 import { Modal } from "./components/Modal";
 import { Icon } from "./util";
+import { FilterBar } from "./components/FilterBar";
+import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "./components/ViewDialogs";
+import { defaultFilters, fromView, hasFilters, readFilters, routeForView, sameFilters, toQuery, toViewFilters, writeFilters, type UiFilters } from "./filters";
+import type { ViewDTO } from "./api";
 
 export type ViewKind = "space" | "mine" | "all" | "activity";
 export interface Route {
@@ -15,6 +19,9 @@ export interface Route {
   list?: string;
   task?: string;
   mode: "board" | "list";
+  /** Id of the saved view that was opened (TASKER-6); the filters may since have been changed. */
+  saved?: string;
+  filters: UiFilters;
 }
 
 function readRoute(): Route {
@@ -25,17 +32,22 @@ function readRoute(): Route {
     list: p.get("list") ?? undefined,
     task: p.get("task") ?? undefined,
     mode: p.get("mode") === "list" ? "list" : "board",
+    saved: p.get("sv") ?? undefined,
+    filters: readFilters(p),
   };
 }
 
-function writeRoute(r: Route) {
+function writeRoute(r: Route, replace = false) {
   const p = new URLSearchParams();
   p.set("view", r.view);
   if (r.space) p.set("space", r.space);
   if (r.list) p.set("list", r.list);
   if (r.mode !== "board") p.set("mode", r.mode);
+  if (r.saved) p.set("sv", r.saved);
+  writeFilters(p, r.filters);
   if (r.task) p.set("task", r.task);
-  location.hash = `/${p}`;
+  if (replace) history.replaceState(null, "", `#/${p}`);
+  else location.hash = `/${p}`;
 }
 
 /** Polls the activity log so changes made by agents (via MCP) show up live. */
@@ -158,10 +170,12 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(route.filters.text ?? "");
   const [showSubtasks, setShowSubtasks] = useState(false);
   const [modal, setModal] = useState<null | { kind: "space" } | { kind: "list"; space: string }>(null);
   const [tick, refresh] = useLiveTick();
+  const [views, setViews] = useState<ViewDTO[]>([]);
+  const [viewDialog, setViewDialog] = useState<null | { kind: "save" } | { kind: "rename" | "delete"; view: ViewDTO }>(null);
 
   useEffect(() => {
     const onHash = () => setRouteState(readRoute());
@@ -169,10 +183,31 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const navigate = useCallback((patch: Partial<Route>) => writeRoute({ ...readRoute(), ...patch }), []);
+  /** Filter edits replace the history entry instead of adding one per keystroke or click. */
+  const setFilters = useCallback((patch: Partial<UiFilters>) => {
+    const r = readRoute();
+    writeRoute({ ...r, filters: { ...r.filters, ...patch } }, true);
+    setRouteState(readRoute());
+  }, []);
+  /** Sidebar navigation starts from a clean board. */
+  const navigateClean = useCallback((patch: Partial<Route>) => navigate({ saved: undefined, filters: defaultFilters(), ...patch }), [navigate]);
 
   useEffect(() => {
     api.overview().then(setOverview, (e) => (e instanceof AuthRequired ? onAuthRequired() : setError(String(e.message ?? e))));
+    api.views().then(setViews, () => {});
   }, [tick]);
+
+  // Search box: local for typing, mirrored into the URL after a short pause; follows the URL when a view is opened.
+  useEffect(() => setSearch(route.filters.text ?? ""), [route.filters.text]);
+  useEffect(() => {
+    if ((search.trim() || undefined) === route.filters.text) return;
+    const t = setTimeout(() => setFilters({ text: search.trim() || undefined }), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const activeView = route.saved ? views.find((v) => v.id === route.saved) : undefined;
+  const viewModified = !!activeView && !sameFilters(route.filters, fromView(activeView.filters));
+  const filterKey = JSON.stringify(route.filters);
 
   const space: SpaceDTO | undefined = useMemo(
     () => (route.space ? overview?.spaces.find((s) => s.key === route.space) : undefined),
@@ -184,14 +219,15 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
     if (route.view === "activity") return;
     let cancelled = false;
     setLoading(true);
+    const filtered = hasFilters(route.filters);
     api
       .queryTasks({
+        ...toQuery(route.filters),
         space: route.view === "space" ? route.space : undefined,
         list: route.view === "space" ? route.list : undefined,
-        assignee: route.view === "mine" ? "me" : undefined,
-        parent: showSubtasks || search ? undefined : "none",
-        text: search || undefined,
-        include_closed: true,
+        assignee: route.view === "mine" ? "me" : route.filters.assignee,
+        // Filtering looks at subtasks too, the same as query_tasks does for agents.
+        parent: showSubtasks || filtered ? undefined : "none",
         sort: "position",
         limit: 200,
       })
@@ -208,7 +244,34 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
     return () => {
       cancelled = true;
     };
-  }, [route.view, route.space, route.list, search, showSubtasks, tick]);
+  }, [route.view, route.space, route.list, filterKey, showSubtasks, tick]);
+
+  // Saved views (TASKER-6)
+  const openView = (v: ViewDTO) => navigate({ ...routeForView(v, overview), task: undefined });
+  const saveView = async (name: string, scope: string | undefined) => {
+    const filters = toViewFilters(route.filters, { view: route.view, space: route.view === "space" ? space : undefined, listName: list?.name, scopeSpace: scope });
+    const v = await api.createView({ name, space: scope, filters });
+    setViews((vs) => [...vs, v]);
+    navigate({ saved: v.id });
+    refresh();
+  };
+  const updateActiveView = async () => {
+    if (!activeView) return;
+    const filters = toViewFilters(route.filters, { view: route.view, space: route.view === "space" ? space : undefined, listName: list?.name, scopeSpace: activeView.space ?? undefined });
+    try {
+      const v = await api.updateView(activeView.id, { filters });
+      setViews((vs) => vs.map((x) => (x.id === v.id ? v : x)));
+      refresh();
+    } catch (e: any) {
+      setError(e.hint ? `${e.message} ${e.hint}` : e.message);
+    }
+  };
+  const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
+  const filterSummary = () => {
+    const f = toViewFilters(route.filters, { view: route.view, space: route.view === "space" ? space : undefined, listName: list?.name });
+    const parts = Object.entries(f).map(([k, v]) => `${k.replace("_", " ")} ${Array.isArray(v) ? v.join(", ") : v === true ? "" : v}`.trim());
+    return parts.length ? parts.join("; ") : "none";
+  };
 
   const moveTask = async (ref: string, status: string) => {
     setTasks((ts) => ts.map((t) => (t.ref === ref ? { ...t, status, status_category: (space ? t.status_category : status) as never } : t)));
@@ -227,24 +290,34 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
     if (res.created[0]) navigate({ task: res.created[0].ref });
   };
 
-  const title =
-    route.view === "mine" ? "My tasks" : route.view === "activity" ? "Activity" : route.view === "all" ? "All tasks" : space ? (list ? `${space.name} / ${list.name}` : space.name) : "…";
+  const title = activeView
+    ? activeView.name
+    : route.view === "mine" ? "My tasks" : route.view === "activity" ? "Activity" : route.view === "all" ? "All tasks" : space ? (list ? `${space.name} / ${list.name}` : space.name) : "…";
 
   return (
     <div className="app">
       <Sidebar
         overview={overview}
         route={route}
-        navigate={navigate}
+        navigate={navigateClean}
         onNewSpace={() => setModal({ kind: "space" })}
         onNewList={(s) => setModal({ kind: "list", space: s })}
         onSignOut={onSignOut}
+        views={views}
+        onOpenView={openView}
+        onRenameView={(view) => setViewDialog({ kind: "rename", view })}
+        onDeleteView={(view) => setViewDialog({ kind: "delete", view })}
       />
       <main className="main">
         <header className="topbar">
           <div className="crumbs">
             {space && route.view === "space" && <span className="space-key">{space.key}</span>}
             <h1>{title}</h1>
+            {activeView && (
+              <span className="view-badge" title={viewModified ? "The filters differ from the saved view" : "Saved view, shared with everyone"}>
+                <Icon name="filter" size={11} /> {viewModified ? "view · edited" : "view"}
+              </span>
+            )}
             {loading && <span className="spinner" aria-label="Loading" />}
           </div>
           {route.view !== "activity" && (
@@ -268,6 +341,25 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
             </div>
           )}
         </header>
+
+        {route.view !== "activity" && (
+          <FilterBar
+            filters={route.filters}
+            onChange={setFilters}
+            overview={overview}
+            space={route.view === "space" ? space : undefined}
+            mine={route.view === "mine"}
+            knownTags={knownTags}
+            activeView={activeView}
+            modified={viewModified}
+            onSave={() => setViewDialog({ kind: "save" })}
+            onUpdate={updateActiveView}
+            onClear={() => {
+              setSearch("");
+              navigate({ saved: undefined, filters: defaultFilters() });
+            }}
+          />
+        )}
 
         {error && (
           <div className="banner error" onClick={() => setError(null)}>
@@ -303,6 +395,38 @@ function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; 
           onClose={() => navigate({ task: undefined })}
           onOpen={(ref) => navigate({ task: ref })}
           onChanged={refresh}
+        />
+      )}
+
+      {viewDialog?.kind === "save" && (
+        <SaveViewDialog
+          spaceKey={route.view === "space" ? space?.key : undefined}
+          summary={filterSummary()}
+          onClose={() => setViewDialog(null)}
+          onSave={saveView}
+        />
+      )}
+      {viewDialog?.kind === "rename" && (
+        <RenameViewDialog
+          view={viewDialog.view}
+          onClose={() => setViewDialog(null)}
+          onRename={async (name) => {
+            const v = await api.updateView(viewDialog.view.id, { name });
+            setViews((vs) => vs.map((x) => (x.id === v.id ? v : x)));
+            refresh();
+          }}
+        />
+      )}
+      {viewDialog?.kind === "delete" && (
+        <DeleteViewDialog
+          view={viewDialog.view}
+          onClose={() => setViewDialog(null)}
+          onDelete={async () => {
+            await api.deleteView(viewDialog.view.id);
+            setViews((vs) => vs.filter((x) => x.id !== viewDialog.view.id));
+            if (route.saved === viewDialog.view.id) navigate({ saved: undefined });
+            refresh();
+          }}
         />
       )}
 
