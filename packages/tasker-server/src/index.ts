@@ -19,6 +19,11 @@ import {
   queryTasksShape,
   setDependencyShape,
   updateTaskShape,
+  updateSpaceShape,
+  createStatusShape,
+  updateStatusShape,
+  reorderStatusesShape,
+  deleteStatusShape,
 } from "@scaffold/tasker-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,10 +104,25 @@ const body = async <S extends z.ZodRawShape>(c: Context, shape: S, extra: Record
   z.object(shape).parse({ ...(await c.req.json().catch(() => ({}))), ...extra });
 
 app.get("/api/overview", async (c) => c.json(await c.get("svc").getOverview()));
-app.get("/api/spaces", async (c) => c.json(await c.get("svc").listSpaces()));
+app.get("/api/spaces", async (c) => c.json(await c.get("svc").listSpaces({ include_archived: c.req.query("include_archived") === "true" })));
 app.get("/api/spaces/:space", async (c) => c.json(await c.get("svc").getSpace(c.req.param("space"))));
 app.post("/api/spaces", async (c) => c.json(await c.get("svc").createSpace(await body(c, createSpaceShape)), 201));
 app.post("/api/lists", async (c) => c.json(await c.get("svc").createList(await body(c, createListShape)), 201));
+
+// Space settings (TASKER-5). Web UI only for now: no MCP tools until there are roles (TASKER-11).
+app.patch("/api/spaces/:space", async (c) => c.json(await c.get("svc").updateSpace(await body(c, updateSpaceShape, { space: c.req.param("space") }))));
+app.post("/api/spaces/:space/statuses", async (c) =>
+  c.json(await c.get("svc").createStatus(await body(c, createStatusShape, { space: c.req.param("space") })), 201),
+);
+app.put("/api/spaces/:space/statuses/order", async (c) =>
+  c.json(await c.get("svc").reorderStatuses(await body(c, reorderStatusesShape, { space: c.req.param("space") }))),
+);
+app.patch("/api/spaces/:space/statuses/:status", async (c) =>
+  c.json(await c.get("svc").updateStatus(await body(c, updateStatusShape, { space: c.req.param("space"), status: c.req.param("status") }))),
+);
+app.delete("/api/spaces/:space/statuses/:status", async (c) =>
+  c.json(await c.get("svc").deleteStatus(await body(c, deleteStatusShape, { space: c.req.param("space"), status: c.req.param("status") }))),
+);
 
 app.post("/api/tasks/query", async (c) => c.json(await c.get("svc").queryTasks(await body(c, queryTasksShape))));
 app.post("/api/tasks", async (c) => c.json(await c.get("svc").createTasks(await body(c, createTasksShape)), 201));

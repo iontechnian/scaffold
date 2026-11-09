@@ -23,6 +23,7 @@ export const INSTRUCTIONS = `scaffold-tasker is a shared task manager used by hu
 
 Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
 Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
+Spaces and statuses may have a "description" saying what they are for (e.g. which statuses only humans move tasks out of). Read them in get_overview or space://KEY and respect them when choosing a space or a status.
 
 Recommended workflow:
 1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
@@ -76,7 +77,7 @@ export function createMcpServer(svc: TaskerService): McpServer {
     {
       title: "Workspace overview",
       description:
-        "Start here. Returns who you are, all spaces with their lists, statuses (name + category) and task counts, known actors, your open tasks, and how many tasks are ready to start.",
+        "Start here. Returns who you are, all spaces (with descriptions) with their lists, statuses (name, category and description, if any) and task counts, known actors, your open tasks, and how many tasks are ready to start. Archived spaces are left out.",
       inputSchema: actingAsShape,
       annotations: read,
     },
@@ -292,7 +293,7 @@ export function createMcpServer(svc: TaskerService): McpServer {
     }),
     {
       title: "Space",
-      description: "A space with its statuses and lists, plus its open top-level tasks.",
+      description: "A space with its description, statuses (with descriptions) and lists, plus its open top-level tasks.",
       mimeType: "application/json",
     },
     (uri, vars) =>
