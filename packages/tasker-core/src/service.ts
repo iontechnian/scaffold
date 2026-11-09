@@ -1,11 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
-import { migrateToLatest } from "./db/migrations.js";
-import type { ChecklistItemsTable, CustomFieldsTable, DB, ListsTable, SavedViewsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
-import { invalid, notFound, TaskerError } from "./errors.js";
-import { newId } from "./ids.js";
-import { BUILTIN_PLAYBOOKS, INSTANCE_SCOPE, PLAYBOOK_NAMES, type PlaybookName } from "./playbooks.js";
+import { migrateToLatest } from "./db/migrate.js";
+import type { DB } from "./db/schema.js";
+import type { ChecklistItemsTable } from "./entities/checklist/checklist.table.js";
+import type { CustomFieldsTable } from "./entities/custom-field/custom-field.table.js";
+import type { ListsTable } from "./entities/list/list.table.js";
+import type { SpacesTable } from "./entities/space/space.table.js";
+import type { StatusesTable } from "./entities/status/status.table.js";
+import type { TasksTable } from "./entities/task/task.table.js";
+import type { SavedViewsTable } from "./entities/view/view.table.js";
+import { invalid, notFound, TaskerError } from "./shared/errors.js";
+import { newId } from "./shared/ids.js";
+import { INSTANCE_SCOPE } from "./shared/instance-scope.js";
+import { BUILTIN_PLAYBOOKS, PLAYBOOK_NAMES, type PlaybookName } from "./entities/playbook/builtin-playbooks.js";
 import {
   type PlaybookDTO,
   CLOSED_CATEGORIES,
@@ -63,7 +71,7 @@ import {
   type UpdateStatusInput,
   type ReorderStatusesInput,
   type DeleteStatusInput,
-} from "./types.js";
+} from "./entities/index.js";
 
 type Db = Kysely<DB>;
 type TaskRow = TasksTable & {

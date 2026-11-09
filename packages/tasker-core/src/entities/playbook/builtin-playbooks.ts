@@ -29,6 +29,3 @@ export const BUILTIN_PLAYBOOKS = {
 
 export type PlaybookName = keyof typeof BUILTIN_PLAYBOOKS;
 export const PLAYBOOK_NAMES = Object.keys(BUILTIN_PLAYBOOKS) as PlaybookName[];
-
-/** Scope value used for instance-wide overrides (space overrides use the space id). */
-export const INSTANCE_SCOPE = "*";

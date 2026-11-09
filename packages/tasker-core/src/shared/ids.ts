@@ -27,7 +27,23 @@ function randomPart(len: number): string {
  * The prefix makes IDs self-describing for agents; lexical order == creation order,
  * which lets the activity log use IDs directly as pagination cursors.
  */
-export function newId(prefix: "spc" | "sts" | "lst" | "tsk" | "cmt" | "act" | "tok" | "pbk" | "view" | "chk" | "fld"): string {
+/**
+ * Every id prefix, one per line so a new entity adds a line instead of editing a shared one.
+ */
+export type IdPrefix =
+  | "spc" // space
+  | "sts" // status
+  | "lst" // list
+  | "tsk" // task
+  | "cmt" // comment
+  | "act" // activity entry
+  | "tok" // access token
+  | "pbk" // playbook override
+  | "view" // saved view
+  | "chk" // checklist item
+  | "fld"; // custom field
+
+export function newId(prefix: IdPrefix): string {
   const now = Date.now();
   if (now === lastTime) counter++;
   else {
