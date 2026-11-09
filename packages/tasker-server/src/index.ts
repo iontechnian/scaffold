@@ -8,29 +8,10 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createMcpServer } from "@scaffold/tasker-mcp";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
-import { z, ZodError } from "zod";
-import {
-  TaskerError,
-  TaskerService,
-  addCommentShape,
-  createListShape,
-  createSpaceShape,
-  createTasksShape,
-  queryTasksShape,
-  setDependencyShape,
-  updateTaskShape,
-  createViewShape,
-  queryViewShape,
-  updateViewShape,
-  editChecklistShape,
-  createFieldShape,
-  updateFieldShape,
-  updateSpaceShape,
-  createStatusShape,
-  updateStatusShape,
-  reorderStatusesShape,
-  deleteStatusShape,
-} from "@scaffold/tasker-core";
+import { ZodError } from "zod";
+import { TaskerError, TaskerService } from "@scaffold/tasker-core";
+import type { Env } from "./env.js";
+import { registerApiRoutes } from "./routes/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = resolve(process.env.TASKER_WEB_DIST ?? join(here, "..", "..", "tasker-web", "dist"));
@@ -52,7 +33,6 @@ const userId = (process.env.TASKER_USER ?? userInfo().username).toLowerCase().re
 // In token mode this base handle only authenticates; every request runs as the token's actor.
 const svc = await TaskerService.open({ actor: { id: AUTH === "none" ? userId : "server", kind: "human" }, register: AUTH === "none" });
 
-type Env = { Variables: { svc: TaskerService } };
 const app = new Hono<Env>();
 
 const STATUS: Record<string, 400 | 404 | 409> = { NOT_FOUND: 404, VALIDATION: 400, AMBIGUOUS: 400, CONFLICT: 409, BLOCKED: 409 };
@@ -106,73 +86,8 @@ app.all("/mcp", async (c) => {
   return transport.handleRequest(c.req.raw);
 });
 
-const body = async <S extends z.ZodRawShape>(c: Context, shape: S, extra: Record<string, unknown> = {}) =>
-  z.object(shape).parse({ ...(await c.req.json().catch(() => ({}))), ...extra });
-
-app.get("/api/overview", async (c) => c.json(await c.get("svc").getOverview()));
-app.get("/api/spaces", async (c) => c.json(await c.get("svc").listSpaces({ include_archived: c.req.query("include_archived") === "true" })));
-app.get("/api/spaces/:space", async (c) => c.json(await c.get("svc").getSpace(c.req.param("space"))));
-app.post("/api/spaces", async (c) => c.json(await c.get("svc").createSpace(await body(c, createSpaceShape)), 201));
-app.post("/api/lists", async (c) => c.json(await c.get("svc").createList(await body(c, createListShape)), 201));
-
-// Space settings (TASKER-5). Web UI only for now: no MCP tools until there are roles (TASKER-11).
-app.patch("/api/spaces/:space", async (c) => c.json(await c.get("svc").updateSpace(await body(c, updateSpaceShape, { space: c.req.param("space") }))));
-app.post("/api/spaces/:space/statuses", async (c) =>
-  c.json(await c.get("svc").createStatus(await body(c, createStatusShape, { space: c.req.param("space") })), 201),
-);
-app.put("/api/spaces/:space/statuses/order", async (c) =>
-  c.json(await c.get("svc").reorderStatuses(await body(c, reorderStatusesShape, { space: c.req.param("space") }))),
-);
-app.patch("/api/spaces/:space/statuses/:status", async (c) =>
-  c.json(await c.get("svc").updateStatus(await body(c, updateStatusShape, { space: c.req.param("space"), status: c.req.param("status") }))),
-);
-app.delete("/api/spaces/:space/statuses/:status", async (c) =>
-  c.json(await c.get("svc").deleteStatus(await body(c, deleteStatusShape, { space: c.req.param("space"), status: c.req.param("status") }))),
-);
-
-app.post("/api/tasks/query", async (c) => c.json(await c.get("svc").queryTasks(await body(c, queryTasksShape))));
-app.post("/api/tasks", async (c) => c.json(await c.get("svc").createTasks(await body(c, createTasksShape)), 201));
-app.get("/api/tasks/:ref", async (c) => c.json(await c.get("svc").getTask({ task: c.req.param("ref"), comment_limit: 200, activity_limit: 100 })));
-app.patch("/api/tasks/:ref", async (c) => c.json(await c.get("svc").updateTask(await body(c, updateTaskShape, { task: c.req.param("ref") }))));
-app.post("/api/tasks/:ref/comments", async (c) => c.json(await c.get("svc").addComment(await body(c, addCommentShape, { task: c.req.param("ref") })), 201));
-app.post("/api/tasks/:ref/dependencies", async (c) =>
-  c.json(await c.get("svc").setDependency(await body(c, setDependencyShape, { task: c.req.param("ref") }))),
-);
-
-// Checklists (TASKER-13): one endpoint for every checklist operation (add/check/uncheck/remove/rename/move).
-app.get("/api/tasks/:ref/checklist", async (c) => c.json((await c.get("svc").getTask({ task: c.req.param("ref"), comment_limit: 0, activity_limit: 0 })).checklist));
-app.post("/api/tasks/:ref/checklist", async (c) =>
-  c.json(await c.get("svc").editChecklist(await body(c, editChecklistShape, { task: c.req.param("ref") }))),
-);
-
-// Custom fields (TASKER-14). Values are set through PATCH /api/tasks/:ref (`fields`).
-app.get("/api/spaces/:space/fields", async (c) =>
-  c.json(await c.get("svc").listFields({ space: c.req.param("space"), include_archived: c.req.query("include_archived") === "true" })),
-);
-app.post("/api/spaces/:space/fields", async (c) => c.json(await c.get("svc").createField(await body(c, createFieldShape, { space: c.req.param("space") })), 201));
-app.patch("/api/spaces/:space/fields/:field", async (c) =>
-  c.json(await c.get("svc").updateField(await body(c, updateFieldShape, { space: c.req.param("space"), field: c.req.param("field") }))),
-);
-
-app.get("/api/activity", async (c) => {
-  const q = c.req.query();
-  return c.json(
-    await c.get("svc").getActivity({
-      task: q.task || undefined,
-      space: q.space || undefined,
-      actor: q.actor || undefined,
-      since: q.since || undefined,
-      limit: q.limit ? Number(q.limit) : undefined,
-    }),
-  );
-});
-
-// Saved views (TASKER-6): shared by everyone on the instance; anyone can edit them.
-app.get("/api/views", async (c) => c.json(await c.get("svc").listViews({ space: c.req.query("space") || undefined })));
-app.post("/api/views", async (c) => c.json(await c.get("svc").createView(await body(c, createViewShape)), 201));
-app.patch("/api/views/:view", async (c) => c.json(await c.get("svc").updateView(await body(c, updateViewShape, { view: c.req.param("view") }))));
-app.delete("/api/views/:view", async (c) => c.json(await c.get("svc").deleteView({ view: c.req.param("view") })));
-app.post("/api/views/:view/query", async (c) => c.json(await c.get("svc").queryView(await body(c, queryViewShape, { view: c.req.param("view") }))));
+// REST API for the web UI: one module per entity under routes/.
+registerApiRoutes(app);
 
 // --- Static web UI (single-page app) ---------------------------------------
 const MIME: Record<string, string> = {

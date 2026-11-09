@@ -39,7 +39,11 @@ The person's rule: **a file holds one thing** (one type family, service, migrati
 
 **Extension points** (interfaces in `entities/task/task-extensions.ts` and `entities/space/space-extensions.ts`) let an entity add to another's behaviour without editing it: `TaskSummaryEnricher` (fields on task summaries), `TaskDetailEnricher` (fields on get_task), `TaskCreateHook`/`TaskUpdateHook` (inside create/update transactions), `TaskQueryExtension` (rewrite or filter query_tasks), `SpaceDtoPart` (fields on SpaceDTO). Implementations live in the contributing entity's `*.extensions.ts` and are registered in `container.ts`, one line each.
 
-**Adding an entity:** create `entities/<name>/` with its table, dto, shapes, repository/service and `index.ts`; add a line to `entities/index.ts`, `db/schema.ts` and `shared/ids.ts`; add `db/migrations/NNNN_<name>.ts` plus its line in the registry; construct its service in `container.ts` (and register any extensions there); add one delegating line per public method to the facade in `service.ts`.
+Adapters follow the same rule:
+- `tasker-mcp/src/`: `server.ts` builds the server and registers each module on one line (in the order clients list them); `context.ts` has `run()` (persona resolution and error mapping), `serialize` and the annotation presets; `tools/<entity>.ts` exports `register<Entity>Tools(ctx)`; `resources/<name>.ts` and `prompts/<name>.ts` likewise. `instructions.ts` holds the server instructions as one document (it's prose agents read top to bottom, so it's edited as a whole).
+- `tasker-server/src/`: `index.ts` keeps config, auth middleware, `/mcp` and static file serving; `routes/<entity>.ts` exports `register<Entity>Routes(app)`, all mounted by `routes/index.ts`; `routes/body.ts` validates JSON bodies against the shared shapes; `env.ts` types `c.get("svc")`.
+
+**Adding an entity:** create `entities/<name>/` with its table, dto, shapes, repository/service and `index.ts`; add a line to `entities/index.ts`, `db/schema.ts` and `shared/ids.ts`; add `db/migrations/NNNN_<name>.ts` plus its line in the registry; construct its service in `container.ts` (and register any extensions there); add one delegating line per public method to the facade in `service.ts`; for agents, add `tasker-mcp/src/tools/<name>.ts` and register it in `server.ts`; for the web UI, add `tasker-server/src/routes/<name>.ts` and register it in `routes/index.ts`.
 
 ## scaffold-tasker design rules
 
@@ -50,7 +54,7 @@ The person's rule: **a file holds one thing** (one type family, service, migrati
 - Every mutation must write an activity entry via the injected `ActivityLogger` (`this.activity.log(db, ...)`) with a human-readable `summary`.
 - Errors are `TaskerError(code, message, hint)`; the hint must tell the caller how to recover (valid values, which tool to call).
 - API DTOs are snake_case end to end.
-- MCP tools are defined once in `tasker-mcp/src/server.ts` (`createMcpServer(svc)`); stdio (`index.ts`) and HTTP (`tasker-server` `/mcp`, stateless, one server per request) both use it.
+- MCP tools are defined once, in `tasker-mcp/src/tools/` and registered by `createMcpServer(svc)` in `server.ts`; stdio (`index.ts`) and HTTP (`tasker-server` `/mcp`, stateless, one server per request) both use it.
 - Auth (`TASKER_AUTH=token`, the Docker default): the server's auth middleware resolves the bearer token via `svc.authenticate()` and puts a per-request service in `c.get("svc")`. Routes must use that, never the base `svc`. Token admin (`createToken`/`revokeTokens`) is CLI-only (`tasker-admin`); don't expose it over HTTP/MCP without adding an admin role.
 - Docker: `compose.yaml` (SQLite) + `compose.postgres.yaml` overlay; image built from `packages/tasker-server/Dockerfile` with the repo root as context.
 - Identity: every MCP tool takes an optional `actor` (from `actingAsShape`), resolved via `svc.actingAs()` in the MCP `run()` wrapper. Personas must be registered agents; `via` records the real connection. New tools must go through `run()` so this keeps working.

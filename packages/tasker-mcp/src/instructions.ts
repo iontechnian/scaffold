@@ -1,0 +1,26 @@
+/**
+ * The server instructions agents read when they connect. Kept as one document on purpose: it is a
+ * single piece of prose an agent reads top to bottom, so it's edited as a whole. When an entity
+ * needs a sentence here, add it in the paragraph where it belongs.
+ */
+export const INSTRUCTIONS = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
+
+Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
+Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
+Spaces and statuses may have a "description" saying what they are for (e.g. which statuses only humans move tasks out of). Read them in get_overview or space://KEY and respect them when choosing a space or a status.
+Custom fields: a space can define typed fields (text, number, select, date); get_overview lists them per space. Set values with \`fields\` on create_tasks / update_task (null clears) and filter with query_tasks \`fields\` (a value, or an array for any-of). Define new ones with create_field.
+
+Recommended workflow:
+1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
+2. To pick up work: claim_task (no args = best ready task for you). Claiming leases the task to you, assigns you and moves it to in_progress so other agents skip it. Claim again to renew a long-running lease.
+3. While working, log meaningful progress with add_comment (kind "progress"); record important choices with kind "decision"; if you need a human, use kind "question" and move the task to review. If the task has a checklist, tick items with edit_checklist as you finish them.
+4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
+5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
+
+Identity: every tool accepts an optional "actor". If you are a specialised agent (planner, reviewer, ...), pass your persona id on EVERY call so your comments, claims and changes are attributed to you; the human sees your display name. Personas must be registered once with register_agent (get_overview lists known agents). Without "actor" you act as this connection's default identity.
+
+Team conventions: when a team has customised its process, get_overview shows it as "process" (instance-wide, and per space) and get_task shows the task's review conventions as "process". Follow them; they override generic habits. The plan_goal and review_task prompts include them too.
+
+Resources: every task is also readable as task://REF (same content as get_task) and every space as space://KEY, so clients can attach them as context.
+
+Use get_activity with the returned cursor to catch up on what others changed since you last looked. Errors include a "hint" explaining how to fix the call.`;

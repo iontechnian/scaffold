@@ -1,0 +1,27 @@
+import type { App } from "../env.js";
+import { registerActivityRoutes } from "./activity.js";
+import { registerChecklistRoutes } from "./checklists.js";
+import { registerCommentRoutes } from "./comments.js";
+import { registerCustomFieldRoutes } from "./custom-fields.js";
+import { registerDependencyRoutes } from "./dependencies.js";
+import { registerListRoutes } from "./lists.js";
+import { registerOverviewRoutes } from "./overview.js";
+import { registerSpaceRoutes } from "./spaces.js";
+import { registerStatusRoutes } from "./statuses.js";
+import { registerTaskRoutes } from "./tasks.js";
+import { registerViewRoutes } from "./views.js";
+
+/** Every /api route module, one line each. Routes are thin: they validate input and call `c.get("svc")`. */
+export function registerApiRoutes(app: App) {
+  registerOverviewRoutes(app);
+  registerSpaceRoutes(app);
+  registerStatusRoutes(app);
+  registerListRoutes(app);
+  registerTaskRoutes(app);
+  registerCommentRoutes(app);
+  registerDependencyRoutes(app);
+  registerChecklistRoutes(app);
+  registerCustomFieldRoutes(app);
+  registerActivityRoutes(app);
+  registerViewRoutes(app);
+}
