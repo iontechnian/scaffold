@@ -19,6 +19,7 @@ import {
   queryTasksShape,
   setDependencyShape,
   updateTaskShape,
+  editChecklistShape,
 } from "@scaffold/tasker-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,12 @@ app.patch("/api/tasks/:ref", async (c) => c.json(await c.get("svc").updateTask(a
 app.post("/api/tasks/:ref/comments", async (c) => c.json(await c.get("svc").addComment(await body(c, addCommentShape, { task: c.req.param("ref") })), 201));
 app.post("/api/tasks/:ref/dependencies", async (c) =>
   c.json(await c.get("svc").setDependency(await body(c, setDependencyShape, { task: c.req.param("ref") }))),
+);
+
+// Checklists (TASKER-13): one endpoint for every checklist operation (add/check/uncheck/remove/rename/move).
+app.get("/api/tasks/:ref/checklist", async (c) => c.json((await c.get("svc").getTask({ task: c.req.param("ref"), comment_limit: 0, activity_limit: 0 })).checklist));
+app.post("/api/tasks/:ref/checklist", async (c) =>
+  c.json(await c.get("svc").editChecklist(await body(c, editChecklistShape, { task: c.req.param("ref") }))),
 );
 
 app.get("/api/activity", async (c) => {
