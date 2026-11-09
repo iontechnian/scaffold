@@ -53,3 +53,10 @@ export function newId(prefix: IdPrefix): string {
   const seq = counter.toString(32).padStart(3, "0");
   return `${prefix}_${encodeTime(now)}${seq}${randomPart(7)}`;
 }
+
+/** Generates new ids. Injected so tests can make ids deterministic if they need to. */
+export interface IdGenerator {
+  newId(prefix: IdPrefix): string;
+}
+
+export const defaultIdGenerator: IdGenerator = { newId };
