@@ -17,12 +17,15 @@ import {
   updateTaskShape,
   actingAsShape,
   registerAgentShape,
+  createFieldShape,
+  updateFieldShape,
 } from "@scaffold/tasker-core";
 
 export const INSTRUCTIONS = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
 Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
 Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
+Custom fields: a space can define typed fields (text, number, select, date); get_overview lists them per space. Set values with \`fields\` on create_tasks / update_task (null clears) and filter with query_tasks \`fields\` (a value, or an array for any-of). Define new ones with create_field.
 
 Recommended workflow:
 1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
@@ -233,6 +236,32 @@ export function createMcpServer(svc: TaskerService): McpServer {
     },
   );
 
+  // --- Custom fields (TASKER-14) ---
+
+  server.registerTool(
+    "create_field",
+    {
+      title: "Define a custom field",
+      description:
+        "Add a typed custom field (text, number, select or date) to a space, e.g. Effort (number) or Area (select). Tasks then take values via `fields` on create_tasks / update_task, and query_tasks can filter on it. get_overview lists each space's fields; reuse an existing field rather than creating near-duplicates.",
+      inputSchema: { ...createFieldShape, ...actingAsShape },
+      annotations: write,
+    },
+    run((s, a) => s.createField(a)),
+  );
+
+  server.registerTool(
+    "update_field",
+    {
+      title: "Change a custom field",
+      description:
+        "Rename a custom field, edit its description, position or select options, or archive / restore it. The type can't change. Removing a select option that tasks still use fails; archiving hides the field but keeps its values.",
+      inputSchema: { ...updateFieldShape, ...actingAsShape },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run((s, a) => s.updateField(a)),
+  );
+
   // --- Resources: attachable context for clients (read-only, as this connection's identity) ---
 
   /** Resource reads have no isError channel, so surface the recovery hint in the thrown message. */
@@ -292,7 +321,7 @@ export function createMcpServer(svc: TaskerService): McpServer {
     }),
     {
       title: "Space",
-      description: "A space with its statuses and lists, plus its open top-level tasks.",
+      description: "A space with its statuses, lists and custom fields, plus its open top-level tasks.",
       mimeType: "application/json",
     },
     (uri, vars) =>

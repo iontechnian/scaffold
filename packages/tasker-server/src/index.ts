@@ -19,6 +19,8 @@ import {
   queryTasksShape,
   setDependencyShape,
   updateTaskShape,
+  createFieldShape,
+  updateFieldShape,
 } from "@scaffold/tasker-core";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -111,6 +113,15 @@ app.patch("/api/tasks/:ref", async (c) => c.json(await c.get("svc").updateTask(a
 app.post("/api/tasks/:ref/comments", async (c) => c.json(await c.get("svc").addComment(await body(c, addCommentShape, { task: c.req.param("ref") })), 201));
 app.post("/api/tasks/:ref/dependencies", async (c) =>
   c.json(await c.get("svc").setDependency(await body(c, setDependencyShape, { task: c.req.param("ref") }))),
+);
+
+// Custom fields (TASKER-14). Values are set through PATCH /api/tasks/:ref (`fields`).
+app.get("/api/spaces/:space/fields", async (c) =>
+  c.json(await c.get("svc").listFields({ space: c.req.param("space"), include_archived: c.req.query("include_archived") === "true" })),
+);
+app.post("/api/spaces/:space/fields", async (c) => c.json(await c.get("svc").createField(await body(c, createFieldShape, { space: c.req.param("space") })), 201));
+app.patch("/api/spaces/:space/fields/:field", async (c) =>
+  c.json(await c.get("svc").updateField(await body(c, updateFieldShape, { space: c.req.param("space"), field: c.req.param("field") }))),
 );
 
 app.get("/api/activity", async (c) => {
