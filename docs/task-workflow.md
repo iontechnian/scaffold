@@ -28,7 +28,7 @@ Work on exactly one task. Once the worktree exists, run every command and make e
   - If there is no local branch: `git worktree add -b <branch> .worktrees/<REF> origin/<branch>`
   - If a local branch exists and the remote contains all its commits: `git branch -f <branch> origin/<branch>`, then `git worktree add .worktrees/<REF> <branch>`
   - If the local branch has commits the remote doesn't, or the PR conflicts with `main`, stop and report. Don't discard commits, rebase or force-push.
-- Install and build inside the worktree: `npm ci`, then `npm run build`.
+- Install and build inside the worktree: `npm ci --ignore-scripts`, then `npm run build`. Use `--ignore-scripts` because `better-sqlite3` ships a prebuilt binary, but npm still tries to compile it with node-gyp, which fails on this machine. Because the worktree sits inside the main checkout, Node can quietly fall back to the main checkout's `node_modules` if the worktree's install is missing or broken. If anything behaves oddly, check that the install finished.
 - `claim_task` the task, then `update_task` with `metadata: { branch, worktree }`.
 
 ## 3. Build it
