@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "scaffold-tasker": {
+      "command": "node",
+      "args": ["packages/tasker-mcp/dist/index.js"],
+      "env": {
+        "TASKER_ACTOR": "claude-code"
+      }
+    }
+  }
+}

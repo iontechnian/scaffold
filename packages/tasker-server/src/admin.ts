@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+// Admin CLI for a scaffold-tasker deployment. Talks to the database directly, so run it where the
+// server runs (in Docker: `docker compose exec tasker tasker-admin ...`).
+import { readFile } from "node:fs/promises";
+import { parseArgs } from "node:util";
+import { TaskerError, TaskerService, type ActorKind } from "@scaffold/tasker-core";
+
+const USAGE = `tasker-admin: manage access to a scaffold-tasker server
+
+  tasker-admin token create <id> [--name "Display Name"] [--agent] [--label laptop]
+      Issue a bearer token. <id> is a short handle (e.g. alice, ci-bot); the actor is created if
+      needed. Use --agent for tokens that MCP clients/automation use. The token is printed once.
+  tasker-admin token list [--all]          Active tokens (--all includes revoked ones)
+  tasker-admin token revoke <tok_id>       Revoke one token
+  tasker-admin token revoke --user <id>    Revoke all tokens of an actor
+  tasker-admin actors                      Known humans and agents
+
+  tasker-admin playbook list                         Built-in playbooks and every override
+  tasker-admin playbook show <name> [--space KEY]    Text an agent would get, and where it comes from
+  tasker-admin playbook set <name> [--space KEY] --file process.md
+      Override a playbook instance-wide or for one space. Use --file - (or pipe without --file)
+      to read stdin, e.g. docker compose exec -T tasker tasker-admin playbook set review --space WEB < review.md
+  tasker-admin playbook reset <name> [--space KEY]   Remove an override (falls back to instance, then built-in)
+  Playbooks are the editable process text in the plan_goal / review_task MCP prompts.
+
+Uses TASKER_DATABASE_URL like the server. Actions are logged as TASKER_ADMIN (default "admin").`;
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    name: { type: "string" },
+    label: { type: "string" },
+    agent: { type: "boolean", default: false },
+    user: { type: "string" },
+    all: { type: "boolean", default: false },
+    space: { type: "string" },
+    file: { type: "string" },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+
+const [group, cmd, arg] = positionals;
+if (values.help || !group) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+const svc = await TaskerService.open({ actor: { id: process.env.TASKER_ADMIN?.trim() || "admin", kind: "human", display_name: "Admin" } });
+
+const table = (rows: Record<string, unknown>[]) => {
+  if (!rows.length) return console.log("(none)");
+  const keys = Object.keys(rows[0]!);
+  const width = keys.map((k) => Math.max(k.length, ...rows.map((r) => String(r[k] ?? "-").length)));
+  const line = (vals: string[]) => vals.map((v, i) => v.padEnd(width[i]!)).join("  ");
+  console.log(line(keys));
+  for (const r of rows) console.log(line(keys.map((k) => String(r[k] ?? "-"))));
+};
+
+const preview = (s: string) => {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > 50 ? `${one.slice(0, 47)}...` : one;
+};
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) throw new TaskerError("VALIDATION", "No playbook text given.", "Pass --file process.md, or pipe the text on stdin.");
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+try {
+  if (group === "token" && cmd === "create" && arg) {
+    const t = await svc.createToken({ actor: arg, kind: (values.agent ? "agent" : "human") as ActorKind, display_name: values.name, label: values.label });
+    console.log(`Token for ${t.actor} (${t.actor_kind}), id ${t.id}. Shown once; store it now:\n\n  ${t.token}\n`);
+    console.log(t.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "Paste it into the web UI sign-in screen.");
+  } else if (group === "token" && cmd === "list") {
+    table((await svc.listTokens({ includeRevoked: values.all })).map((t) => ({ id: t.id, actor: t.actor, kind: t.actor_kind, label: t.label, created: t.created_at.slice(0, 16), last_used: t.last_used_at?.slice(0, 16), revoked: t.revoked_at?.slice(0, 16) })));
+  } else if (group === "token" && cmd === "revoke" && (arg || values.user)) {
+    const n = await svc.revokeTokens(arg ? { id: arg } : { actor: values.user });
+    console.log(`Revoked ${n} token${n === 1 ? "" : "s"}.`);
+  } else if (group === "playbook" && cmd === "list") {
+    const { builtin, overrides } = await svc.listPlaybooks();
+    table(builtin.map((b) => ({ name: b.name, title: b.title, description: b.description })));
+    console.log("\nOverrides:");
+    table(overrides.map((o) => ({ name: o.name, scope: o.scope, updated_by: o.updated_by, updated: o.updated_at?.slice(0, 16), preview: preview(o.body) })));
+  } else if (group === "playbook" && cmd === "show" && arg) {
+    const p = await svc.getPlaybook(arg, values.space);
+    const from = p.source === "builtin" ? "built-in default" : p.source === "instance" ? "instance override" : `override for ${p.space}`;
+    console.log(`# ${p.title} (${p.name}), ${from}${p.updated_by ? `, last edited by ${p.updated_by} at ${p.updated_at?.slice(0, 16)}` : ""}\n\n${p.body}`);
+  } else if (group === "playbook" && cmd === "set" && arg) {
+    const body = !values.file || values.file === "-" ? await readStdin() : await readFile(values.file, "utf8");
+    const p = await svc.setPlaybook({ name: arg, space: values.space, body });
+    console.log(`Updated the ${p.name} playbook for ${p.space ?? "the whole instance"} (${p.body.length} chars). Agents get it on their next prompt.`);
+  } else if (group === "playbook" && cmd === "reset" && arg) {
+    const p = await svc.resetPlaybook({ name: arg, space: values.space });
+    console.log(`Reset. ${p.name} for ${values.space ?? "the instance"} now uses the ${p.source === "builtin" ? "built-in default" : `${p.source} override`}.`);
+  } else if (group === "actors") {
+    table((await svc.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, last_seen: a.last_seen_at?.slice(0, 16) })));
+  } else {
+    console.error(USAGE);
+    process.exitCode = 2;
+  }
+} catch (err) {
+  if (err instanceof TaskerError) console.error(`${err.code}: ${err.message}${err.hint ? `\n  ${err.hint}` : ""}`);
+  else console.error(err);
+  process.exitCode = 1;
+} finally {
+  await svc.close();
+}

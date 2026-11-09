@@ -1,0 +1,1485 @@
+import { createHash, randomBytes } from "node:crypto";
+import { sql, type Kysely } from "kysely";
+import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
+import { migrateToLatest } from "./db/migrations.js";
+import type { DB, ListsTable, SpacesTable, StatusesTable, TasksTable } from "./db/schema.js";
+import { invalid, notFound, TaskerError } from "./errors.js";
+import { newId } from "./ids.js";
+import { BUILTIN_PLAYBOOKS, INSTANCE_SCOPE, PLAYBOOK_NAMES, type PlaybookName } from "./playbooks.js";
+import {
+  type PlaybookDTO,
+  CLOSED_CATEGORIES,
+  DEFAULT_STATUSES,
+  STATUS_CATEGORIES,
+  intToPriority,
+  priorityToInt,
+  type ActivityDTO,
+  type Actor,
+  type ActorDTO,
+  type RegisterAgentInput,
+  type AccessTokenDTO,
+  type CreateTokenInput,
+  type ActorKind,
+  type AddCommentInput,
+  type ClaimTaskInput,
+  type CommentDTO,
+  type CommentKind,
+  type CreateListInput,
+  type CreateSpaceInput,
+  type CreateTasksInput,
+  type GetActivityInput,
+  type GetTaskInput,
+  type ListDTO,
+  type NewTaskInput,
+  type QueryTasksInput,
+  type ReleaseTaskInput,
+  type SetDependencyInput,
+  type SpaceDTO,
+  type StatusCategory,
+  type StatusDTO,
+  type TaskDetail,
+  type TaskLink,
+  type TaskSummary,
+  type UpdateTaskInput,
+} from "./types.js";
+
+type Db = Kysely<DB>;
+type TaskRow = TasksTable & {
+  space_key: string;
+  list_name: string;
+  status_name: string;
+  status_category: string;
+  parent_number: number | null;
+};
+
+const now = () => new Date().toISOString();
+const isClosed = (category: string) => (CLOSED_CATEGORIES as readonly string[]).includes(category);
+const refOf = (row: { space_key: string; number: number }) => `${row.space_key}-${row.number}`;
+const normalizeTag = (t: string) => t.trim().toLowerCase().replace(/\s+/g, "-");
+
+function chunk<T>(items: T[], size = 500): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export function normalizeActorId(raw: string): string {
+  const id = raw.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!/^[a-z0-9][a-z0-9._@-]{0,63}$/.test(id)) {
+    throw invalid(`Invalid actor id "${raw}".`, "Actor ids are short handles like \"elly\" or \"claude-code\" (letters, digits, . _ - @).");
+  }
+  return id;
+}
+
+function normalizeDate(value: string | null | undefined, field: string): string | null | undefined {
+  if (value === undefined || value === null) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    throw invalid(`Invalid date for ${field}: "${value}".`, 'Use ISO-8601, e.g. "2026-11-20" or "2026-11-20T17:00:00Z".');
+  }
+  return d.toISOString();
+}
+
+function parseJson<T>(text: string | null): T | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+function activeLease(row: Pick<TasksTable, "lease_owner" | "lease_expires_at">, at = now()) {
+  if (!row.lease_owner || !row.lease_expires_at || row.lease_expires_at <= at) return null;
+  return { owner: row.lease_owner, expires_at: row.lease_expires_at };
+}
+
+export interface OpenOptions {
+  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to TASKER_DATABASE_URL. */
+  databaseUrl?: string;
+  actor: { id: string; kind?: ActorKind; display_name?: string | null };
+  /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */
+  register?: boolean;
+}
+
+/**
+ * The single entry point for all task-manager behaviour. Every interface (MCP, HTTP, tests)
+ * goes through this class so rules such as activity logging, status semantics and leases
+ * are enforced in one place. A service instance is bound to the actor making the calls.
+ */
+export class TaskerService {
+  private constructor(
+    readonly db: Db,
+    readonly actor: Actor,
+    readonly location: string,
+    /** Set when acting as a persona: the identity of the underlying connection. */
+    readonly via: string | null = null,
+  ) {}
+
+  /** Label used in human-readable activity summaries. */
+  get who(): string {
+    return this.actor.display_name || this.actor.id;
+  }
+
+  static async open(opts: OpenOptions): Promise<TaskerService> {
+    const config = resolveDatabaseUrl(opts.databaseUrl);
+    const db = await createDatabase(config);
+    await migrateToLatest(db);
+    const svc = new TaskerService(db, toActor(opts.actor), describeDatabase(config));
+    if (opts.register !== false) await svc.registerSelf();
+    return svc;
+  }
+
+  /** Same database, different acting identity (e.g. per HTTP request). */
+  async as(actor: OpenOptions["actor"]): Promise<TaskerService> {
+    const svc = new TaskerService(this.db, toActor(actor), this.location);
+    await svc.registerSelf();
+    return svc;
+  }
+
+  /**
+   * Act as a registered agent persona (e.g. "reviewer") for subsequent calls, while recording this
+   * service's identity as `via`. Only agents can be impersonated: never humans, so an agent can't
+   * post as the user. Passing undefined, or this service's own id, returns this service unchanged.
+   */
+  async actingAs(personaId: string | undefined | null): Promise<TaskerService> {
+    if (!personaId?.trim()) return this;
+    const id = normalizeActorId(personaId);
+    if (id === this.actor.id) return this;
+    const row = await this.db.selectFrom("actors").selectAll().where("id", "=", id).executeTakeFirst();
+    if (!row || row.kind !== "agent") {
+      const agents = (await this.db.selectFrom("actors").select("id").where("kind", "=", "agent").orderBy("id").execute()).map((a) => a.id);
+      throw new TaskerError(
+        row ? "VALIDATION" : "NOT_FOUND",
+        row ? `"${id}" is a ${row.kind}, not an agent; only agent personas can be acted as.` : `No agent persona "${id}".`,
+        `Register it first with register_agent. Known agents: ${agents.join(", ") || "none"}.`,
+      );
+    }
+    await this.db.updateTable("actors").set({ last_seen_at: now() }).where("id", "=", id).execute();
+    return new TaskerService(this.db, { id, kind: "agent", display_name: row.display_name }, this.location, this.via ?? this.actor.id);
+  }
+
+  /** Create or update an agent persona. Idempotent; refuses to turn a human into an agent. */
+  async registerAgent(input: RegisterAgentInput): Promise<ActorDTO> {
+    const id = normalizeActorId(input.id);
+    const existing = await this.db.selectFrom("actors").selectAll().where("id", "=", id).executeTakeFirst();
+    if (existing && existing.kind !== "agent" && existing.last_seen_at !== null) {
+      throw new TaskerError("CONFLICT", `"${id}" is already a ${existing.kind}.`, "Choose a different id for the agent.");
+    }
+    const ts = now();
+    if (existing) {
+      await this.db
+        .updateTable("actors")
+        .set({ kind: "agent", display_name: input.display_name.trim(), description: input.description ?? existing.description })
+        .where("id", "=", id)
+        .execute();
+    } else {
+      await this.db
+        .insertInto("actors")
+        .values({ id, kind: "agent", display_name: input.display_name.trim(), description: input.description ?? null, created_at: ts, last_seen_at: null })
+        .execute();
+    }
+    await this.log(this.db, { action: existing ? "agent_updated" : "agent_registered", summary: `${this.who} ${existing ? "updated" : "registered"} agent ${input.display_name.trim()} (${id})` });
+    return (await this.listActors()).find((a) => a.id === id)!;
+  }
+
+  // -------------------------------------------------------------------------
+  // Access tokens (network deployments). Admin operations: callers must be trusted
+  // (the admin CLI runs inside the container); they are not exposed over HTTP or MCP.
+  // -------------------------------------------------------------------------
+
+  /** Issue a bearer token that authenticates as `actor`. The secret is returned once; only its hash is stored. */
+  async createToken(input: CreateTokenInput): Promise<AccessTokenDTO & { token: string }> {
+    const actorId = normalizeActorId(input.actor);
+    const kind = input.kind ?? "human";
+    const secret = `scf_${randomBytes(32).toString("base64url")}`;
+    const id = newId("tok");
+    const ts = now();
+    await this.db.transaction().execute(async (trx) => {
+      const existing = await trx.selectFrom("actors").selectAll().where("id", "=", actorId).executeTakeFirst();
+      if (existing && existing.kind !== kind && existing.last_seen_at !== null) {
+        throw new TaskerError(
+          "CONFLICT",
+          `"${actorId}" already exists as a ${existing.kind}.`,
+          `Pass kind "${existing.kind}" to issue a token for it, or choose another id.`,
+        );
+      }
+      if (existing) {
+        await trx
+          .updateTable("actors")
+          .set({ kind, display_name: input.display_name ?? existing.display_name })
+          .where("id", "=", actorId)
+          .execute();
+      } else {
+        await trx
+          .insertInto("actors")
+          .values({ id: actorId, kind, display_name: input.display_name ?? null, description: null, created_at: ts, last_seen_at: null })
+          .execute();
+      }
+      await trx
+        .insertInto("api_tokens")
+        .values({ id, actor_id: actorId, label: input.label ?? null, token_hash: hashToken(secret), created_at: ts, last_used_at: null, revoked_at: null })
+        .execute();
+      await this.log(trx, { action: "token_created", summary: `${this.who} issued an access token for ${input.display_name || actorId}${input.label ? ` (${input.label})` : ""}` });
+    });
+    return { id, actor: actorId, actor_kind: kind, label: input.label ?? null, created_at: ts, last_used_at: null, revoked_at: null, token: secret };
+  }
+
+  async listTokens(opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {
+    let q = this.db
+      .selectFrom("api_tokens as t")
+      .innerJoin("actors as a", "a.id", "t.actor_id")
+      .select(["t.id", "t.actor_id", "a.kind", "t.label", "t.created_at", "t.last_used_at", "t.revoked_at"])
+      .orderBy("t.created_at");
+    if (!opts.includeRevoked) q = q.where("t.revoked_at", "is", null);
+    const rows = await q.execute();
+    return rows.map((r) => ({ id: r.id, actor: r.actor_id, actor_kind: r.kind as ActorKind, label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at }));
+  }
+
+  /** Revoke one token by id, or every token of an actor. Returns how many were revoked. */
+  async revokeTokens(target: { id?: string; actor?: string }): Promise<number> {
+    if (!target.id && !target.actor) throw invalid("Nothing to revoke.", "Pass a token id (tok_...) or an actor id.");
+    let q = this.db.updateTable("api_tokens").set({ revoked_at: now() }).where("revoked_at", "is", null);
+    if (target.id) q = q.where("id", "=", target.id);
+    if (target.actor) q = q.where("actor_id", "=", normalizeActorId(target.actor));
+    const res = await q.executeTakeFirst();
+    const n = Number(res.numUpdatedRows);
+    if (n === 0) throw notFound(`Active token matching ${target.id ?? target.actor}`, "List tokens to see valid ids.");
+    await this.log(this.db, { action: "token_revoked", summary: `${this.who} revoked ${n} access token${n === 1 ? "" : "s"} (${target.id ?? target.actor})` });
+    return n;
+  }
+
+  /** Resolve a bearer token to a service acting as its actor, or null if unknown/revoked. */
+  async authenticate(secret: string): Promise<TaskerService | null> {
+    if (!secret.startsWith("scf_")) return null;
+    const row = await this.db
+      .selectFrom("api_tokens as t")
+      .innerJoin("actors as a", "a.id", "t.actor_id")
+      .select(["t.id", "t.last_used_at", "a.id as actor_id", "a.kind", "a.display_name", "a.last_seen_at"])
+      .where("t.token_hash", "=", hashToken(secret))
+      .where("t.revoked_at", "is", null)
+      .executeTakeFirst();
+    if (!row) return null;
+    // Record usage at most once a minute so polling clients don't write on every request.
+    const ts = now();
+    const stale = (v: string | null) => !v || Date.parse(ts) - Date.parse(v) > 60_000;
+    if (stale(row.last_used_at)) await this.db.updateTable("api_tokens").set({ last_used_at: ts }).where("id", "=", row.id).execute();
+    if (stale(row.last_seen_at)) await this.db.updateTable("actors").set({ last_seen_at: ts }).where("id", "=", row.actor_id).execute();
+    return new TaskerService(this.db, { id: row.actor_id, kind: row.kind as ActorKind, display_name: row.display_name }, this.location);
+  }
+
+  async countTokens(): Promise<number> {
+    const r = await this.db.selectFrom("api_tokens").select((eb) => eb.fn.countAll().as("n")).where("revoked_at", "is", null).executeTakeFirstOrThrow();
+    return Number(r.n);
+  }
+
+  // -------------------------------------------------------------------------
+  // Playbooks: user-editable process text for MCP prompts. Reads are open to everyone;
+  // writes reach other users' agents, so only trusted callers (tasker-admin) use them for now.
+  // -------------------------------------------------------------------------
+
+  /** Resolve a playbook for a space (space override, then instance override, then built-in). */
+  async getPlaybook(name: string, space?: string | null): Promise<PlaybookDTO> {
+    const pb = playbookName(name);
+    const sp = space ? await this.resolveSpace(this.db, space) : null;
+    const rows = await this.db
+      .selectFrom("playbooks")
+      .selectAll()
+      .where("name", "=", pb)
+      .where("scope", "in", sp ? [sp.id, INSTANCE_SCOPE] : [INSTANCE_SCOPE])
+      .execute();
+    const row = (sp && rows.find((r) => r.scope === sp.id)) || rows.find((r) => r.scope === INSTANCE_SCOPE);
+    const base = { name: pb, title: BUILTIN_PLAYBOOKS[pb].title };
+    if (!row) return { ...base, space: null, source: "builtin", body: BUILTIN_PLAYBOOKS[pb].body, updated_by: null, updated_at: null };
+    const isSpace = row.scope !== INSTANCE_SCOPE;
+    return { ...base, space: isSpace ? sp!.key : null, source: isSpace ? "space" : "instance", body: row.body, updated_by: row.updated_by, updated_at: row.updated_at };
+  }
+
+  /** Every override that exists, plus the built-in names, for admin listings. */
+  async listPlaybooks(): Promise<{ builtin: { name: string; title: string; description: string }[]; overrides: (PlaybookDTO & { scope: string })[] }> {
+    const rows = await this.db
+      .selectFrom("playbooks as p")
+      .leftJoin("spaces as s", "s.id", "p.scope")
+      .select(["p.name", "p.scope", "p.body", "p.updated_by", "p.updated_at", "s.key"])
+      .orderBy("p.name")
+      .orderBy("p.scope")
+      .execute();
+    return {
+      builtin: PLAYBOOK_NAMES.map((n) => ({ name: n, title: BUILTIN_PLAYBOOKS[n].title, description: BUILTIN_PLAYBOOKS[n].description })),
+      overrides: rows.map((r) => {
+        const pb = r.name as PlaybookName;
+        const isSpace = r.scope !== INSTANCE_SCOPE;
+        return {
+          name: pb,
+          title: BUILTIN_PLAYBOOKS[pb]?.title ?? pb,
+          scope: isSpace ? (r.key ?? r.scope) : "instance",
+          space: isSpace ? (r.key ?? null) : null,
+          source: isSpace ? "space" : "instance",
+          body: r.body,
+          updated_by: r.updated_by,
+          updated_at: r.updated_at,
+        };
+      }),
+    };
+  }
+
+  /** Override a playbook instance-wide or for one space. The previous text is kept in the activity log. */
+  async setPlaybook(input: { name: string; space?: string | null; body: string }): Promise<PlaybookDTO> {
+    const pb = playbookName(input.name);
+    const body = input.body.trim();
+    if (!body) throw invalid("Playbook body is empty.", "To go back to the default, reset the playbook instead.");
+    if (body.length > 20_000) throw invalid("Playbook body is too long (max 20000 characters).", "Keep process text short; agents read it on every prompt.");
+    const sp = input.space ? await this.resolveSpace(this.db, input.space) : null;
+    const scope = sp?.id ?? INSTANCE_SCOPE;
+    await this.db.transaction().execute(async (trx) => {
+      const before = await this.effectivePlaybookBody(trx, pb, sp?.id);
+      const existing = await trx.selectFrom("playbooks").select("id").where("name", "=", pb).where("scope", "=", scope).executeTakeFirst();
+      if (existing) {
+        await trx.updateTable("playbooks").set({ body, updated_by: this.actor.id, updated_at: now() }).where("id", "=", existing.id).execute();
+      } else {
+        await trx.insertInto("playbooks").values({ id: newId("pbk"), name: pb, scope, body, updated_by: this.actor.id, updated_at: now() }).execute();
+      }
+      await this.log(trx, {
+        space_id: sp?.id,
+        action: "playbook_updated",
+        summary: `${this.who} updated the ${pb} playbook for ${sp ? sp.key : "the whole instance"}`,
+        changes: { body: [before, body] },
+      });
+    });
+    return this.getPlaybook(pb, sp?.key);
+  }
+
+  /** Remove an override so the next level (instance, then built-in) applies again. */
+  async resetPlaybook(input: { name: string; space?: string | null }): Promise<PlaybookDTO> {
+    const pb = playbookName(input.name);
+    const sp = input.space ? await this.resolveSpace(this.db, input.space) : null;
+    const scope = sp?.id ?? INSTANCE_SCOPE;
+    await this.db.transaction().execute(async (trx) => {
+      const before = await this.effectivePlaybookBody(trx, pb, sp?.id);
+      const res = await trx.deleteFrom("playbooks").where("name", "=", pb).where("scope", "=", scope).executeTakeFirst();
+      if (Number(res.numDeletedRows) === 0) {
+        throw notFound(`A ${pb} playbook override for ${sp ? sp.key : "the instance"}`, "Nothing to reset; list playbooks to see existing overrides.");
+      }
+      const after = await this.effectivePlaybookBody(trx, pb, sp?.id);
+      await this.log(trx, {
+        space_id: sp?.id,
+        action: "playbook_reset",
+        summary: `${this.who} reset the ${pb} playbook for ${sp ? sp.key : "the whole instance"} to the ${sp ? "instance/built-in" : "built-in"} default`,
+        changes: { body: [before, after] },
+      });
+    });
+    return this.getPlaybook(pb, sp?.key);
+  }
+
+  private async effectivePlaybookBody(db: Db, name: PlaybookName, spaceId?: string): Promise<string> {
+    const rows = await db
+      .selectFrom("playbooks")
+      .select(["scope", "body"])
+      .where("name", "=", name)
+      .where("scope", "in", spaceId ? [spaceId, INSTANCE_SCOPE] : [INSTANCE_SCOPE])
+      .execute();
+    return ((spaceId && rows.find((r) => r.scope === spaceId)) || rows.find((r) => r.scope === INSTANCE_SCOPE))?.body ?? BUILTIN_PLAYBOOKS[name].body;
+  }
+
+  async listActors(): Promise<ActorDTO[]> {
+    const rows = await this.db.selectFrom("actors").select(["id", "kind", "display_name", "description", "last_seen_at"]).orderBy("id").execute();
+    return rows.map((r) => ({ ...r, kind: r.kind as ActorKind }));
+  }
+
+  async close(): Promise<void> {
+    await this.db.destroy();
+  }
+
+  private async registerSelf() {
+    const existing = await this.db.selectFrom("actors").selectAll().where("id", "=", this.actor.id).executeTakeFirst();
+    if (!existing) {
+      await this.db
+        .insertInto("actors")
+        .values({
+          id: this.actor.id,
+          kind: this.actor.kind,
+          display_name: this.actor.display_name ?? null,
+          description: null,
+          created_at: now(),
+          last_seen_at: now(),
+        })
+        .execute();
+    } else {
+      await this.db
+        .updateTable("actors")
+        .set({
+          kind: this.actor.kind,
+          display_name: this.actor.display_name ?? existing.display_name,
+          last_seen_at: now(),
+        })
+        .where("id", "=", this.actor.id)
+        .execute();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Overview
+  // -------------------------------------------------------------------------
+
+  async getOverview() {
+    const spaces = await this.listSpaces();
+    const counts = await this.db
+      .selectFrom("tasks as t")
+      .innerJoin("statuses as st", "st.id", "t.status_id")
+      .select(["t.space_id", "st.category", (eb) => eb.fn.countAll().as("n")])
+      .where("t.archived_at", "is", null)
+      .groupBy(["t.space_id", "st.category"])
+      .execute();
+    const actors = await this.listActors();
+    const mine = await this.queryTasks({ assignee: "me", limit: 25 });
+    const ready = await this.queryTasks({ ready_only: true, limit: 1 });
+    const custom = await this.customPlaybooksByScope();
+
+    return {
+      you: { ...this.actor, via: this.via ?? undefined },
+      database: this.location,
+      // Customised team conventions (playbooks). Instance-wide here; per-space ones on each space,
+      // which take precedence. Absent means the built-in defaults apply.
+      ...(custom.has(INSTANCE_SCOPE) ? { process: custom.get(INSTANCE_SCOPE) } : {}),
+      spaces: spaces.map((s) => {
+        const byCategory: Partial<Record<StatusCategory, number>> = {};
+        for (const c of counts.filter((c) => c.space_id === s.id)) {
+          byCategory[c.category as StatusCategory] = Number(c.n);
+        }
+        return { ...s, task_counts: byCategory, ...(custom.has(s.id) ? { process: custom.get(s.id) } : {}) };
+      }),
+      actors,
+      your_open_tasks: mine.tasks,
+      ready_tasks_available: ready.total,
+      status_categories: STATUS_CATEGORIES,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Spaces & lists
+  // -------------------------------------------------------------------------
+
+  async listSpaces(): Promise<SpaceDTO[]> {
+    const spaces = await this.db.selectFrom("spaces").selectAll().where("archived_at", "is", null).orderBy("key").execute();
+    return Promise.all(spaces.map((s) => this.spaceDto(this.db, s)));
+  }
+
+  async getSpace(ref: string): Promise<SpaceDTO> {
+    return this.spaceDto(this.db, await this.resolveSpace(this.db, ref));
+  }
+
+  async createSpace(input: CreateSpaceInput): Promise<SpaceDTO> {
+    const statuses = input.statuses ?? DEFAULT_STATUSES;
+    const names = new Set<string>();
+    for (const s of statuses) {
+      const k = s.name.trim().toLowerCase();
+      if (names.has(k)) throw invalid(`Duplicate status name "${s.name}".`);
+      names.add(k);
+    }
+    if (statuses.every((s) => isClosed(s.category))) {
+      throw invalid("A space needs at least one open (non done/cancelled) status.");
+    }
+
+    const space = await this.db.transaction().execute(async (trx) => {
+      const key = input.key ? input.key.toUpperCase() : await this.deriveKey(trx, input.name);
+      const clash = await trx.selectFrom("spaces").select("id").where("key", "=", key).executeTakeFirst();
+      if (clash) throw new TaskerError("CONFLICT", `Space key "${key}" is already used.`, "Pick another `key`.");
+
+      const ts = now();
+      const row: SpacesTable = {
+        id: newId("spc"),
+        key,
+        name: input.name.trim(),
+        description: input.description ?? null,
+        next_task_number: 1,
+        created_at: ts,
+        updated_at: ts,
+        archived_at: null,
+      };
+      await trx.insertInto("spaces").values(row).execute();
+      await trx
+        .insertInto("statuses")
+        .values(
+          statuses.map((s, i) => ({
+            id: newId("sts"),
+            space_id: row.id,
+            name: s.name.trim(),
+            category: s.category,
+            color: s.color ?? DEFAULT_STATUSES.find((d) => d.category === s.category)?.color ?? null,
+            position: i,
+          })),
+        )
+        .execute();
+      const lists = input.lists?.length ? input.lists : ["General"];
+      for (const [i, name] of lists.entries()) {
+        await trx
+          .insertInto("lists")
+          .values({ id: newId("lst"), space_id: row.id, name: name.trim(), description: null, position: i, created_at: ts, updated_at: ts, archived_at: null })
+          .execute();
+      }
+      await this.log(trx, { space_id: row.id, action: "space_created", summary: `${this.who} created space ${key} (${row.name})` });
+      return row;
+    });
+    return this.getSpace(space.id);
+  }
+
+  async createList(input: CreateListInput): Promise<ListDTO> {
+    const id = await this.db.transaction().execute(async (trx) => {
+      const space = await this.resolveSpace(trx, input.space);
+      const dup = await trx
+        .selectFrom("lists")
+        .select("id")
+        .where("space_id", "=", space.id)
+        .where((eb) => eb(eb.fn("lower", ["name"]), "=", input.name.trim().toLowerCase()))
+        .executeTakeFirst();
+      if (dup) throw new TaskerError("CONFLICT", `List "${input.name}" already exists in ${space.key}.`, `Its id is ${dup.id}.`);
+      const max = await trx.selectFrom("lists").select((eb) => eb.fn.max("position").as("p")).where("space_id", "=", space.id).executeTakeFirst();
+      const ts = now();
+      const id = newId("lst");
+      await trx
+        .insertInto("lists")
+        .values({ id, space_id: space.id, name: input.name.trim(), description: input.description ?? null, position: Number(max?.p ?? -1) + 1, created_at: ts, updated_at: ts, archived_at: null })
+        .execute();
+      await this.log(trx, { space_id: space.id, action: "list_created", summary: `${this.who} created list "${input.name}" in ${space.key}` });
+      return id;
+    });
+    const row = await this.db
+      .selectFrom("lists as l")
+      .innerJoin("spaces as s", "s.id", "l.space_id")
+      .select(["l.id", "l.name", "l.description", "s.key"])
+      .where("l.id", "=", id)
+      .executeTakeFirstOrThrow();
+    return { id: row.id, space: row.key, name: row.name, description: row.description, open_tasks: 0 };
+  }
+
+  // -------------------------------------------------------------------------
+  // Tasks: read
+  // -------------------------------------------------------------------------
+
+  async queryTasks(input: QueryTasksInput): Promise<{ tasks: TaskSummary[]; total: number; has_more: boolean }> {
+    const db = this.db;
+    let q = this.taskQuery(db);
+    let space: SpacesTable | null = null;
+    if (input.space) {
+      space = await this.resolveSpace(db, input.space);
+      q = q.where("t.space_id", "=", space.id);
+    }
+    if (input.list) {
+      const list = await this.resolveList(db, space, input.list);
+      q = q.where("t.list_id", "=", list.id);
+    }
+    if (input.status?.length) {
+      const cats = input.status.map((s) => s.trim().toLowerCase()).filter((s) => (STATUS_CATEGORIES as readonly string[]).includes(s));
+      const names = input.status.map((s) => s.trim().toLowerCase());
+      q = q.where((eb) =>
+        eb.or([
+          ...(cats.length ? [eb("st.category", "in", cats)] : []),
+          eb(eb.fn("lower", ["st.name"]), "in", names),
+        ]),
+      );
+    } else if (!input.include_closed) {
+      q = q.where("st.category", "not in", [...CLOSED_CATEGORIES]);
+    }
+    if (!input.include_archived) q = q.where("t.archived_at", "is", null);
+    if (input.assignee) {
+      if (input.assignee.trim().toLowerCase() === "none") {
+        q = q.where((eb) => eb.not(eb.exists(eb.selectFrom("task_assignees as a").select("a.task_id").whereRef("a.task_id", "=", "t.id"))));
+      } else {
+        const actorId = this.actorRef(input.assignee);
+        q = q.where((eb) =>
+          eb.exists(eb.selectFrom("task_assignees as a").select("a.task_id").whereRef("a.task_id", "=", "t.id").where("a.actor_id", "=", actorId)),
+        );
+      }
+    }
+    for (const tag of input.tags ?? []) {
+      q = q.where((eb) =>
+        eb.exists(eb.selectFrom("task_tags as tg").select("tg.task_id").whereRef("tg.task_id", "=", "t.id").where("tg.tag", "=", normalizeTag(tag))),
+      );
+    }
+    if (input.priority?.length) q = q.where("t.priority", "in", input.priority.map(priorityToInt));
+    if (input.parent) {
+      if (input.parent.trim().toLowerCase() === "none") q = q.where("t.parent_id", "is", null);
+      else q = q.where("t.parent_id", "=", (await this.resolveTaskRow(db, input.parent)).id);
+    }
+    if (input.text?.trim()) {
+      const pattern = `%${input.text.trim().toLowerCase()}%`;
+      q = q.where((eb) => eb.or([eb(eb.fn("lower", ["t.title"]), "like", pattern), eb(eb.fn("lower", ["t.description"]), "like", pattern)]));
+    }
+    if (input.due_before) q = q.where("t.due_at", "<=", normalizeDate(input.due_before, "due_before")!);
+    if (input.updated_since) q = q.where("t.updated_at", ">=", normalizeDate(input.updated_since, "updated_since")!);
+
+    switch (input.sort ?? "priority") {
+      case "priority":
+        q = q
+          .orderBy(sql`case when t.priority is null then 1 else 0 end`)
+          .orderBy("t.priority")
+          .orderBy(sql`case when t.due_at is null then 1 else 0 end`)
+          .orderBy("t.due_at")
+          .orderBy("t.number");
+        break;
+      case "due":
+        q = q.orderBy(sql`case when t.due_at is null then 1 else 0 end`).orderBy("t.due_at").orderBy("t.number");
+        break;
+      case "updated":
+        q = q.orderBy("t.updated_at", "desc");
+        break;
+      case "created":
+        q = q.orderBy("t.created_at", "desc");
+        break;
+      case "position":
+        q = q.orderBy("st.position").orderBy("t.position").orderBy("t.number");
+        break;
+    }
+
+    let rows = (await q.limit(5000).execute()) as TaskRow[];
+    let summaries: TaskSummary[] | null = null;
+    if (input.ready_only) {
+      summaries = await this.hydrate(db, rows);
+      summaries = summaries.filter((s) => !s.blocked && s.subtasks_open === 0 && !isClosed(s.status_category));
+    }
+    const limit = input.limit ?? 50;
+    const offset = input.offset ?? 0;
+    const total = summaries ? summaries.length : rows.length;
+    const page = summaries ? summaries.slice(offset, offset + limit) : await this.hydrate(db, rows.slice(offset, offset + limit));
+    return { tasks: page, total, has_more: offset + page.length < total };
+  }
+
+  async getTask(input: GetTaskInput | string): Promise<TaskDetail> {
+    const args = typeof input === "string" ? { task: input } : input;
+    const db = this.db;
+    const base = await this.resolveTaskRow(db, args.task);
+    const row = (await this.taskQuery(db).where("t.id", "=", base.id).executeTakeFirstOrThrow()) as TaskRow;
+    const [summary] = await this.hydrate(db, [row]);
+
+    const links = async (ids: string[]): Promise<TaskLink[]> => {
+      if (!ids.length) return [];
+      const rows = (await this.taskQuery(db).where("t.id", "in", ids).orderBy("t.number").execute()) as TaskRow[];
+      return rows.map((r) => ({ ref: refOf(r), title: r.title, status: r.status_name, status_category: r.status_category as StatusCategory }));
+    };
+
+    const childIds = (
+      await db.selectFrom("tasks").select("id").where("parent_id", "=", row.id).where("archived_at", "is", null).execute()
+    ).map((r) => r.id);
+    const dependsOn = (await db.selectFrom("task_dependencies").select("depends_on_id").where("task_id", "=", row.id).execute()).map((r) => r.depends_on_id);
+    const blocking = (await db.selectFrom("task_dependencies").select("task_id").where("depends_on_id", "=", row.id).execute()).map((r) => r.task_id);
+
+    const commentLimit = args.comment_limit ?? 50;
+    const comments = commentLimit
+      ? (
+          await db
+            .selectFrom("comments as c")
+            .leftJoin("actors as a", "a.id", "c.author_id")
+            .select(["c.id", "c.author_id", "a.kind as author_kind", "c.via", "c.kind", "c.body", "c.created_at"])
+            .where("c.task_id", "=", row.id)
+            .orderBy("c.id", "desc")
+            .limit(commentLimit)
+            .execute()
+        )
+          .reverse()
+          .map(
+            (c): CommentDTO => ({
+              id: c.id,
+              task_ref: refOf(row),
+              author: c.author_id,
+              author_kind: (c.author_kind as ActorKind | null) ?? null,
+              via: c.via,
+              kind: c.kind as CommentKind,
+              body: c.body,
+              created_at: c.created_at,
+            }),
+          )
+      : [];
+    const activityLimit = args.activity_limit ?? 20;
+    const activity = activityLimit ? (await this.getActivity({ task: row.id, limit: activityLimit })).entries : [];
+
+    return {
+      ...summary!,
+      description: row.description,
+      start_at: row.start_at,
+      estimate_minutes: row.estimate_minutes,
+      metadata: parseJson(row.metadata),
+      created_by: row.created_by,
+      created_at: row.created_at,
+      completed_at: row.completed_at,
+      archived: row.archived_at !== null,
+      version: row.version,
+      lease: activeLease(row),
+      parent: row.parent_id ? ((await links([row.parent_id]))[0] ?? null) : null,
+      subtasks: await links(childIds),
+      depends_on: await links(dependsOn),
+      blocking: await links(blocking),
+      comments,
+      recent_activity: activity,
+      ...(await this.customReviewProcess(row.space_id)),
+    };
+  }
+
+  /**
+   * The review conventions for a task's space, but only when someone customised them: built-in
+   * defaults are generic and would cost tokens on every get_task without telling agents anything.
+   */
+  private async customReviewProcess(spaceId: string): Promise<{ process?: { review: string; source: "space" | "instance" } }> {
+    const rows = await this.db.selectFrom("playbooks").select(["scope", "body"]).where("name", "=", "review").where("scope", "in", [spaceId, INSTANCE_SCOPE]).execute();
+    const row = rows.find((r) => r.scope === spaceId) ?? rows.find((r) => r.scope === INSTANCE_SCOPE);
+    return row ? { process: { review: row.body, source: row.scope === INSTANCE_SCOPE ? "instance" : "space" } } : {};
+  }
+
+  /** Customised playbooks grouped by scope ("*" or space id), for get_overview. */
+  private async customPlaybooksByScope(): Promise<Map<string, Partial<Record<PlaybookName, string>>>> {
+    const out = new Map<string, Partial<Record<PlaybookName, string>>>();
+    for (const r of await this.db.selectFrom("playbooks").select(["name", "scope", "body"]).execute()) {
+      out.set(r.scope, { ...out.get(r.scope), [r.name as PlaybookName]: r.body });
+    }
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Tasks: write
+  // -------------------------------------------------------------------------
+
+  async createTasks(input: CreateTasksInput): Promise<{ created: TaskSummary[] }> {
+    const ids = await this.db.transaction().execute(async (trx) => {
+      const parent = input.parent ? await this.resolveTaskRow(trx, input.parent) : null;
+      let space: SpacesTable;
+      let list: ListsTable;
+      if (parent) {
+        space = await this.spaceById(trx, parent.space_id);
+        list = input.list ? await this.resolveList(trx, space, input.list) : await this.listById(trx, parent.list_id);
+      } else if (input.list && !input.space) {
+        list = await this.resolveList(trx, null, input.list);
+        space = await this.spaceById(trx, list.space_id);
+      } else {
+        space = await this.requireSpace(trx, input.space);
+        list = input.list ? await this.resolveList(trx, space, input.list) : await this.defaultList(trx, space);
+      }
+      if (list.space_id !== space.id) throw invalid(`List "${list.name}" is not in space ${space.key}.`);
+      const statuses = await this.statusesFor(trx, space.id);
+
+      const created: string[] = [];
+      const insert = async (node: NewTaskInput, parentId: string | null) => {
+        const number = await this.nextNumber(trx, space.id);
+        const status = node.status ? this.resolveStatus(statuses, node.status, space.key) : defaultStatus(statuses);
+        const ts = now();
+        const id = newId("tsk");
+        await trx
+          .insertInto("tasks")
+          .values({
+            id,
+            space_id: space.id,
+            list_id: list.id,
+            parent_id: parentId,
+            number,
+            title: node.title.trim(),
+            description: node.description ?? null,
+            status_id: status.id,
+            priority: node.priority ? priorityToInt(node.priority) : null,
+            due_at: normalizeDate(node.due_at, "due_at") ?? null,
+            start_at: normalizeDate(node.start_at, "start_at") ?? null,
+            estimate_minutes: node.estimate_minutes ?? null,
+            position: number * 1024,
+            metadata: node.metadata ? JSON.stringify(node.metadata) : null,
+            lease_owner: null,
+            lease_expires_at: null,
+            created_by: this.actor.id,
+            created_at: ts,
+            updated_at: ts,
+            completed_at: isClosed(status.category) ? ts : null,
+            archived_at: null,
+            version: 1,
+          })
+          .execute();
+        for (const a of new Set((node.assignees ?? []).map((a) => this.actorRef(a)))) {
+          await this.ensureActor(trx, a);
+          await trx.insertInto("task_assignees").values({ task_id: id, actor_id: a, assigned_at: ts }).execute();
+        }
+        for (const tag of new Set((node.tags ?? []).map(normalizeTag).filter(Boolean))) {
+          await trx.insertInto("task_tags").values({ task_id: id, tag }).execute();
+        }
+        for (const dep of node.depends_on ?? []) {
+          const target = await this.resolveTaskRow(trx, dep);
+          await trx.insertInto("task_dependencies").values({ task_id: id, depends_on_id: target.id, created_at: ts }).execute();
+        }
+        const ref = `${space.key}-${number}`;
+        await this.log(trx, { task_id: id, space_id: space.id, action: "created", summary: `${this.who} created ${ref} "${node.title.trim()}"` });
+        created.push(id);
+        for (const sub of node.subtasks ?? []) await insert(sub, id);
+      };
+      for (const node of input.tasks) await insert(node, parent?.id ?? null);
+      return created;
+    });
+
+    const rows = (await this.taskQuery(this.db).where("t.id", "in", ids).orderBy("t.number").execute()) as TaskRow[];
+    return { created: await this.hydrate(this.db, rows) };
+  }
+
+  async updateTask(input: UpdateTaskInput): Promise<TaskDetail> {
+    const id = await this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveTaskRow(trx, input.task);
+      const ref = refOf(row);
+      if (input.expected_version !== undefined && input.expected_version !== row.version) {
+        throw new TaskerError(
+          "CONFLICT",
+          `${ref} has changed (version ${row.version}, you expected ${input.expected_version}).`,
+          "Re-read the task with get_task, then retry your update.",
+        );
+      }
+      const space = await this.spaceById(trx, row.space_id);
+      const statuses = await this.statusesFor(trx, space.id);
+      const patch: Partial<TasksTable> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+      const set = <K extends keyof TasksTable>(field: K, value: TasksTable[K], label: string = field, display?: [unknown, unknown]) => {
+        if (row[field] === value) return;
+        patch[field] = value;
+        changes[label] = display ?? [row[field], value];
+      };
+
+      if (input.title !== undefined) set("title", input.title.trim());
+      if (input.description !== undefined || input.append_description !== undefined) {
+        let desc = input.description !== undefined ? input.description : row.description;
+        if (input.append_description) desc = desc ? `${desc.trimEnd()}\n\n${input.append_description}` : input.append_description;
+        set("description", desc || null, "description", ["(previous)", "(updated)"]);
+      }
+      if (input.status !== undefined) {
+        const next = this.resolveStatus(statuses, input.status, space.key);
+        if (next.id !== row.status_id) {
+          set("status_id", next.id, "status", [row.status_name, next.name]);
+          const wasClosed = isClosed(row.status_category);
+          const nowClosed = isClosed(next.category);
+          if (nowClosed && !wasClosed) {
+            patch.completed_at = now();
+            patch.lease_owner = null;
+            patch.lease_expires_at = null;
+          } else if (!nowClosed && wasClosed) {
+            patch.completed_at = null;
+          }
+        }
+      }
+      if (input.priority !== undefined) {
+        const p = input.priority === "none" ? null : priorityToInt(input.priority);
+        set("priority", p, "priority", [intToPriority(row.priority), intToPriority(p)]);
+      }
+      if (input.due_at !== undefined) set("due_at", normalizeDate(input.due_at, "due_at") ?? null);
+      if (input.start_at !== undefined) set("start_at", normalizeDate(input.start_at, "start_at") ?? null);
+      if (input.estimate_minutes !== undefined) set("estimate_minutes", input.estimate_minutes);
+      if (input.position !== undefined) set("position", input.position);
+      if (input.archived !== undefined) {
+        const archivedAt = input.archived ? (row.archived_at ?? now()) : null;
+        set("archived_at", archivedAt, "archived", [row.archived_at !== null, input.archived]);
+      }
+      if (input.metadata !== undefined) {
+        const merged: Record<string, unknown> = { ...(parseJson<Record<string, unknown>>(row.metadata) ?? {}) };
+        for (const [k, v] of Object.entries(input.metadata)) {
+          if (v === null) delete merged[k];
+          else merged[k] = v;
+        }
+        const json = Object.keys(merged).length ? JSON.stringify(merged) : null;
+        set("metadata", json, "metadata", [parseJson(row.metadata), parseJson(json)]);
+      }
+      let movedList: ListsTable | null = null;
+      if (input.list !== undefined) {
+        const list = await this.resolveList(trx, space, input.list);
+        if (list.space_id !== row.space_id) throw invalid("Tasks can only move between lists in the same space.");
+        if (list.id !== row.list_id) {
+          set("list_id", list.id, "list", [row.list_name, list.name]);
+          movedList = list;
+        }
+      }
+      if (input.parent !== undefined) {
+        if (input.parent === null) {
+          set("parent_id", null, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, null]);
+        } else {
+          const parent = await this.resolveTaskRow(trx, input.parent);
+          if (parent.space_id !== row.space_id) throw invalid("A subtask must be in the same space as its parent.");
+          if (parent.id === row.id || (await this.descendantIds(trx, row.id)).includes(parent.id)) {
+            throw invalid(`Making ${refOf(parent)} the parent of ${ref} would create a cycle.`);
+          }
+          set("parent_id", parent.id, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, refOf(parent)]);
+        }
+      }
+
+      // Assignees
+      const currentAssignees = (await trx.selectFrom("task_assignees").select("actor_id").where("task_id", "=", row.id).execute()).map((a) => a.actor_id);
+      let nextAssignees = input.assignees ? input.assignees.map((a) => this.actorRef(a)) : [...currentAssignees];
+      for (const a of input.add_assignees ?? []) nextAssignees.push(this.actorRef(a));
+      const removeA = new Set((input.remove_assignees ?? []).map((a) => this.actorRef(a)));
+      nextAssignees = [...new Set(nextAssignees)].filter((a) => !removeA.has(a));
+      if (!sameSet(currentAssignees, nextAssignees)) {
+        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).where("actor_id", "not in", nextAssignees.length ? nextAssignees : ["\u0000"]).execute();
+        for (const a of nextAssignees.filter((a) => !currentAssignees.includes(a))) {
+          await this.ensureActor(trx, a);
+          await trx.insertInto("task_assignees").values({ task_id: row.id, actor_id: a, assigned_at: now() }).execute();
+        }
+        changes.assignees = [currentAssignees, nextAssignees];
+      }
+
+      // Tags
+      const currentTags = (await trx.selectFrom("task_tags").select("tag").where("task_id", "=", row.id).execute()).map((t) => t.tag);
+      let nextTags = input.tags ? input.tags.map(normalizeTag) : [...currentTags];
+      for (const t of input.add_tags ?? []) nextTags.push(normalizeTag(t));
+      const removeT = new Set((input.remove_tags ?? []).map(normalizeTag));
+      nextTags = [...new Set(nextTags)].filter((t) => t && !removeT.has(t));
+      if (!sameSet(currentTags, nextTags)) {
+        await trx.deleteFrom("task_tags").where("task_id", "=", row.id).execute();
+        for (const tag of nextTags) await trx.insertInto("task_tags").values({ task_id: row.id, tag }).execute();
+        changes.tags = [currentTags, nextTags];
+      }
+
+      const changed = Object.keys(changes).length > 0;
+      if (changed) {
+        await trx
+          .updateTable("tasks")
+          .set({ ...patch, updated_at: now(), version: row.version + 1 })
+          .where("id", "=", row.id)
+          .execute();
+        if (movedList) {
+          const desc = await this.descendantIds(trx, row.id);
+          if (desc.length) await trx.updateTable("tasks").set({ list_id: movedList.id, updated_at: now() }).where("id", "in", desc).execute();
+        }
+        await this.log(trx, {
+          task_id: row.id,
+          space_id: row.space_id,
+          action: changes.status ? "status_changed" : "updated",
+          summary: `${this.who} updated ${ref}: ${describeChanges(changes)}`,
+          changes,
+        });
+      }
+      if (input.comment?.trim()) {
+        await this.insertComment(trx, row, input.comment, input.comment_kind ?? "comment");
+      }
+      if (!changed && !input.comment?.trim()) {
+        // Nothing to do; still return current state so the caller can see it.
+      }
+      return row.id;
+    });
+    return this.getTask(id);
+  }
+
+  /**
+   * Claim = "I'm working on this now". Sets a time-limited lease, assigns the caller, and moves a
+   * not-yet-started task into the first in_progress status. Without `task`, picks the best ready
+   * task (assigned to you first, then unassigned) and claims it atomically, so parallel agents
+   * never grab the same work.
+   */
+  async claimTask(input: ClaimTaskInput): Promise<{ claimed: TaskDetail | null; message: string }> {
+    const leaseMinutes = input.lease_minutes ?? 60;
+    if (input.task) {
+      const row = await this.resolveTaskRow(this.db, input.task);
+      const ref = refOf(row);
+      if (isClosed(row.status_category)) throw invalid(`${ref} is already ${row.status_name}.`, "Reopen it with update_task (status) first if more work is needed.");
+      if (!input.force) {
+        const [summary] = await this.hydrate(this.db, [row]);
+        if (summary!.blocked) {
+          const detail = await this.getTask({ task: row.id, comment_limit: 0, activity_limit: 0 });
+          const open = detail.depends_on.filter((d) => !isClosed(d.status_category)).map((d) => `${d.ref} (${d.status})`);
+          throw new TaskerError("BLOCKED", `${ref} is blocked by ${open.join(", ")}.`, "Finish those first, or pass force: true.");
+        }
+        const lease = activeLease(row);
+        if (lease && lease.owner !== this.actor.id) {
+          throw new TaskerError("CONFLICT", `${ref} is claimed by ${lease.owner} until ${lease.expires_at}.`, "Pick another task, or pass force: true to take it over.");
+        }
+      }
+      const ok = await this.db.transaction().execute((trx) => this.performClaim(trx, row.id, leaseMinutes, !!input.force));
+      if (!ok) throw new TaskerError("CONFLICT", `${ref} was just claimed by someone else.`, "Pick another task.");
+      return { claimed: await this.getTask(row.id), message: `Claimed ${ref} for ${leaseMinutes} minutes.` };
+    }
+
+    // Auto-pick: unleased work in backlog/todo/in_progress (an unleased in_progress task is abandoned
+    // work worth resuming). Tasks in review wait on a human; tasks you already hold aren't "next".
+    const candidates = await this.queryTasks({
+      space: input.space,
+      list: input.list,
+      tags: input.tags,
+      status: ["backlog", "todo", "in_progress"],
+      ready_only: true,
+      limit: 200,
+    });
+    const at = now();
+    const eligible = candidates.tasks
+      .filter((t) => t.assignees.length === 0 || t.assignees.includes(this.actor.id))
+      .filter((t) => !t.lease_owner)
+      .sort((a, b) => Number(b.assignees.includes(this.actor.id)) - Number(a.assignees.includes(this.actor.id)));
+    for (const c of eligible) {
+      const ok = await this.db.transaction().execute((trx) => this.performClaim(trx, c.id, leaseMinutes, false, at));
+      if (ok) return { claimed: await this.getTask(c.id), message: `Claimed ${c.ref} for ${leaseMinutes} minutes.` };
+    }
+    const held = (await this.queryTasks({ assignee: "me", limit: 200 })).tasks.filter((t) => t.lease_owner === this.actor.id).map((t) => t.ref);
+    return {
+      claimed: null,
+      message:
+        "No ready, unclaimed tasks match." +
+        (held.length ? ` You currently hold: ${held.join(", ")} (claim one by ref to renew its lease).` : "") +
+        " Use query_tasks to inspect blocked or assigned work, or create_tasks to add more.",
+    };
+  }
+
+  private async performClaim(trx: Db, taskId: string, leaseMinutes: number, force: boolean, at = now()): Promise<boolean> {
+    const expires = new Date(Date.parse(at) + leaseMinutes * 60_000).toISOString();
+    let upd = trx.updateTable("tasks").set({ lease_owner: this.actor.id, lease_expires_at: expires }).where("id", "=", taskId);
+    if (!force) {
+      upd = upd.where((eb) =>
+        eb.or([eb("lease_owner", "is", null), eb("lease_owner", "=", this.actor.id), eb("lease_expires_at", "<=", at)]),
+      );
+    }
+    const res = await upd.executeTakeFirst();
+    if (Number(res.numUpdatedRows) === 0) return false;
+
+    const row = await this.resolveTaskRow(trx, taskId);
+    const changes: Record<string, [unknown, unknown]> = { lease: [null, `${this.actor.id} until ${expires}`] };
+    const patch: Partial<TasksTable> = { updated_at: now(), version: row.version + 1 };
+    if (row.status_category === "backlog" || row.status_category === "todo") {
+      const statuses = await this.statusesFor(trx, row.space_id);
+      const inProgress = statuses.find((s) => s.category === "in_progress");
+      if (inProgress) {
+        patch.status_id = inProgress.id;
+        changes.status = [row.status_name, inProgress.name];
+      }
+    }
+    await trx.updateTable("tasks").set(patch).where("id", "=", taskId).execute();
+    await this.ensureActor(trx, this.actor.id);
+    const assigned = await trx.selectFrom("task_assignees").select("actor_id").where("task_id", "=", taskId).where("actor_id", "=", this.actor.id).executeTakeFirst();
+    if (!assigned) {
+      await trx.insertInto("task_assignees").values({ task_id: taskId, actor_id: this.actor.id, assigned_at: now() }).execute();
+      changes.assignees = ["", `+${this.actor.id}`];
+    }
+    await this.log(trx, { task_id: taskId, space_id: row.space_id, action: "claimed", summary: `${this.who} claimed ${refOf(row)}`, changes });
+    return true;
+  }
+
+  async releaseTask(input: ReleaseTaskInput): Promise<TaskDetail> {
+    const row = await this.resolveTaskRow(this.db, input.task);
+    const lease = activeLease(row);
+    if (lease && lease.owner !== this.actor.id) {
+      throw new TaskerError("CONFLICT", `${refOf(row)} is claimed by ${lease.owner}, not you.`, "Only the lease owner can release it before it expires.");
+    }
+    await this.db.transaction().execute(async (trx) => {
+      await trx.updateTable("tasks").set({ lease_owner: null, lease_expires_at: null, updated_at: now() }).where("id", "=", row.id).execute();
+      await this.log(trx, { task_id: row.id, space_id: row.space_id, action: "released", summary: `${this.who} released ${refOf(row)}` });
+    });
+    if (input.status || input.unassign || input.comment) {
+      return this.updateTask({
+        task: row.id,
+        status: input.status,
+        remove_assignees: input.unassign ? [this.actor.id] : undefined,
+        comment: input.comment,
+        comment_kind: "progress",
+      });
+    }
+    return this.getTask(row.id);
+  }
+
+  async addComment(input: AddCommentInput): Promise<CommentDTO> {
+    return this.db.transaction().execute(async (trx) => {
+      const row = await this.resolveTaskRow(trx, input.task);
+      return this.insertComment(trx, row, input.body, input.kind ?? "comment");
+    });
+  }
+
+  async setDependency(input: SetDependencyInput): Promise<TaskDetail> {
+    const id = await this.db.transaction().execute(async (trx) => {
+      const task = await this.resolveTaskRow(trx, input.task);
+      const dep = await this.resolveTaskRow(trx, input.depends_on);
+      if (task.id === dep.id) throw invalid("A task cannot depend on itself.");
+      if (input.remove) {
+        const res = await trx.deleteFrom("task_dependencies").where("task_id", "=", task.id).where("depends_on_id", "=", dep.id).executeTakeFirst();
+        if (Number(res.numDeletedRows) > 0) {
+          await this.log(trx, { task_id: task.id, space_id: task.space_id, action: "dependency_removed", summary: `${this.who} removed: ${refOf(task)} no longer depends on ${refOf(dep)}` });
+        }
+        return task.id;
+      }
+      const exists = await trx.selectFrom("task_dependencies").select("task_id").where("task_id", "=", task.id).where("depends_on_id", "=", dep.id).executeTakeFirst();
+      if (exists) return task.id;
+      if (await this.dependsTransitively(trx, dep.id, task.id)) {
+        throw invalid(`${refOf(dep)} already (indirectly) depends on ${refOf(task)}; adding this would create a cycle.`);
+      }
+      await trx.insertInto("task_dependencies").values({ task_id: task.id, depends_on_id: dep.id, created_at: now() }).execute();
+      await this.log(trx, { task_id: task.id, space_id: task.space_id, action: "dependency_added", summary: `${this.who} made ${refOf(task)} depend on ${refOf(dep)}` });
+      return task.id;
+    });
+    return this.getTask({ task: id, comment_limit: 0, activity_limit: 0 });
+  }
+
+  // -------------------------------------------------------------------------
+  // Activity
+  // -------------------------------------------------------------------------
+
+  async getActivity(input: GetActivityInput): Promise<{ entries: ActivityDTO[]; cursor: string | null }> {
+    const db = this.db;
+    let q = db
+      .selectFrom("activity as ac")
+      .leftJoin("tasks as t", "t.id", "ac.task_id")
+      .leftJoin("spaces as s", "s.id", "ac.space_id")
+      .select(["ac.id", "ac.actor_id", "ac.via", "ac.action", "ac.summary", "ac.changes", "ac.created_at", "s.key as space_key", "t.number as task_number"]);
+    if (input.task) q = q.where("ac.task_id", "=", (await this.resolveTaskRow(db, input.task)).id);
+    if (input.space) q = q.where("ac.space_id", "=", (await this.resolveSpace(db, input.space)).id);
+    if (input.actor) q = q.where("ac.actor_id", "=", this.actorRef(input.actor));
+    const limit = input.limit ?? 50;
+    let rows;
+    if (input.since) {
+      const since = input.since.trim();
+      q = since.startsWith("act_") ? q.where("ac.id", ">", since) : q.where("ac.created_at", ">", normalizeDate(since, "since")!);
+      rows = await q.orderBy("ac.id").limit(limit).execute();
+    } else {
+      rows = (await q.orderBy("ac.id", "desc").limit(limit).execute()).reverse();
+    }
+    const entries = rows.map(
+      (r): ActivityDTO => ({
+        id: r.id,
+        task_ref: r.task_number != null && r.space_key ? `${r.space_key}-${r.task_number}` : null,
+        space: r.space_key ?? null,
+        actor: r.actor_id,
+        via: r.via,
+        action: r.action,
+        summary: r.summary,
+        changes: parseJson(r.changes),
+        created_at: r.created_at,
+      }),
+    );
+    return { entries, cursor: entries.at(-1)?.id ?? input.since ?? null };
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  private taskQuery(db: Db) {
+    return db
+      .selectFrom("tasks as t")
+      .innerJoin("spaces as s", "s.id", "t.space_id")
+      .innerJoin("lists as l", "l.id", "t.list_id")
+      .innerJoin("statuses as st", "st.id", "t.status_id")
+      .leftJoin("tasks as p", "p.id", "t.parent_id")
+      .selectAll("t")
+      .select(["s.key as space_key", "l.name as list_name", "st.name as status_name", "st.category as status_category", "p.number as parent_number"]);
+  }
+
+  private async hydrate(db: Db, rows: TaskRow[]): Promise<TaskSummary[]> {
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id);
+    const assignees = new Map<string, string[]>();
+    const tags = new Map<string, string[]>();
+    const subs = new Map<string, { open: number; total: number }>();
+    const blocked = new Set<string>();
+    for (const part of chunk(ids)) {
+      for (const a of await db.selectFrom("task_assignees").select(["task_id", "actor_id"]).where("task_id", "in", part).orderBy("assigned_at").execute()) {
+        assignees.set(a.task_id, [...(assignees.get(a.task_id) ?? []), a.actor_id]);
+      }
+      for (const t of await db.selectFrom("task_tags").select(["task_id", "tag"]).where("task_id", "in", part).orderBy("tag").execute()) {
+        tags.set(t.task_id, [...(tags.get(t.task_id) ?? []), t.tag]);
+      }
+      const children = await db
+        .selectFrom("tasks as c")
+        .innerJoin("statuses as st", "st.id", "c.status_id")
+        .select(["c.parent_id", "st.category"])
+        .where("c.parent_id", "in", part)
+        .where("c.archived_at", "is", null)
+        .execute();
+      for (const c of children) {
+        const s = subs.get(c.parent_id!) ?? { open: 0, total: 0 };
+        s.total++;
+        if (!isClosed(c.category)) s.open++;
+        subs.set(c.parent_id!, s);
+      }
+    }
+
+    // A task is blocked if it, or any ancestor, depends on an open task: subtasks of a blocked
+    // parent can't start either.
+    const parentOf = new Map<string, string>();
+    for (const r of rows) if (r.parent_id) parentOf.set(r.id, r.parent_id);
+    let frontier = [...new Set(parentOf.values())].filter((p) => !parentOf.has(p));
+    while (frontier.length) {
+      const next: string[] = [];
+      for (const part of chunk(frontier)) {
+        for (const p of await db.selectFrom("tasks").select(["id", "parent_id"]).where("id", "in", part).execute()) {
+          if (p.parent_id && !parentOf.has(p.id)) {
+            parentOf.set(p.id, p.parent_id);
+            next.push(p.parent_id);
+          }
+        }
+      }
+      frontier = [...new Set(next)].filter((p) => !parentOf.has(p));
+    }
+    const lineage = [...new Set([...ids, ...parentOf.values()])];
+    const directlyBlocked = new Set<string>();
+    for (const part of chunk(lineage)) {
+      const blockers = await db
+        .selectFrom("task_dependencies as d")
+        .innerJoin("tasks as dt", "dt.id", "d.depends_on_id")
+        .innerJoin("statuses as st", "st.id", "dt.status_id")
+        .select("d.task_id")
+        .where("d.task_id", "in", part)
+        .where("st.category", "not in", [...CLOSED_CATEGORIES])
+        .where("dt.archived_at", "is", null)
+        .execute();
+      for (const b of blockers) directlyBlocked.add(b.task_id);
+    }
+    for (const id of ids) {
+      for (let cur: string | undefined = id, depth = 0; cur && depth < 50; cur = parentOf.get(cur), depth++) {
+        if (directlyBlocked.has(cur)) {
+          blocked.add(id);
+          break;
+        }
+      }
+    }
+    const at = now();
+    return rows.map((r) => ({
+      ref: refOf(r),
+      id: r.id,
+      title: r.title,
+      space: r.space_key,
+      list: r.list_name,
+      list_id: r.list_id,
+      status: r.status_name,
+      status_category: r.status_category as StatusCategory,
+      priority: intToPriority(r.priority),
+      assignees: assignees.get(r.id) ?? [],
+      tags: tags.get(r.id) ?? [],
+      due_at: r.due_at,
+      parent_ref: r.parent_number != null ? `${r.space_key}-${r.parent_number}` : null,
+      subtasks_open: subs.get(r.id)?.open ?? 0,
+      subtasks_total: subs.get(r.id)?.total ?? 0,
+      blocked: blocked.has(r.id),
+      lease_owner: activeLease(r, at)?.owner ?? null,
+      position: r.position,
+      updated_at: r.updated_at,
+    }));
+  }
+
+  private async spaceDto(db: Db, s: SpacesTable): Promise<SpaceDTO> {
+    const statuses = await this.statusesFor(db, s.id);
+    const lists = await db.selectFrom("lists").selectAll().where("space_id", "=", s.id).where("archived_at", "is", null).orderBy("position").execute();
+    const open = await db
+      .selectFrom("tasks as t")
+      .innerJoin("statuses as st", "st.id", "t.status_id")
+      .select(["t.list_id", (eb) => eb.fn.countAll().as("n")])
+      .where("t.space_id", "=", s.id)
+      .where("t.archived_at", "is", null)
+      .where("st.category", "not in", [...CLOSED_CATEGORIES])
+      .groupBy("t.list_id")
+      .execute();
+    return {
+      id: s.id,
+      key: s.key,
+      name: s.name,
+      description: s.description,
+      statuses: statuses.map((st): StatusDTO => ({ id: st.id, name: st.name, category: st.category as StatusCategory, color: st.color, position: st.position })),
+      lists: lists.map((l) => ({
+        id: l.id,
+        space: s.key,
+        name: l.name,
+        description: l.description,
+        open_tasks: Number(open.find((o) => o.list_id === l.id)?.n ?? 0),
+      })),
+    };
+  }
+
+  private async resolveSpace(db: Db, ref: string): Promise<SpacesTable> {
+    const r = ref.trim();
+    const row =
+      (await db.selectFrom("spaces").selectAll().where((eb) => eb.or([eb("id", "=", r), eb("key", "=", r.toUpperCase())])).executeTakeFirst()) ??
+      (await db.selectFrom("spaces").selectAll().where((eb) => eb(eb.fn("lower", ["name"]), "=", r.toLowerCase())).executeTakeFirst());
+    if (row) return row;
+    const keys = (await db.selectFrom("spaces").select("key").where("archived_at", "is", null).execute()).map((s) => s.key);
+    throw notFound(`Space "${r}"`, keys.length ? `Known spaces: ${keys.join(", ")}.` : "No spaces exist yet; create one with create_space.");
+  }
+
+  private async requireSpace(db: Db, ref?: string): Promise<SpacesTable> {
+    if (ref) return this.resolveSpace(db, ref);
+    const all = await db.selectFrom("spaces").selectAll().where("archived_at", "is", null).execute();
+    if (all.length === 1) return all[0]!;
+    if (!all.length) throw invalid("No spaces exist yet.", "Create one with create_space first.");
+    throw invalid("Specify `space`.", `Known spaces: ${all.map((s) => s.key).join(", ")}.`);
+  }
+
+  private spaceById(db: Db, id: string) {
+    return db.selectFrom("spaces").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+  }
+
+  private listById(db: Db, id: string) {
+    return db.selectFrom("lists").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
+  }
+
+  private async resolveList(db: Db, space: SpacesTable | null, ref: string): Promise<ListsTable> {
+    let r = ref.trim();
+    const byId = await db.selectFrom("lists").selectAll().where("id", "=", r).executeTakeFirst();
+    if (byId) return byId;
+    if (!space && r.includes("/")) {
+      const [key, ...rest] = r.split("/");
+      space = await this.resolveSpace(db, key!);
+      r = rest.join("/").trim();
+    }
+    let q = db.selectFrom("lists").selectAll().where((eb) => eb(eb.fn("lower", ["name"]), "=", r.toLowerCase()));
+    if (space) q = q.where("space_id", "=", space.id);
+    const matches = await q.execute();
+    if (matches.length === 1) return matches[0]!;
+    if (matches.length > 1) {
+      throw new TaskerError("AMBIGUOUS", `Several lists are named "${r}".`, "Pass `space` too, use \"KEY/List name\", or pass the list id.");
+    }
+    const options = space
+      ? (await db.selectFrom("lists").select(["id", "name"]).where("space_id", "=", space.id).where("archived_at", "is", null).execute()).map((l) => `${l.name} (${l.id})`)
+      : [];
+    throw notFound(`List "${r}"${space ? ` in ${space.key}` : ""}`, options.length ? `Lists: ${options.join(", ")}.` : "Use get_overview to see lists.");
+  }
+
+  private async defaultList(db: Db, space: SpacesTable): Promise<ListsTable> {
+    const first = await db.selectFrom("lists").selectAll().where("space_id", "=", space.id).where("archived_at", "is", null).orderBy("position").executeTakeFirst();
+    if (first) return first;
+    const ts = now();
+    const row: ListsTable = { id: newId("lst"), space_id: space.id, name: "General", description: null, position: 0, created_at: ts, updated_at: ts, archived_at: null };
+    await db.insertInto("lists").values(row).execute();
+    return row;
+  }
+
+  private statusesFor(db: Db, spaceId: string): Promise<StatusesTable[]> {
+    return db.selectFrom("statuses").selectAll().where("space_id", "=", spaceId).orderBy("position").execute();
+  }
+
+  private resolveStatus(statuses: StatusesTable[], input: string, spaceKey: string): StatusesTable {
+    const v = input.trim().toLowerCase();
+    const found =
+      statuses.find((s) => s.name.toLowerCase() === v) ??
+      statuses.find((s) => s.category === v.replace(/[\s-]+/g, "_")) ??
+      (v === "closed" || v === "complete" || v === "completed" ? statuses.find((s) => s.category === "done") : undefined);
+    if (found) return found;
+    throw invalid(
+      `Unknown status "${input}" in ${spaceKey}.`,
+      `Valid statuses: ${statuses.map((s) => `"${s.name}" (${s.category})`).join(", ")}. You can also pass a category name.`,
+    );
+  }
+
+  private async resolveTaskRow(db: Db, ref: string): Promise<TaskRow> {
+    const r = ref.trim();
+    let q = this.taskQuery(db);
+    if (r.startsWith("tsk_")) {
+      q = q.where("t.id", "=", r);
+    } else {
+      const m = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/.exec(r);
+      if (!m) throw invalid(`"${r}" is not a task reference.`, 'Use a ref like "WEB-12" or a task id like "tsk_...".');
+      q = q.where("s.key", "=", m[1]!.toUpperCase()).where("t.number", "=", Number(m[2]));
+    }
+    const row = (await q.executeTakeFirst()) as TaskRow | undefined;
+    if (!row) throw notFound(`Task "${r}"`, "Use query_tasks to search for tasks.");
+    return row;
+  }
+
+  private async nextNumber(db: Db, spaceId: string): Promise<number> {
+    const res = await db
+      .updateTable("spaces")
+      .set((eb) => ({ next_task_number: eb("next_task_number", "+", 1) }))
+      .where("id", "=", spaceId)
+      .returning("next_task_number")
+      .executeTakeFirstOrThrow();
+    return Number(res.next_task_number) - 1;
+  }
+
+  private async descendantIds(db: Db, id: string): Promise<string[]> {
+    const out: string[] = [];
+    let frontier = [id];
+    while (frontier.length) {
+      const kids = (await db.selectFrom("tasks").select("id").where("parent_id", "in", frontier).execute()).map((k) => k.id);
+      out.push(...kids);
+      frontier = kids;
+    }
+    return out;
+  }
+
+  /** Does `from` depend (directly or indirectly) on `target`? */
+  private async dependsTransitively(db: Db, from: string, target: string): Promise<boolean> {
+    const seen = new Set<string>();
+    let frontier = [from];
+    while (frontier.length) {
+      const next = (await db.selectFrom("task_dependencies").select("depends_on_id").where("task_id", "in", frontier).execute()).map((d) => d.depends_on_id);
+      if (next.includes(target)) return true;
+      frontier = next.filter((n) => !seen.has(n));
+      frontier.forEach((n) => seen.add(n));
+    }
+    return false;
+  }
+
+  private actorRef(raw: string): string {
+    return raw.trim().toLowerCase() === "me" ? this.actor.id : normalizeActorId(raw);
+  }
+
+  private async ensureActor(db: Db, id: string) {
+    const exists = await db.selectFrom("actors").select("id").where("id", "=", id).executeTakeFirst();
+    if (!exists) {
+      await db.insertInto("actors").values({ id, kind: "human", display_name: null, description: null, created_at: now(), last_seen_at: null }).execute();
+    }
+  }
+
+  private async insertComment(db: Db, row: TaskRow, body: string, kind: CommentKind): Promise<CommentDTO> {
+    const ts = now();
+    const id = newId("cmt");
+    await db.insertInto("comments").values({ id, task_id: row.id, author_id: this.actor.id, kind, body, via: this.via, created_at: ts, updated_at: ts }).execute();
+    await db.updateTable("tasks").set({ updated_at: ts }).where("id", "=", row.id).execute();
+    const preview = body.replace(/\s+/g, " ").trim();
+    await this.log(db, {
+      task_id: row.id,
+      space_id: row.space_id,
+      action: "commented",
+      summary: `${this.who} ${kind === "comment" ? "commented" : `posted a ${kind} note`} on ${refOf(row)}: ${preview.length > 100 ? `${preview.slice(0, 97)}...` : preview}`,
+    });
+    return { id, task_ref: refOf(row), author: this.actor.id, author_kind: this.actor.kind, via: this.via, kind, body, created_at: ts };
+  }
+
+  private async log(
+    db: Db,
+    entry: { task_id?: string; space_id?: string; action: string; summary: string; changes?: Record<string, [unknown, unknown]> },
+  ) {
+    await db
+      .insertInto("activity")
+      .values({
+        id: newId("act"),
+        task_id: entry.task_id ?? null,
+        space_id: entry.space_id ?? null,
+        actor_id: this.actor.id,
+        via: this.via,
+        action: entry.action,
+        summary: entry.summary,
+        changes: entry.changes ? JSON.stringify(entry.changes) : null,
+        created_at: now(),
+      })
+      .execute();
+  }
+
+  private async deriveKey(db: Db, name: string): Promise<string> {
+    const words = name.toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+    let base = words.length > 1 ? words.map((w) => w[0]).join("").slice(0, 4) : (words[0] ?? "TSK").slice(0, 3);
+    if (!/^[A-Z]/.test(base)) base = `T${base}`;
+    if (base.length < 2) base = `${base}X`;
+    for (let i = 0; i < 100; i++) {
+      const key = i === 0 ? base : `${base}${i + 1}`;
+      const clash = await db.selectFrom("spaces").select("id").where("key", "=", key).executeTakeFirst();
+      if (!clash) return key;
+    }
+    throw invalid("Could not derive a unique space key.", "Pass `key` explicitly.");
+  }
+}
+
+function playbookName(raw: string): PlaybookName {
+  const n = raw.trim().toLowerCase();
+  if ((PLAYBOOK_NAMES as string[]).includes(n)) return n as PlaybookName;
+  throw invalid(`Unknown playbook "${raw}".`, `Valid playbooks: ${PLAYBOOK_NAMES.join(", ")}.`);
+}
+
+function hashToken(secret: string): string {
+  return createHash("sha256").update(secret).digest("hex");
+}
+
+function toActor(a: OpenOptions["actor"]): Actor {
+  return { id: normalizeActorId(a.id), kind: a.kind ?? "human", display_name: a.display_name ?? null };
+}
+
+function defaultStatus(statuses: StatusesTable[]): StatusesTable {
+  return statuses.find((s) => s.category === "todo") ?? statuses.find((s) => !isClosed(s.category)) ?? statuses[0]!;
+}
+
+function sameSet(a: string[], b: string[]) {
+  return a.length === b.length && a.every((x) => b.includes(x));
+}
+
+function describeChanges(changes: Record<string, [unknown, unknown]>): string {
+  const fmt = (v: unknown) => (v === null || v === undefined || v === "" ? "none" : Array.isArray(v) ? `[${v.join(", ")}]` : typeof v === "object" ? "{...}" : String(v));
+  return Object.entries(changes)
+    .map(([k, [a, b]]) => (k === "description" || k === "metadata" ? `${k} edited` : `${k} ${fmt(a)} → ${fmt(b)}`))
+    .join("; ");
+}

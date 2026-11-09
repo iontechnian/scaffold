@@ -1,0 +1,391 @@
+import { z } from "zod";
+
+// ---------------------------------------------------------------------------
+// Vocabulary
+// ---------------------------------------------------------------------------
+
+/**
+ * Every custom status belongs to one fixed category. Agents can rely on categories
+ * ("done", "in_progress") even when a space uses its own status names.
+ */
+export const STATUS_CATEGORIES = ["backlog", "todo", "in_progress", "review", "done", "cancelled"] as const;
+export type StatusCategory = (typeof STATUS_CATEGORIES)[number];
+export const CLOSED_CATEGORIES: readonly StatusCategory[] = ["done", "cancelled"];
+
+export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const priorityToInt = (p: Priority): number => PRIORITIES.indexOf(p) + 1;
+export const intToPriority = (n: number | null): Priority | null => (n ? (PRIORITIES[n - 1] ?? null) : null);
+
+export const COMMENT_KINDS = ["comment", "progress", "question", "decision", "result"] as const;
+export type CommentKind = (typeof COMMENT_KINDS)[number];
+
+export const ACTOR_KINDS = ["human", "agent"] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
+export const DEFAULT_STATUSES: { name: string; category: StatusCategory; color: string }[] = [
+  { name: "Backlog", category: "backlog", color: "#9ca3af" },
+  { name: "To Do", category: "todo", color: "#64748b" },
+  { name: "In Progress", category: "in_progress", color: "#3b82f6" },
+  { name: "In Review", category: "review", color: "#a855f7" },
+  { name: "Done", category: "done", color: "#22c55e" },
+  { name: "Cancelled", category: "cancelled", color: "#ef4444" },
+];
+
+// ---------------------------------------------------------------------------
+// Output DTOs (snake_case everywhere so inputs and outputs read the same)
+// ---------------------------------------------------------------------------
+
+export interface Actor {
+  id: string;
+  kind: ActorKind;
+  display_name?: string | null;
+}
+
+export interface ActorDTO {
+  id: string;
+  kind: ActorKind;
+  display_name: string | null;
+  description: string | null;
+  last_seen_at: string | null;
+}
+
+export interface StatusDTO {
+  id: string;
+  name: string;
+  category: StatusCategory;
+  color: string | null;
+  position: number;
+}
+
+export interface ListDTO {
+  id: string;
+  space: string;
+  name: string;
+  description: string | null;
+  open_tasks?: number;
+}
+
+export interface SpaceDTO {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  statuses: StatusDTO[];
+  lists: ListDTO[];
+}
+
+export interface TaskSummary {
+  ref: string;
+  id: string;
+  title: string;
+  space: string;
+  list: string;
+  list_id: string;
+  status: string;
+  status_category: StatusCategory;
+  priority: Priority | null;
+  assignees: string[];
+  tags: string[];
+  due_at: string | null;
+  parent_ref: string | null;
+  subtasks_open: number;
+  subtasks_total: number;
+  blocked: boolean;
+  lease_owner: string | null;
+  position: number;
+  updated_at: string;
+}
+
+export interface TaskLink {
+  ref: string;
+  title: string;
+  status: string;
+  status_category: StatusCategory;
+}
+
+export interface CommentDTO {
+  id: string;
+  task_ref: string;
+  author: string;
+  author_kind: ActorKind | null;
+  /** The connection that posted this on the author's behalf, when different from the author. */
+  via: string | null;
+  kind: CommentKind;
+  body: string;
+  created_at: string;
+}
+
+export interface ActivityDTO {
+  id: string;
+  task_ref: string | null;
+  space: string | null;
+  actor: string;
+  /** The connection that performed this on the actor's behalf, when different from the actor. */
+  via: string | null;
+  action: string;
+  summary: string;
+  changes: Record<string, [unknown, unknown]> | null;
+  created_at: string;
+}
+
+export interface TaskDetail extends TaskSummary {
+  description: string | null;
+  start_at: string | null;
+  estimate_minutes: number | null;
+  metadata: Record<string, unknown> | null;
+  created_by: string;
+  created_at: string;
+  completed_at: string | null;
+  archived: boolean;
+  version: number;
+  lease: { owner: string; expires_at: string } | null;
+  parent: TaskLink | null;
+  subtasks: TaskLink[];
+  depends_on: TaskLink[];
+  blocking: TaskLink[];
+  comments: CommentDTO[];
+  recent_activity: ActivityDTO[];
+  /** The space's customised review conventions; absent when the built-in defaults apply. */
+  process?: { review: string; source: "space" | "instance" };
+}
+
+// ---------------------------------------------------------------------------
+// Input schemas. Exported as raw shapes so the MCP server can register them directly
+// and the HTTP server can validate with z.object(shape).
+// ---------------------------------------------------------------------------
+
+const taskRef = z
+  .string()
+  .min(1)
+  .describe('Task reference like "WEB-12" (preferred) or a raw task id "tsk_...".');
+const isoDate = z
+  .string()
+  .describe('ISO-8601 date or datetime, e.g. "2026-11-20" or "2026-11-20T17:00:00Z".');
+const priority = z.enum(PRIORITIES);
+
+export const statusInput = z.object({
+  name: z.string().min(1).max(40),
+  category: z.enum(STATUS_CATEGORIES),
+  color: z.string().optional(),
+});
+
+export const createSpaceShape = {
+  name: z.string().min(1).max(80).describe("Human-readable space name, e.g. \"Website\"."),
+  key: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9]{1,9}$/)
+    .optional()
+    .describe('Short uppercase prefix for task refs (e.g. "WEB" -> WEB-1). Derived from the name if omitted.'),
+  description: z.string().optional(),
+  statuses: z
+    .array(statusInput)
+    .min(1)
+    .optional()
+    .describe("Custom workflow, in order. Defaults to Backlog, To Do, In Progress, In Review, Done, Cancelled."),
+  lists: z
+    .array(z.string().min(1))
+    .optional()
+    .describe('Lists to create inside the space. Defaults to a single "General" list.'),
+};
+
+export const createListShape = {
+  space: z.string().describe("Space key (e.g. \"WEB\"), name, or id."),
+  name: z.string().min(1).max(80),
+  description: z.string().optional(),
+};
+
+interface NewTaskInput {
+  title: string;
+  description?: string;
+  status?: string;
+  priority?: Priority;
+  assignees?: string[];
+  tags?: string[];
+  due_at?: string;
+  start_at?: string;
+  estimate_minutes?: number;
+  metadata?: Record<string, unknown>;
+  depends_on?: string[];
+  subtasks?: NewTaskInput[];
+}
+
+export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
+  z.object({
+    title: z.string().min(1).max(300),
+    description: z.string().optional().describe("Markdown. Include context, acceptance criteria and links."),
+    status: z.string().optional().describe('Status name or category (e.g. "To Do", "in_progress"). Defaults to the first "todo" status.'),
+    priority: priority.optional(),
+    assignees: z.array(z.string()).optional().describe('Actor ids. "me" means the caller.'),
+    tags: z.array(z.string()).optional(),
+    due_at: isoDate.optional(),
+    start_at: isoDate.optional(),
+    estimate_minutes: z.number().int().positive().optional(),
+    metadata: z.record(z.string(), z.unknown()).optional().describe("Free-form JSON for agent bookkeeping (branch, PR url, files, ...)."),
+    depends_on: z.array(taskRef).optional().describe("Existing tasks that must be done before this one can start."),
+    subtasks: z.array(newTaskInput).optional().describe("Nested subtasks, created under this task in the same list."),
+  }),
+);
+
+export const createTasksShape = {
+  space: z.string().optional().describe("Space key/name/id. Optional if `list` or `parent` identifies it, or only one space exists."),
+  list: z.string().optional().describe("List id or name within the space. Defaults to the space's first list."),
+  parent: taskRef.optional().describe("Create all tasks as subtasks of this task."),
+  tasks: z.array(newTaskInput).min(1).max(100).describe("One or more tasks (with optional nested subtasks) to create."),
+};
+
+export const querySortValues = ["priority", "due", "updated", "created", "position"] as const;
+
+export const queryTasksShape = {
+  space: z.string().optional().describe("Space key/name/id."),
+  list: z.string().optional().describe("List id or name (needs `space` when given by name)."),
+  status: z.array(z.string()).optional().describe("Status names and/or categories to include (e.g. [\"todo\", \"In Review\"])."),
+  assignee: z.string().optional().describe('Actor id, "me", or "none" for unassigned.'),
+  tags: z.array(z.string()).optional().describe("Tasks must have all of these tags."),
+  priority: z.array(priority).optional(),
+  parent: z.string().optional().describe('Only subtasks of this task ref, or "none" for top-level tasks only.'),
+  text: z.string().optional().describe("Case-insensitive search over title and description."),
+  ready_only: z.boolean().optional().describe("Only open, unblocked tasks with no open subtasks: work that can start now."),
+  include_closed: z.boolean().optional().describe("Include done/cancelled tasks (excluded by default)."),
+  include_archived: z.boolean().optional(),
+  due_before: isoDate.optional(),
+  updated_since: isoDate.optional(),
+  sort: z.enum(querySortValues).optional().describe("Default: priority (urgent first), then due date."),
+  limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
+  offset: z.number().int().min(0).optional(),
+};
+
+export const getTaskShape = {
+  task: taskRef,
+  comment_limit: z.number().int().min(0).max(500).optional().describe("Most recent comments to include (default 50)."),
+  activity_limit: z.number().int().min(0).max(500).optional().describe("Most recent activity entries to include (default 20)."),
+};
+
+export const updateTaskShape = {
+  task: taskRef,
+  title: z.string().min(1).max(300).optional(),
+  description: z.string().optional().describe("Replaces the whole description (markdown)."),
+  append_description: z.string().optional().describe("Appended to the end of the description, separated by a blank line."),
+  status: z.string().optional().describe("Status name or category, e.g. \"done\" or \"In Review\"."),
+  priority: z.enum([...PRIORITIES, "none"]).optional(),
+  assignees: z.array(z.string()).optional().describe("Replace all assignees."),
+  add_assignees: z.array(z.string()).optional(),
+  remove_assignees: z.array(z.string()).optional(),
+  tags: z.array(z.string()).optional().describe("Replace all tags."),
+  add_tags: z.array(z.string()).optional(),
+  remove_tags: z.array(z.string()).optional(),
+  due_at: isoDate.nullable().optional().describe("null clears it."),
+  start_at: isoDate.nullable().optional(),
+  estimate_minutes: z.number().int().positive().nullable().optional(),
+  list: z.string().optional().describe("Move to another list in the same space (id or name)."),
+  parent: taskRef.nullable().optional().describe("Make it a subtask of another task, or null to make it top-level."),
+  metadata: z.record(z.string(), z.unknown()).optional().describe("Shallow-merged into existing metadata; a key set to null is removed."),
+  position: z.number().int().optional().describe("Sort order within its status column."),
+  archived: z.boolean().optional(),
+  expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the task changed since you read this version."),
+  comment: z.string().optional().describe("Optional note explaining the change; stored as a comment."),
+  comment_kind: z.enum(COMMENT_KINDS).optional(),
+};
+
+export const claimTaskShape = {
+  task: taskRef.optional().describe("Specific task to claim. Omit to claim the best ready task matching the filters."),
+  space: z.string().optional(),
+  list: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  lease_minutes: z.number().int().min(1).max(24 * 60).optional().describe("How long the claim lasts before others may take over (default 60). Claim again to renew."),
+  force: z.boolean().optional().describe("Claim even if the task is blocked or leased by someone else."),
+};
+
+export const releaseTaskShape = {
+  task: taskRef,
+  status: z.string().optional().describe("Optionally move it, e.g. \"review\" for a hand-off or \"todo\" to give it back."),
+  comment: z.string().optional().describe("Hand-off note for whoever picks it up next."),
+  unassign: z.boolean().optional().describe("Also remove yourself from the assignees."),
+};
+
+export const addCommentShape = {
+  task: taskRef,
+  body: z.string().min(1).describe("Markdown."),
+  kind: z
+    .enum(COMMENT_KINDS)
+    .optional()
+    .describe("comment (default) | progress (work log) | question (needs a human) | decision | result (final outcome)."),
+};
+
+export const setDependencyShape = {
+  task: taskRef.describe("The task that is blocked."),
+  depends_on: taskRef.describe("The task that must finish first."),
+  remove: z.boolean().optional().describe("Remove the dependency instead of adding it."),
+};
+
+/**
+ * Added to every MCP tool. Lets several agent personas (planner, reviewer, ...) share one MCP
+ * connection while each action is attributed to the right one.
+ */
+export const actingAsShape = {
+  actor: z
+    .string()
+    .optional()
+    .describe(
+      "Act as this registered agent persona (e.g. `reviewer`), so the action is attributed to it. Omit to act as this connection's default identity. Register personas with register_agent.",
+    ),
+};
+
+export const registerAgentShape = {
+  id: z.string().min(1).max(64).describe('Short handle, e.g. "reviewer" or "planner". Lowercase letters, digits, . _ - @.'),
+  display_name: z.string().min(1).max(60).describe('Name shown to humans, e.g. "Reviewer".'),
+  description: z.string().max(500).optional().describe("What this agent does; shown in get_overview so other agents know who to involve."),
+};
+
+export const getActivityShape = {
+  task: taskRef.optional(),
+  space: z.string().optional(),
+  actor: z.string().optional(),
+  since: z.string().optional().describe("Activity id cursor (from a previous `cursor`) or ISO timestamp; returns only newer entries."),
+  limit: z.number().int().min(1).max(500).optional().describe("Default 50."),
+};
+
+export type CreateSpaceInput = z.infer<z.ZodObject<typeof createSpaceShape>>;
+export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;
+export type CreateTasksInput = z.infer<z.ZodObject<typeof createTasksShape>>;
+export type QueryTasksInput = z.infer<z.ZodObject<typeof queryTasksShape>>;
+export type GetTaskInput = z.infer<z.ZodObject<typeof getTaskShape>>;
+export type UpdateTaskInput = z.infer<z.ZodObject<typeof updateTaskShape>>;
+export type ClaimTaskInput = z.infer<z.ZodObject<typeof claimTaskShape>>;
+export type ReleaseTaskInput = z.infer<z.ZodObject<typeof releaseTaskShape>>;
+export type AddCommentInput = z.infer<z.ZodObject<typeof addCommentShape>>;
+export type SetDependencyInput = z.infer<z.ZodObject<typeof setDependencyShape>>;
+export interface AccessTokenDTO {
+  id: string;
+  actor: string;
+  actor_kind: ActorKind;
+  label: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface CreateTokenInput {
+  /** Actor the token authenticates as; created if missing. */
+  actor: string;
+  kind?: ActorKind;
+  display_name?: string;
+  /** Free-form note, e.g. "laptop" or "ci". */
+  label?: string;
+}
+
+export interface PlaybookDTO {
+  name: string;
+  title: string;
+  /** Space key the resolved text belongs to, or null for instance-wide/built-in. */
+  space: string | null;
+  /** Where the text came from: a space override, the instance override, or the built-in default. */
+  source: "space" | "instance" | "builtin";
+  body: string;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+export type RegisterAgentInput = z.infer<z.ZodObject<typeof registerAgentShape>>;
+export type GetActivityInput = z.infer<z.ZodObject<typeof getActivityShape>>;
+export type { NewTaskInput };

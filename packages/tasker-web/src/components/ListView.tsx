@@ -1,0 +1,90 @@
+import type { Overview, SpaceDTO, TaskSummary } from "../api";
+import { Avatar, Icon, PriorityFlag, formatDue, timeAgo } from "../util";
+import { columnsFor } from "./Board";
+
+interface Props {
+  tasks: TaskSummary[];
+  space?: SpaceDTO;
+  actors: Overview["actors"];
+  onOpen: (ref: string) => void;
+}
+
+export function ListView({ tasks, space, actors, onOpen }: Props) {
+  const kinds = new Map(actors.map((a) => [a.id, a]));
+  const groups = columnsFor(space)
+    .map((c) => ({ ...c, items: tasks.filter(c.match) }))
+    .filter((g) => g.items.length);
+
+  if (!groups.length) return <div className="empty small">No tasks here yet.</div>;
+
+  return (
+    <div className="listview">
+      {groups.map((g) => (
+        <section key={g.key} className="group">
+          <header className="group-head">
+            <span className="status-pill" style={{ background: g.color }}>
+              {g.label}
+            </span>
+            <span className="column-count">{g.items.length}</span>
+          </header>
+          <table>
+            <thead>
+              <tr>
+                <th className="w-ref">ID</th>
+                <th>Name</th>
+                <th className="w-who">Assignees</th>
+                <th className="w-prio">Priority</th>
+                <th className="w-due">Due</th>
+                <th className="w-upd">Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {g.items.map((t) => {
+                const due = t.due_at ? formatDue(t.due_at) : null;
+                return (
+                  <tr key={t.id} onClick={() => onOpen(t.ref)}>
+                    <td className="ref">{t.ref}</td>
+                    <td>
+                      <div className="row-title">
+                        {t.parent_ref && <Icon name="sub" size={12} />}
+                        <span>{t.title}</span>
+                        {t.lease_owner && <span className="pulse" title={`${t.lease_owner} is working on this`} />}
+                        {t.blocked && (
+                          <span className="chip blocked">
+                            <Icon name="lock" size={11} /> Blocked
+                          </span>
+                        )}
+                        {t.subtasks_total > 0 && (
+                          <span className="chip">
+                            {t.subtasks_total - t.subtasks_open}/{t.subtasks_total}
+                          </span>
+                        )}
+                        {t.tags.map((tag) => (
+                          <span key={tag} className="chip tag">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="avatars">
+                        {t.assignees.map((a) => (
+                          <Avatar key={a} id={a} kind={kinds.get(a)?.kind} name={kinds.get(a)?.display_name} size={20} />
+                        ))}
+                      </span>
+                    </td>
+                    <td>
+                      <PriorityFlag priority={t.priority} showLabel />
+                    </td>
+                    <td className={due?.overdue ? "overdue" : ""}>{due?.label ?? ""}</td>
+                    <td className="muted">{timeAgo(t.updated_at)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,23 @@
+{
+  "name": "scaffold",
+  "private": true,
+  "description": "A collection of tools that connect with agentic systems.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/tasker-core",
+    "packages/tasker-mcp",
+    "packages/tasker-server",
+    "packages/tasker-web"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "tasker:mcp": "node packages/tasker-mcp/dist/index.js",
+    "tasker:web": "node packages/tasker-server/dist/index.js",
+    "tasker:dev": "npm run dev -w @scaffold/tasker-web"
+  }
+}

@@ -1,0 +1,100 @@
+// End-to-end smoke test: spawns the built MCP server over stdio and drives it like an agent would.
+// Usage: TASKER_DATABASE_URL=sqlite:/tmp/x.db node packages/tasker-mcp/scripts/smoke.mjs
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { fileURLToPath } from "node:url";
+
+const server = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  args: [server],
+  env: { ...process.env, TASKER_ACTOR: process.env.TASKER_ACTOR ?? "smoke-agent" },
+  stderr: "inherit",
+});
+const client = new Client({ name: "smoke", version: "0.0.0" });
+await client.connect(transport);
+
+const call = async (name, args = {}) => {
+  const res = await client.callTool({ name, arguments: args });
+  const data = JSON.parse(res.content[0].text);
+  console.log(`\n▶ ${name} ${JSON.stringify(args)}${res.isError ? "  [error]" : ""}\n${JSON.stringify(data).slice(0, 400)}`);
+  return data;
+};
+
+const tools = await client.listTools();
+console.log("tools:", tools.tools.map((t) => t.name).join(", "));
+console.log("instructions present:", !!client.getInstructions());
+
+await call("get_overview");
+await call("update_task", { task: "NOPE-1", status: "done" });
+await call("create_space", { name: "Smoke Test", key: "SMK" });
+await call("create_tasks", {
+  space: "SMK",
+  tasks: [
+    { title: "Design schema", priority: "high", tags: ["backend"] },
+    { title: "Build API", depends_on: ["SMK-1"], subtasks: [{ title: "Routes" }, { title: "Validation" }] },
+  ],
+});
+await call("claim_task", {});
+await call("update_task", { task: "SMK-1", status: "shipped" });
+await call("add_comment", { task: "SMK-1", kind: "progress", body: "Tables drafted." });
+await call("update_task", { task: "SMK-1", status: "done", comment: "Schema merged.", comment_kind: "result", metadata: { pr: "https://example.com/pr/1" } });
+await call("query_tasks", { space: "SMK", ready_only: true });
+const t = await call("get_task", { task: "SMK-2" });
+console.log("\nSMK-2 subtasks:", t.subtasks.map((s) => s.ref).join(","), "blocked:", t.blocked);
+await call("get_activity", { space: "SMK", limit: 3 });
+
+// Personas: one connection, several attributed identities.
+await call("register_agent", { id: "planner", display_name: "Planner", description: "Breaks goals into tasks" });
+await call("register_agent", { id: "reviewer", display_name: "Reviewer", description: "Reviews finished work" });
+await call("create_tasks", { actor: "planner", space: "SMK", tasks: [{ title: "Write release notes" }] });
+await call("add_comment", { actor: "reviewer", task: "SMK-1", kind: "result", body: "Reviewed: schema looks good." });
+await call("add_comment", { actor: "reveiwer", task: "SMK-1", body: "typo'd persona" });
+const acts = await call("get_activity", { space: "SMK", limit: 2 });
+console.log("\nattribution:", acts.entries.map((e) => `${e.actor} via ${e.via}: ${e.summary}`).join(" | "));
+
+// Resources: tasks and spaces as attachable context.
+const templates = await client.listResourceTemplates();
+console.log("\nresource templates:", templates.resourceTemplates.map((r) => r.uriTemplate).join(", "));
+const resources = await client.listResources();
+console.log("resources:", resources.resources.map((r) => r.uri).join(", "));
+const read = await client.readResource({ uri: "task://SMK-2" });
+const viaResource = JSON.parse(read.contents[0].text);
+const viaTool = await call("get_task", { task: "SMK-2" });
+console.log("task://SMK-2 matches get_task:", JSON.stringify(viaResource) === JSON.stringify(viaTool));
+const space = JSON.parse((await client.readResource({ uri: "space://smk" })).contents[0].text);
+console.log("space://smk:", space.key, "open top-level tasks:", space.open_tasks.map((t) => t.ref).join(","));
+const done = await client.complete({ ref: { type: "ref/resource", uri: "task://{ref}" }, argument: { name: "ref", value: "SMK-" } });
+console.log("complete SMK-:", done.completion.values.join(","));
+try {
+  await client.readResource({ uri: "task://NOPE-9" });
+} catch (e) {
+  console.log("missing task error:", e.message);
+}
+
+// Prompts: built-in mechanics + editable playbook text, resolved on every prompts/get.
+const prompts = await client.listPrompts();
+console.log("\nprompts:", prompts.prompts.map((p) => `${p.name}(${(p.arguments ?? []).map((a) => a.name + (a.required ? "" : "?")).join(", ")})`).join(", "));
+const promptText = async (name, args) => (await client.getPrompt({ name, arguments: args })).messages[0].content.text;
+const before = await promptText("review_task", { task: "SMK-1" });
+console.log("review_task uses built-in process:", before.includes('Judge the work against the task\'s "Done when" line'));
+console.log("prompt registered reviewer persona:", (await call("get_overview")).actors.some((a) => a.id === "reviewer"));
+
+// Override the SMK review playbook out-of-band (as an admin would) and re-fetch on the same connection.
+const { execFileSync } = await import("node:child_process");
+const admin = fileURLToPath(new URL("../../tasker-server/dist/admin.js", import.meta.url));
+execFileSync(process.execPath, [admin, "playbook", "set", "review", "--space", "SMK", "--file", "-"], { input: "- Smoke rule: two approvals required." });
+const after = await promptText("review_task", { task: "SMK-1" });
+console.log("override applied without reconnect:", after.includes("Smoke rule: two approvals required.") && !after.includes("Judge the work"));
+const plan = await promptText("plan_goal", { goal: "Ship v2", space: "SMK" });
+console.log("plan_goal mentions space + planner:", plan.includes("space SMK") && plan.includes('actor: "planner"'));
+const spaceDone = await client.complete({ ref: { type: "ref/prompt", name: "plan_goal" }, argument: { name: "space", value: "s" } });
+console.log("complete plan_goal space 's':", spaceDone.completion.values.join(","));
+try {
+  await client.getPrompt({ name: "review_task", arguments: { task: "NOPE-1" } });
+} catch (e) {
+  console.log("missing task prompt error:", e.message);
+}
+execFileSync(process.execPath, [admin, "playbook", "reset", "review", "--space", "SMK"]);
+
+await client.close();

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
+
+# Per-task git worktrees (see docs/task-workflow.md)
+.worktrees/
+
+# Personal Claude Code settings
+.claude/settings.local.json

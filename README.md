@@ -1,0 +1,156 @@
+# scaffold
+
+A collection of tools that connect with agentic systems. Each tool is designed AI-first: agents get a precise, well-described interface; humans get a UI to see and steer what agents are doing.
+
+| Tool | Status | What it is |
+| --- | --- | --- |
+| **scaffold-tasker** | v0.1 | ClickUp-style task manager shared by humans and agents (MCP + web UI) |
+
+## Layout
+
+```
+packages/
+  tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
+  tasker-mcp/      MCP tools (createMcpServer) + stdio entry point for local agents
+  tasker-server/   HTTP API, MCP over HTTP (/mcp), web UI host, token auth, tasker-admin CLI, Dockerfile
+  tasker-web/      React UI: board, list, task drawer, live activity feed
+```
+
+All interfaces go through `TaskerService` in `tasker-core`, so rules (activity logging, status semantics, leases, validation) live in exactly one place.
+
+## Contributing (agents included)
+
+Each task in the `TASKER` space is built on its own branch in its own git worktree (`.worktrees/<REF>`) and lands through a pull request. Agents follow [docs/task-workflow.md](docs/task-workflow.md). In Claude Code, `/build-task TASKER-15` runs it with the Developer agent.
+
+## Requirements
+
+Node **22+** (`.nvmrc` pins 26). With nvm-windows: `nvm use 26`.
+
+```sh
+npm install
+npm run build
+npm test
+```
+
+## scaffold-tasker
+
+### Concepts
+
+- **Space** (e.g. `WEB`) → **List** → **Task** → **Subtasks**. Tasks get human-friendly refs like `WEB-12`.
+- **Statuses** are custom per space, but every status maps to a fixed **category**: `backlog | todo | in_progress | review | done | cancelled`. Agents can always say `"done"` without knowing a space's status names.
+- **Actors**: every write is attributed to a human or agent; everything lands in an **activity log**.
+- **Dependencies**: `A depends_on B`. A task is *blocked* while it (or any ancestor) has an open dependency. *Ready* = open, unblocked, no open subtasks.
+- **Claims/leases**: `claim_task` atomically leases a task to an agent (assigns it, moves it to in progress) so parallel agents never collide. Leases expire, so crashed agents don't hold work forever.
+- **Comment kinds**: `comment | progress | question | decision | result`, which lets humans skim what an agent did and where it needs input.
+- **Metadata**: free-form JSON per task for agent bookkeeping (branch, PR URL, files touched).
+
+### Use it from an agent (MCP)
+
+This repo ships a `.mcp.json`, so Claude Code opened here picks up the server automatically (after `npm run build`). It runs with whatever `node` is on PATH, which must be 22+.
+
+To use it from anywhere else, register it globally:
+
+```sh
+claude mcp add scaffold-tasker --scope user -e TASKER_ACTOR=claude-code -- node C:/path/to/scaffold/packages/tasker-mcp/dist/index.js
+```
+
+Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
+
+Resources: every task is readable as `task://WEB-12` (same JSON as `get_task`) and every space as `space://WEB` (statuses, lists and open top-level tasks), so clients can attach them as context. In Claude Code, type `@` and pick a task. Listing shows the 100 most recently updated open tasks; refs autocomplete.
+
+#### Prompts and playbooks (your team's process)
+
+Two prompts appear as slash commands in MCP clients:
+
+- `plan_goal(goal, space?, list?)` breaks a goal into tasks, subtasks and dependencies, as the **Planner**.
+- `review_task(task)` checks work against the task's "Done when" line and records the verdict, as the **Reviewer**.
+
+Each prompt combines fixed tasker mechanics (which tools to call, in what order) with a **playbook**: your team's conventions, as plain text you can edit. Playbooks resolve per space: space override, then instance override, then the built-in default. Edits apply on the next prompt with no reconnect. Customised playbooks also show up in `get_overview` and `get_task` as `process`, so agents follow them even without a prompt.
+
+```sh
+tasker-admin playbook list
+tasker-admin playbook show review --space WEB
+tasker-admin playbook set review --space WEB --file review.md      # or pipe text on stdin
+tasker-admin playbook reset review --space WEB
+```
+
+Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so for now it can only be edited with `tasker-admin`. Editing in the UI and over MCP waits on roles.
+
+#### Agent identities (personas)
+
+`TASKER_ACTOR` sets a connection's *default* identity. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
+
+1. Register each persona once (idempotent):
+   `register_agent({ id: "reviewer", display_name: "Reviewer", description: "Reviews finished work" })`
+2. Pass `actor` on every call made in that role:
+   `add_comment({ actor: "reviewer", task: "WEB-3", kind: "result", body: "LGTM" })`
+
+The comment, activity entry, claim/lease and assignee all belong to **Reviewer**, and the UI shows that name. Each action also records `via`, the real connection behind it (shown as "via claude-code"), so you can always audit which session did what.
+
+Safeguards: only registered personas can be used, so a misspelled persona fails with a hint listing the known agents instead of quietly creating a new identity. Only *agents* can be personas, so an agent can never post as a human.
+
+For a Claude Code subagent, add a line to its definition (e.g. `.claude/agents/reviewer.md`): *"When using scaffold-tasker tools, always pass `actor: "reviewer"`."*
+
+### Use it as a human (web UI)
+
+```sh
+npm run tasker:web        # http://127.0.0.1:4317
+```
+
+Board (drag cards between statuses), list view, task drawer (edit everything, comment, subtasks), and an activity feed. It polls the activity log, so changes made by agents appear live.
+
+UI development with hot reload: run `npm run dev -w @scaffold/tasker-server` and `npm run dev -w @scaffold/tasker-web` (http://localhost:5173).
+
+### Run it on a server (Docker, multi-user)
+
+One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Streamable HTTP), so people and agents on other machines share one tasker instance.
+
+```sh
+docker compose up -d --build                     # SQLite in the "tasker-data" volume, port 4317
+docker compose exec tasker tasker-admin token create alice --name "Alice"
+docker compose exec tasker tasker-admin token create alice-claude --agent --name "Alice's Claude"
+```
+
+Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
+
+- **Humans** open `http://<host>:4317` and paste their token on the sign-in screen.
+- **Agents** connect over HTTP. With Claude Code:
+  ```sh
+  claude mcp add --transport http scaffold-tasker http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
+  ```
+  Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
+- **Admin:** `tasker-admin token list`, `tasker-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `tasker-admin actors`.
+
+**Postgres instead of SQLite:** set `TASKER_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`.
+
+**Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Any token holder can act as any registered agent persona (their own identity is still recorded as `via`), and can read and edit everything; there are no per-space permissions yet.
+
+### Configuration
+
+| Env var | Default | Purpose |
+| --- | --- | --- |
+| `TASKER_DATABASE_URL` | `sqlite:~/.scaffold/tasker/tasker.db` | `sqlite:<path>`, `sqlite::memory:`, or `postgres://user:pass@host/db` |
+| `TASKER_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
+| `TASKER_ACTOR_KIND` | `agent` | `agent` or `human` |
+| `TASKER_USER` | OS username | Identity used by the web UI |
+| `TASKER_PORT` / `TASKER_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
+| `TASKER_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `TASKER_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
+| `TASKER_ADMIN` | `admin` | Actor that `tasker-admin` actions are logged as |
+
+The MCP server(s) and the web UI share one database. SQLite runs in WAL mode, so several agents plus the UI can use it at once.
+
+**Switching to Postgres:** set `TASKER_DATABASE_URL=postgres://...` (`pg` ships with the server package). Migrations run automatically on startup. The unit suite and the MCP smoke test both pass against Postgres 17. To run the suite on Postgres (each test gets its own schema, dropped afterwards):
+
+```sh
+docker compose -f compose.test.yaml up -d --wait
+TASKER_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test
+docker compose -f compose.test.yaml down
+```
+
+### Roadmap ideas
+
+- CI running the test suite against both SQLite and Postgres
+- Status/space management in the UI, folders, custom fields, checklists
+- Time tracking, recurring tasks, saved views/filters
+- Server-Sent Events instead of polling
+- SSO via a trusted reverse-proxy header, per-space permissions, token management in the UI
