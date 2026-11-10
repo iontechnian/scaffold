@@ -9,7 +9,7 @@ export function registerTaskResource({ server, svc }: McpContext) {
     new ResourceTemplate("task://{ref}", {
       // Listing every task could be huge; list the most recently updated open ones.
       list: async () => ({
-        resources: (await svc.queryTasks({ sort: "updated", limit: 100 })).tasks.map((t) => ({
+        resources: (await svc.services.tasks.queryTasks({ sort: "updated", limit: 100 })).tasks.map((t) => ({
           uri: `task://${t.ref}`,
           name: `${t.ref} ${t.title}`,
           description: `${t.status} · ${t.space}/${t.list}${t.assignees.length ? ` · ${t.assignees.join(", ")}` : ""}`,
@@ -20,10 +20,10 @@ export function registerTaskResource({ server, svc }: McpContext) {
         // Prefix-match refs of recently updated open tasks ("TASK" -> TASKER-1, ...); otherwise search titles.
         ref: async (value) => {
           const v = value.trim().toLowerCase();
-          const recent = (await svc.queryTasks({ sort: "updated", limit: 200 })).tasks.map((t) => t.ref);
+          const recent = (await svc.services.tasks.queryTasks({ sort: "updated", limit: 200 })).tasks.map((t) => t.ref);
           const byRef = recent.filter((r) => r.toLowerCase().startsWith(v));
           if (byRef.length || !v) return byRef.slice(0, 50);
-          return (await svc.queryTasks({ text: v, sort: "updated", limit: 20 })).tasks.map((t) => t.ref);
+          return (await svc.services.tasks.queryTasks({ text: v, sort: "updated", limit: 20 })).tasks.map((t) => t.ref);
         },
       },
     }),
@@ -32,6 +32,6 @@ export function registerTaskResource({ server, svc }: McpContext) {
       description: "One task with full context (description, metadata, subtasks, dependencies, comments, recent activity); identical to get_task.",
       mimeType: "application/json",
     },
-    (uri, vars) => readJson(uri, () => svc.getTask({ task: decodeURIComponent(one(vars.ref)) })),
+    (uri, vars) => readJson(uri, () => svc.services.tasks.getTask({ task: decodeURIComponent(one(vars.ref)) })),
   );
 }

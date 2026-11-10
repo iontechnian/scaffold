@@ -11,6 +11,6 @@ export function registerDependencyTools({ server, run }: McpContext) {
       inputSchema: { ...setDependencyShape, ...actingAsShape },
       annotations: { ...write, idempotentHint: true },
     },
-    run((s, a) => s.setDependency(a)),
+    run((s, a) => s.services.dependencies.setDependency(a)),
   );
 }

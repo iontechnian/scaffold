@@ -11,6 +11,6 @@ export function registerCommentTools({ server, run }: McpContext) {
       inputSchema: { ...addCommentShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.addComment(a)),
+    run((s, a) => s.services.comments.addComment(a)),
   );
 }

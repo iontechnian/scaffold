@@ -118,7 +118,7 @@ app.get("*", async (c) => {
   return c.text("Web UI not built yet. Run: npm run build", 503);
 });
 
-const tokens = AUTH === "token" ? await svc.countTokens() : 0;
+const tokens = AUTH === "token" ? await svc.services.tokens.countTokens() : 0;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
   console.log(`scaffold-tasker web UI: ${base}   MCP endpoint: ${base}/mcp`);

@@ -11,6 +11,6 @@ export function registerActivityTools({ server, run }: McpContext) {
       inputSchema: { ...getActivityShape, ...actingAsShape },
       annotations: read,
     },
-    run((s, a) => s.getActivity(a)),
+    run((s, a) => s.services.activity.getActivity(a)),
   );
 }

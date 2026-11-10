@@ -11,7 +11,7 @@ export function registerTaskTools({ server, run }: McpContext) {
       inputSchema: { ...queryTasksShape, ...actingAsShape },
       annotations: read,
     },
-    run((s, a) => s.queryTasks(a)),
+    run((s, a) => s.services.tasks.queryTasks(a)),
   );
 
   server.registerTool(
@@ -23,7 +23,7 @@ export function registerTaskTools({ server, run }: McpContext) {
       inputSchema: { ...getTaskShape, ...actingAsShape },
       annotations: read,
     },
-    run((s, a) => s.getTask(a)),
+    run((s, a) => s.services.tasks.getTask(a)),
   );
 
   server.registerTool(
@@ -35,7 +35,7 @@ export function registerTaskTools({ server, run }: McpContext) {
       inputSchema: { ...createTasksShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.createTasks(a)),
+    run((s, a) => s.services.taskWrites.createTasks(a)),
   );
 
   server.registerTool(
@@ -47,6 +47,6 @@ export function registerTaskTools({ server, run }: McpContext) {
       inputSchema: { ...updateTaskShape, ...actingAsShape },
       annotations: { ...write, idempotentHint: true },
     },
-    run((s, a) => s.updateTask(a)),
+    run((s, a) => s.services.taskWrites.updateTask(a)),
   );
 }

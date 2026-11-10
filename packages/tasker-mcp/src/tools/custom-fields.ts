@@ -11,7 +11,7 @@ export function registerCustomFieldTools({ server, run }: McpContext) {
       inputSchema: { ...createFieldShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.createField(a)),
+    run((s, a) => s.services.fields.createField(a)),
   );
 
   server.registerTool(
@@ -23,6 +23,6 @@ export function registerCustomFieldTools({ server, run }: McpContext) {
       inputSchema: { ...updateFieldShape, ...actingAsShape },
       annotations: { ...write, idempotentHint: true },
     },
-    run((s, a) => s.updateField(a)),
+    run((s, a) => s.services.fields.updateField(a)),
   );
 }

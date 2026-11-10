@@ -1,17 +1,17 @@
 import { TaskerError, type TaskerService } from "@scaffold/tasker-core";
 
 export const completeSpace = (svc: TaskerService) => async (value: string | undefined) =>
-  (await svc.listSpaces()).map((sp) => sp.key).filter((k) => k.toLowerCase().startsWith((value ?? "").trim().toLowerCase()));
+  (await svc.services.spaces.listSpaces()).map((sp) => sp.key).filter((k) => k.toLowerCase().startsWith((value ?? "").trim().toLowerCase()));
 
 export const completeTask = (svc: TaskerService) => async (value: string) => {
   const v = value.trim().toLowerCase();
-  return (await svc.queryTasks({ sort: "updated", limit: 200 })).tasks.map((t) => t.ref).filter((r) => r.toLowerCase().startsWith(v)).slice(0, 50);
+  return (await svc.services.tasks.queryTasks({ sort: "updated", limit: 200 })).tasks.map((t) => t.ref).filter((r) => r.toLowerCase().startsWith(v)).slice(0, 50);
 };
 
 /** Make sure the persona a prompt asks the agent to use exists, so its first call doesn't fail. */
 export async function ensurePersona(svc: TaskerService, id: string, display_name: string, description: string) {
-  if ((await svc.listActors()).some((a) => a.id === id)) return;
-  await svc.registerAgent({ id, display_name, description }).catch(() => {});
+  if ((await svc.services.actors.listActors()).some((a) => a.id === id)) return;
+  await svc.services.actors.registerAgent({ id, display_name, description }).catch(() => {});
 }
 
 /** Prompts have no isError channel either: put the hint in the thrown message. */
