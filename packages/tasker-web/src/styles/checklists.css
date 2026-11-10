@@ -1,0 +1,15 @@
+/* ---------- checklists (TASKER-13) ---------- */
+.checklist-progress { height: 4px; border-radius: 999px; background: var(--panel-2); overflow: hidden; margin-bottom: 8px; }
+.checklist-progress span { display: block; height: 100%; background: var(--ok); transition: width 0.2s ease; }
+.checklist-items { list-style: none; margin: 0; padding: 0; }
+.checklist-items li { display: flex; align-items: center; gap: 9px; padding: 4px 10px; margin: 0 -10px; border-radius: 6px; min-height: 30px; }
+.checklist-items li:hover { background: var(--panel-2); }
+.checklist-items input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--ok); flex: none; cursor: pointer; }
+.checklist-text { flex: 1; overflow-wrap: anywhere; cursor: text; }
+.checklist-items li.done .checklist-text { color: var(--text-3); text-decoration: line-through; }
+.checklist-edit { flex: 1; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; outline: 0; font: inherit; color: var(--text); background: var(--panel); }
+.checklist-by { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.checklist-actions { display: flex; gap: 2px; opacity: 0; }
+.checklist-items li:hover .checklist-actions, .checklist-items li:focus-within .checklist-actions { opacity: 1; }
+.checklist-actions .icon-btn { width: 22px; height: 22px; }
+.chip.checklist-chip.complete { color: var(--ok); }

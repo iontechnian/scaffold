@@ -1,0 +1,5 @@
+/* ---------- avatars ---------- */
+.avatar { display: inline-grid; place-items: center; border-radius: 50%; color: white; font-weight: 650; flex: none; letter-spacing: -0.02em; box-shadow: 0 0 0 2px var(--panel); }
+.avatar.agent { border-radius: 6px; }
+.avatars { display: inline-flex; }
+.avatars .avatar + .avatar { margin-left: -5px; }

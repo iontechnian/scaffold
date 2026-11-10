@@ -1,0 +1,52 @@
+import { actingAsShape, createTasksShape, getTaskShape, queryTasksShape, updateTaskShape } from "@scaffold/tasker-core";
+import { read, write, type McpContext } from "../context.js";
+
+export function registerTaskTools({ server, run }: McpContext) {
+  server.registerTool(
+    "query_tasks",
+    {
+      title: "Search tasks",
+      description:
+        "Find tasks with filters. Returns compact summaries (ref, title, status, priority, assignees, tags, blocked, subtask counts, current lease owner). Closed tasks are excluded unless include_closed or an explicit closed status is requested. Use get_task for full details.",
+      inputSchema: { ...queryTasksShape, ...actingAsShape },
+      annotations: read,
+    },
+    run((s, a) => s.queryTasks(a)),
+  );
+
+  server.registerTool(
+    "get_task",
+    {
+      title: "Get task details",
+      description:
+        "Full context for one task: description, metadata, parent, subtasks, dependencies (depends_on / blocking), comments and recent activity. Read this before starting work on a task.",
+      inputSchema: { ...getTaskShape, ...actingAsShape },
+      annotations: read,
+    },
+    run((s, a) => s.getTask(a)),
+  );
+
+  server.registerTool(
+    "create_tasks",
+    {
+      title: "Create tasks",
+      description:
+        "Create one or more tasks, each optionally with nested subtasks and dependencies on existing tasks. Use this to break a goal into a plan. Returns the created tasks with their refs.",
+      inputSchema: { ...createTasksShape, ...actingAsShape },
+      annotations: write,
+    },
+    run((s, a) => s.createTasks(a)),
+  );
+
+  server.registerTool(
+    "update_task",
+    {
+      title: "Update a task",
+      description:
+        "Change any task field: status, title, description (replace or append), priority, assignees/tags (replace, add or remove), dates, list, parent, metadata (merged), archive. Optionally attach a comment explaining the change. Pass expected_version to avoid overwriting someone else's concurrent edit.",
+      inputSchema: { ...updateTaskShape, ...actingAsShape },
+      annotations: { ...write, idempotentHint: true },
+    },
+    run((s, a) => s.updateTask(a)),
+  );
+}

@@ -1,0 +1,14 @@
+/* ---------- small screens ---------- */
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .sidebar { flex-direction: row; flex-wrap: wrap; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--border); max-height: 40vh; }
+  .sidebar .nav-heading, .sidebar-foot, .brand-sub { display: none; }
+  .nav { flex-direction: row; flex-wrap: wrap; }
+  .nav-item { width: auto; }
+  .nav-item.list { padding-left: 8px; }
+  .topbar, .board, .listview, .feed { padding-left: 16px; padding-right: 16px; }
+  .quickadd, .banner { margin-left: 16px; margin-right: 16px; }
+  .search input { width: 120px; }
+  .props { grid-template-columns: 90px 1fr; }
+  .drawer-body { padding: 16px; }
+}

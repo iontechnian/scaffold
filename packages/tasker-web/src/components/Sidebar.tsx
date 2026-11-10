@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Overview, type SpaceDTO, type ViewDTO } from "../api";
-import type { Route } from "../App";
+import type { Route } from "../route";
 import { Avatar, Icon } from "../util";
 
 interface Props {
