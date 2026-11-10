@@ -83,8 +83,17 @@ export class TaskQueryService {
       else q = q.where("t.parent_id", "=", (await this.tasks.resolveRow(db, input.parent)).id);
     }
     if (input.text?.trim()) {
-      const pattern = `%${input.text.trim().toLowerCase()}%`;
-      q = q.where((eb) => eb.or([eb(eb.fn("lower", ["t.title"]), "like", pattern), eb(eb.fn("lower", ["t.description"]), "like", pattern)]));
+      const text = input.text.trim();
+      const pattern = `%${text.toLowerCase()}%`;
+      // A ref like "TASKER-25" isn't stored in title or description, so also match the task it names.
+      const ref = /^([A-Za-z][A-Za-z0-9]*)-(\d+)$/.exec(text);
+      q = q.where((eb) =>
+        eb.or([
+          eb(eb.fn("lower", ["t.title"]), "like", pattern),
+          eb(eb.fn("lower", ["t.description"]), "like", pattern),
+          ...(ref ? [eb.and([eb("s.key", "=", ref[1]!.toUpperCase()), eb("t.number", "=", Number(ref[2]))])] : []),
+        ]),
+      );
     }
     if (input.due_before) q = q.where("t.due_at", "<=", normalizeDate(input.due_before, "due_before")!);
     if (input.updated_since) q = q.where("t.updated_at", ">=", normalizeDate(input.updated_since, "updated_since")!);
