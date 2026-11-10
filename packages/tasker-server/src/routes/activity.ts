@@ -4,7 +4,7 @@ export function registerActivityRoutes(app: App) {
   app.get("/api/activity", async (c) => {
     const q = c.req.query();
     return c.json(
-      await c.get("svc").getActivity({
+      await c.get("svc").services.activity.getActivity({
         task: q.task || undefined,
         space: q.space || undefined,
         actor: q.actor || undefined,

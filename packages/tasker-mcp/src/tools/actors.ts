@@ -14,7 +14,7 @@ export function registerActorTools({ server, svc }: McpContext) {
     },
     async (args) => {
       try {
-        return { content: [{ type: "text" as const, text: serialize(await svc.registerAgent(args)) }] };
+        return { content: [{ type: "text" as const, text: serialize(await svc.services.actors.registerAgent(args)) }] };
       } catch (err) {
         const payload = err instanceof TaskerError ? err.toJSON() : { error: "INTERNAL", message: String(err) };
         return { isError: true, content: [{ type: "text" as const, text: serialize(payload) }] };

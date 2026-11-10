@@ -10,6 +10,6 @@ export function registerListTools({ server, run }: McpContext) {
       inputSchema: { ...createListShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.createList(a)),
+    run((s, a) => s.services.lists.createList(a)),
   );
 }

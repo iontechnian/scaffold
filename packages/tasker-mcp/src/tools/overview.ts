@@ -11,6 +11,6 @@ export function registerOverviewTools({ server, run }: McpContext) {
       inputSchema: actingAsShape,
       annotations: read,
     },
-    run((s) => s.getOverview()),
+    run((s) => s.services.overview.getOverview()),
   );
 }

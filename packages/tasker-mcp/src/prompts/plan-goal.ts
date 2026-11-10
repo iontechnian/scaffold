@@ -18,8 +18,8 @@ export function registerPlanGoalPrompt({ server, svc }: McpContext) {
     },
     async ({ goal, space, list }) => {
       try {
-        const playbook = await svc.getPlaybook("plan", space || null);
-        const sp = space ? await svc.getSpace(space) : null;
+        const playbook = await svc.services.playbooks.getPlaybook("plan", space || null);
+        const sp = space ? await svc.services.spaces.getSpace(space) : null;
         await ensurePersona(svc, "planner", "Planner", "Breaks goals into tasks");
         const where = sp ? `space ${sp.key} (${sp.name})${list ? `, list "${list}"` : ""}` : "the most fitting existing space (ask the user before creating a new space)";
         return userMessage(`Plan the following goal in scaffold-tasker, acting as the Planner.

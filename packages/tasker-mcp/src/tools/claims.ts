@@ -11,7 +11,7 @@ export function registerClaimTools({ server, run }: McpContext) {
       inputSchema: { ...claimTaskShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.claimTask(a)),
+    run((s, a) => s.services.claims.claimTask(a)),
   );
 
   server.registerTool(
@@ -23,6 +23,6 @@ export function registerClaimTools({ server, run }: McpContext) {
       inputSchema: { ...releaseTaskShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.releaseTask(a)),
+    run((s, a) => s.services.claims.releaseTask(a)),
   );
 }

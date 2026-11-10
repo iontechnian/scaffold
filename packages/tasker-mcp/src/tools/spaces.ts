@@ -12,6 +12,6 @@ export function registerSpaceTools({ server, run }: McpContext) {
       inputSchema: { ...createSpaceShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.createSpace(a)),
+    run((s, a) => s.services.spaces.createSpace(a)),
   );
 }

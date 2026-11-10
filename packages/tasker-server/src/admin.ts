@@ -70,32 +70,32 @@ async function readStdin(): Promise<string> {
 
 try {
   if (group === "token" && cmd === "create" && arg) {
-    const t = await svc.createToken({ actor: arg, kind: (values.agent ? "agent" : "human") as ActorKind, display_name: values.name, label: values.label });
+    const t = await svc.services.tokens.createToken({ actor: arg, kind: (values.agent ? "agent" : "human") as ActorKind, display_name: values.name, label: values.label });
     console.log(`Token for ${t.actor} (${t.actor_kind}), id ${t.id}. Shown once; store it now:\n\n  ${t.token}\n`);
     console.log(t.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "Paste it into the web UI sign-in screen.");
   } else if (group === "token" && cmd === "list") {
-    table((await svc.listTokens({ includeRevoked: values.all })).map((t) => ({ id: t.id, actor: t.actor, kind: t.actor_kind, label: t.label, created: t.created_at.slice(0, 16), last_used: t.last_used_at?.slice(0, 16), revoked: t.revoked_at?.slice(0, 16) })));
+    table((await svc.services.tokens.listTokens({ includeRevoked: values.all })).map((t) => ({ id: t.id, actor: t.actor, kind: t.actor_kind, label: t.label, created: t.created_at.slice(0, 16), last_used: t.last_used_at?.slice(0, 16), revoked: t.revoked_at?.slice(0, 16) })));
   } else if (group === "token" && cmd === "revoke" && (arg || values.user)) {
-    const n = await svc.revokeTokens(arg ? { id: arg } : { actor: values.user });
+    const n = await svc.services.tokens.revokeTokens(arg ? { id: arg } : { actor: values.user });
     console.log(`Revoked ${n} token${n === 1 ? "" : "s"}.`);
   } else if (group === "playbook" && cmd === "list") {
-    const { builtin, overrides } = await svc.listPlaybooks();
+    const { builtin, overrides } = await svc.services.playbooks.listPlaybooks();
     table(builtin.map((b) => ({ name: b.name, title: b.title, description: b.description })));
     console.log("\nOverrides:");
     table(overrides.map((o) => ({ name: o.name, scope: o.scope, updated_by: o.updated_by, updated: o.updated_at?.slice(0, 16), preview: preview(o.body) })));
   } else if (group === "playbook" && cmd === "show" && arg) {
-    const p = await svc.getPlaybook(arg, values.space);
+    const p = await svc.services.playbooks.getPlaybook(arg, values.space);
     const from = p.source === "builtin" ? "built-in default" : p.source === "instance" ? "instance override" : `override for ${p.space}`;
     console.log(`# ${p.title} (${p.name}), ${from}${p.updated_by ? `, last edited by ${p.updated_by} at ${p.updated_at?.slice(0, 16)}` : ""}\n\n${p.body}`);
   } else if (group === "playbook" && cmd === "set" && arg) {
     const body = !values.file || values.file === "-" ? await readStdin() : await readFile(values.file, "utf8");
-    const p = await svc.setPlaybook({ name: arg, space: values.space, body });
+    const p = await svc.services.playbooks.setPlaybook({ name: arg, space: values.space, body });
     console.log(`Updated the ${p.name} playbook for ${p.space ?? "the whole instance"} (${p.body.length} chars). Agents get it on their next prompt.`);
   } else if (group === "playbook" && cmd === "reset" && arg) {
-    const p = await svc.resetPlaybook({ name: arg, space: values.space });
+    const p = await svc.services.playbooks.resetPlaybook({ name: arg, space: values.space });
     console.log(`Reset. ${p.name} for ${values.space ?? "the instance"} now uses the ${p.source === "builtin" ? "built-in default" : `${p.source} override`}.`);
   } else if (group === "actors") {
-    table((await svc.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, last_seen: a.last_seen_at?.slice(0, 16) })));
+    table((await svc.services.actors.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, last_seen: a.last_seen_at?.slice(0, 16) })));
   } else {
     console.error(USAGE);
     process.exitCode = 2;

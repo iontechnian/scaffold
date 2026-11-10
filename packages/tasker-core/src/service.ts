@@ -26,13 +26,17 @@ function toActor(a: OpenOptions["actor"]): Actor {
 type S = Services;
 
 /**
- * The single entry point used by every interface (MCP, HTTP, admin CLI, tests). A facade only: each
- * method delegates to an entity service from the composition root (container.ts), where the
- * behaviour lives. An instance is bound to the actor making the calls; `as`, `actingAs` and
- * `authenticate` return a new one for another actor on the same database.
+ * The single entry point used by every interface (MCP, HTTP, admin CLI, tests). It opens the
+ * database, binds a scope to the actor making the calls (`as`, `actingAs` and `authenticate` return
+ * a new instance for another actor on the same database) and exposes that scope's entity services
+ * as `services`, built by the composition root (container.ts), where the behaviour lives.
+ *
+ * The adapters (MCP tools, resources and prompts, HTTP routes, the admin CLI) call
+ * `svc.services.<entity>.<method>()` directly. The delegating methods below are a convenience kept
+ * for the tests and for external callers of tasker-core; a new service method doesn't need one.
  */
 export class TaskerService {
-  /** The per-entity services behind this facade, for new code that wants them directly. */
+  /** The per-entity services for this scope; adapters call these directly. */
   readonly services: Services;
 
   private constructor(

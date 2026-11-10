@@ -11,6 +11,6 @@ export function registerChecklistTools({ server, run }: McpContext) {
       inputSchema: { ...editChecklistShape, ...actingAsShape },
       annotations: { ...write, idempotentHint: true },
     },
-    run((s, a) => s.editChecklist(a)),
+    run((s, a) => s.services.checklists.editChecklist(a)),
   );
 }

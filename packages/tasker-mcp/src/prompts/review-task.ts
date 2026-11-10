@@ -16,8 +16,8 @@ export function registerReviewTaskPrompt({ server, svc }: McpContext) {
     },
     async ({ task }) => {
       try {
-        const t = await svc.getTask({ task, comment_limit: 0, activity_limit: 0 });
-        const playbook = await svc.getPlaybook("review", t.space);
+        const t = await svc.services.tasks.getTask({ task, comment_limit: 0, activity_limit: 0 });
+        const playbook = await svc.services.playbooks.getPlaybook("review", t.space);
         await ensurePersona(svc, "reviewer", "Reviewer", "Reviews finished work");
         return userMessage(`Review ${t.ref} "${t.title}" in scaffold-tasker, acting as the Reviewer.
 

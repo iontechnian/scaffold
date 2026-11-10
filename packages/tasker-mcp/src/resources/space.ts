@@ -8,14 +8,14 @@ export function registerSpaceResource({ server, svc }: McpContext) {
     "space",
     new ResourceTemplate("space://{key}", {
       list: async () => ({
-        resources: (await svc.listSpaces()).map((sp) => ({
+        resources: (await svc.services.spaces.listSpaces()).map((sp) => ({
           uri: `space://${sp.key}`,
           name: `${sp.key} ${sp.name}`,
           description: sp.description ?? undefined,
           mimeType: "application/json",
         })),
       }),
-      complete: { key: async (value) => (await svc.listSpaces()).map((sp) => sp.key).filter((k) => k.toLowerCase().startsWith(value.trim().toLowerCase())) },
+      complete: { key: async (value) => (await svc.services.spaces.listSpaces()).map((sp) => sp.key).filter((k) => k.toLowerCase().startsWith(value.trim().toLowerCase())) },
     }),
     {
       title: "Space",
@@ -25,8 +25,8 @@ export function registerSpaceResource({ server, svc }: McpContext) {
     (uri, vars) =>
       readJson(uri, async () => {
         const key = decodeURIComponent(one(vars.key));
-        const space = await svc.getSpace(key);
-        const open = await svc.queryTasks({ space: space.key, parent: "none", sort: "position", limit: 200 });
+        const space = await svc.services.spaces.getSpace(key);
+        const open = await svc.services.tasks.queryTasks({ space: space.key, parent: "none", sort: "position", limit: 200 });
         return { ...space, open_tasks: open.tasks, open_tasks_total: open.total };
       }),
   );
