@@ -1,0 +1,64 @@
+import { api, type ViewDTO } from "../../api";
+import type { Route } from "../../route";
+import { Modal } from "../Modal";
+import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "../ViewDialogs";
+
+/** Which saved-view dialog is open. */
+export type ViewDialog = null | { kind: "save" } | { kind: "rename" | "delete"; view: ViewDTO };
+/** Which creation modal is open. */
+export type WorkspaceModal = null | { kind: "space" } | { kind: "list"; space: string };
+
+interface Props {
+  viewDialog: ViewDialog;
+  onCloseViewDialog: () => void;
+  modal: WorkspaceModal;
+  onCloseModal: () => void;
+  /** The space key a new view is offered to be scoped to (when the route shows a space). */
+  spaceKey: string | undefined;
+  filterSummary: () => string;
+  saveView: (name: string, scope: string | undefined) => Promise<void>;
+  renameView: (view: ViewDTO, name: string) => Promise<void>;
+  deleteView: (view: ViewDTO) => Promise<void>;
+  navigate: (patch: Partial<Route>) => void;
+  refresh: () => void;
+}
+
+/** The workspace's dialogs: save/rename/delete a saved view, and the new space and new list modals. */
+export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onCloseModal, spaceKey, filterSummary, saveView, renameView, deleteView, navigate, refresh }: Props) {
+  return (
+    <>
+      {viewDialog?.kind === "save" && <SaveViewDialog spaceKey={spaceKey} summary={filterSummary()} onClose={onCloseViewDialog} onSave={saveView} />}
+      {viewDialog?.kind === "rename" && <RenameViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onRename={(name) => renameView(viewDialog.view, name)} />}
+      {viewDialog?.kind === "delete" && <DeleteViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onDelete={() => deleteView(viewDialog.view)} />}
+
+      {modal?.kind === "space" && (
+        <Modal
+          title="New space"
+          fields={[
+            { name: "name", label: "Name", placeholder: "Website" },
+            { name: "key", label: "Key (task prefix, optional)", placeholder: "WEB" },
+            { name: "description", label: "Description", placeholder: "What this space is for", multiline: true },
+          ]}
+          onClose={onCloseModal}
+          onSubmit={async (v) => {
+            const s = await api.createSpace({ name: v.name!, key: v.key || undefined, description: v.description || undefined });
+            refresh();
+            navigate({ view: "space", space: s.key, list: undefined });
+          }}
+        />
+      )}
+      {modal?.kind === "list" && (
+        <Modal
+          title={`New list in ${modal.space}`}
+          fields={[{ name: "name", label: "Name", placeholder: "Sprint 1" }]}
+          onClose={onCloseModal}
+          onSubmit={async (v) => {
+            const l = await api.createList({ space: modal.space, name: v.name! });
+            refresh();
+            navigate({ view: "space", space: modal.space, list: l.id });
+          }}
+        />
+      )}
+    </>
+  );
+}
