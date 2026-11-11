@@ -59,7 +59,7 @@ export const queryTasksShape = {
   tags: z.array(z.string()).optional().describe("Tasks must have all of these tags."),
   priority: z.array(priority).optional(),
   parent: z.string().optional().describe('Only subtasks of this task ref, or "none" for top-level tasks only.'),
-  text: z.string().optional().describe("Case-insensitive search over title and description."),
+  text: z.string().optional().describe("Case-insensitive search over title and description. A task ref like \"WEB-12\" also matches that task itself."),
   view: z.string().optional().describe('Saved view (name, "KEY/name" or view id) whose filters to start from; any other argument you pass overrides that filter.'),
   ready_only: z.boolean().optional().describe("Only open, unblocked tasks with no open subtasks: work that can start now."),
   include_closed: z.boolean().optional().describe("Include done/cancelled tasks (excluded by default)."),
