@@ -7,6 +7,7 @@ export type {
   CommentDTO,
   CommentKind,
   FieldDTO,
+  FieldType,
   FieldValue,
   ListDTO,
   Priority,

@@ -31,6 +31,23 @@
 .status-name:focus, .status-desc:focus, .status-new input:focus { border-color: var(--accent); }
 .status-new { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 0 0 12px; color: var(--text-3); flex-wrap: wrap; }
 .status-new input { flex: 1; border-color: var(--border); height: 32px; min-width: 160px; }
+/* custom fields (TASKER-25) */
+.field-row.archived .status-fields { opacity: 0.55; }
+.field-type { display: inline-flex; align-items: center; height: 32px; padding: 0 8px; border-radius: 7px; background: var(--panel-2); color: var(--text-3); font-size: 12px; font-weight: 550; white-space: nowrap; flex: none; }
+.option-editor { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 0 4px; }
+.option-rows { display: flex; flex-direction: column; gap: 2px; }
+.option-row, .option-add { display: flex; align-items: center; gap: 4px; }
+.option-row .icon-btn { width: 22px; height: 22px; }
+.option-row input, .option-add input { flex: 1; max-width: 320px; min-width: 0; height: 28px; border: 1px solid transparent; border-radius: 6px; padding: 0 8px; outline: 0; color: var(--text); font-size: 13px; }
+.option-row input:hover, .option-add input { border-color: var(--border); }
+.option-row input:focus, .option-add input:focus { border-color: var(--accent); }
+.option-add { padding-left: 48px; }
+.settings-help.small { font-size: 12px; margin: 2px 0 0; }
+.settings-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding-left: 12px; font-size: 12.5px; color: var(--text-3); cursor: pointer; }
+.field-new { display: flex; flex-direction: column; gap: 8px; }
+.field-new-details { display: flex; flex-direction: column; gap: 8px; padding-left: 34px; max-width: 560px; }
+.field-new-details input, .field-new-details textarea { border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; outline: 0; color: var(--text); font-size: 13px; resize: vertical; }
+.field-new-details input:focus, .field-new-details textarea:focus { border-color: var(--accent); }
 .danger-zone { padding-top: 20px; border-top: 1px solid var(--border); }
 @media (max-width: 640px) {
   .settings { padding: 8px 16px 40px; }
