@@ -1,4 +1,4 @@
-import type { ActivitySubjectIds, ActivitySubjectLabels, ActivitySubjectResolver } from "@scaffold/platform-core";
+import { chunk, type ActivitySubjectIds, type ActivitySubjectLabels, type ActivitySubjectResolver } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { TaskRepository } from "./task.repository.js";
@@ -26,12 +26,14 @@ export class TaskActivitySubjects implements ActivitySubjectResolver {
   async label(rows: ActivitySubjectIds[]): Promise<ActivitySubjectLabels[]> {
     const spaceIds = [...new Set(rows.map((r) => r.space_id).filter((id): id is string => id != null))];
     const taskIds = [...new Set(rows.map((r) => r.task_id).filter((id): id is string => id != null))];
-    const keys = new Map(
-      spaceIds.length ? (await this.db.selectFrom("spaces").select(["id", "key"]).where("id", "in", spaceIds).execute()).map((s) => [s.id, s.key] as const) : [],
-    );
-    const numbers = new Map(
-      taskIds.length ? (await this.db.selectFrom("tasks").select(["id", "number"]).where("id", "in", taskIds).execute()).map((t) => [t.id, t.number] as const) : [],
-    );
+    const keys = new Map<string, string>();
+    for (const part of chunk(spaceIds)) {
+      for (const s of await this.db.selectFrom("spaces").select(["id", "key"]).where("id", "in", part).execute()) keys.set(s.id, s.key);
+    }
+    const numbers = new Map<string, number>();
+    for (const part of chunk(taskIds)) {
+      for (const t of await this.db.selectFrom("tasks").select(["id", "number"]).where("id", "in", part).execute()) numbers.set(t.id, t.number);
+    }
     return rows.map((r) => {
       const space = r.space_id ? (keys.get(r.space_id) ?? null) : null;
       const number = r.task_id ? numbers.get(r.task_id) : undefined;
