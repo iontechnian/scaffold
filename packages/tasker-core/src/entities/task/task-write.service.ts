@@ -1,9 +1,5 @@
-import { type Clock, normalizeDate, invalid, TaskerError, type IdGenerator, parseJson, sameSet } from "@scaffold/platform-core";
+import { type Clock, normalizeDate, invalid, TaskerError, type IdGenerator, parseJson, sameSet, type ActivityLogger, describeChanges, type ActorScope, type ActorRepository } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import { describeChanges } from "../activity/describe-changes.js";
-import type { ActorScope } from "../actor/actor-scope.js";
-import type { ActorRepository } from "../actor/actor.repository.js";
 import type { CommentService } from "../comment/comment.service.js";
 import type { ListRepository } from "../list/list.repository.js";
 import type { ListsTable } from "../list/list.table.js";

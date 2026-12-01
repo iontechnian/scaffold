@@ -1,7 +1,5 @@
-import { type Clock, invalid } from "@scaffold/platform-core";
+import { type Clock, invalid, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import { refOf } from "../task/task-row.js";
 import type { TaskRepository } from "../task/task.repository.js";
 import { clip, progressOf, resolveChecklistItem } from "./checklist-items.js";

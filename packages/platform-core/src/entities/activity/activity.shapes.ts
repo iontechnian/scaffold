@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { taskRef } from "@scaffold/platform-core";
+import { taskRef } from "../../shared/zod-primitives.js";
 
 export const getActivityShape = {
   task: taskRef.optional(),

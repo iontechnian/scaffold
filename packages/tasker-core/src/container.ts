@@ -1,10 +1,5 @@
-import type { Clock, IdGenerator } from "@scaffold/platform-core";
+import { type Clock, type IdGenerator, ActivityLogger, ActivityService, type ActorScope, ActorRepository, ActorService, TokenService } from "@scaffold/platform-core";
 import type { Db } from "./shared/db.js";
-import { ActivityLogger } from "./entities/activity/activity-logger.js";
-import { ActivityService } from "./entities/activity/activity.service.js";
-import type { ActorScope } from "./entities/actor/actor-scope.js";
-import { ActorRepository } from "./entities/actor/actor.repository.js";
-import { ActorService } from "./entities/actor/actor.service.js";
 import { ChecklistDetail, ChecklistOnCreate, ChecklistSummary } from "./entities/checklist/checklist.extensions.js";
 import { ChecklistRepository } from "./entities/checklist/checklist.repository.js";
 import { ChecklistService } from "./entities/checklist/checklist.service.js";
@@ -31,8 +26,8 @@ import type { TaskCreateHook, TaskDetailEnricher, TaskQueryExtension, TaskSummar
 import { TaskHydrator } from "./entities/task/task-hydrator.js";
 import { TaskQueryService } from "./entities/task/task-query.service.js";
 import { TaskWriteService } from "./entities/task/task-write.service.js";
+import { TaskActivitySubjects } from "./entities/task/task.extensions.js";
 import { TaskRepository } from "./entities/task/task.repository.js";
-import { TokenService } from "./entities/token/token.service.js";
 import { ViewQueryFilters } from "./entities/view/view.extensions.js";
 import { ViewRepository } from "./entities/view/view.repository.js";
 import { ViewService } from "./entities/view/view.service.js";
@@ -84,7 +79,7 @@ export function createServices(root: Root, scope: ActorScope) {
   const actors = new ActorService(db, scope, actorRepo, activity, clock);
   const tokens = new TokenService(db, scope, activity, clock, ids);
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
-  const activityService = new ActivityService(db, scope, taskRepo, spaceRepo);
+  const activityService = new ActivityService(db, scope, new TaskActivitySubjects(db, taskRepo, spaceRepo));
   const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
   const lists = new ListService(db, scope, spaceRepo, activity, clock, ids);

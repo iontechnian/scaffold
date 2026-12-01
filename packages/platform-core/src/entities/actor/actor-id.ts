@@ -1,4 +1,4 @@
-import { invalid } from "@scaffold/platform-core";
+import { invalid } from "../../shared/errors.js";
 
 export function normalizeActorId(raw: string): string {
   const id = raw.trim().toLowerCase().replace(/\s+/g, "-");

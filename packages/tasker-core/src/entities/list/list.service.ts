@@ -1,7 +1,5 @@
-import { type Clock, TaskerError, type IdGenerator } from "@scaffold/platform-core";
+import { type Clock, TaskerError, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { ListDTO } from "./list.dto.js";
 import type { CreateListInput } from "./list.shapes.js";

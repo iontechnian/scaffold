@@ -1,8 +1,8 @@
 import type { Db } from "../../shared/db.js";
-import { normalizeDate, parseJson } from "@scaffold/platform-core";
+import { normalizeDate } from "../../shared/dates.js";
+import { parseJson } from "../../shared/json.js";
 import type { ActorScope } from "../actor/actor-scope.js";
-import type { SpaceRepository } from "../space/space.repository.js";
-import type { TaskRepository } from "../task/task.repository.js";
+import type { ActivitySubjectResolver } from "./activity-subject-resolver.js";
 import type { ActivityDTO } from "./activity.dto.js";
 import type { GetActivityInput } from "./activity.shapes.js";
 
@@ -10,19 +10,15 @@ export class ActivityService {
   constructor(
     private readonly db: Db,
     private readonly scope: ActorScope,
-    private readonly tasks: TaskRepository,
-    private readonly spaces: SpaceRepository,
+    private readonly subjects: ActivitySubjectResolver,
   ) {}
 
   async getActivity(input: GetActivityInput): Promise<{ entries: ActivityDTO[]; cursor: string | null }> {
-    const db = this.db;
-    let q = db
+    let q = this.db
       .selectFrom("activity as ac")
-      .leftJoin("tasks as t", "t.id", "ac.task_id")
-      .leftJoin("spaces as s", "s.id", "ac.space_id")
-      .select(["ac.id", "ac.actor_id", "ac.via", "ac.action", "ac.summary", "ac.changes", "ac.created_at", "s.key as space_key", "t.number as task_number"]);
-    if (input.task) q = q.where("ac.task_id", "=", (await this.tasks.resolveRow(db, input.task)).id);
-    if (input.space) q = q.where("ac.space_id", "=", (await this.spaces.resolve(db, input.space)).id);
+      .select(["ac.id", "ac.task_id", "ac.space_id", "ac.actor_id", "ac.via", "ac.action", "ac.summary", "ac.changes", "ac.created_at"]);
+    if (input.task) q = q.where("ac.task_id", "=", await this.subjects.taskId(input.task));
+    if (input.space) q = q.where("ac.space_id", "=", await this.subjects.spaceId(input.space));
     if (input.actor) q = q.where("ac.actor_id", "=", this.scope.ref(input.actor));
     const limit = input.limit ?? 50;
     let rows;
@@ -33,11 +29,12 @@ export class ActivityService {
     } else {
       rows = (await q.orderBy("ac.id", "desc").limit(limit).execute()).reverse();
     }
+    const labels = await this.subjects.label(rows);
     const entries = rows.map(
-      (r): ActivityDTO => ({
+      (r, i): ActivityDTO => ({
         id: r.id,
-        task_ref: r.task_number != null && r.space_key ? `${r.space_key}-${r.task_number}` : null,
-        space: r.space_key ?? null,
+        task_ref: labels[i]!.task_ref,
+        space: labels[i]!.space,
         actor: r.actor_id,
         via: r.via,
         action: r.action,

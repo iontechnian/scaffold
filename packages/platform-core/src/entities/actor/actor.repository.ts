@@ -1,13 +1,18 @@
-import type { Clock } from "@scaffold/platform-core";
-import type { Db } from "../../shared/db.js";
+import type { Clock } from "../../shared/clock.js";
+import type { PlatformDB } from "../../db/schema.js";
+import { asPlatformDb, type Db } from "../../shared/db.js";
 import type { ActorKind } from "./actor-kind.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";
 
 export class ActorRepository {
   constructor(private readonly clock: Clock) {}
 
-  /** Make sure an actor row exists (unknown ids become humans that have never been seen). */
-  async ensure(db: Db, id: string) {
+  /**
+   * Make sure an actor row exists (unknown ids become humans that have never been seen). Takes any
+   * module's handle or transaction, like `ActivityLogger.log`, since modules call it inside theirs.
+   */
+  async ensure<D extends PlatformDB>(moduleDb: Db<D>, id: string) {
+    const db = asPlatformDb(moduleDb);
     const exists = await db.selectFrom("actors").select("id").where("id", "=", id).executeTakeFirst();
     if (!exists) {
       await db.insertInto("actors").values({ id, kind: "human", display_name: null, description: null, created_at: this.clock.now(), last_seen_at: null }).execute();

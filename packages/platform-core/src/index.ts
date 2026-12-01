@@ -21,3 +21,4 @@ export {
   LEGACY_ENV_PREFIX,
   DEFAULT_ENV_PREFIX,
 } from "./shared/env.js";
+export * from "./entities/index.js";

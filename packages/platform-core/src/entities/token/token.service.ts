@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { type Clock, invalid, notFound, TaskerError, type IdGenerator } from "@scaffold/platform-core";
+import type { Clock } from "../../shared/clock.js";
+import { invalid, notFound, ScaffoldError } from "../../shared/errors.js";
+import type { IdGenerator } from "../../shared/ids.js";
 import type { Db } from "../../shared/db.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "../actor/actor-id.js";
@@ -33,7 +35,7 @@ export class TokenService {
     await this.db.transaction().execute(async (trx) => {
       const existing = await trx.selectFrom("actors").selectAll().where("id", "=", actorId).executeTakeFirst();
       if (existing && existing.kind !== kind && existing.last_seen_at !== null) {
-        throw new TaskerError(
+        throw new ScaffoldError(
           "CONFLICT",
           `"${actorId}" already exists as a ${existing.kind}.`,
           `Pass kind "${existing.kind}" to issue a token for it, or choose another id.`,

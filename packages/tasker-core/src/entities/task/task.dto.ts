@@ -1,4 +1,4 @@
-import type { ActivityDTO } from "../activity/activity.dto.js";
+import type { ActivityDTO } from "@scaffold/platform-core";
 import type { ChecklistDetailPart, ChecklistSummaryPart } from "../checklist/checklist.dto.js";
 import type { CommentDTO } from "../comment/comment.dto.js";
 import type { FieldsSummaryPart } from "../custom-field/custom-field.dto.js";

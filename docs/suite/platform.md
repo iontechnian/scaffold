@@ -9,7 +9,7 @@ Platform gets everything a second tool would otherwise copy.
 | Today | Becomes |
 | --- | --- |
 | `tasker-core/src/shared/` (errors, ids, clock, db, dates, json, chunk, sets, zod-primitives, env) | `platform-core/src/shared/` (done in PLAT-1; `instance-scope.ts` stays in Tasker) |
-| `tasker-core/src/entities/actor/`, `token/`, `activity/` | `platform-core/src/entities/...` |
+| `tasker-core/src/entities/actor/`, `token/`, `activity/` | `platform-core/src/entities/...` (done in PLAT-2; `ActivityService` reaches tasks and spaces through the `ActivitySubjectResolver` port, which Tasker implements) |
 | `tasker-core/src/db/migrate.ts` | `platform-core/src/db/migrate.ts`, composing every module's migrations |
 | `Root` (in `container.ts`) and `ActorScope` | `platform-core` |
 | The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core`. `TaskerService` stays as a thin facade for the tests |
@@ -58,7 +58,9 @@ export type Db = PlatformDb<DB>;   // shared/db.ts, what Tasker's files import
 - When one connection serves several modules, its type is the intersection of the modules' `DB`s; each module still only sees its own `Db`.
 - Chosen over making platform repositories generic (`<D extends PlatformDB>(db: Db<D>)`), because Kysely's query types over an unresolved generic table map are hard to work with, and over typing everything as one suite-wide `DB` in platform-core, which would make platform depend on every module's tables.
 
-The table interfaces for `PlatformDB` moved to `platform-core/src/entities/{actor,token,activity}/*.table.ts` in PLAT-1; the rest of those entities follows in PLAT-2.
+The table interfaces for `PlatformDB` moved to `platform-core/src/entities/{actor,token,activity}/*.table.ts` in PLAT-1; the rest of those entities followed in PLAT-2.
+
+Exception (PLAT-2, D22): `ActivityLogger.log` and `ActorRepository.ensure`, which modules call inside their own transactions (Tasker does so in about 25 places), take any `Db<D>` and call `asPlatformDb` on it themselves as their first step. The generic is only on the parameter; the queries still run on the plain `Db`, so the problem above with generic table maps doesn't arise, and module code passes `trx` as it is.
 
 Diagram's MCP tools live in `docs-mcp` or a `diagram-mcp` package (Q3). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
 

@@ -1,4 +1,4 @@
-import type { ActorKind } from "../actor/actor-kind.js";
+import type { ActorKind } from "@scaffold/platform-core";
 import type { CommentKind } from "./comment-kind.js";
 
 export interface CommentDTO {
