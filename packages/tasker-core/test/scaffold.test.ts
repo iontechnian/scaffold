@@ -1,0 +1,118 @@
+// PLAT-3: Tasker runs as a module through platform-core's Scaffold. `allModules` is every module
+// the suite has; it lives here until the server composes modules (PLAT-7), since tasker-core is the
+// only package that sees them all today.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql, type Kysely } from "kysely";
+import { Migrator } from "kysely/migration";
+import { afterEach, describe, expect, it } from "vitest";
+import { createDatabase, resolveDatabaseUrl, Scaffold, type ScaffoldModule } from "@scaffold/platform-core";
+import { taskerModule } from "../src/index.js";
+import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
+import { freshDatabase, testDialect } from "./db.js";
+
+const allModules = [taskerModule] as const;
+const actor = { id: "elly", kind: "human" as const };
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+/** A database URL that two connections can share: a temp SQLite file, or a fresh Postgres schema. */
+async function sharedDatabase(): Promise<string> {
+  if (testDialect === "postgres") {
+    const fresh = await freshDatabase();
+    cleanups.push(fresh.drop);
+    return fresh.url;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "scaffold-plat3-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return `sqlite:${join(dir, "fixture.db")}`;
+}
+
+/**
+ * Builds the database the current release (before PLAT-3) leaves behind: Tasker's migrations run
+ * by Kysely's Migrator exactly as the old tasker-core `migrate.ts` configured it, then some rows
+ * written the way the release stores them. Built here rather than committed as a binary so it works
+ * on both dialects and stays readable (decisions.md D24).
+ */
+async function releaseFixture(url: string): Promise<void> {
+  const db: Kysely<any> = await createDatabase<any>(resolveDatabaseUrl(url));
+  try {
+    const migrator = new Migrator({
+      db,
+      provider: { getMigrations: async () => releaseMigrations },
+      migrationTableName: "tasker_migrations",
+      migrationLockTableName: "tasker_migrations_lock",
+      allowUnorderedMigrations: true,
+    });
+    const { error } = await migrator.migrateToLatest();
+    if (error) throw error;
+    const ts = "2026-11-30T12:00:00.000Z";
+    await db.insertInto("actors").values({ id: "elly", kind: "human", display_name: null, created_at: ts, last_seen_at: ts }).execute();
+    await db.insertInto("spaces").values({ id: "spc_fixture", key: "OLD", name: "Old space", description: null, next_task_number: 2, created_at: ts, updated_at: ts, archived_at: null }).execute();
+    await db.insertInto("statuses").values({ id: "sts_fixture", space_id: "spc_fixture", name: "To Do", category: "todo", color: null, position: 0 }).execute();
+    await db.insertInto("lists").values({ id: "lst_fixture", space_id: "spc_fixture", name: "General", description: null, position: 0, created_at: ts, updated_at: ts, archived_at: null }).execute();
+    await db
+      .insertInto("tasks")
+      .values({ id: "tsk_fixture", space_id: "spc_fixture", list_id: "lst_fixture", number: 1, title: "Written by the release", status_id: "sts_fixture", created_by: "elly", created_at: ts, updated_at: ts })
+      .execute();
+    await db
+      .insertInto("activity")
+      .values({ id: "act_0000fixture", task_id: "tsk_fixture", space_id: "spc_fixture", actor_id: "elly", via: null, action: "created", summary: "elly created OLD-1", changes: null, created_at: ts })
+      .execute();
+  } finally {
+    await db.destroy();
+  }
+}
+
+async function appliedMigrations(scaffold: Scaffold<any>): Promise<string[]> {
+  const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
+  return rows.map((r) => r.name);
+}
+
+async function open(url: string) {
+  const scaffold = await Scaffold.open({ modules: allModules, databaseUrl: url, actor });
+  cleanups.push(() => scaffold.close());
+  return scaffold;
+}
+
+describe("Scaffold with every module", () => {
+  it("migrates an empty database and serves the platform's and Tasker's services", async () => {
+    const scaffold = await open(await sharedDatabase());
+    expect(await appliedMigrations(scaffold)).toEqual(Object.keys(releaseMigrations).sort());
+    expect(Object.keys(scaffold.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "tasks", "taskWrites", "spaces"]));
+
+    await scaffold.services.spaces.createSpace({ name: "Website", key: "WEB" });
+    const { created } = await scaffold.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "First" }] });
+    expect(created[0]!.ref).toBe("WEB-1");
+    const { entries } = await scaffold.services.activity.getActivity({ task: "WEB-1" });
+    expect(entries.map((e) => e.task_ref)).toEqual(["WEB-1"]);
+  });
+
+  it("opens a database created by the current release without re-running or losing anything", async () => {
+    const url = await sharedDatabase();
+    await releaseFixture(url);
+    const scaffold = await open(url);
+    expect(await appliedMigrations(scaffold)).toEqual(Object.keys(releaseMigrations).sort());
+
+    const task = await scaffold.services.tasks.getTask({ task: "OLD-1" });
+    expect(task.title).toBe("Written by the release");
+    const { created } = await scaffold.services.taskWrites.createTasks({ space: "OLD", tasks: [{ title: "Written after PLAT-3" }] });
+    expect(created[0]!.ref).toBe("OLD-2");
+    const { entries } = await scaffold.services.activity.getActivity({ space: "OLD" });
+    expect(entries.map((e) => e.task_ref)).toEqual(["OLD-1", "OLD-2"]);
+
+    const again = await open(url);
+    expect(await again.services.tasks.getTask({ task: "OLD-2" })).toMatchObject({ title: "Written after PLAT-3" });
+  });
+
+  it("throws at open when another module reuses one of Tasker's service keys", async () => {
+    const clash: ScaffoldModule<{ tasks: string }> = { name: "clash", migrations: {}, createServices: () => ({ tasks: "mine" }) };
+    await expect(Scaffold.open({ modules: [...allModules, clash], databaseUrl: "sqlite::memory:", actor })).rejects.toThrow(
+      'Service key "tasks" is used by both module "tasker" and module "clash".',
+    );
+  });
+});
