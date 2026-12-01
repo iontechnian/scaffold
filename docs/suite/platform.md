@@ -8,7 +8,7 @@ Platform gets everything a second tool would otherwise copy.
 
 | Today | Becomes |
 | --- | --- |
-| `tasker-core/src/shared/` (errors, ids, clock, db, dates, json, chunk, sets, zod-primitives) | `platform-core/src/shared/` |
+| `tasker-core/src/shared/` (errors, ids, clock, db, dates, json, chunk, sets, zod-primitives, env) | `platform-core/src/shared/` (done in PLAT-1; `instance-scope.ts` stays in Tasker) |
 | `tasker-core/src/entities/actor/`, `token/`, `activity/` | `platform-core/src/entities/...` |
 | `tasker-core/src/db/migrate.ts` | `platform-core/src/db/migrate.ts`, composing every module's migrations |
 | `Root` (in `container.ts`) and `ActorScope` | `platform-core` |
@@ -36,6 +36,29 @@ packages/
   scaffold-server/ the one server; composes every module (renamed from tasker-server, D18)
   scaffold-web/    the one web app: Tasks, Docs and diagrams (renamed from tasker-web, D18)
 ```
+
+### Database typing (PLAT-1)
+
+Each module's database interface extends platform-core's `PlatformDB` (`actors`, `api_tokens`, `activity`), and `Db` is generic over it:
+
+```ts
+// platform-core
+export interface PlatformDB { actors: ActorsTable; api_tokens: ApiTokensTable; activity: ActivityTable }
+export type Db<D extends PlatformDB = PlatformDB> = Kysely<D>;
+export function asPlatformDb<D extends PlatformDB>(db: Db<D>): Db;   // same object, fewer tables
+
+// tasker-core
+export interface DB extends PlatformDB { spaces: SpacesTable; tasks: TasksTable; ... }
+export type Db = PlatformDb<DB>;   // shared/db.ts, what Tasker's files import
+```
+
+- A module binds `Db` to its own `DB` once, in its `shared/db.ts`, so its repositories and services see every table they use, platform's included (Tasker joins `actors` and writes `activity`).
+- Platform code (PLAT-2's actor, token and activity repositories) takes the plain `Db`, i.e. `Kysely<PlatformDB>`, and never sees module tables.
+- A `Kysely<DB>` is assignable to `Kysely<PlatformDB>`, but Kysely's `Transaction<DB>` isn't, so a module hands its `db` or `trx` to platform code through `asPlatformDb(...)`. It's a cast with no runtime effect, kept in one named function so the reason lives in one place.
+- When one connection serves several modules, its type is the intersection of the modules' `DB`s; each module still only sees its own `Db`.
+- Chosen over making platform repositories generic (`<D extends PlatformDB>(db: Db<D>)`), because Kysely's query types over an unresolved generic table map are hard to work with, and over typing everything as one suite-wide `DB` in platform-core, which would make platform depend on every module's tables.
+
+The table interfaces for `PlatformDB` moved to `platform-core/src/entities/{actor,token,activity}/*.table.ts` in PLAT-1; the rest of those entities follows in PLAT-2.
 
 Diagram's MCP tools live in `docs-mcp` or a `diagram-mcp` package (Q3). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
 
