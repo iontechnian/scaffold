@@ -36,8 +36,8 @@ Work on exactly one task. Once the worktree exists, run every command and make e
 - Follow the task's description and "Done when" line, plus the design rules in `CLAUDE.md`. On a follow-up build, address each piece of feedback and nothing else.
 - Keep the scope to the task. File follow-ups you notice as new tasks with `create_tasks` instead of folding them in.
 - Log meaningful progress on the task (`add_comment`, kind `progress`), and log choices with more than one reasonable answer as kind `decision`.
-- Never point anything at the real database (`~/.scaffold/tasker/tasker.db`). Tests use in-memory SQLite. Smoke tests and manual runs use a scratch file such as `TASKER_DATABASE_URL=sqlite:<scratchpad>/x.db`.
-- The `scaffold-tasker` MCP server this session talks to runs from the **main checkout's** build, so it doesn't include your changes. To try them, run the worktree's own build: the smoke test, or `node packages/tasker-server/dist/index.js` on a scratch database and a spare `TASKER_PORT`.
+- Never point anything at the real database (`~/.scaffold/tasker/tasker.db`). Tests use in-memory SQLite. Smoke tests and manual runs use a scratch file such as `SCAFFOLD_DATABASE_URL=sqlite:<scratchpad>/x.db`.
+- The `scaffold-tasker` MCP server this session talks to runs from the **main checkout's** build, so it doesn't include your changes. To try them, run the worktree's own build: the smoke test, or `node packages/scaffold-server/dist/index.js` on a scratch database and a spare `SCAFFOLD_PORT`.
 - Commit in small, logical steps with clear messages that start with the ref, e.g. `TASKER-15: add folders table`.
 - Before pushing, from the worktree: `npm run build`, `npm test`, and the MCP smoke test. If storage or queries changed, also run the Postgres suite (`compose.test.yaml`). If the UI changed, check it in a browser.
 - If the task turns out bigger or different than described, commit what's sound, push, and stop and report instead of widening the scope.

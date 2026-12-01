@@ -4,7 +4,7 @@ The intended design for the modular interface. It is a target, not a description
 
 ## 1. Where the code lives
 
-A new workspace package, **`packages/modular-interface`** (`@scaffold/modular-interface`), holds everything that is not specific to tasker: the layout engine, panel chrome, command model, floating panels, screens and persistence interfaces. It is a React library (peer dependencies `react`, `react-dom`; runtime dependency `zod` for argument schemas), compiled with `tsc` to `dist/` like `tasker-core`, ESM with `.js` relative imports, and tested with vitest (pure model code has unit tests; components get a few rendering tests with `@testing-library/react` only where behaviour is non-trivial). `tasker-web` depends on it the way it depends on `tasker-core` today (`"@scaffold/modular-interface": "0.1.0"` in devDependencies, consumed from `dist`), so the root `npm run build` must build it before `tasker-web`.
+A new workspace package, **`packages/modular-interface`** (`@scaffold/modular-interface`), holds everything that is not specific to tasker: the layout engine, panel chrome, command model, floating panels, screens and persistence interfaces. It is a React library (peer dependencies `react`, `react-dom`; runtime dependency `zod` for argument schemas), compiled with `tsc` to `dist/` like `tasker-core`, ESM with `.js` relative imports, and tested with vitest (pure model code has unit tests; components get a few rendering tests with `@testing-library/react` only where behaviour is non-trivial). `scaffold-web` depends on it the way it depends on `tasker-core` today (`"@scaffold/modular-interface": "0.1.0"` in devDependencies, consumed from `dist`), so the root `npm run build` must build it before `scaffold-web`.
 
 The repo rule applies: one file per unit, grouped by concern.
 
@@ -31,10 +31,10 @@ packages/modular-interface/src/
   index.ts       public barrel
 ```
 
-`tasker-web` adds, next to its existing code (nothing in `modular-interface` knows about tasks):
+`scaffold-web` adds, next to its existing code (nothing in `modular-interface` knows about tasks):
 
 ```
-packages/tasker-web/src/
+packages/scaffold-web/src/
   commands/      one file per command (board.tsx, table.tsx, task.tsx, activity.tsx, view.tsx, space.tsx, ...),
                  index.ts registers them all (one line each)
   panels/        panel versions of existing views where the existing component can't be reused as-is
@@ -142,7 +142,7 @@ interface CommandDefinition<A> {
 
 Grammar (`command.parse.ts`): whitespace-separated tokens, double quotes group a token (`BOARD TASKER list="Web UI"`), tokens containing `=` after the positionals are options, option values may be comma-separated lists. The name is case-insensitive; argument case is preserved and left to the schema. Parsing produces `{ definition, args }` or a `CommandError { message, hint }` whose hint names the usage line and the offending token. `command.format.ts` turns parsed args back into the canonical string (upper-case name, positionals, options sorted by name) so two spellings of the same command compare equal and the header always shows the same form.
 
-The **registry** is a plain `Map` created by the app (`createCommandRegistry([...definitions])`) and provided through context, so tests register fake commands and tasker-web registers its own set. Two built-ins ship with the package: `CMDS` (lists every command with its summary and usage; each row is a `CommandLink` that fills the panel) and `HELP <name>`.
+The **registry** is a plain `Map` created by the app (`createCommandRegistry([...definitions])`) and provided through context, so tests register fake commands and scaffold-web registers its own set. Two built-ins ship with the package: `CMDS` (lists every command with its summary and usage; each row is a `CommandLink` that fills the panel) and `HELP <name>`.
 
 The **command line** (`CommandLine.tsx`) is a single input: Enter runs, Esc cancels (restores the previous command in a non-empty panel), Up/Down walks the per-panel history and the suggestions, Tab accepts a suggestion. Suggestions come from the registry (names) and the definition's `suggest` (arguments). Errors show inline under the input, with the hint.
 
@@ -178,15 +178,15 @@ interface ScreenStore {
 
 `useAutosave` debounces saves (500 ms after the last change, flushed on `pagehide`) and never saves transient state (maximize, drags in progress, command-line text). `shell.migrate.ts` upgrades older `version`s and validates the result with a zod schema; anything unparseable is kept under a `*.corrupt` key (local store) or logged (server store) and replaced by the default state, so a bad save can't lock the person out.
 
-Two stores ship with the package: `memory.store.ts` (tests, Storybook-style demos) and `local-storage.store.ts` keyed by `<app>.<actorId>` (used while signed out of a token server, or as a fallback when the server store fails). tasker-web adds `layout-api.store.ts` over a small per-actor API:
+Two stores ship with the package: `memory.store.ts` (tests, Storybook-style demos) and `local-storage.store.ts` keyed by `<app>.<actorId>` (used while signed out of a token server, or as a fallback when the server store fails). scaffold-web adds `layout-api.store.ts` over a small per-actor API:
 
 - A new entity in `tasker-core`, **`layout`** (`entities/layout/`): table `ui_layouts(actor_id text PK, app text, state text, version integer, updated_at text)`, one document per actor per app; `LayoutService.get()` and `.put(state)`; migration `0009_ui_layouts.ts`. **Layout saves do not write activity entries** (a deliberate exception to the "every mutation logs activity" rule: the document is a private per-actor preference, and logging it would make the web UI's activity poll refresh itself on every drag). This exception is recorded in [decisions.md](decisions.md).
-- Routes `GET /api/layout` and `PUT /api/layout` in `tasker-server/src/routes/layout.ts`, using `c.get("svc")` like every route; `tasker-web/src/api/layout.ts`.
+- Routes `GET /api/layout` and `PUT /api/layout` in `scaffold-server/src/routes/layout.ts`, using `c.get("svc")` like every route; `scaffold-web/src/api/layout.ts`.
 - No MCP tool: agents don't need it for now. If "agents propose screens" is ever built, it goes through the same service.
 
 When the store load fails with `AuthRequired`, the existing sign-in flow handles it; any other failure falls back to the local store for the session and shows a non-blocking banner.
 
-## 9. How tasker-web adopts it
+## 9. How scaffold-web adopts it
 
 1. The package and its shell land first behind a flag: `ModularWorkspace` is rendered instead of `Workspace` when the hash route has `view=mi` or `localStorage["scaffold-tasker.ui"] === "modular"`. Both shells share `App.tsx` sign-in, the `api` layer and `useLiveTick`.
 2. Existing views become **props-driven**: `Board`, `ListView`, `ActivityFeed`, `SpaceSettings` already take their data as props; `TaskDrawer` takes a `taskRef` but is styled as a fixed right-hand drawer and reads `overview` and `tick` from props. Each command component wraps one of them: it reads `overview` and the live tick from shell-level context (`OverviewProvider`, `LiveTickProvider`, added to the shell so panels don't each poll), loads its own data (`api.queryTasks`, `api.task`), and translates clicks into `panel.run(...)`. Filters move *inside* the board/table panels (the `FilterBar` renders in the panel body and edits the command's options, so the header reflects them and screens save them).
@@ -196,7 +196,7 @@ When the store load fails with `AuthRequired`, the existing sign-in flow handles
 
 ## 10. Styling, accessibility, small screens
 
-- The package ships plain CSS files using the CSS variables tasker-web defines (`--panel`, `--border`, `--accent`, `--radius`, ...). It documents the variables it reads so another app can theme it. Consumers `@import` the files in cascade order from their own `styles.css`, as tasker-web does today. No CSS-in-JS.
+- The package ships plain CSS files using the CSS variables scaffold-web defines (`--panel`, `--border`, `--accent`, `--radius`, ...). It documents the variables it reads so another app can theme it. Consumers `@import` the files in cascade order from their own `styles.css`, as scaffold-web does today. No CSS-in-JS.
 - Every header button has an `aria-label`; the floating layer uses `role="dialog"` per window with `aria-labelledby` the header; docked panels are `role="region"`. Focus follows the focused panel; `F6` cycles panels, `Ctrl+Space` opens a floating panel, `Ctrl+Enter` focuses the focused panel's command line, Esc closes the command line, then the maximized state, then a floating panel.
 - Below 760px (the existing small-screen breakpoint) the layout renders one panel at a time with a panel switcher, floating panels become full-screen sheets, and splitting is disabled. Screens stay available.
 
@@ -204,4 +204,4 @@ When the store load fails with `AuthRequired`, the existing sign-in flow handles
 
 - `layout.ops`, `floating.ops`, `screen.ops`, `command.parse`, `command.format`, `shell.reducer`, `shell.migrate`: unit tests, including property-style checks that `invariants(state)` holds after random action sequences.
 - `CommandLine`, `PanelHost` error paths, `DropOverlay` zone geometry: component tests.
-- tasker-web: the browser check described in TASKER-32/34 (same seeded database, compare key routes) extends to the modular shell with a scripted layout: split, pop out, dock, minimize, reload, confirm the state survives.
+- scaffold-web: the browser check described in TASKER-32/34 (same seeded database, compare key routes) extends to the modular shell with a scripted layout: split, pop out, dock, minimize, reload, confirm the state survives.

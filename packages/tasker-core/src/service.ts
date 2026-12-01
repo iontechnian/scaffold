@@ -12,7 +12,7 @@ import { defaultIdGenerator } from "./shared/ids.js";
 export { normalizeActorId };
 
 export interface OpenOptions {
-  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to TASKER_DATABASE_URL. */
+  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
   databaseUrl?: string;
   actor: { id: string; kind?: ActorKind; display_name?: string | null };
   /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */

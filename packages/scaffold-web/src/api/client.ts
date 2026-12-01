@@ -12,7 +12,7 @@ export class ApiError extends Error {
 /** Thrown on HTTP 401: the server runs in token mode and we have no valid token. */
 export class AuthRequired extends ApiError {}
 
-// Access token for servers running with TASKER_AUTH=token (e.g. the Docker image).
+// Access token for servers running with SCAFFOLD_AUTH=token (e.g. the Docker image).
 // Wrapped in try/catch: storage can be unavailable (private mode, blocked site data).
 const TOKEN_KEY = "scaffold-tasker.token";
 export const session = {

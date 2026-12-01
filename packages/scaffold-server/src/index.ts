@@ -9,27 +9,27 @@ import { createMcpServer } from "@scaffold/tasker-mcp";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ZodError } from "zod";
-import { TaskerError, TaskerService } from "@scaffold/tasker-core";
+import { TaskerError, TaskerService, envName, legacyEnvNotice, readEnv } from "@scaffold/tasker-core";
 import type { Env } from "./env.js";
 import { registerApiRoutes } from "./routes/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const WEB_DIST = resolve(process.env.TASKER_WEB_DIST ?? join(here, "..", "..", "tasker-web", "dist"));
-const PORT = Number(process.env.TASKER_PORT ?? 4317);
-const HOST = process.env.TASKER_HOST ?? "127.0.0.1";
+const WEB_DIST = resolve(readEnv("WEB_DIST") ?? join(here, "..", "..", "scaffold-web", "dist"));
+const PORT = Number(readEnv("PORT") ?? 4317);
+const HOST = readEnv("HOST") ?? "127.0.0.1";
 
 const LOOPBACK = ["127.0.0.1", "localhost", "::1"].includes(HOST);
 /**
- * token: every request needs `Authorization: Bearer <token>` (issue them with tasker-admin).
- * none:  single-user mode; everyone acts as TASKER_USER. Default only when bound to loopback.
+ * token: every request needs `Authorization: Bearer <token>` (issue them with scaffold-admin).
+ * none:  single-user mode; everyone acts as SCAFFOLD_USER. Default only when bound to loopback.
  */
-const AUTH = (process.env.TASKER_AUTH ?? (LOOPBACK ? "none" : "token")).toLowerCase();
+const AUTH = (readEnv("AUTH") ?? (LOOPBACK ? "none" : "token")).toLowerCase();
 if (AUTH !== "none" && AUTH !== "token") {
-  console.error(`Invalid TASKER_AUTH "${AUTH}". Use "token" or "none".`);
+  console.error(`Invalid ${envName("AUTH")} "${AUTH}". Use "token" or "none".`);
   process.exit(1);
 }
 
-const userId = (process.env.TASKER_USER ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
+const userId = (readEnv("USER") ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
 // In token mode this base handle only authenticates; every request runs as the token's actor.
 const svc = await TaskerService.open({ actor: { id: AUTH === "none" ? userId : "server", kind: "human" }, register: AUTH === "none" });
 
@@ -65,7 +65,7 @@ const authenticate = createMiddleware<Env>(async (c, next) => {
       {
         error: "UNAUTHORIZED",
         message: match ? "Invalid or revoked access token." : "Missing access token.",
-        hint: "Send `Authorization: Bearer <token>`. An admin issues tokens with: tasker-admin token create <user>",
+        hint: "Send `Authorization: Bearer <token>`. An admin issues tokens with: scaffold-admin token create <user>",
       },
       401,
       { "WWW-Authenticate": 'Bearer realm="scaffold-tasker"' },
@@ -124,7 +124,9 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   console.log(`scaffold-tasker web UI: ${base}   MCP endpoint: ${base}/mcp`);
   console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
-  if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: tasker-admin token create <user>");
+  if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
+  const deprecated = legacyEnvNotice();
+  if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
 });
 
 const shutdown = () => {

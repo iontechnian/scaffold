@@ -1,10 +1,11 @@
-# Overlay: run scaffold-tasker against Postgres instead of SQLite.
+# Overlay: run scaffold against Postgres instead of SQLite.
 #   docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
-# Set TASKER_DB_PASSWORD (e.g. in a .env file next to this file) before the first start.
+# Set SCAFFOLD_DB_PASSWORD (e.g. in a .env file next to this file) before the first start.
+# The old name TASKER_DB_PASSWORD is still read as a fallback.
 services:
   tasker:
     environment:
-      TASKER_DATABASE_URL: postgres://tasker:${TASKER_DB_PASSWORD:?set TASKER_DB_PASSWORD}@postgres:5432/tasker
+      SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:?set SCAFFOLD_DB_PASSWORD}}@postgres:5432/tasker
     depends_on:
       postgres:
         condition: service_healthy
@@ -14,7 +15,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: tasker
-      POSTGRES_PASSWORD: ${TASKER_DB_PASSWORD:?set TASKER_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:?set SCAFFOLD_DB_PASSWORD}}
       POSTGRES_DB: tasker
     volumes:
       - tasker-pg:/var/lib/postgresql/data

@@ -9,15 +9,17 @@
   "workspaces": [
     "packages/tasker-core",
     "packages/tasker-mcp",
-    "packages/tasker-server",
-    "packages/tasker-web"
+    "packages/scaffold-server",
+    "packages/scaffold-web"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "tasker:mcp": "node packages/tasker-mcp/dist/index.js",
-    "tasker:web": "node packages/tasker-server/dist/index.js",
-    "tasker:dev": "npm run dev -w @scaffold/tasker-web"
+    "scaffold:server": "node packages/scaffold-server/dist/index.js",
+    "scaffold:dev": "npm run dev -w @scaffold/scaffold-web",
+    "tasker:web": "npm run scaffold:server",
+    "tasker:dev": "npm run scaffold:dev"
   }
 }

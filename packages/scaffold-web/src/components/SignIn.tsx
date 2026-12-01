@@ -35,7 +35,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           <span className="brand-sub">tasker</span>
         </div>
         <p className="signin-text">
-          This server requires an access token. Ask whoever runs it to issue you one with <code>tasker-admin token create &lt;you&gt;</code>.
+          This server requires an access token. Ask whoever runs it to issue you one with <code>scaffold-admin token create &lt;you&gt;</code>.
         </p>
         <label className="field">
           <span>Access token</span>

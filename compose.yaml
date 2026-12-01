@@ -1,18 +1,18 @@
-# scaffold-tasker on SQLite (single file in a named volume).
+# scaffold on SQLite (single file in a named volume).
 #   docker compose up -d --build
-#   docker compose exec tasker tasker-admin token create alice --name "Alice"
+#   docker compose exec tasker scaffold-admin token create alice --name "Alice"
 # For Postgres instead: docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
 services:
   tasker:
     build:
       context: .
-      dockerfile: packages/tasker-server/Dockerfile
+      dockerfile: packages/scaffold-server/Dockerfile
     image: scaffold-tasker:latest
     restart: unless-stopped
     ports:
-      - "${TASKER_PUBLISH:-4317}:4317"
+      - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"
     environment:
-      TASKER_AUTH: token
+      SCAFFOLD_AUTH: token
     volumes:
       - tasker-data:/data
 

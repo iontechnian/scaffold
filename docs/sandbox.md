@@ -24,15 +24,15 @@ What the sandbox can still reach, and the limit on each:
 
    ```
    # PowerShell, in your main checkout, after npm run build
-   $env:TASKER_AUTH = "token"; $env:TASKER_PORT = "4318"; node packages/tasker-server/dist/index.js
+   $env:SCAFFOLD_AUTH = "token"; $env:SCAFFOLD_PORT = "4318"; node packages/scaffold-server/dist/index.js
    ```
 
-   After PLAT-8 renames the packages, the path is `packages/scaffold-server/dist/index.js` and the variables are `SCAFFOLD_AUTH` and `SCAFFOLD_PORT`; the old names keep working for a while.
+   Before PLAT-8 the package was `tasker-server` and the variables `TASKER_AUTH` and `TASKER_PORT`. The old variable names still work (with a deprecation line at startup), but the old path doesn't: after pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (git-ignored build output keeps them on disk, and the stale `packages/tasker-server/dist` would still start the pre-rename server, which reads only `TASKER_*` and silently ignores `SCAFFOLD_PORT`/`SCAFFOLD_AUTH`), rerun `npm ci` (or `npm install`) to drop the stale workspace links, rebuild and use the new path.
 
 2. **Tracker token.** Issue one for an agent actor:
 
    ```
-   node packages/tasker-server/dist/admin.js token create sandbox --agent --name "Sandbox" --label sandbox
+   node packages/scaffold-server/dist/admin.js token create sandbox --agent --name "Sandbox" --label sandbox
    ```
 
 3. **GitHub token.** At github.com/settings/personal-access-tokens, create a fine-grained token: resource owner `iontechnian`, only the `scaffold` repository, permissions *Contents: read and write*, *Pull requests: read and write*, *Workflows: read and write* (so agents can change CI), *Metadata: read*. Give it an expiry.
@@ -56,7 +56,7 @@ What the sandbox can still reach, and the limit on each:
 
 - **Open a shell:** `docker compose exec -u node -w /workspace/scaffold dev bash`
 - **Run Claude Code without prompts** (only inside the sandbox): `claude --dangerously-skip-permissions`
-- **Tests against Postgres:** the database is already running. `TASKER_TEST_DATABASE_URL=$SANDBOX_POSTGRES_URL npm test`. Don't start `compose.test.yaml`; there is no Docker inside.
+- **Tests against Postgres:** the database is already running. `SCAFFOLD_TEST_DATABASE_URL=$SANDBOX_POSTGRES_URL npm test`. Don't start `compose.test.yaml`; there is no Docker inside.
 - **Docker image builds:** there is no Docker inside, so CI's `docker` job builds the image on every PR. A task whose "Done when" asks for an image build counts that job as the check.
 - **Allow another domain:** add it to `SANDBOX_EXTRA_DOMAINS` in `sandbox/.env`, then `docker compose up -d` to recreate the container. Re-running `sudo init-firewall.sh` inside refreshes addresses of the existing allowlist.
 - **Firewall off for debugging:** `SANDBOX_FIREWALL=off docker compose up -d`. Don't run an unattended loop like that.

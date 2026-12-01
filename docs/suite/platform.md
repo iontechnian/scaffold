@@ -1,6 +1,6 @@
 # Platform
 
-The shared layer every tool builds on. Today all of it lives inside `tasker-core`, `tasker-mcp` and `tasker-server`. It moves out before the second tool exists, because Docs needs the same actors, tokens, activity log and server, and splitting later would mean untangling two tools instead of one. This is a target, not a description of code that exists; tasks in the **PLAT** space build it and may revise it (record revisions in [decisions.md](decisions.md)).
+The shared layer every tool builds on. Today all of it lives inside `tasker-core`, `tasker-mcp` and `scaffold-server`. It moves out before the second tool exists, because Docs needs the same actors, tokens, activity log and server, and splitting later would mean untangling two tools instead of one. This is a target, not a description of code that exists; tasks in the **PLAT** space build it and may revise it (record revisions in [decisions.md](decisions.md)).
 
 ## 1. What moves, what stays
 
@@ -14,7 +14,7 @@ Platform gets everything a second tool would otherwise copy.
 | `Root` (in `container.ts`) and `ActorScope` | `platform-core` |
 | The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core`. `TaskerService` stays as a thin facade for the tests |
 | `tasker-mcp/src/context.ts` (`run()`, persona resolution, error mapping, `serialize`, annotation presets) | `platform-mcp` |
-| `tasker-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package, renamed `scaffold-server` (PLAT-8), which now composes modules |
+| `scaffold-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package (renamed from `tasker-server` in PLAT-8), which now composes modules |
 
 Tasker keeps spaces, statuses, lists, tasks and everything task-shaped, including Evidence.
 

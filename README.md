@@ -12,8 +12,8 @@ A collection of tools that connect with agentic systems. Each tool is designed A
 packages/
   tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
   tasker-mcp/      MCP tools (createMcpServer) + stdio entry point for local agents
-  tasker-server/   HTTP API, MCP over HTTP (/mcp), web UI host, token auth, tasker-admin CLI, Dockerfile
-  tasker-web/      React UI: board, list, task drawer, live activity feed
+  scaffold-server/ HTTP API, MCP over HTTP (/mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
+  scaffold-web/    React UI: board, list, task drawer, live activity feed
 ```
 
 All interfaces go through `TaskerService` in `tasker-core`, so rules (activity logging, status semantics, leases, validation) live in exactly one place.
@@ -53,7 +53,7 @@ This repo ships a `.mcp.json`, so Claude Code opened here picks up the server au
 To use it from anywhere else, register it globally:
 
 ```sh
-claude mcp add scaffold-tasker --scope user -e TASKER_ACTOR=claude-code -- node C:/path/to/scaffold/packages/tasker-mcp/dist/index.js
+claude mcp add scaffold-tasker --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/tasker-mcp/dist/index.js
 ```
 
 Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
@@ -72,17 +72,17 @@ Two prompts appear as slash commands in MCP clients:
 Each prompt combines fixed tasker mechanics (which tools to call, in what order) with a **playbook**: your team's conventions, as plain text you can edit. Playbooks resolve per space: space override, then instance override, then the built-in default. Edits apply on the next prompt with no reconnect. Customised playbooks also show up in `get_overview` and `get_task` as `process`, so agents follow them even without a prompt.
 
 ```sh
-tasker-admin playbook list
-tasker-admin playbook show review --space WEB
-tasker-admin playbook set review --space WEB --file review.md      # or pipe text on stdin
-tasker-admin playbook reset review --space WEB
+scaffold-admin playbook list
+scaffold-admin playbook show review --space WEB
+scaffold-admin playbook set review --space WEB --file review.md      # or pipe text on stdin
+scaffold-admin playbook reset review --space WEB
 ```
 
-Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so for now it can only be edited with `tasker-admin`. Editing in the UI and over MCP waits on roles.
+Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so for now it can only be edited with `scaffold-admin`. Editing in the UI and over MCP waits on roles.
 
 #### Agent identities (personas)
 
-`TASKER_ACTOR` sets a connection's *default* identity. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
+`SCAFFOLD_ACTOR` sets a connection's *default* identity. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
 
 1. Register each persona once (idempotent):
    `register_agent({ id: "reviewer", display_name: "Reviewer", description: "Reviews finished work" })`
@@ -98,14 +98,14 @@ For a Claude Code subagent, add a line to its definition (e.g. `.claude/agents/r
 ### Use it as a human (web UI)
 
 ```sh
-npm run tasker:web        # http://127.0.0.1:4317
+npm run scaffold:server   # http://127.0.0.1:4317 (npm run tasker:web still works)
 ```
 
 Board (drag cards between statuses), list view, task drawer (edit everything, comment, subtasks), and an activity feed. It polls the activity log, so changes made by agents appear live.
 
 **Saved views:** filter the board or list (assignee, status, priority, tags, ready, closed) and choose **Save as view**. Views appear in the sidebar under their space, or under *Views* for instance-wide ones. Everyone on the instance shares them, and the filters are kept in the URL, so a reload or shared link keeps them. Agents run a view with `query_tasks({ view: "Needs review" })` (or `"WEB/Needs review"`). Any other argument overrides that filter, and `"me"` means whoever runs it.
 
-UI development with hot reload: run `npm run dev -w @scaffold/tasker-server` and `npm run dev -w @scaffold/tasker-web` (http://localhost:5173).
+UI development with hot reload: run `npm run dev -w @scaffold/scaffold-server` and `npm run dev -w @scaffold/scaffold-web` (or `npm run scaffold:dev`) (http://localhost:5173).
 
 ### Run it on a server (Docker, multi-user)
 
@@ -113,8 +113,8 @@ One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Strea
 
 ```sh
 docker compose up -d --build                     # SQLite in the "tasker-data" volume, port 4317
-docker compose exec tasker tasker-admin token create alice --name "Alice"
-docker compose exec tasker tasker-admin token create alice-claude --agent --name "Alice's Claude"
+docker compose exec tasker scaffold-admin token create alice --name "Alice"
+docker compose exec tasker scaffold-admin token create alice-claude --agent --name "Alice's Claude"
 ```
 
 Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
@@ -125,9 +125,9 @@ Each token is printed once; only its hash is stored. Every request needs `Author
   claude mcp add --transport http scaffold-tasker http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
   ```
   Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
-- **Admin:** `tasker-admin token list`, `tasker-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `tasker-admin actors`.
+- **Admin:** `scaffold-admin token list`, `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
-**Postgres instead of SQLite:** set `TASKER_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`.
+**Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`.
 
 **Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Any token holder can act as any registered agent persona (their own identity is still recorded as `via`), and can read and edit everything; there are no per-space permissions yet.
 
@@ -135,21 +135,26 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 
 | Env var | Default | Purpose |
 | --- | --- | --- |
-| `TASKER_DATABASE_URL` | `sqlite:~/.scaffold/tasker/tasker.db` | `sqlite:<path>`, `sqlite::memory:`, or `postgres://user:pass@host/db` |
-| `TASKER_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
-| `TASKER_ACTOR_KIND` | `agent` | `agent` or `human` |
-| `TASKER_USER` | OS username | Identity used by the web UI |
-| `TASKER_PORT` / `TASKER_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
-| `TASKER_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `TASKER_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
-| `TASKER_ADMIN` | `admin` | Actor that `tasker-admin` actions are logged as |
+| `SCAFFOLD_DATABASE_URL` | `sqlite:~/.scaffold/tasker/tasker.db` | `sqlite:<path>`, `sqlite::memory:`, or `postgres://user:pass@host/db` |
+| `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
+| `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
+| `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
+| `SCAFFOLD_USER` | OS username | Identity used by the web UI |
+| `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
+| `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
+| `SCAFFOLD_ADMIN` | `admin` | Actor that `scaffold-admin` actions are logged as |
+| `SCAFFOLD_WEB_DIST` | `packages/scaffold-web/dist` | Where the server finds the built web UI |
+| `SCAFFOLD_TEST_DATABASE_URL` | none (in-memory SQLite) | Run the unit suite against Postgres |
+
+The variables were called `TASKER_*` before (`TASKER_DATABASE_URL` and so on). The old names still work as a fallback, and the server, the MCP server and `scaffold-admin` print one deprecation line at startup when they read one; rename them when convenient. If both names are set, the `SCAFFOLD_` one wins and the old one is ignored; when they are set to different values, an "Ignored environment variable" line is printed at startup. Watch for this with compose: `compose.yaml` now sets `SCAFFOLD_AUTH` (and `compose.postgres.yaml` sets `SCAFFOLD_DATABASE_URL`), so an override file that still sets `TASKER_AUTH` or `TASKER_DATABASE_URL` no longer takes effect; rename it there. The Docker image keeps its defaults under `SCAFFOLD_DEFAULT_*` (`HOST`, `PORT`, `AUTH`, `DATABASE_URL`), which are read last, so either name you set overrides them, in `docker exec` commands too. The packages were renamed too: `tasker-server` is now `scaffold-server` and `tasker-web` is now `scaffold-web`, so a start command such as `node packages/tasker-server/dist/index.js` becomes `node packages/scaffold-server/dist/index.js`. After pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (their git-ignored `dist` and `node_modules` stay on disk, and the old `dist/index.js` still starts the pre-rename server, which reads only `TASKER_*`), then rerun `npm ci` (or `npm install`) to drop the stale workspace links and rebuild.
 
 The MCP server(s) and the web UI share one database. SQLite runs in WAL mode, so several agents plus the UI can use it at once.
 
-**Switching to Postgres:** set `TASKER_DATABASE_URL=postgres://...` (`pg` ships with the server package). Migrations run automatically on startup. The unit suite and the MCP smoke test both pass against Postgres 17. To run the suite on Postgres (each test gets its own schema, dropped afterwards):
+**Switching to Postgres:** set `SCAFFOLD_DATABASE_URL=postgres://...` (`pg` ships with the server package). Migrations run automatically on startup. The unit suite and the MCP smoke test both pass against Postgres 17. To run the suite on Postgres (each test gets its own schema, dropped afterwards):
 
 ```sh
 docker compose -f compose.test.yaml up -d --wait
-TASKER_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test
+SCAFFOLD_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test
 docker compose -f compose.test.yaml down
 ```
 

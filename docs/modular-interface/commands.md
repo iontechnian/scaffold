@@ -1,6 +1,6 @@
 # Tasker command set
 
-The commands `tasker-web` registers with the modular interface. Grammar: `NAME positional... key=value...`, quotes group a token, option values may be comma-separated, names are case-insensitive (see [architecture.md](architecture.md) §5). Each command is one file in `packages/tasker-web/src/commands/`.
+The commands `scaffold-web` registers with the modular interface. Grammar: `NAME positional... key=value...`, quotes group a token, option values may be comma-separated, names are case-insensitive (see [architecture.md](architecture.md) §5). Each command is one file in `packages/scaffold-web/src/commands/`.
 
 Filter options are shared by the task-listing commands and match `query_tasks` / the current `UiFilters`: `list=`, `status=` (names or categories), `assignee=` (`me` allowed), `tags=`, `priority=`, `text=`, `ready=1`, `closed=0` (hide done/cancelled), `subtasks=1` (include subtasks). A panel's filter bar edits these options and the header shows the resulting command.
 
