@@ -1,0 +1,66 @@
+# The sandbox
+
+A Docker container for autonomous development of scaffold. Agents run inside it with permission prompts off, so anything destructive they do stays inside the container. They reach the outside world only through a firewall allowlist and two scoped credentials. The build loop ([build-loop.md](build-loop.md)) runs here.
+
+## What's contained and what isn't
+
+| Inside the sandbox | How it's limited |
+| --- | --- |
+| The repository | Cloned into a Docker volume, not mounted from your machine. Deleting it loses nothing that isn't pushed. |
+| Postgres for tests | Its own container on a private network, in memory, not published to your machine. |
+| Network | Outbound traffic is rejected except for npm, GitHub, Anthropic, the Playwright CDN, the Postgres container, and one port on your machine: the tracker. Everything else on your machine is blocked, including your usual tracker port. |
+| Root | Agents run as the `node` user. The only thing they can run as root is the firewall script, which re-applies the same allowlist. |
+| Docker | No Docker socket inside, so agents can't start containers or reach your other ones. |
+
+What the sandbox can still reach, and the limit on each:
+
+- **GitHub**, through a fine-grained token for this one repository. It can push branches, open and merge PRs. The branch rule on `main` below blocks force-pushes and deletion, and requires CI to pass before a merge.
+- **Your tracker**, through a scaffold-tasker API token for an agent actor. It can do what any agent can do over MCP, and the activity log records every change. It never opens your database file.
+- **Your Anthropic account**, through Claude Code's login. Usage limits are set on your account.
+
+## One-time setup
+
+1. **Tracker server for the sandbox.** Run a second scaffold-tasker server next to your usual one, in token mode, on the same database. It stays bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback.
+
+   ```
+   # PowerShell, in your main checkout, after npm run build
+   $env:TASKER_AUTH = "token"; $env:TASKER_PORT = "4318"; node packages/tasker-server/dist/index.js
+   ```
+
+   After PLAT-8 renames the packages, the path is `packages/scaffold-server/dist/index.js` and the variables are `SCAFFOLD_AUTH` and `SCAFFOLD_PORT`; the old names keep working for a while.
+
+2. **Tracker token.** Issue one for an agent actor:
+
+   ```
+   node packages/tasker-server/dist/admin.js token create sandbox --agent --name "Sandbox" --label sandbox
+   ```
+
+3. **GitHub token.** At github.com/settings/personal-access-tokens, create a fine-grained token: resource owner `iontechnian`, only the `scaffold` repository, permissions *Contents: read and write*, *Pull requests: read and write*, *Workflows: read and write* (so agents can change CI), *Metadata: read*. Give it an expiry.
+
+4. **Branch rule on `main`.** In the repository's Settings, Rules, Rulesets, add a ruleset for the default branch: block force pushes, restrict deletions, require a pull request, and require the `test` status check from CI. Private repositories need a paid plan (GitHub Pro or higher) for rulesets; on the free plan, make the repository public or skip this step and rely on CI plus the loop's own checks.
+
+5. **Settings file.** `cp sandbox/.env.example sandbox/.env` and fill it in. It is git-ignored.
+
+6. **Start and log in.**
+
+   ```
+   cd sandbox
+   docker compose up -d --build
+   docker compose logs -f dev          # wait for "sandbox: ready"
+   docker compose exec -u node -w /workspace/scaffold dev claude
+   ```
+
+   The first start clones the repository, installs and builds. Log in to Claude Code when it asks; the login is kept in a volume. Inside, `/mcp` should show `scaffold-tasker` connected over HTTP. It warns that the repository's `.mcp.json` defines the same name over stdio; the sandbox's own definition takes precedence, which is intended.
+
+## Everyday use
+
+- **Open a shell:** `docker compose exec -u node -w /workspace/scaffold dev bash`
+- **Run Claude Code without prompts** (only inside the sandbox): `claude --dangerously-skip-permissions`
+- **Tests against Postgres:** the database is already running. `TASKER_TEST_DATABASE_URL=$SANDBOX_POSTGRES_URL npm test`. Don't start `compose.test.yaml`; there is no Docker inside.
+- **Allow another domain:** add it to `SANDBOX_EXTRA_DOMAINS` in `sandbox/.env`, then `docker compose up -d` to recreate the container. Re-running `sudo init-firewall.sh` inside refreshes addresses of the existing allowlist.
+- **Firewall off for debugging:** `SANDBOX_FIREWALL=off docker compose up -d`. Don't run an unattended loop like that.
+- **Start over:** `docker compose down -v` removes the clone and the Claude login. Anything not pushed is lost.
+
+## After the loop merges
+
+Your machine's checkout, your usual tracker server and its database are never touched by the sandbox. To pick up merged work: back up `~/.scaffold/tasker/tasker.db`, then `git pull`, `npm run build`, and restart your tracker servers (and `/mcp` in Claude Code sessions on your machine). New migrations run on that restart.

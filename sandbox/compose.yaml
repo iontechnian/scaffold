@@ -1,0 +1,46 @@
+# Sandbox for autonomous development. See docs/sandbox.md.
+#   cd sandbox && cp .env.example .env   (fill it in)
+#   docker compose up -d --build
+#   docker compose exec -u node -w /workspace/scaffold dev claude
+# The repo is cloned into the `workspace` volume, not mounted from the host.
+name: scaffold-sandbox
+services:
+  dev:
+    build: .
+    init: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    environment:
+      GH_TOKEN: ${GH_TOKEN:-}
+      GIT_USER_NAME: ${GIT_USER_NAME:-}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
+      SANDBOX_REPO: ${SANDBOX_REPO:-iontechnian/scaffold}
+      SANDBOX_TASKER_MCP_URL: ${SANDBOX_TASKER_MCP_URL:-}
+      SANDBOX_TASKER_TOKEN: ${SANDBOX_TASKER_TOKEN:-}
+      SANDBOX_EXTRA_DOMAINS: ${SANDBOX_EXTRA_DOMAINS:-}
+      SANDBOX_FIREWALL: ${SANDBOX_FIREWALL:-on}
+      SANDBOX_POSTGRES_URL: postgres://tasker:tasker@postgres:5432/tasker_test
+    volumes:
+      - workspace:/workspace
+      - claude-config:/home/node/.claude
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Disposable Postgres for the test suite; not published to the host.
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tasker
+      POSTGRES_PASSWORD: tasker
+      POSTGRES_DB: tasker_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasker -d tasker_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  workspace:
+  claude-config:
