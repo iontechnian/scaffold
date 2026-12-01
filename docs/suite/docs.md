@@ -1,0 +1,128 @@
+# Docs
+
+Docs stores markdown pages and files. It is a knowledge base on its own (collections of pages, like ClickUp Docs), the place files attached to tasks live, and the asset store that Evidence and Diagram build on. This is a target, not a description of code that exists; tasks in the **DOCS** space build it. Vocabulary is in [README.md](README.md), and the shared layer it relies on is in [platform.md](platform.md).
+
+## 1. Where the code lives
+
+```
+packages/docs-core/src/
+  entities/
+    collection/   collection.table.ts, .dto.ts, .shapes.ts, .repository.ts, .service.ts, index.ts
+    doc/          doc.table.ts, doc.dto.ts, doc.shapes.ts, doc.repository.ts, doc.service.ts,
+                  doc-kind.ts (the kind registry), markdown.kind.ts, file.kind.ts,
+                  doc-tree.ts (positions, moves, cycles), slug.ts, index.ts
+    markdown/     sections.ts (heading outline, section by slug), asset-refs.ts (asset:// links in a page), search.ts
+    asset/        asset.table.ts, asset.dto.ts, asset.shapes.ts, asset.repository.ts, asset.service.ts,
+                  media-type.ts (allowed types, sniffing), asset.port.ts (AssetPort for Tasker), index.ts
+    upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.service.ts, index.ts
+    attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
+                  attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
+  blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts
+  links/          doc.links.ts, asset.links.ts (LinkResolvers for doc:// and asset://)
+  db/migrations/  docs/0001_collections, docs/0002_docs, docs/0003_assets, docs/0004_uploads, docs/0005_attachments
+  container.ts    createDocsServices(root, scope, needs)
+  module.ts       docsModule: ScaffoldModule
+packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts; instructions.ts
+tasker-server/src/routes/     collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts
+tasker-web/src/
+  api/            collections.ts, docs.ts, assets.ts, attachments.ts
+  components/docs/  DocsSection.tsx, CollectionTree.tsx, DocView.tsx, MarkdownView.tsx, MarkdownEditor.tsx,
+                    AssetView.tsx, UploadButton.tsx, ...
+  components/task-drawer/Attachments.tsx
+  styles/docs.css, styles/attachments.css
+```
+
+## 2. Data model
+
+All text and integer columns, ISO timestamps as text, JSON as text.
+
+**collections**: `id` (`col_`), `key` (lowercase, 2 to 20 characters, unique, used in URIs: `arch`), `name`, `description` (what the collection is for, read by agents like a space description), `created_by`, `created_at`, `updated_at`, `archived_at`.
+
+**docs**: `id` (`doc_`), `collection_id`, `parent_id` (null for top level; pages nest like ClickUp's), `position` (integer, sparse like task positions), `slug` (unique within the collection), `kind` (`markdown` | `file` | `diagram`), `title`, `content` (text: markdown for pages, JSON for diagrams, null for files), `asset_id` (for `file` docs), `version` (integer, optimistic lock as on tasks), `created_by`, `updated_by`, `created_at`, `updated_at`, `archived_at`.
+
+- **Slugs** come from the title on creation and don't change on rename, so `doc://arch/system-overview` keeps working. `update_doc` can change a slug explicitly; the old slug is not kept (no redirects in the first version).
+- **No version history** (decided). Content is overwritten in place; the activity entry records that the content changed and its new length, not the text.
+- **Kinds are a registry.** A kind declares how to validate content, what `get_doc` returns for it, and which viewer the web app opens. Docs registers `markdown` and `file`. diagram-core registers `diagram` through the module's `needs` (Q3), so docs-core never imports diagram code.
+
+**assets**: `id` (`ast_`), `sha256`, `size_bytes`, `media_type`, `filename` (as uploaded), `title` (optional), `width`, `height` (images, when known), `duration_ms` (video, when known), `status` (`pending` | `ready`), `created_by`, `created_at`. The bytes live in the blob store under their hash. Two assets may share one hash; the blob is stored once.
+
+**uploads**: `id` (`upl_`), `token_hash` (sha256 of the one-time secret, like API tokens), `asset_id`, `max_bytes`, `media_type` (expected), `expires_at`, `completed_at`, `created_by`.
+
+**attachments**: `id` (`att_`), `subject` (a URI: `task://TASKER-12` stored as the task's id URI `task://tsk_...` so renaming a space key doesn't break it, see §7), `target` (`doc://...` or `asset://...`, stored by id the same way), `note` (optional), `position`, `created_by`, `created_at`. Unique on (subject, target).
+
+## 3. The blob store
+
+```ts
+interface BlobStore {
+  put(sha256: string, body: AsyncIterable<Uint8Array>): Promise<void>;   // idempotent
+  get(sha256: string, range?: { start: number; end?: number }): Promise<ReadableStream | null>;
+  has(sha256: string): Promise<boolean>;
+}
+```
+
+- **Files never go in the database.** The database holds metadata and the hash; this keeps SQL dialect-neutral and the database small.
+- `FsBlobStore` stores `<TASKER_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to the directory next to the SQLite file (`~/.scaffold/tasker/`), and the Docker image gets a volume for it. A Postgres deployment sets `TASKER_DATA_DIR` explicitly.
+- Writes go to a temporary file, are hashed while streaming, and are renamed into place only if the hash matches. A partial upload never becomes visible.
+- `MemoryBlobStore` is for tests. An S3-compatible store is a later implementation of the same interface (idea, not planned).
+- Garbage collection of blobs no asset references is a later admin command, not automatic.
+
+## 4. Agent uploads
+
+The hard part. An agent's screenshot is a file on its machine. Sending it as base64 inside an MCP tool call costs tokens proportional to the file size and hits message limits, so Docs never asks for that. Three paths, in the order agents should prefer them:
+
+1. **Upload URL** (works for every agent that can run a shell command). `request_upload` takes `filename`, `media_type` and optionally `size_bytes`, `title` and up to 20 files in one call. It creates a `pending` asset per file and returns, for each, the `asset://` URI, a one-time upload URL that expires in 15 minutes, and a ready-to-run command:
+
+   ```
+   curl -sf -X PUT --data-binary @shot-before.png -H "Content-Type: image/png" "https://host/api/uploads/upl_...?t=<secret>"
+   ```
+
+   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading".
+2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files.
+3. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
+
+Limits: `TASKER_MAX_UPLOAD_MB` (default 100). Allowed media types: images (png, jpeg, gif, webp, svg), video (mp4, webm), pdf, plain text, json, markdown. SVG is served with a restrictive `Content-Security-Policy` and as an attachment download unless shown in an `<img>`, to avoid script injection. The server sniffs the first bytes and rejects a mismatch with the declared type, with a hint naming the detected type.
+
+The web app uploads through the same upload URL flow, so there is one code path.
+
+## 5. Reading and writing docs (MCP)
+
+Agents read docs much more than they write them, and pages can be long, so reading is designed around not loading whole documents.
+
+| Tool | Does |
+| --- | --- |
+| `list_docs` | Collections with descriptions, or one collection's tree: titles, slugs, kinds, child counts. No content. |
+| `search_docs` | Case-insensitive search over titles and markdown content (`lower(...) like`, dialect-neutral). Returns the doc, the matching section's heading and a short snippet. |
+| `get_doc` | One doc. For markdown: by default the outline (headings with their section slugs and sizes) plus the content if under about 8 KB; `section` returns one section by heading slug; `full: true` returns everything. For files: metadata and the content URL. For diagrams: see diagram.md. |
+| `create_doc` | A markdown page (or a file doc around an existing asset) in a collection, optionally under a parent. |
+| `update_doc` | Title, slug, parent, position, archive; content by `content` (replace), `append`, or `section` + `section_content` (replace one section). Takes `expected_version`. |
+| `create_collection` | Key, name, description. |
+| `request_upload`, `upload_file`, `create_asset` | See §4. |
+| `attach` / `detach` | See §7. |
+
+Docs are also MCP resources (`doc://collection/slug`), like `task://REF`, so clients can attach them as context.
+
+Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`. The web view rewrites `asset://` to the content URL, and links to other tools' URIs render as links.
+
+## 6. HTTP
+
+`GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the first version lets the browser scale images. `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
+
+## 7. Attachments
+
+An attachment links a subject to a doc or asset. The first subject type is tasks; the table takes any URI so other subjects can come later.
+
+- `attach` takes `subject` (`TASKER-12` or `task://TASKER-12`) and `target` (a doc URI, an asset URI, or `request_upload` first and then the asset URI), and an optional `note`.
+- References are stored by stable id (`task://tsk_...`, `doc://doc_...`) and shown with their readable form. Docs needs Tasker's link resolver to turn `task://TASKER-12` into an id; it gets it through the platform link registry, not by importing Tasker.
+- `get_task` shows `attachments` (title, kind, media type, URI) through Docs' `TaskDetailEnricher`. `query_tasks` summaries show only a count.
+- Detaching an asset doesn't delete it; it may be used elsewhere.
+
+## 8. Web UI
+
+- **Docs section** in the sidebar: collections, and in each a page tree (drag to reorder and nest). Selecting a page opens it; a file doc opens a viewer (image, video player, PDF in the browser's viewer, text).
+- **Markdown view and editor**: the existing `marked` renderer for viewing; editing is a textarea with a live preview first (a rich editor is an idea for later). Pasting or dropping an image uploads it and inserts `![name](asset://...)`. Saves use `expected_version` and show a conflict message rather than overwriting someone else's edit.
+- **Task drawer**: an Attachments section listing attachments with thumbnails for images, an upload button and drop zone, and a picker to attach an existing doc.
+- **Links**: `doc://`, `asset://` and `task://` URIs anywhere in markdown (task descriptions, comments, pages) render as links using the scheme table from platform.md §5.
+
+## 9. Testing
+
+Unit tests per service on in-memory SQLite with `MemoryBlobStore`; `FsBlobStore` tests on a temporary directory (hash mismatch, partial write, concurrent puts of the same hash). An end-to-end server test does `request_upload`, the PUT with `fetch`, then reads the content back. The MCP smoke test gains a docs section.

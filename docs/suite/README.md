@@ -1,0 +1,60 @@
+# The scaffold suite: Platform, Docs, Evidence and Diagram
+
+scaffold is a suite of tools that help an agent work on a project. Each tool tracks and represents project information in a way that serves both the agents doing the work and the humans contributing alongside them: agents get structured data over MCP, humans get a readable view of the same data in the web UI. Tasker is the first tool. This folder plans the next three, and the shared layer they need.
+
+Nothing here is built yet. These notes hold the context that the tasks in the **PLAT**, **DOCS** and **DIAG** spaces (and the *Evidence* list of **TASKER**) need, so an agent or person can pick one up later without re-deriving the design. Read this file first, then the one the task points at.
+
+| File | What it holds |
+| --- | --- |
+| [platform.md](platform.md) | The shared layer pulled out of Tasker: identity, tokens, activity, migrations, the module contract, links between tools, one server. |
+| [docs.md](docs.md) | Docs: collections, markdown pages, assets and file storage, agent uploads, attachments, the web UI. |
+| [evidence.md](evidence.md) | Evidence: structured proof of work on a Tasker task, stored in Tasker, with images kept in Docs. |
+| [diagram.md](diagram.md) | Diagram: nodes and arrows with documented meaning, stored as a doc, edited on a canvas, readable by agents. |
+| [decisions.md](decisions.md) | Decisions taken so far, with reasons, and the open questions each task must settle. |
+| [plan.md](plan.md) | The phases, how the tasks map onto them, and the order to build them in. |
+
+## The tools
+
+- **Platform** is not a tool the person sees. It is the shared layer: who is acting (actors, personas, tokens), what happened (the activity log), how the database is migrated, how tools refer to each other's objects, and the one server that hosts every tool's MCP tools, HTTP routes and web UI.
+- **Docs** stores markdown pages and files (images, video, anything else). Pages are organised into collections as a knowledge base, like ClickUp Docs. Files are also the asset store for the other tools. Docs and files can be attached to tasks.
+- **Evidence** is a structured record an agent attaches to a task to show what it did: before/after screenshots, test runs with their output, notes and links. It is part of Tasker. Its images are Docs assets.
+- **Diagram** draws text nodes and arrows to explain a system visually. Every node and arrow can carry a description and links to code, docs and tasks, so an agent can read a diagram as a structured model of the architecture. A diagram is a doc of kind `diagram`; Docs stores it and the Diagram tool views and edits it.
+
+```
+            web UI (one app)           MCP (one endpoint)          HTTP API
+                  \                          |                         /
+                   +------------- server: composes modules -----------+
+                   |                    |                    |
+              tasker module        docs module         diagram module
+          (tasks, evidence, ...)  (collections, docs,   (model, ops, layout,
+                   |               assets, attachments)  mermaid; a doc kind)
+                   +--------------------+--------------------+
+                                        |
+                       platform: actors, tokens, activity, links,
+                        migrations, ids, clock, errors, blob store
+                                        |
+                              one database + one file store
+```
+
+## Vocabulary
+
+Use these words in code, tasks and UI text.
+
+- **Module**: one tool's server-side code as the platform sees it: its migrations, its services and what it contributes to MCP, HTTP and the web UI. Tasker, Docs and Diagram are modules.
+- **Link** (or **resource URI**): the way one tool refers to another tool's object, as a URI such as `task://TASKER-12`, `doc://arch/overview`, `asset://ast_...` or `doc://arch/system-map#node=api`. See [platform.md §5](platform.md#5-links-between-tools).
+- **Collection**: a named group of docs with a short key, e.g. `arch`. The top level of the knowledge base.
+- **Doc**: one item in a collection's tree. It has a **kind**: `markdown` (a page), `file` (an asset placed in the tree) or `diagram`.
+- **Asset**: a stored file (image, video, PDF, log...) with its metadata. Assets live in the **blob store**, not the database. An asset need not appear in any collection: evidence screenshots are assets that only their evidence points at.
+- **Attachment**: a link from a subject (a task, later anything with a URI) to a doc or asset.
+- **Evidence**: a record on a task made of **sections** (before/after, images, test run, note, link).
+- **Diagram model**: a diagram's meaning (nodes, edges, groups, descriptions, links). The **layout** (positions, sizes, waypoints) is stored separately in the same doc.
+
+## Scope
+
+In scope: the platform split, Docs with uploads and attachments, Evidence in Tasker with a review gate, Diagram with a canvas editor in the web UI and MCP read/write for agents.
+
+Out of scope until those exist: version history for docs (decided: not now), real-time collaborative editing, comments on docs, permissions finer than "any authenticated actor", checking diagrams against the code they describe, and the Modular Interface versions of these screens. They are listed as ideas in [plan.md](plan.md).
+
+## Working on a task here
+
+Same workflow as TASKER: [docs/task-workflow.md](../task-workflow.md), one branch and worktree per task, PR for review. When a task changes a decision in [decisions.md](decisions.md), or settles an open question, update the docs in the same PR.
