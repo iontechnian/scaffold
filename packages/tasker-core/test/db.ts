@@ -1,9 +1,10 @@
 // Test database selection. Default: a fresh in-memory SQLite DB per test.
-// Set TASKER_TEST_DATABASE_URL=postgres://... to run the same suite against Postgres:
+// Set SCAFFOLD_TEST_DATABASE_URL=postgres://... (the old TASKER_TEST_DATABASE_URL still works) to run the same suite against Postgres:
 // each test gets its own schema (via search_path), dropped again afterwards.
 import { randomBytes } from "node:crypto";
+import { readEnv } from "../src/shared/env.js";
 
-const PG_URL = process.env.TASKER_TEST_DATABASE_URL?.trim();
+const PG_URL = readEnv("TEST_DATABASE_URL")?.trim();
 export const testDialect = PG_URL ? "postgres" : "sqlite";
 
 async function admin<T>(fn: (client: any) => Promise<T>): Promise<T> {

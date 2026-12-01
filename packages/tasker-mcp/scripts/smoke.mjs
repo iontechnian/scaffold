@@ -1,5 +1,5 @@
 // End-to-end smoke test: spawns the built MCP server over stdio and drives it like an agent would.
-// Usage: TASKER_DATABASE_URL=sqlite:/tmp/x.db node packages/tasker-mcp/scripts/smoke.mjs
+// Usage: SCAFFOLD_DATABASE_URL=sqlite:/tmp/x.db node packages/tasker-mcp/scripts/smoke.mjs
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,7 @@ const server = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [server],
-  env: { ...process.env, TASKER_ACTOR: process.env.TASKER_ACTOR ?? "smoke-agent" },
+  env: { ...process.env, SCAFFOLD_ACTOR: process.env.SCAFFOLD_ACTOR ?? process.env.TASKER_ACTOR ?? "smoke-agent" },
   stderr: "inherit",
 });
 const client = new Client({ name: "smoke", version: "0.0.0" });
@@ -82,7 +82,7 @@ console.log("prompt registered reviewer persona:", (await call("get_overview")).
 
 // Override the SMK review playbook out-of-band (as an admin would) and re-fetch on the same connection.
 const { execFileSync } = await import("node:child_process");
-const admin = fileURLToPath(new URL("../../tasker-server/dist/admin.js", import.meta.url));
+const admin = fileURLToPath(new URL("../../scaffold-server/dist/admin.js", import.meta.url));
 execFileSync(process.execPath, [admin, "playbook", "set", "review", "--space", "SMK", "--file", "-"], { input: "- Smoke rule: two approvals required." });
 const after = await promptText("review_task", { task: "SMK-1" });
 console.log("override applied without reconnect:", after.includes("Smoke rule: two approvals required.") && !after.includes("Judge the work"));

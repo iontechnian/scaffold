@@ -1,29 +1,30 @@
 #!/usr/bin/env node
 // Admin CLI for a scaffold-tasker deployment. Talks to the database directly, so run it where the
-// server runs (in Docker: `docker compose exec tasker tasker-admin ...`).
+// server runs (in Docker: `docker compose exec tasker scaffold-admin ...`).
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { TaskerError, TaskerService, type ActorKind } from "@scaffold/tasker-core";
+import { TaskerError, TaskerService, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/tasker-core";
 
-const USAGE = `tasker-admin: manage access to a scaffold-tasker server
+const USAGE = `scaffold-admin: manage access to a scaffold-tasker server
 
-  tasker-admin token create <id> [--name "Display Name"] [--agent] [--label laptop]
+  scaffold-admin token create <id> [--name "Display Name"] [--agent] [--label laptop]
       Issue a bearer token. <id> is a short handle (e.g. alice, ci-bot); the actor is created if
       needed. Use --agent for tokens that MCP clients/automation use. The token is printed once.
-  tasker-admin token list [--all]          Active tokens (--all includes revoked ones)
-  tasker-admin token revoke <tok_id>       Revoke one token
-  tasker-admin token revoke --user <id>    Revoke all tokens of an actor
-  tasker-admin actors                      Known humans and agents
+  scaffold-admin token list [--all]          Active tokens (--all includes revoked ones)
+  scaffold-admin token revoke <tok_id>       Revoke one token
+  scaffold-admin token revoke --user <id>    Revoke all tokens of an actor
+  scaffold-admin actors                      Known humans and agents
 
-  tasker-admin playbook list                         Built-in playbooks and every override
-  tasker-admin playbook show <name> [--space KEY]    Text an agent would get, and where it comes from
-  tasker-admin playbook set <name> [--space KEY] --file process.md
+  scaffold-admin playbook list                         Built-in playbooks and every override
+  scaffold-admin playbook show <name> [--space KEY]    Text an agent would get, and where it comes from
+  scaffold-admin playbook set <name> [--space KEY] --file process.md
       Override a playbook instance-wide or for one space. Use --file - (or pipe without --file)
-      to read stdin, e.g. docker compose exec -T tasker tasker-admin playbook set review --space WEB < review.md
-  tasker-admin playbook reset <name> [--space KEY]   Remove an override (falls back to instance, then built-in)
+      to read stdin, e.g. docker compose exec -T tasker scaffold-admin playbook set review --space WEB < review.md
+  scaffold-admin playbook reset <name> [--space KEY]   Remove an override (falls back to instance, then built-in)
   Playbooks are the editable process text in the plan_goal / review_task MCP prompts.
 
-Uses TASKER_DATABASE_URL like the server. Actions are logged as TASKER_ADMIN (default "admin").`;
+Uses SCAFFOLD_DATABASE_URL like the server. Actions are logged as SCAFFOLD_ADMIN (default "admin").
+(tasker-admin is an alias of this command; the old TASKER_ variable names still work.)`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -45,7 +46,10 @@ if (values.help || !group) {
   process.exit(0);
 }
 
-const svc = await TaskerService.open({ actor: { id: process.env.TASKER_ADMIN?.trim() || "admin", kind: "human", display_name: "Admin" } });
+const svc = await TaskerService.open({ actor: { id: readEnv("ADMIN")?.trim() || "admin", kind: "human", display_name: "Admin" } });
+const deprecated = legacyEnvNotice();
+// stderr, so piped output (e.g. a token) stays clean.
+if (deprecated) console.error(deprecated);
 
 const table = (rows: Record<string, unknown>[]) => {
   if (!rows.length) return console.log("(none)");

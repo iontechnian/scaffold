@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
 import type { DB } from "./schema.js";
+import { readEnv } from "../shared/env.js";
 
 /**
  * Storage is selected by a single URL so swapping backends is a config change only:
@@ -17,7 +18,7 @@ export type DatabaseConfig =
 export const DEFAULT_SQLITE_PATH = join(homedir(), ".scaffold", "tasker", "tasker.db");
 
 export function resolveDatabaseUrl(url?: string): DatabaseConfig {
-  const value = (url ?? process.env.TASKER_DATABASE_URL ?? "").trim();
+  const value = (url ?? readEnv("DATABASE_URL") ?? "").trim();
   if (!value) return { driver: "sqlite", path: DEFAULT_SQLITE_PATH };
   if (value.startsWith("postgres://") || value.startsWith("postgresql://")) {
     return { driver: "postgres", connectionString: value };
@@ -29,7 +30,7 @@ export function resolveDatabaseUrl(url?: string): DatabaseConfig {
     return { driver: "sqlite", path: resolve(expanded) };
   }
   throw new Error(
-    `Unsupported TASKER_DATABASE_URL "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`,
+    `Unsupported SCAFFOLD_DATABASE_URL "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`,
   );
 }
 

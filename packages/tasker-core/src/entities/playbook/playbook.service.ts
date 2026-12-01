@@ -13,7 +13,7 @@ import type { PlaybookRepository } from "./playbook.repository.js";
 
 /**
  * Playbooks: user-editable process text for MCP prompts. Reads are open to everyone; writes reach
- * other users' agents, so only trusted callers (tasker-admin) use them for now.
+ * other users' agents, so only trusted callers (scaffold-admin) use them for now.
  */
 export class PlaybookService {
   constructor(

@@ -40,11 +40,11 @@ jobs:
       - name: Test (Postgres)
         run: npm test
         env:
-          TASKER_TEST_DATABASE_URL: postgres://tasker:tasker@127.0.0.1:5432/tasker_test
+          SCAFFOLD_TEST_DATABASE_URL: postgres://tasker:tasker@127.0.0.1:5432/tasker_test
       - name: MCP smoke test
         run: node packages/tasker-mcp/scripts/smoke.mjs
         env:
-          TASKER_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
+          SCAFFOLD_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
 
   # Builds the server image, so Dockerfile and packaging changes are checked even where Docker
   # isn't available (the sandbox has no Docker). Nothing is pushed.
@@ -58,7 +58,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: packages/tasker-server/Dockerfile
+          file: packages/scaffold-server/Dockerfile
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
