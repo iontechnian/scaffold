@@ -37,7 +37,7 @@ What the sandbox can still reach, and the limit on each:
 
 3. **GitHub token.** At github.com/settings/personal-access-tokens, create a fine-grained token: resource owner `iontechnian`, only the `scaffold` repository, permissions *Contents: read and write*, *Pull requests: read and write*, *Workflows: read and write* (so agents can change CI), *Metadata: read*. Give it an expiry.
 
-4. **Branch rule on `main`.** In the repository's Settings, Rules, Rulesets, add a ruleset for the default branch: block force pushes, restrict deletions, require a pull request, and require the `test` status check from CI. Private repositories need a paid plan (GitHub Pro or higher) for rulesets; on the free plan, make the repository public or skip this step and rely on CI plus the loop's own checks.
+4. **Branch rule on `main`.** In the repository's Settings, Rules, Rulesets, add a ruleset for the default branch: block force pushes, restrict deletions, require a pull request, and require the `test` and `docker` status checks from CI. Private repositories need a paid plan (GitHub Pro or higher) for rulesets; on the free plan, make the repository public or skip this step and rely on CI plus the loop's own checks.
 
 5. **Settings file.** `cp sandbox/.env.example sandbox/.env` and fill it in. It is git-ignored.
 
@@ -57,6 +57,7 @@ What the sandbox can still reach, and the limit on each:
 - **Open a shell:** `docker compose exec -u node -w /workspace/scaffold dev bash`
 - **Run Claude Code without prompts** (only inside the sandbox): `claude --dangerously-skip-permissions`
 - **Tests against Postgres:** the database is already running. `TASKER_TEST_DATABASE_URL=$SANDBOX_POSTGRES_URL npm test`. Don't start `compose.test.yaml`; there is no Docker inside.
+- **Docker image builds:** there is no Docker inside, so CI's `docker` job builds the image on every PR. A task whose "Done when" asks for an image build counts that job as the check.
 - **Allow another domain:** add it to `SANDBOX_EXTRA_DOMAINS` in `sandbox/.env`, then `docker compose up -d` to recreate the container. Re-running `sudo init-firewall.sh` inside refreshes addresses of the existing allowlist.
 - **Firewall off for debugging:** `SANDBOX_FIREWALL=off docker compose up -d`. Don't run an unattended loop like that.
 - **Start over:** `docker compose down -v` removes the clone and the Claude login. Anything not pushed is lost.

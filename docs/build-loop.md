@@ -10,7 +10,7 @@ The person decided (docs/suite/decisions.md D19) that **in this loop, the coordi
 - Work on tasks in a **To Do** status, plus Backlog tasks in spaces the person has explicitly released for the loop (they say so when starting it, or in a comment on the space's first task). Never pick up a task in review, done or cancelled, or one assigned to a human.
 - Take the next task with `query_tasks` (`ready_only: true`, the scope, `status: ["todo"]` plus released backlog), lowest ref first within a phase, following the order in `docs/suite/plan.md`.
 - At most **three** developer agents at once, and only for tasks that don't touch the same files. A task that renames or moves packages (PLAT-8, PLAT-1, PLAT-2) runs alone.
-- Never: force-push, push to `main` directly, delete branches other than merged task branches, edit the ruleset or CI to make a check pass, or change anything outside the repository and the tracker.
+- Never: force-push, push to `main` directly, delete branches other than merged task branches, edit the ruleset or weaken CI to make a check pass (keeping CI in step with a task's own changes, such as a moved Dockerfile path, is fine and goes in the same PR), or change anything outside the repository and the tracker.
 
 ## One task, start to finish
 
