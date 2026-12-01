@@ -8,7 +8,7 @@ Short ADR-style records. Add one when a task settles something; change the statu
 
 **D2. Our words are screen / panel / docked / floating / command, not screen / tile / buffer.** The UI should read naturally to someone who never played Prosperous Universe.
 
-**D3. The engine is a separate package, `packages/modular-interface`, with no knowledge of tasks.** scaffold is meant to be a suite of tools; the next tool should get the same shell by registering its own commands. tasker-web contributes only command definitions, panel content and a store implementation.
+**D3. The engine is a separate package, `packages/modular-interface`, with no knowledge of tasks.** scaffold is meant to be a suite of tools; the next tool should get the same shell by registering its own commands. scaffold-web contributes only command definitions, panel content and a store implementation.
 
 **D4. Build the layout engine ourselves (binary split tree + floating window list), to be confirmed by the spike MI-1.** Docking libraries are tab-group centric and own their chrome; our chrome *is* the command line. Fallback: wrap `dockview-react` behind the same state model if the spike finds the own engine too costly. `react-resizable-panels` may provide the splitter.
 
