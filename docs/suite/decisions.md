@@ -38,9 +38,15 @@ Short ADR-style records. Add one when a task settles something; change the statu
 
 **D17. New nodes are placed by ELK with existing nodes pinned**, so an agent's edits never rearrange the person's layout (diagram.md §4).
 
+**D18 (2026-12-01). Rename the server and web packages to `scaffold-server` and `scaffold-web`, and env vars to `SCAFFOLD_*`** (the person's decision). Old `TASKER_*` names are still read as a fallback, with a deprecation line at startup. `tasker-core`, `tasker-mcp` and the `scaffold-tasker` MCP server keep their names: they are the Tasker tool, not the suite. Done in PLAT-8, before PLAT-1, while no other PRs are open.
+
+**D19 (2026-12-01). The automated build loop merges its own PRs** (the person's decision). A PR is merged only after build, tests on SQLite and Postgres, the smoke test, browser checks for UI tasks, CI, and a separate review pass all succeed. The person reviews merged work afterwards and can revert. Outside the loop, the rule in `CLAUDE.md` stands: the person merges.
+
+**D20 (2026-12-01). The loop runs in a sandbox container** with the repository cloned into a Docker volume, a network allowlist, its own Postgres, and only scoped credentials: a fine-grained GitHub token for this repo and a scaffold-tasker API token. It never opens the person's tracker database directly. See `docs/sandbox.md`.
+
 ## Open questions (settle in the task named, record the answer here)
 
-**Q1 (PLAT, server composition task).** Rename `tasker-server` and `tasker-web` to `scaffold-server` and `scaffold-web`, and the `TASKER_` env vars to `SCAFFOLD_`? Renaming touches every open PR, the Dockerfile, compose files and the person's MCP configuration. Lean: rename the packages once, in its own PR when no other PRs are open, and accept both env var prefixes for a while. Until decided, keep the names.
+**Q1 (decided 2026-12-01, see D18).** Rename `tasker-server` and `tasker-web`, and the env var prefix? Yes.
 
 **Q2 (PLAT, migrator task).** Should platform own a baseline migration (`platform/0000_baseline`, creating `actors`, `api_tokens`, `activity` only if missing) so a module set without Tasker works? Not needed while every deployment loads Tasker. Lean: no, until there's a reason.
 

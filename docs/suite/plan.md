@@ -4,11 +4,12 @@ One task per step below, in scaffold-tasker: the **PLAT**, **DOCS** and **DIAG**
 
 ## Phases
 
-**Phase 1: platform split** (PLAT, list *Platform split*). Pull the shared layer out of Tasker with no behaviour change, then add what other tools need. See [platform.md](platform.md).
+**Phase 1: platform split** (PLAT, list *Platform split*). Rename the server and web packages, then pull the shared layer out of Tasker with no behaviour change, then add what other tools need. See [platform.md](platform.md).
 
 | Ref | Task | Depends on |
 | --- | --- | --- |
-| PLAT-1 | Create `@scaffold/platform-core` and move the shared helpers | |
+| PLAT-8 | Rename the server and web packages and env vars (D18); first, while no other PRs are open | |
+| PLAT-1 | Create `@scaffold/platform-core` and move the shared helpers | PLAT-8 |
 | PLAT-2 | Move the actor, token and activity entities | PLAT-1 |
 | PLAT-3 | Module contract, `Scaffold` handle and composed migrator | PLAT-2 |
 | PLAT-4 | Activity subjects for things that aren't tasks | PLAT-3 |
@@ -56,7 +57,7 @@ One task per step below, in scaffold-tasker: the **PLAT**, **DOCS** and **DIAG**
 
 ## Parallelism
 
-Phase 1 is a chain until PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8).
+Phase 1 is a chain from PLAT-8 to PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8).
 
 ## Rough size
 

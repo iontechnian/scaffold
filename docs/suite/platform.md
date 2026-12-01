@@ -14,7 +14,7 @@ Platform gets everything a second tool would otherwise copy.
 | `Root` (in `container.ts`) and `ActorScope` | `platform-core` |
 | The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core`. `TaskerService` stays as a thin facade for the tests |
 | `tasker-mcp/src/context.ts` (`run()`, persona resolution, error mapping, `serialize`, annotation presets) | `platform-mcp` |
-| `tasker-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package, which now composes modules |
+| `tasker-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package, renamed `scaffold-server` (PLAT-8), which now composes modules |
 
 Tasker keeps spaces, statuses, lists, tasks and everything task-shaped, including Evidence.
 
@@ -33,8 +33,8 @@ packages/
   docs-mcp/        new
   diagram-core/    new, see diagram.md
   diagram-web/     new React library: the canvas viewer and editor
-  tasker-server/   the one server; composes every module (rename: Q1)
-  tasker-web/      the one web app: Tasks, Docs and diagrams (rename: Q1)
+  scaffold-server/ the one server; composes every module (renamed from tasker-server, D18)
+  scaffold-web/    the one web app: Tasks, Docs and diagrams (renamed from tasker-web, D18)
 ```
 
 Diagram's MCP tools live in `docs-mcp` or a `diagram-mcp` package (Q3). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
@@ -118,7 +118,7 @@ stdio (`tasker-mcp/src/index.ts`) and HTTP (`/mcp`) both use `createMcpServer`, 
 
 ## 8. Server and web app
 
-The server becomes the one server. It opens `Scaffold` with every module, keeps config and auth exactly as today, and mounts each module's routes from `routes/index.ts`, one line per module. Routes still use `c.get("svc")`. Env vars keep their `TASKER_` names for now (Q1), and new ones use the same prefix (`TASKER_DATA_DIR`, `TASKER_MAX_UPLOAD_MB`).
+The server becomes the one server. It opens `Scaffold` with every module, keeps config and auth exactly as today, and mounts each module's routes from `routes/index.ts`, one line per module. Routes still use `c.get("svc")`. Env vars use the `SCAFFOLD_` prefix, with the old `TASKER_` names still read as a fallback (D18). New ones only get the new prefix (`SCAFFOLD_DATA_DIR`, `SCAFFOLD_MAX_UPLOAD_MB`).
 
 The web app gains top-level sections (Tasks, Docs) in its sidebar. New screens follow the web layout rules in `CLAUDE.md`: `api/<entity>.ts`, `styles/<area>.css` imported in cascade order, and components under about 150 lines with a folder of pieces. When the Modular Interface arrives, each tool contributes commands (`DOC`, `DIAGRAM`, `ASSET`) instead of routes. Nothing here should make that harder.
 

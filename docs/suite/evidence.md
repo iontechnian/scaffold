@@ -18,10 +18,10 @@ packages/tasker-core/src/entities/evidence/
   index.ts
 packages/tasker-core/src/db/migrations/tasker/0009_evidence.ts
 packages/tasker-mcp/src/tools/evidence.ts
-packages/tasker-server/src/routes/evidence.ts
-packages/tasker-web/src/api/evidence.ts
-packages/tasker-web/src/components/task-drawer/evidence/   EvidenceList, EvidenceCard, BeforeAfter, TestRun, ImageGrid, Lightbox
-packages/tasker-web/src/styles/evidence.css
+packages/scaffold-server/src/routes/evidence.ts
+packages/scaffold-web/src/api/evidence.ts
+packages/scaffold-web/src/components/task-drawer/evidence/   EvidenceList, EvidenceCard, BeforeAfter, TestRun, ImageGrid, Lightbox
+packages/scaffold-web/src/styles/evidence.css
 ```
 
 ## 2. Data model

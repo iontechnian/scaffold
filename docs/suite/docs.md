@@ -23,8 +23,8 @@ packages/docs-core/src/
   container.ts    createDocsServices(root, scope, needs)
   module.ts       docsModule: ScaffoldModule
 packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts; instructions.ts
-tasker-server/src/routes/     collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts
-tasker-web/src/
+scaffold-server/src/routes/   collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts
+scaffold-web/src/
   api/            collections.ts, docs.ts, assets.ts, attachments.ts
   components/docs/  DocsSection.tsx, CollectionTree.tsx, DocView.tsx, MarkdownView.tsx, MarkdownEditor.tsx,
                     AssetView.tsx, UploadButton.tsx, ...
@@ -61,7 +61,7 @@ interface BlobStore {
 ```
 
 - **Files never go in the database.** The database holds metadata and the hash; this keeps SQL dialect-neutral and the database small.
-- `FsBlobStore` stores `<TASKER_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to the directory next to the SQLite file (`~/.scaffold/tasker/`), and the Docker image gets a volume for it. A Postgres deployment sets `TASKER_DATA_DIR` explicitly.
+- `FsBlobStore` stores `<SCAFFOLD_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to the directory next to the SQLite file (`~/.scaffold/tasker/`), and the Docker image gets a volume for it. A Postgres deployment sets `SCAFFOLD_DATA_DIR` explicitly.
 - Writes go to a temporary file, are hashed while streaming, and are renamed into place only if the hash matches. A partial upload never becomes visible.
 - `MemoryBlobStore` is for tests. An S3-compatible store is a later implementation of the same interface (idea, not planned).
 - Garbage collection of blobs no asset references is a later admin command, not automatic.
@@ -80,7 +80,7 @@ The hard part. An agent's screenshot is a file on its machine. Sending it as bas
 2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files.
 3. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
 
-Limits: `TASKER_MAX_UPLOAD_MB` (default 100). Allowed media types: images (png, jpeg, gif, webp, svg), video (mp4, webm), pdf, plain text, json, markdown. SVG is served with a restrictive `Content-Security-Policy` and as an attachment download unless shown in an `<img>`, to avoid script injection. The server sniffs the first bytes and rejects a mismatch with the declared type, with a hint naming the detected type.
+Limits: `SCAFFOLD_MAX_UPLOAD_MB` (default 100). Allowed media types: images (png, jpeg, gif, webp, svg), video (mp4, webm), pdf, plain text, json, markdown. SVG is served with a restrictive `Content-Security-Policy` and as an attachment download unless shown in an `<img>`, to avoid script injection. The server sniffs the first bytes and rejects a mismatch with the declared type, with a hint naming the detected type.
 
 The web app uploads through the same upload URL flow, so there is one code path.
 

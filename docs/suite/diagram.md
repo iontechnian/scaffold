@@ -43,7 +43,7 @@ interface Node {
   label: string;         // shown on the node
   kind?: string;         // free text with suggestions: service, database, queue, ui, external, actor, process, note
   description?: string;  // markdown: what it is, what it owns, why it exists
-  links?: string[];      // URIs (platform.md §5): file://packages/tasker-server, doc://arch/auth, task://TASKER-40
+  links?: string[];      // URIs (platform.md §5): file://packages/scaffold-server, doc://arch/auth, task://TASKER-40
   group?: string;        // the group it sits in
   tags?: string[];
 }
@@ -99,7 +99,7 @@ Three read forms through `get_diagram` (a diagram doc's `get_doc` returns the sa
   Diagram: System overview (doc://arch/system-overview), 6 nodes, 7 edges
 
   [group server] Server: the one Node process
-    api (service): HTTP API. Hono routes, bearer auth. links: file://packages/tasker-server
+    api (service): HTTP API. Hono routes, bearer auth. links: file://packages/scaffold-server
     mcp (service): MCP endpoint, stateless. links: file://packages/platform-mcp
   db (database): SQLite or Postgres. Kysely, dialect-neutral SQL.
   blobs (storage): File store for assets.
