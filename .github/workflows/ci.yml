@@ -1,5 +1,5 @@
-# Build, test on SQLite and Postgres, and run the MCP smoke test on every PR and push to main.
-# This is the check the branch rule on main requires, and the build loop waits for it before merging.
+# Build, test on SQLite and Postgres, run the MCP smoke test, and build the Docker image on every PR and push to main.
+# These are the checks the branch rule on main requires (`test` and `docker`), and the build loop waits for them before merging.
 name: CI
 
 on:
@@ -45,3 +45,20 @@ jobs:
         run: node packages/tasker-mcp/scripts/smoke.mjs
         env:
           TASKER_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
+
+  # Builds the server image, so Dockerfile and packaging changes are checked even where Docker
+  # isn't available (the sandbox has no Docker). Nothing is pushed.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the server image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packages/tasker-server/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
