@@ -1,8 +1,8 @@
 {
-  "name": "@scaffold/tasker-web",
+  "name": "@scaffold/scaffold-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Web UI for scaffold-tasker (served by @scaffold/tasker-server).",
+  "description": "The scaffold web UI (served by @scaffold/scaffold-server).",
   "type": "module",
   "scripts": {
     "dev": "vite",
