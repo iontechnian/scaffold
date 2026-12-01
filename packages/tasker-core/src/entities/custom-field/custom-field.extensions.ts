@@ -1,4 +1,4 @@
-import { chunk } from "../../shared/chunk.js";
+import { chunk } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { SpaceDtoPart } from "../space/space-extensions.js";
 import type { SpacesTable } from "../space/space.table.js";

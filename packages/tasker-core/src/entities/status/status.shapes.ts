@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { describedText, spaceRef } from "../../shared/zod-primitives.js";
+import { describedText, spaceRef } from "@scaffold/platform-core";
 import { STATUS_CATEGORIES } from "./status-category.js";
 
 /** One status of a custom workflow, as given to create_space. */

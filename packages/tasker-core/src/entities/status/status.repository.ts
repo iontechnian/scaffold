@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound } from "../../shared/errors.js";
+import { invalid, notFound } from "@scaffold/platform-core";
 import { isClosed } from "./is-closed.js";
 import type { StatusesTable } from "./status.table.js";
 

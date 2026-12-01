@@ -2,7 +2,7 @@
 // Set SCAFFOLD_TEST_DATABASE_URL=postgres://... (the old TASKER_TEST_DATABASE_URL still works) to run the same suite against Postgres:
 // each test gets its own schema (via search_path), dropped again afterwards.
 import { randomBytes } from "node:crypto";
-import { readEnv } from "../src/shared/env.js";
+import { readEnv } from "@scaffold/platform-core";
 
 const PG_URL = readEnv("TEST_DATABASE_URL")?.trim();
 export const testDialect = PG_URL ? "postgres" : "sqlite";

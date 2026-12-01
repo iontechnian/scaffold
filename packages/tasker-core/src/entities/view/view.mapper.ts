@@ -1,6 +1,5 @@
-import { invalid } from "../../shared/errors.js";
+import { invalid, parseJson } from "@scaffold/platform-core";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
-import { parseJson } from "../../shared/json.js";
 import type { ViewDTO } from "./view.dto.js";
 import { viewFilters, type ViewFilters } from "./view.shapes.js";
 import type { SavedViewsTable } from "./view.table.js";

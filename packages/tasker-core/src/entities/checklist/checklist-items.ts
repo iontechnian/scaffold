@@ -1,4 +1,4 @@
-import { TaskerError } from "../../shared/errors.js";
+import { TaskerError } from "@scaffold/platform-core";
 import type { ChecklistProgress } from "./checklist.dto.js";
 import type { ChecklistItemsTable } from "./checklist.table.js";
 

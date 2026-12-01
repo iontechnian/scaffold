@@ -1,8 +1,6 @@
 import { sql } from "kysely";
-import type { Clock } from "../../shared/clock.js";
+import { type Clock, normalizeDate, parseJson } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import { normalizeDate } from "../../shared/dates.js";
-import { parseJson } from "../../shared/json.js";
 import type { ActivityService } from "../activity/activity.service.js";
 import type { ActorScope } from "../actor/actor-scope.js";
 import type { CommentRepository } from "../comment/comment.repository.js";

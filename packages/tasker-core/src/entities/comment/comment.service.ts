@@ -1,6 +1,5 @@
-import type { Clock } from "../../shared/clock.js";
+import type { Clock, IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { IdGenerator } from "../../shared/ids.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import type { ActorScope } from "../actor/actor-scope.js";
 import { refOf, type TaskRow } from "../task/task-row.js";

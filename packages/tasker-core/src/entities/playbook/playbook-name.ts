@@ -1,4 +1,4 @@
-import { invalid } from "../../shared/errors.js";
+import { invalid } from "@scaffold/platform-core";
 import { PLAYBOOK_NAMES, type PlaybookName } from "./builtin-playbooks.js";
 
 export function playbookName(raw: string): PlaybookName {

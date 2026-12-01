@@ -5,9 +5,8 @@ import { normalizeActorId } from "./entities/actor/actor-id.js";
 import type { ActorKind } from "./entities/actor/actor-kind.js";
 import { ActorScope } from "./entities/actor/actor-scope.js";
 import type { Actor } from "./entities/actor/actor.dto.js";
-import { systemClock } from "./shared/clock.js";
+import { systemClock, defaultIdGenerator } from "@scaffold/platform-core";
 import type { Db } from "./shared/db.js";
-import { defaultIdGenerator } from "./shared/ids.js";
 
 export { normalizeActorId };
 

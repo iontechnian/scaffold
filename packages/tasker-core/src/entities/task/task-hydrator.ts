@@ -1,5 +1,4 @@
-import { chunk } from "../../shared/chunk.js";
-import type { Clock } from "../../shared/clock.js";
+import { chunk, type Clock } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { isClosed } from "../status/is-closed.js";
 import { CLOSED_CATEGORIES, type StatusCategory } from "../status/status-category.js";

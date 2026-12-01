@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "workspaces": [
+    "packages/platform-core",
     "packages/tasker-core",
     "packages/tasker-mcp",
     "packages/scaffold-server",

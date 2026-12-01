@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { describedText, spaceRef } from "../../shared/zod-primitives.js";
+import { describedText, spaceRef } from "@scaffold/platform-core";
 import { statusInput } from "../status/status.shapes.js";
 
 export const createSpaceShape = {

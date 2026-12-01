@@ -1,6 +1,5 @@
-import type { Clock } from "../../shared/clock.js";
+import { type Clock, TaskerError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import { TaskerError } from "../../shared/errors.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "./actor-id.js";
 import type { ActorScope } from "./actor-scope.js";

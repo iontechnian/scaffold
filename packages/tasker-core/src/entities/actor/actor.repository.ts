@@ -1,4 +1,4 @@
-import type { Clock } from "../../shared/clock.js";
+import type { Clock } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { ActorKind } from "./actor-kind.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";

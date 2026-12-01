@@ -1,4 +1,4 @@
-import { parseJson } from "../../shared/json.js";
+import { parseJson } from "@scaffold/platform-core";
 import type { FieldDTO } from "./custom-field.dto.js";
 import type { CustomFieldsTable } from "./custom-field.table.js";
 import type { FieldType } from "./field-type.js";

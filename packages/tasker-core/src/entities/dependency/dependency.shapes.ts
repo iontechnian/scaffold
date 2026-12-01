@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { taskRef } from "../../shared/zod-primitives.js";
+import { taskRef } from "@scaffold/platform-core";
 
 export const setDependencyShape = {
   task: taskRef.describe("The task that is blocked."),

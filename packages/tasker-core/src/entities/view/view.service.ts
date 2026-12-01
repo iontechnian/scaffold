@@ -1,8 +1,6 @@
 import { sql } from "kysely";
-import type { Clock } from "../../shared/clock.js";
+import { type Clock, invalid, type IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import { invalid } from "../../shared/errors.js";
-import type { IdGenerator } from "../../shared/ids.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "../actor/actor-id.js";
