@@ -19,9 +19,13 @@ RUN npm run build \
 
 # ---- runtime -----------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim
-# SCAFFOLD_HOST=0.0.0.0, SCAFFOLD_PORT=4317, SCAFFOLD_AUTH=token and SCAFFOLD_DATABASE_URL=sqlite:/data/tasker.db
-# are filled in by docker-env.sh unless the old TASKER_ name is set (plain ENV would shadow it).
-ENV NODE_ENV=production
+# Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
+# TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
+ENV NODE_ENV=production \
+    SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
+    SCAFFOLD_DEFAULT_PORT=4317 \
+    SCAFFOLD_DEFAULT_AUTH=token \
+    SCAFFOLD_DEFAULT_DATABASE_URL=sqlite:/data/tasker.db
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
@@ -32,16 +36,16 @@ COPY --from=build /app/packages/tasker-mcp/dist packages/tasker-mcp/dist
 COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-server/
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
 COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist
-COPY --from=build --chmod=755 /app/packages/scaffold-server/docker-env.sh /usr/local/bin/scaffold-env
 # scaffold-admin, plus tasker-admin as the old name for it.
-RUN printf '#!/bin/sh\nexec scaffold-env node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
+RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
  && chmod +x /usr/local/bin/scaffold-admin \
  && ln -s scaffold-admin /usr/local/bin/tasker-admin \
  && mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 4317
+# The one place outside readEnv() that reads these names: it runs as a shell command without tasker-core,
+# so it repeats readEnv's order (SCAFFOLD_, TASKER_, SCAFFOLD_DEFAULT_).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT||process.env.TASKER_PORT||4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-ENTRYPOINT ["scaffold-env"]
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT||process.env.TASKER_PORT||process.env.SCAFFOLD_DEFAULT_PORT||4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "packages/scaffold-server/dist/index.js"]
