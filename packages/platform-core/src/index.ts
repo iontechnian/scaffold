@@ -23,7 +23,7 @@ export {
 } from "./shared/env.js";
 export * from "./entities/index.js";
 export { resolveDatabaseUrl, createDatabase, describeDatabase, DEFAULT_SQLITE_PATH, type DatabaseConfig } from "./db/connection.js";
-export { composeMigrations, migrateToLatest, type MigrationSource } from "./db/migrate.js";
+export { composeMigrations, migrateToLatest, migrationPasses, type MigrationSource } from "./db/migrate.js";
 export { platformMigrations } from "./db/migrations/index.js";
 export type { LinkResolver } from "./links/link-resolver.js";
 export type { Root } from "./scaffold/root.js";

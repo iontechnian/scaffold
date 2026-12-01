@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { sql, type Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDatabase, resolveDatabaseUrl, Scaffold, type ScaffoldModule } from "@scaffold/platform-core";
-import { taskerModule } from "../src/index.js";
+import { createDatabase, migrateToLatest as migrateSources, resolveDatabaseUrl, Scaffold, type ScaffoldModule } from "@scaffold/platform-core";
+import { migrateToLatest, taskerModule, TaskerService } from "../src/index.js";
 import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
 import { freshDatabase, testDialect } from "./db.js";
 
@@ -114,5 +114,77 @@ describe("Scaffold with every module", () => {
     await expect(Scaffold.open({ modules: [...allModules, clash], databaseUrl: "sqlite::memory:", actor })).rejects.toThrow(
       'Service key "tasks" is used by both module "tasker" and module "clash".',
     );
+  });
+});
+
+// decisions.md D25: the order Kysely would pick (alphabetical) isn't the order the suite needs, and
+// a process may load fewer modules than the database has seen.
+describe("composed migrations", () => {
+  async function connect(url: string): Promise<Kysely<any>> {
+    const db = await createDatabase<any>(resolveDatabaseUrl(url));
+    cleanups.push(() => db.destroy());
+    return db;
+  }
+
+  it("runs historical names, then platform, then modules, even when a module's name sorts before platform", async () => {
+    const db = await connect(await sharedDatabase());
+    const order: string[] = [];
+    await migrateSources(db, [
+      {
+        name: "platform",
+        migrations: {
+          "platform/0001_label": {
+            up: async (d) => {
+              order.push("platform/0001_label");
+              await d.schema.alterTable("base_rows").addColumn("label", "text").execute();
+            },
+          },
+        },
+      },
+      {
+        name: "aardvark",
+        migrations: {
+          "aardvark/0001_rows": {
+            up: async (d) => {
+              order.push("aardvark/0001_rows");
+              await d.insertInto("base_rows").values({ id: "r1", label: "needs platform/0001_label" }).execute();
+            },
+          },
+        },
+      },
+      {
+        name: "legacy",
+        migrations: {
+          "0001_base": {
+            up: async (d) => {
+              order.push("0001_base");
+              await d.schema.createTable("base_rows").addColumn("id", "text", (c) => c.primaryKey()).execute();
+            },
+          },
+        },
+      },
+    ]);
+    expect(order).toEqual(["0001_base", "platform/0001_label", "aardvark/0001_rows"]);
+    expect(await db.selectFrom("base_rows").selectAll().execute()).toEqual([{ id: "r1", label: "needs platform/0001_label" }]);
+  });
+
+  it("opens with fewer modules than the database was migrated with", async () => {
+    const url = await sharedDatabase();
+    const notes: ScaffoldModule<{ notes: number }> = {
+      name: "notes",
+      migrations: { "notes/0001_notes": { up: (d) => d.schema.createTable("notes").addColumn("id", "text", (c) => c.primaryKey()).execute() } },
+      createServices: () => ({ notes: 1 }),
+    };
+    const both = await Scaffold.open({ modules: [taskerModule, notes], databaseUrl: url, actor });
+    await both.close();
+
+    const taskerOnly = await open(url);
+    expect(await appliedMigrations(taskerOnly)).toEqual([...Object.keys(releaseMigrations), "notes/0001_notes"].sort());
+    await taskerOnly.services.spaces.createSpace({ name: "Website", key: "WEB" });
+
+    const facade = await TaskerService.open({ databaseUrl: url, actor });
+    cleanups.push(() => facade.close());
+    expect((await facade.services.spaces.listSpaces()).map((s) => s.key)).toEqual(["WEB"]);
+    await migrateToLatest((await connect(url)) as Kysely<any>);
   });
 });

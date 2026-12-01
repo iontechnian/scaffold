@@ -2,7 +2,7 @@
 // collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
 import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
-import { composeMigrations, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
@@ -52,8 +52,21 @@ describe("Scaffold.open", () => {
 
   it("throws if a migration name or a module is repeated", async () => {
     const copy: ScaffoldModule<{ copy: number }> = { name: "copy", migrations: { "notes/0001_notes": notes.migrations["notes/0001_notes"]! }, createServices: () => ({ copy: 1 }) };
-    await expect(Scaffold.open({ ...base, modules: [notes, copy] })).rejects.toThrow('Migration "notes/0001_notes" is defined by both notes and copy.');
+    const err = await Scaffold.open({ ...base, modules: [notes, copy] }).catch((e: unknown) => e);
+    expect((err as ScaffoldError).message).toBe('Migration "notes/0001_notes" is defined by both notes and copy.');
+    expect((err as ScaffoldError).hint).toContain('"copy/0001_notes"');
     await expect(Scaffold.open({ ...base, modules: [notes, notes] })).rejects.toThrow('Module "notes" is loaded twice.');
+  });
+
+  it("reserves the module name platform", async () => {
+    const platform: ScaffoldModule<{ extra: number }> = { name: "platform", migrations: {}, createServices: () => ({ extra: 1 }) };
+    await expect(Scaffold.open({ ...base, modules: [platform] })).rejects.toThrow('The module name "platform" is reserved.');
+  });
+
+  it("explains how to recover when the actor can't be recorded because no module creates the platform's tables", async () => {
+    const err = await Scaffold.open({ ...base, register: true, modules: [notes] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).hint).toContain("register: false");
   });
 
   it("passes the needs the composition supplies with withNeeds, for every scope", async () => {
@@ -86,12 +99,19 @@ describe("Scaffold.open", () => {
   });
 });
 
-describe("composeMigrations", () => {
-  it("keeps every source's names, platform first", () => {
+describe("migrationPasses", () => {
+  it("runs historical (unprefixed) names first, then the platform's, then each module's in load order", () => {
     const up = async () => {};
-    expect(Object.keys(composeMigrations([{ name: "platform", migrations: { "platform/0001_x": { up } } }, { name: "tasker", migrations: { "0001_initial": { up } } }]))).toEqual([
-      "platform/0001_x",
-      "0001_initial",
+    const passes = migrationPasses([
+      { name: "platform", migrations: { "platform/0001_x": { up } } },
+      { name: "tasker", migrations: { "0001_initial": { up }, "tasker/0009_y": { up } } },
+      { name: "alpha", migrations: { "alpha/0001_z": { up } } },
+    ]);
+    expect(passes.map((p) => [p.name, Object.keys(p.migrations)])).toEqual([
+      ["historical", ["0001_initial"]],
+      ["platform", ["platform/0001_x"]],
+      ["tasker", ["tasker/0009_y"]],
+      ["alpha", ["alpha/0001_z"]],
     ]);
   });
 });

@@ -1,5 +1,5 @@
 import type { Kysely } from "kysely";
-import { migrateToLatest as migrate, platformMigrations, composeMigrations } from "@scaffold/platform-core";
+import { migrateToLatest as migrate, platformMigrations } from "@scaffold/platform-core";
 import { migrations } from "./migrations/index.js";
 
 /**
@@ -7,5 +7,5 @@ import { migrations } from "./migrations/index.js";
  * `Scaffold.open({ modules: [taskerModule] })` does; the migrator itself lives in platform-core.
  */
 export async function migrateToLatest(db: Kysely<any>): Promise<void> {
-  await migrate(db, composeMigrations([{ name: "platform", migrations: platformMigrations }, { name: "tasker", migrations }]));
+  await migrate(db, [{ name: "platform", migrations: platformMigrations }, { name: "tasker", migrations }]);
 }

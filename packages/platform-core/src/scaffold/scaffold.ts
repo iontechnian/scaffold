@@ -1,6 +1,7 @@
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "../db/connection.js";
-import { composeMigrations, migrateToLatest } from "../db/migrate.js";
+import { migrateToLatest, migrationPasses } from "../db/migrate.js";
 import { platformMigrations } from "../db/migrations/index.js";
+import { tableExists } from "../db/table-exists.js";
 import { NoActivitySubjects } from "../entities/activity/no-activity-subjects.js";
 import type { ActivitySubjectResolver } from "../entities/activity/activity-subject-resolver.js";
 import type { Actor } from "../entities/actor/actor.dto.js";
@@ -71,10 +72,12 @@ export class Scaffold<S extends object = PlatformServices> {
   }
 
   static async open<const M extends readonly ComposableModule[]>(opts: ScaffoldOpenOptions<M>): Promise<Scaffold<ComposedServices<M>>> {
-    const names = opts.modules.map((m) => m.name);
+    const names = ["platform", ...opts.modules.map((m) => m.name)];
     const repeated = names.find((n, i) => names.indexOf(n) !== i);
+    if (repeated === "platform") throw new ScaffoldError("CONFLICT", 'The module name "platform" is reserved.', "Give the module another name; platform-core's own migrations and services use this one.");
     if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
-    const migrations = composeMigrations([{ name: "platform", migrations: platformMigrations }, ...opts.modules]);
+    const sources = [{ name: "platform", migrations: platformMigrations }, ...opts.modules];
+    migrationPasses(sources); // throws on a repeated migration name before connecting
 
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const db = await createDatabase<any>(config);
@@ -83,8 +86,17 @@ export class Scaffold<S extends object = PlatformServices> {
       const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules) };
       // Building the first scope before migrating checks the service keys without touching the database.
       const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
-      await migrateToLatest(db, migrations);
-      if (opts.register !== false) await scaffold.services.actors.registerSelf();
+      await migrateToLatest(db, sources);
+      if (opts.register !== false) {
+        if (!(await tableExists(db, "actors"))) {
+          throw new ScaffoldError(
+            "VALIDATION",
+            "Cannot record the actor: no loaded module creates the platform's tables (actors, api_tokens, activity).",
+            "Load taskerModule, whose migrations create them (decisions.md D23), or pass register: false.",
+          );
+        }
+        await scaffold.services.actors.registerSelf();
+      }
       return scaffold;
     } catch (err) {
       await db.destroy();
