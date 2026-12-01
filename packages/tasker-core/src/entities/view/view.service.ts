@@ -1,10 +1,7 @@
 import { sql } from "kysely";
-import { type Clock, invalid, type IdGenerator } from "@scaffold/platform-core";
+import { type Clock, invalid, type IdGenerator, type ActivityLogger, normalizeActorId, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import { normalizeActorId } from "../actor/actor-id.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import type { ListRepository } from "../list/list.repository.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";

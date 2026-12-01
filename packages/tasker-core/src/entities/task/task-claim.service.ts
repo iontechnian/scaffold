@@ -1,8 +1,5 @@
-import { type Clock, invalid, TaskerError } from "@scaffold/platform-core";
+import { type Clock, invalid, TaskerError, type ActivityLogger, type ActorScope, type ActorRepository } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import type { ActorScope } from "../actor/actor-scope.js";
-import type { ActorRepository } from "../actor/actor.repository.js";
 import { isClosed } from "../status/is-closed.js";
 import type { StatusRepository } from "../status/status.repository.js";
 import { activeLease } from "./lease.js";

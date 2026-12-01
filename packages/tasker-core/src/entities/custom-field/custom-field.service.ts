@@ -1,8 +1,5 @@
-import { type Clock, invalid, type IdGenerator, parseJson } from "@scaffold/platform-core";
+import { type Clock, invalid, type IdGenerator, parseJson, type ActivityLogger, describeChanges, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import { describeChanges } from "../activity/describe-changes.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { FieldDTO } from "./custom-field.dto.js";
 import { fieldDto } from "./custom-field.mapper.js";

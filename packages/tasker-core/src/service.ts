@@ -1,11 +1,7 @@
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
 import { migrateToLatest } from "./db/migrate.js";
 import { createServices, type Root, type Services } from "./container.js";
-import { normalizeActorId } from "./entities/actor/actor-id.js";
-import type { ActorKind } from "./entities/actor/actor-kind.js";
-import { ActorScope } from "./entities/actor/actor-scope.js";
-import type { Actor } from "./entities/actor/actor.dto.js";
-import { systemClock, defaultIdGenerator } from "@scaffold/platform-core";
+import { normalizeActorId, type ActorKind, ActorScope, type Actor, systemClock, defaultIdGenerator } from "@scaffold/platform-core";
 import type { Db } from "./shared/db.js";
 
 export { normalizeActorId };

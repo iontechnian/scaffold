@@ -1,7 +1,6 @@
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
-import type { ActorScope } from "../actor/actor-scope.js";
-import type { ActorService } from "../actor/actor.service.js";
+import type { ActorScope, ActorService } from "@scaffold/platform-core";
 import type { PlaybookRepository } from "../playbook/playbook.repository.js";
 import type { SpaceService } from "../space/space.service.js";
 import { STATUS_CATEGORIES, type StatusCategory } from "../status/status-category.js";

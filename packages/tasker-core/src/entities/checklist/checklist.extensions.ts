@@ -1,5 +1,4 @@
-import { chunk } from "@scaffold/platform-core";
-import type { ActorScope } from "../actor/actor-scope.js";
+import { chunk, type ActorScope } from "@scaffold/platform-core";
 import type { TaskCreateHook, TaskDetailEnricher, TaskSummaryEnricher } from "../task/task-extensions.js";
 import type { TaskSummary } from "../task/task.dto.js";
 import type { ChecklistRepository } from "./checklist.repository.js";

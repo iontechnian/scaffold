@@ -1,8 +1,6 @@
-import { type Clock, invalid, notFound, type IdGenerator } from "@scaffold/platform-core";
+import { type Clock, invalid, notFound, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import { BUILTIN_PLAYBOOKS, PLAYBOOK_NAMES, type PlaybookName } from "./builtin-playbooks.js";
 import { playbookName } from "./playbook-name.js";

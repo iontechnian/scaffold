@@ -1,8 +1,5 @@
-import { type Clock, invalid, TaskerError, type IdGenerator } from "@scaffold/platform-core";
+import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import { describeChanges } from "../activity/describe-changes.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import { DEFAULT_STATUSES } from "../status/default-statuses.js";
 import { isClosed } from "../status/is-closed.js";
 import type { SpaceDTO } from "./space.dto.js";

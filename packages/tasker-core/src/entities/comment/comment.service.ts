@@ -1,7 +1,5 @@
-import type { Clock, IdGenerator } from "@scaffold/platform-core";
+import type { Clock, IdGenerator, ActivityLogger, ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import type { ActivityLogger } from "../activity/activity-logger.js";
-import type { ActorScope } from "../actor/actor-scope.js";
 import { refOf, type TaskRow } from "../task/task-row.js";
 import type { TaskRepository } from "../task/task.repository.js";
 import type { CommentKind } from "./comment-kind.js";

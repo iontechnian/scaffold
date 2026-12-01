@@ -1,4 +1,5 @@
-import { type Clock, TaskerError } from "@scaffold/platform-core";
+import type { Clock } from "../../shared/clock.js";
+import { ScaffoldError } from "../../shared/errors.js";
 import type { Db } from "../../shared/db.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "./actor-id.js";
@@ -30,7 +31,7 @@ export class ActorService {
     const id = normalizeActorId(input.id);
     const existing = await this.db.selectFrom("actors").selectAll().where("id", "=", id).executeTakeFirst();
     if (existing && existing.kind !== "agent" && existing.last_seen_at !== null) {
-      throw new TaskerError("CONFLICT", `"${id}" is already a ${existing.kind}.`, "Choose a different id for the agent.");
+      throw new ScaffoldError("CONFLICT", `"${id}" is already a ${existing.kind}.`, "Choose a different id for the agent.");
     }
     const ts = this.clock.now();
     if (existing) {
@@ -60,7 +61,7 @@ export class ActorService {
     const row = await this.db.selectFrom("actors").selectAll().where("id", "=", id).executeTakeFirst();
     if (!row || row.kind !== "agent") {
       const agents = (await this.db.selectFrom("actors").select("id").where("kind", "=", "agent").orderBy("id").execute()).map((a) => a.id);
-      throw new TaskerError(
+      throw new ScaffoldError(
         row ? "VALIDATION" : "NOT_FOUND",
         row ? `"${id}" is a ${row.kind}, not an agent; only agent personas can be acted as.` : `No agent persona "${id}".`,
         `Register it first with register_agent. Known agents: ${agents.join(", ") || "none"}.`,

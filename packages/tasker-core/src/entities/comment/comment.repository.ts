@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import type { ActorKind } from "../actor/actor-kind.js";
+import type { ActorKind } from "@scaffold/platform-core";
 import { refOf, type TaskRow } from "../task/task-row.js";
 import type { CommentKind } from "./comment-kind.js";
 import type { CommentDTO } from "./comment.dto.js";
