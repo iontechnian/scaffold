@@ -1,0 +1,65 @@
+# Decisions and open questions
+
+Short ADR-style records. Add one when a task settles something; change the status of an old one rather than deleting it.
+
+## Decided (2026-12-01, planning)
+
+**D1. scaffold is a suite of tools that help agents work on projects.** Each tool tracks information that serves both agents (structured, over MCP) and the humans contributing (readable, in the web UI). New tool ideas are judged by that.
+
+**D2. Docs comes first; Evidence and Diagram build on it.** Docs is the asset store for Evidence's images and the storage for diagrams.
+
+**D3. Pull the shared layer out of Tasker before building Docs.** Actors, tokens, activity, migrations, MCP context and the server move to `platform-core` and `platform-mcp` (platform.md §1). Doing it before a second tool exists means untangling one tool, not two.
+
+**D4. One server, one database, one MCP endpoint, one web app for all tools.** Cross-tool work (attaching a doc to a task, evidence with screenshots, diagram nodes linking to tasks) needs shared identity and one connection. Each tool is still its own set of packages, plugged in as a module (platform.md §3).
+
+**D5. Modules talk through ports declared by the module that needs them, wired by the server's composition.** Tasker never imports Docs at runtime. Same rule as constructor injection inside a module, one level up.
+
+**D6. Tools refer to each other with URIs** (`task://`, `doc://`, `asset://`, `#node=`), resolved through a link registry each module registers with (platform.md §5).
+
+**D7. Existing migration names never change; new ones are prefixed by module** (`docs/0001_collections`). Platform tables keep living in Tasker's historical migrations, so Tasker is always loaded.
+
+**D8. Files are stored outside the database**, content-addressed by sha256, behind a `BlobStore` interface: filesystem now, S3-compatible later. The database keeps metadata and the hash (docs.md §3).
+
+**D9. Agents upload through one-time upload URLs, never base64 in a tool call.** `request_upload` returns the URL and a curl command. A local-path tool exists for stdio only; small text can be sent inline (docs.md §4).
+
+**D10. Docs have no version history for now** (the person's decision). Content is overwritten in place, guarded by `expected_version`; activity records that it changed. A revisions table can be added later without restructuring.
+
+**D11. Agents read docs by outline and section, not whole.** `get_doc` returns the outline and small pages in full; long pages are read a section at a time; `search_docs` returns snippets (docs.md §5).
+
+**D12. Evidence is an entity inside Tasker** (the person's decision). It is task-shaped, and Tasker's extension points (detail and summary enrichers, update hooks) fit it exactly. Its only dependency on Docs is the `AssetPort`.
+
+**D13. A space can require evidence before review**, enforced by a `TaskUpdateHook`, with a logged human override (evidence.md §5).
+
+**D14. Diagrams are editable on a canvas in the web UI** (the person's decision), built on React Flow.
+
+**D15. A diagram keeps its meaning and its layout apart** in one JSON document. Agents read and write nodes, edges, groups, descriptions and links; the canvas also writes positions (diagram.md §2).
+
+**D16. Diagrams change through operations against a version**, shared as a pure function by the server and the canvas (diagram.md §3).
+
+**D17. New nodes are placed by ELK with existing nodes pinned**, so an agent's edits never rearrange the person's layout (diagram.md §4).
+
+**D18 (2026-12-01). Rename the server and web packages to `scaffold-server` and `scaffold-web`, and env vars to `SCAFFOLD_*`** (the person's decision). Old `TASKER_*` names are still read as a fallback, with a deprecation line at startup. `tasker-core`, `tasker-mcp` and the `scaffold-tasker` MCP server keep their names: they are the Tasker tool, not the suite. Done in PLAT-8, before PLAT-1, while no other PRs are open.
+
+**D19 (2026-12-01). The automated build loop merges its own PRs** (the person's decision). A PR is merged only after build, tests on SQLite and Postgres, the smoke test, browser checks for UI tasks, CI, and a separate review pass all succeed. The person reviews merged work afterwards and can revert. Outside the loop, the rule in `CLAUDE.md` stands: the person merges.
+
+**D20 (2026-12-01). The loop runs in a sandbox container** with the repository cloned into a Docker volume, a network allowlist, its own Postgres, and only scoped credentials: a fine-grained GitHub token for this repo and a scaffold-tasker API token. It never opens the person's tracker database directly. See `docs/sandbox.md`.
+
+## Open questions (settle in the task named, record the answer here)
+
+**Q1 (decided 2026-12-01, see D18).** Rename `tasker-server` and `tasker-web`, and the env var prefix? Yes.
+
+**Q2 (PLAT, migrator task).** Should platform own a baseline migration (`platform/0000_baseline`, creating `actors`, `api_tokens`, `activity` only if missing) so a module set without Tasker works? Not needed while every deployment loads Tasker. Lean: no, until there's a reason.
+
+**Q3 (DIAG, package task).** Diagram MCP tools in their own `diagram-mcp` package or in `docs-mcp`? And does diagram-core register its doc kind through Docs' `needs`, or does docs-core depend on diagram-core directly? Lean: separate package, registration through `needs`.
+
+**Q4 (DOCS, assets task).** Generate thumbnails on the server (needs an image library such as `sharp`, a native dependency) or let the browser scale? Lean: browser first; add thumbnails if pages with many screenshots get slow.
+
+**Q5 (DOCS, web editor task).** Keep a textarea with preview, or adopt a rich markdown editor (Milkdown, TipTap with markdown)? Lean: textarea first, revisit after using it.
+
+**Q6 (DOCS, collections task).** Should a collection optionally belong to a Tasker space, so a project's docs and tasks group together? Lean: a nullable `space` link through a URI, shown in the sidebar under the space; no hard dependency.
+
+**Q7 (Evidence, gate task).** Do superseded evidence records count for the review gate? Lean: no, only `current` ones.
+
+**Q8 (DIAG, editor task).** Edge routing: React Flow's built-in smooth-step edges, or ELK's orthogonal routes stored as points? Lean: built-in edges, with manual waypoints the person can add.
+
+**Q9 (later).** Checking a diagram against the code: flag nodes whose `file://` links no longer exist, or whose code changed a lot since the diagram was edited. Needs the server to see the repository, which it doesn't today. Idea only.

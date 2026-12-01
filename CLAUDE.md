@@ -6,7 +6,7 @@
 
 ## Git, tasks and worktrees
 
-- Repo: GitHub `iontechnian/scaffold` (private), base branch `main`. Tasks for this repo live in scaffold-tasker's `TASKER` space. The long-term panel-based UI ("Modular Interface") is planned in the `MI` space; its design notes are in `docs/modular-interface/` (read its README before touching an MI task).
+- Repo: GitHub `iontechnian/scaffold` (private), base branch `main`. Tasks for this repo live in scaffold-tasker's `TASKER` space. The long-term panel-based UI ("Modular Interface") is planned in the `MI` space; its design notes are in `docs/modular-interface/` (read its README before touching an MI task). The next tools (a shared Platform layer, Docs, Evidence inside Tasker, Diagram) are planned in the `PLAT`, `DOCS` and `DIAG` spaces and TASKER's *Evidence* list; their design notes are in `docs/suite/` (read its README before touching one of those tasks).
 - **Work on each task happens on its own branch in its own worktree**, never in the main checkout, which stays on `main`. Branch `<REF>-<slug>` (e.g. `TASKER-15-folders-between-space-and-list`), worktree `.worktrees/<REF>` (git-ignored). Follow [docs/task-workflow.md](docs/task-workflow.md) whether you're asked in chat ("do TASKER-15") or started as the `developer` agent (`/build-task TASKER-15`).
 - A finished task goes to **review** with a PR, not to done. The person merges, and the task is closed after the merge.
 - The `scaffold-tasker` MCP server runs from the main checkout's `dist`, so it doesn't see a worktree's changes until they're merged and the main checkout is rebuilt.

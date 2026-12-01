@@ -1,0 +1,72 @@
+# Evidence
+
+Evidence is a structured record an agent attaches to a task to show what it did and that it works. Today an agent proves its work by uploading loose screenshots and writing a "result" comment. Evidence gives that proof a shape a reviewer can scan: before/after pairs side by side, test runs with pass/fail and their output, notes and links. It is part of Tasker (decided), and its images are Docs assets. This is a target; tasks in the **TASKER** space, list *Evidence*, build it.
+
+## 1. Where the code lives
+
+```
+packages/tasker-core/src/entities/evidence/
+  evidence.table.ts         evidence + evidence_sections tables
+  evidence.dto.ts           EvidenceDTO, EvidenceSectionDTO (one union member per kind), EvidenceSummaryPart
+  evidence.shapes.ts        add_evidence / update_evidence input shapes
+  evidence-section-kind.ts  the kinds and their zod schemas
+  evidence.repository.ts
+  evidence.service.ts       add, update, withdraw, list for a task
+  evidence.extensions.ts    TaskDetailEnricher (evidence on get_task), TaskSummaryEnricher (a count),
+                            TaskUpdateHook (the review gate, §5)
+  asset.port.ts             AssetPort: the only thing Evidence needs from Docs (platform.md §3)
+  index.ts
+packages/tasker-core/src/db/migrations/tasker/0009_evidence.ts
+packages/tasker-mcp/src/tools/evidence.ts
+packages/scaffold-server/src/routes/evidence.ts
+packages/scaffold-web/src/api/evidence.ts
+packages/scaffold-web/src/components/task-drawer/evidence/   EvidenceList, EvidenceCard, BeforeAfter, TestRun, ImageGrid, Lightbox
+packages/scaffold-web/src/styles/evidence.css
+```
+
+## 2. Data model
+
+**evidence**: `id` (`evd_`), `task_id`, `title` (e.g. "Login form validation"), `summary` (optional markdown, one or two sentences), `status` (`current` | `superseded` | `withdrawn`), `supersedes_id`, `created_by`, `created_at`, `updated_at`, `version`.
+
+**evidence_sections**: `id` (`evs_`), `evidence_id`, `position`, `kind`, `title` (optional), `body` (JSON text, validated by the kind's schema).
+
+A task can have several evidence records: one per thing being proven ("the form validates", "the API rejects bad input"), and new rounds after review feedback. Resubmitting after feedback creates a new record that `supersedes` the old one; the old one stays visible, collapsed, as history. Records are editable by their author while the task is not done, so an agent can fix a mistake without a new round.
+
+## 3. Section kinds
+
+| Kind | Body | Shown as |
+| --- | --- | --- |
+| `before_after` | `before: AssetRef[]`, `after: AssetRef[]`, `caption?` | The two sides next to each other, with a slider for single same-size images. |
+| `images` | `images: AssetRef[]`, `caption?` | A grid with a lightbox. |
+| `test_run` | `command`, `passed: boolean`, `exit_code?`, `summary?` (e.g. "142 passed, 0 failed"), `output?` (text, kept to the last 64 KB), `output_asset?` (an asset with the full log) | A pass/fail badge, the command, the summary, and the output collapsed. |
+| `note` | `markdown` | Rendered markdown. |
+| `link` | `url` (any URI from platform.md §5: a PR, a doc, a file range), `label?` | A link with its resolved title. |
+
+`AssetRef` is `{ asset: "asset://ast_...", caption?: string }`. Video assets are allowed anywhere images are.
+
+Kinds live in `evidence-section-kind.ts`, one schema per kind, so adding a kind (a metric with a value and threshold, a terminal recording) is one schema plus one viewer component.
+
+## 4. Agent tools
+
+- `add_evidence` takes the task, a title, an optional summary, and the sections in one call. Asset refs must be `asset://` URIs that exist (checked through `AssetPort.describe`); `pending` assets are allowed, so the agent can call `request_upload` for all its screenshots, run the curl commands, and add the evidence in any order. Optional `supersedes` names an earlier record.
+- `update_evidence` changes title, summary or sections, with `expected_version`; `withdraw` marks a record withdrawn with a reason.
+- `get_task` returns `evidence`: current records in full, superseded ones as one line each. `query_tasks` summaries carry `evidence_count`.
+- Every change writes an activity entry ("Added evidence 'Login form validation': 2 before/after, 1 test run (passed)").
+
+The server instructions' workflow (step 4: "When finished...") changes to: add evidence for what you changed, then move the task to review with a `result` comment that points at it. The `result` comment stays, as the narrative; evidence is the proof.
+
+## 5. The review gate
+
+A space's process (the existing playbook entity, shown as "process" in `get_overview` and `get_task`) gains a setting: **evidence required for review**. When it's on, moving a task to a `review`-category status fails with code `BLOCKED` unless the task has at least one `current` evidence record whose assets are all `ready`. The hint says what is missing and to call `add_evidence`. Humans moving a task in the web UI see the same message, and can override it (the move goes through with `override_evidence: true`, logged in activity).
+
+The gate is a `TaskUpdateHook` in `evidence.extensions.ts`, so `task-write.service.ts` doesn't change.
+
+## 6. Web UI
+
+In the task drawer, an **Evidence** section above the conversation: one card per current record (title, summary, sections in order), superseded records collapsed below. A before/after section shows the two sides next to each other with labels; one image each gets a drag slider. Clicking an image opens a lightbox that can step through every image in the record. A `test_run` shows its badge and summary, with the output in a collapsed, scrollable, monospaced block. Assets still uploading show a placeholder.
+
+Humans can add evidence too (a simple form: title, then sections), but the main author is expected to be an agent.
+
+## 7. Testing
+
+Service tests with a fake `AssetPort`; the review gate with the setting on and off, with pending assets, and with the override. An MCP smoke test step: `request_upload`, PUT, `add_evidence`, `get_task` shows it.
