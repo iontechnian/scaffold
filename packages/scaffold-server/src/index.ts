@@ -9,7 +9,7 @@ import { createMcpServer } from "@scaffold/tasker-mcp";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ZodError } from "zod";
-import { TaskerError, TaskerService, legacyEnvNotice, readEnv } from "@scaffold/tasker-core";
+import { TaskerError, TaskerService, envName, legacyEnvNotice, readEnv } from "@scaffold/tasker-core";
 import type { Env } from "./env.js";
 import { registerApiRoutes } from "./routes/index.js";
 
@@ -25,7 +25,7 @@ const LOOPBACK = ["127.0.0.1", "localhost", "::1"].includes(HOST);
  */
 const AUTH = (readEnv("AUTH") ?? (LOOPBACK ? "none" : "token")).toLowerCase();
 if (AUTH !== "none" && AUTH !== "token") {
-  console.error(`Invalid SCAFFOLD_AUTH "${AUTH}". Use "token" or "none".`);
+  console.error(`Invalid ${envName("AUTH")} "${AUTH}". Use "token" or "none".`);
   process.exit(1);
 }
 
@@ -126,7 +126,7 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
   const deprecated = legacyEnvNotice();
-  if (deprecated) console.warn(`  ${deprecated}`);
+  if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
 });
 
 const shutdown = () => {

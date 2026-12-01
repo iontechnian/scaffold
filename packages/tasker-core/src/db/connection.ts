@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
 import type { DB } from "./schema.js";
-import { readEnv } from "../shared/env.js";
+import { envName, readEnv } from "../shared/env.js";
 
 /**
  * Storage is selected by a single URL so swapping backends is a config change only:
@@ -29,9 +29,8 @@ export function resolveDatabaseUrl(url?: string): DatabaseConfig {
     const expanded = raw.startsWith("~") ? join(homedir(), raw.slice(1)) : raw;
     return { driver: "sqlite", path: resolve(expanded) };
   }
-  throw new Error(
-    `Unsupported SCAFFOLD_DATABASE_URL "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`,
-  );
+  const source = url !== undefined ? "database URL" : envName("DATABASE_URL");
+  throw new Error(`Unsupported ${source} "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`);
 }
 
 export async function createDatabase(config: DatabaseConfig): Promise<Kysely<DB>> {
