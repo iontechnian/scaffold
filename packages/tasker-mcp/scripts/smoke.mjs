@@ -3,12 +3,13 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
+import { readEnv } from "@scaffold/tasker-core";
 
 const server = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [server],
-  env: { ...process.env, SCAFFOLD_ACTOR: process.env.SCAFFOLD_ACTOR ?? process.env.TASKER_ACTOR ?? "smoke-agent" },
+  env: { ...process.env, SCAFFOLD_ACTOR: readEnv("ACTOR") ?? "smoke-agent" },
   stderr: "inherit",
 });
 const client = new Client({ name: "smoke", version: "0.0.0" });
