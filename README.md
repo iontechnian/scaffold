@@ -33,6 +33,8 @@ npm run build
 npm test
 ```
 
+After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever the change adds or renames a workspace package under `packages/`: only the install creates the new package's `node_modules` link, and without it the build and the servers fail to resolve it. Running it after every pull is the simple habit.
+
 ## scaffold-tasker
 
 ### Concepts

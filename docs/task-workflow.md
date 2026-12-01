@@ -56,4 +56,4 @@ End with a short reply: the task ref, the PR link, what changed in a sentence or
 
 ## After a PR is merged
 
-When asked to close out a merged task: `git fetch origin`, check the PR is merged (`gh pr view <branch> --json state`), move the task to done, and delete the local branch with `git branch -d <branch>`. Then `git pull` in the main checkout and rebuild (`npm run build`) so the MCP server and web UI pick up the change. They need a restart (`/mcp` to reconnect) to load the new build.
+When asked to close out a merged task: `git fetch origin`, check the PR is merged (`gh pr view <branch> --json state`), move the task to done, and delete the local branch with `git branch -d <branch>`. Then `git pull` in the main checkout, run `npm ci` (or `npm install`) if the pull added or renamed a workspace package (only the install creates its `node_modules/@scaffold/...` link; without it the build and the restarted servers fail to resolve the package), and rebuild (`npm run build`) so the MCP server and web UI pick up the change. They need a restart (`/mcp` to reconnect) to load the new build.
