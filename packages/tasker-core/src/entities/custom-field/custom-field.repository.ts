@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound, TaskerError } from "../../shared/errors.js";
+import { invalid, notFound, TaskerError } from "@scaffold/platform-core";
 import type { SpacesTable } from "../space/space.table.js";
 import { fieldsHint } from "./custom-field.mapper.js";
 import type { CustomFieldsTable } from "./custom-field.table.js";

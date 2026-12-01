@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound } from "../../shared/errors.js";
+import { invalid, notFound } from "@scaffold/platform-core";
 import type { TaskRow } from "./task-row.js";
 
 export type TaskQueryBuilder = ReturnType<TaskRepository["query"]>;

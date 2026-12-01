@@ -1,5 +1,4 @@
-import { invalid } from "../../shared/errors.js";
-import { parseJson } from "../../shared/json.js";
+import { invalid, parseJson } from "@scaffold/platform-core";
 import type { CustomFieldsTable } from "./custom-field.table.js";
 import type { FieldValue } from "./field-type.js";
 

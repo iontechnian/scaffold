@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { taskRef } from "../../shared/zod-primitives.js";
+import { taskRef } from "@scaffold/platform-core";
 
 export const claimTaskShape = {
   task: taskRef.optional().describe("Specific task to claim. Omit to claim the best ready task matching the filters."),

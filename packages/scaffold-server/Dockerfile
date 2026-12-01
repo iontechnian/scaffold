@@ -8,6 +8,7 @@ FROM node:${NODE_VERSION}-bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/platform-core/package.json packages/platform-core/
 COPY packages/tasker-core/package.json packages/tasker-core/
 COPY packages/tasker-mcp/package.json packages/tasker-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
@@ -29,6 +30,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/packages/platform-core/package.json packages/platform-core/
+COPY --from=build /app/packages/platform-core/dist packages/platform-core/dist
 COPY --from=build /app/packages/tasker-core/package.json packages/tasker-core/
 COPY --from=build /app/packages/tasker-core/dist packages/tasker-core/dist
 COPY --from=build /app/packages/tasker-mcp/package.json packages/tasker-mcp/
@@ -44,7 +47,7 @@ RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@
 USER node
 VOLUME /data
 EXPOSE 4317
-# The one place outside readEnv() that reads these names: it runs as a shell command without tasker-core,
+# The one place outside readEnv() that reads these names: it runs as a shell command without platform-core,
 # so it repeats readEnv's order (SCAFFOLD_, TASKER_, SCAFFOLD_DEFAULT_).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.TASKER_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"

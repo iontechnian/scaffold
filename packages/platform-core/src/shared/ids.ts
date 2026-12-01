@@ -29,6 +29,7 @@ function randomPart(len: number): string {
  */
 /**
  * Every id prefix, one per line so a new entity adds a line instead of editing a shared one.
+ * Tasker's prefixes are listed here too for now; moving them to their modules is PLAT-4's call.
  */
 export type IdPrefix =
   | "spc" // space

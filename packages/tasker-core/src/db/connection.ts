@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
 import type { DB } from "./schema.js";
-import { envName, readEnv } from "../shared/env.js";
+import { envName, readEnv } from "@scaffold/platform-core";
 
 /**
  * Storage is selected by a single URL so swapping backends is a config change only:

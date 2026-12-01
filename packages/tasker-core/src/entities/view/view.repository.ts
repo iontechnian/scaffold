@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { notFound, TaskerError } from "../../shared/errors.js";
+import { notFound, TaskerError } from "@scaffold/platform-core";
 import type { SpacesTable } from "../space/space.table.js";
 import type { ViewDTO } from "./view.dto.js";
 import { viewDto } from "./view.mapper.js";

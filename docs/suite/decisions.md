@@ -44,6 +44,8 @@ Short ADR-style records. Add one when a task settles something; change the statu
 
 **D20 (2026-12-01). The loop runs in a sandbox container** with the repository cloned into a Docker volume, a network allowlist, its own Postgres, and only scoped credentials: a fine-grained GitHub token for this repo and a scaffold-tasker API token. It never opens the person's tracker database directly. See `docs/sandbox.md`.
 
+**D21 (2026-12-01, PLAT-1). Database typing across modules: `Db<D extends PlatformDB = PlatformDB>`.** platform-core declares `PlatformDB` (actors, api_tokens, activity); each module's `DB` extends it and binds `Db` once in its own `shared/db.ts`. Platform code takes the plain `Db`; modules hand it a handle or transaction through `asPlatformDb()`, because Kysely's `Transaction<DB>` isn't assignable to `Kysely<PlatformDB>`. Details and the alternatives in [platform.md §2](platform.md#database-typing-plat-1). PLAT-1 also moved `env.ts` (`readEnv`, added by PLAT-8 after the plan was written) to platform-core with the other shared helpers, since the `SCAFFOLD_` variables belong to the suite.
+
 ## Open questions (settle in the task named, record the answer here)
 
 **Q1 (decided 2026-12-01, see D18).** Rename `tasker-server` and `tasker-web`, and the env var prefix? Yes.

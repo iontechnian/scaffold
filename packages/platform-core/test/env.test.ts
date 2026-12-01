@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { envName, legacyEnvNotice, readEnv, resetLegacyEnvUsage } from "../src/shared/env.js";
-import { resolveDatabaseUrl } from "../src/db/connection.js";
 
 beforeEach(() => resetLegacyEnvUsage());
 
@@ -51,24 +50,5 @@ describe("envName", () => {
     expect(envName("AUTH", { SCAFFOLD_AUTH: "x", TASKER_AUTH: "y" })).toBe("SCAFFOLD_AUTH");
     expect(envName("AUTH", { SCAFFOLD_DEFAULT_AUTH: "x" })).toBe("SCAFFOLD_DEFAULT_AUTH");
     expect(envName("AUTH", {})).toBe("SCAFFOLD_AUTH");
-  });
-});
-
-describe("resolveDatabaseUrl", () => {
-  it("reads the old TASKER_DATABASE_URL when SCAFFOLD_DATABASE_URL is not set", () => {
-    const saved = { s: process.env.SCAFFOLD_DATABASE_URL, t: process.env.TASKER_DATABASE_URL };
-    try {
-      delete process.env.SCAFFOLD_DATABASE_URL;
-      process.env.TASKER_DATABASE_URL = "sqlite::memory:";
-      expect(resolveDatabaseUrl()).toEqual({ driver: "sqlite", path: ":memory:" });
-      expect(legacyEnvNotice()).toContain("TASKER_DATABASE_URL -> SCAFFOLD_DATABASE_URL");
-      process.env.TASKER_DATABASE_URL = "mysql://nope";
-      expect(() => resolveDatabaseUrl()).toThrow('Unsupported TASKER_DATABASE_URL "mysql://nope"');
-    } finally {
-      for (const [key, value] of [["SCAFFOLD_DATABASE_URL", saved.s], ["TASKER_DATABASE_URL", saved.t]] as const) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    }
   });
 });

@@ -1,7 +1,5 @@
-import type { Clock } from "../../shared/clock.js";
+import { type Clock, invalid, notFound, type IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound } from "../../shared/errors.js";
-import type { IdGenerator } from "../../shared/ids.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import type { ActorScope } from "../actor/actor-scope.js";

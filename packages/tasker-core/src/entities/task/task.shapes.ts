@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isoDate, taskRef } from "../../shared/zod-primitives.js";
+import { isoDate, taskRef } from "@scaffold/platform-core";
 import { COMMENT_KINDS } from "../comment/comment-kind.js";
 import { fieldFilterInput, fieldValuesInput } from "../custom-field/field-values.shapes.js";
 import { PRIORITIES, type Priority } from "./priority.js";

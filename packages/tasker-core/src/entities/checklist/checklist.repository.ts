@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import type { IdGenerator } from "../../shared/ids.js";
+import type { IdGenerator } from "@scaffold/platform-core";
 import type { ChecklistItemDTO } from "./checklist.dto.js";
 import type { ChecklistItemsTable } from "./checklist.table.js";
 

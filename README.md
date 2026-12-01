@@ -10,6 +10,7 @@ A collection of tools that connect with agentic systems. Each tool is designed A
 
 ```
 packages/
+  platform-core/   shared layer for every tool: errors, ids, clock, Db typing, env, small helpers
   tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
   tasker-mcp/      MCP tools (createMcpServer) + stdio entry point for local agents
   scaffold-server/ HTTP API, MCP over HTTP (/mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
@@ -31,6 +32,8 @@ npm install
 npm run build
 npm test
 ```
+
+After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever the change adds or renames a workspace package under `packages/`: only the install creates the new package's `node_modules` link, and without it the build and the servers fail to resolve it. Running it after every pull is the simple habit.
 
 ## scaffold-tasker
 

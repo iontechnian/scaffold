@@ -1,5 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound } from "../../shared/errors.js";
+import { invalid, notFound } from "@scaffold/platform-core";
 import type { SpacesTable } from "./space.table.js";
 
 /** Space lookups shared by every service that takes a space reference. */

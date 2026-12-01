@@ -1,6 +1,5 @@
-import type { Clock } from "./shared/clock.js";
+import type { Clock, IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "./shared/db.js";
-import type { IdGenerator } from "./shared/ids.js";
 import { ActivityLogger } from "./entities/activity/activity-logger.js";
 import { ActivityService } from "./entities/activity/activity.service.js";
 import type { ActorScope } from "./entities/actor/actor-scope.js";

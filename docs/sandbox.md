@@ -64,4 +64,4 @@ What the sandbox can still reach, and the limit on each:
 
 ## After the loop merges
 
-Your machine's checkout, your usual tracker server and its database are never touched by the sandbox. To pick up merged work: back up `~/.scaffold/tasker/tasker.db`, then `git pull`, `npm run build`, and restart your tracker servers (and `/mcp` in Claude Code sessions on your machine). New migrations run on that restart.
+Your machine's checkout, your usual tracker server and its database are never touched by the sandbox. To pick up merged work: back up `~/.scaffold/tasker/tasker.db`, then `git pull`, `npm ci` (or `npm install`; needed whenever the pull adds or renames a workspace package, since only the install creates its `node_modules` link, and harmless otherwise), `npm run build`, and restart your tracker servers (and `/mcp` in Claude Code sessions on your machine). New migrations run on that restart.

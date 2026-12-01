@@ -1,6 +1,5 @@
 import type { Db } from "../../shared/db.js";
-import { normalizeDate } from "../../shared/dates.js";
-import { parseJson } from "../../shared/json.js";
+import { normalizeDate, parseJson } from "@scaffold/platform-core";
 import type { ActorScope } from "../actor/actor-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { TaskRepository } from "../task/task.repository.js";

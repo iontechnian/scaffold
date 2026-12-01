@@ -1,8 +1,6 @@
 import { randomBytes } from "node:crypto";
-import type { Clock } from "../../shared/clock.js";
+import { type Clock, invalid, notFound, TaskerError, type IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
-import { invalid, notFound, TaskerError } from "../../shared/errors.js";
-import type { IdGenerator } from "../../shared/ids.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "../actor/actor-id.js";
 import type { ActorKind } from "../actor/actor-kind.js";
