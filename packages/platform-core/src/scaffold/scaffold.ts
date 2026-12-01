@@ -1,0 +1,159 @@
+import { createDatabase, describeDatabase, resolveDatabaseUrl } from "../db/connection.js";
+import { composeMigrations, migrateToLatest } from "../db/migrate.js";
+import { platformMigrations } from "../db/migrations/index.js";
+import { NoActivitySubjects } from "../entities/activity/no-activity-subjects.js";
+import type { ActivitySubjectResolver } from "../entities/activity/activity-subject-resolver.js";
+import type { Actor } from "../entities/actor/actor.dto.js";
+import { normalizeActorId } from "../entities/actor/actor-id.js";
+import type { ActorKind } from "../entities/actor/actor-kind.js";
+import { ActorScope } from "../entities/actor/actor-scope.js";
+import { systemClock } from "../shared/clock.js";
+import type { Db } from "../shared/db.js";
+import { ScaffoldError } from "../shared/errors.js";
+import { defaultIdGenerator } from "../shared/ids.js";
+import { mergeServices } from "./merge-services.js";
+import { createPlatformServices, type PlatformServices } from "./platform-services.js";
+import type { Root } from "./root.js";
+import type { ComposableModule, ScaffoldModule } from "./scaffold-module.js";
+
+/** Who is acting: an actor id plus, for a new actor, its kind and display name. */
+export interface ActorInput {
+  id: string;
+  kind?: ActorKind;
+  display_name?: string | null;
+}
+
+export interface ScaffoldOpenOptions<M extends readonly ComposableModule[]> {
+  /** Every module to load, needs already supplied (`withNeeds`). Tasker must be one of them for now (decisions.md D23). */
+  modules: M;
+  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
+  databaseUrl?: string;
+  actor: ActorInput;
+  /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */
+  register?: boolean;
+}
+
+type ServicesOf<M> = M extends ScaffoldModule<infer S, any> ? S : never;
+type UnionToIntersection<U> = (U extends unknown ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+/** `scaffold.services` for a set of modules: the platform's services plus every module's. */
+export type ComposedServices<M extends readonly ComposableModule[]> = PlatformServices & UnionToIntersection<ServicesOf<M[number]>>;
+
+/** What every scope of one opened database shares. */
+interface Opened {
+  root: Root<any>;
+  modules: readonly ComposableModule[];
+  subjects: ActivitySubjectResolver;
+}
+
+function toActor(a: ActorInput): Actor {
+  return { id: normalizeActorId(a.id), kind: a.kind ?? "human", display_name: a.display_name ?? null };
+}
+
+/**
+ * The suite's entry point (docs/suite/platform.md §3): opens the database, runs the platform's and
+ * every module's migrations, and binds a scope to the actor making the calls. `services` holds the
+ * platform's services (`actors`, `tokens`, `activity`) and each module's, merged under their own
+ * keys. `as`, `actingAs` and `authenticate` return a handle for another actor on the same database.
+ */
+export class Scaffold<S extends object = PlatformServices> {
+  /** This scope's services, from the platform and every module. Adapters call these directly. */
+  readonly services: S;
+
+  private constructor(
+    private readonly opened: Opened,
+    private readonly scope: ActorScope,
+  ) {
+    const { root, modules, subjects } = opened;
+    const platform = createPlatformServices(root, scope, subjects);
+    const parts = [{ name: "platform", services: platform as object }];
+    for (const m of modules) parts.push({ name: `module "${m.name}"`, services: m.createServices(root, scope, {}, platform) });
+    this.services = mergeServices(parts) as S;
+  }
+
+  static async open<const M extends readonly ComposableModule[]>(opts: ScaffoldOpenOptions<M>): Promise<Scaffold<ComposedServices<M>>> {
+    const names = opts.modules.map((m) => m.name);
+    const repeated = names.find((n, i) => names.indexOf(n) !== i);
+    if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
+    const migrations = composeMigrations([{ name: "platform", migrations: platformMigrations }, ...opts.modules]);
+
+    const config = resolveDatabaseUrl(opts.databaseUrl);
+    const db = await createDatabase<any>(config);
+    try {
+      const root: Root<any> = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
+      const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules) };
+      // Building the first scope before migrating checks the service keys without touching the database.
+      const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
+      await migrateToLatest(db, migrations);
+      if (opts.register !== false) await scaffold.services.actors.registerSelf();
+      return scaffold;
+    } catch (err) {
+      await db.destroy();
+      throw err;
+    }
+  }
+
+  /** The shared handle, typed with the platform's tables; a module narrows it to its own `DB`. */
+  get db(): Db<any> {
+    return this.opened.root.db;
+  }
+  get location(): string {
+    return this.opened.root.location;
+  }
+  get actor(): Actor {
+    return this.scope.actor;
+  }
+  /** Set when acting as a persona: the identity of the underlying connection. */
+  get via(): string | null {
+    return this.scope.via;
+  }
+  /** Label used in human-readable activity summaries. */
+  get who(): string {
+    return this.scope.who;
+  }
+
+  /** Same database, different acting identity (e.g. per HTTP request). Records the actor as seen. */
+  async as(actor: ActorInput): Promise<Scaffold<S>> {
+    const next = new Scaffold<S>(this.opened, new ActorScope(toActor(actor)));
+    await this.platform(next).actors.registerSelf();
+    return next;
+  }
+
+  /**
+   * Act as a registered agent persona (e.g. "reviewer") for subsequent calls, while recording this
+   * handle's identity as `via`. Only agents can be impersonated: never humans, so an agent can't
+   * post as the user. Passing undefined, or this handle's own id, returns this handle unchanged.
+   */
+  async actingAs(personaId: string | undefined | null): Promise<Scaffold<S>> {
+    const persona = await this.platform(this).actors.resolvePersona(personaId);
+    if (!persona) return this;
+    return new Scaffold<S>(this.opened, new ActorScope(persona, this.scope.via ?? this.scope.actor.id));
+  }
+
+  /** Resolve a bearer token to a handle acting as its actor, or null if unknown/revoked. */
+  async authenticate(secret: string): Promise<Scaffold<S> | null> {
+    const actor = await this.platform(this).tokens.authenticate(secret);
+    return actor ? new Scaffold<S>(this.opened, new ActorScope(actor)) : null;
+  }
+
+  async close(): Promise<void> {
+    await this.opened.root.db.destroy();
+  }
+
+  /** `S` always includes the platform's services; this states it for the compiler. */
+  private platform(s: Scaffold<S>): PlatformServices {
+    return s.services as unknown as PlatformServices;
+  }
+}
+
+/** The one module that labels activity with tasks and spaces (Tasker), or none. PLAT-4 generalises this. */
+function activitySubjects(root: Root<any>, modules: readonly ComposableModule[]): ActivitySubjectResolver {
+  const providers = modules.filter((m) => m.activitySubjects);
+  if (providers.length > 1) {
+    throw new ScaffoldError(
+      "CONFLICT",
+      `Modules ${providers.map((m) => `"${m.name}"`).join(" and ")} both provide activity subjects.`,
+      "Only one module may provide activitySubjects until activity subjects are generalised (PLAT-4).",
+    );
+  }
+  return providers[0]?.activitySubjects?.(root) ?? new NoActivitySubjects();
+}

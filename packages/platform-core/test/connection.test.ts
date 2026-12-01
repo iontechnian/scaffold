@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { legacyEnvNotice, resetLegacyEnvUsage } from "@scaffold/platform-core";
+import { legacyEnvNotice, resetLegacyEnvUsage } from "../src/index.js";
 import { resolveDatabaseUrl } from "../src/db/connection.js";
 
 beforeEach(() => resetLegacyEnvUsage());
