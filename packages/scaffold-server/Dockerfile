@@ -47,5 +47,5 @@ EXPOSE 4317
 # The one place outside readEnv() that reads these names: it runs as a shell command without tasker-core,
 # so it repeats readEnv's order (SCAFFOLD_, TASKER_, SCAFFOLD_DEFAULT_).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT||process.env.TASKER_PORT||process.env.SCAFFOLD_DEFAULT_PORT||4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.TASKER_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "packages/scaffold-server/dist/index.js"]
