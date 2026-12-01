@@ -27,7 +27,7 @@ What the sandbox can still reach, and the limit on each:
    $env:SCAFFOLD_AUTH = "token"; $env:SCAFFOLD_PORT = "4318"; node packages/scaffold-server/dist/index.js
    ```
 
-   Before PLAT-8 the package was `tasker-server` and the variables `TASKER_AUTH` and `TASKER_PORT`. The old variable names still work (with a deprecation line at startup), but the old path doesn't: after pulling, rebuild and use the new path.
+   Before PLAT-8 the package was `tasker-server` and the variables `TASKER_AUTH` and `TASKER_PORT`. The old variable names still work (with a deprecation line at startup), but the old path doesn't: after pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (git-ignored build output keeps them on disk, and the stale `packages/tasker-server/dist` would still start the pre-rename server, which reads only `TASKER_*` and silently ignores `SCAFFOLD_PORT`/`SCAFFOLD_AUTH`), rerun `npm ci` (or `npm install`) to drop the stale workspace links, rebuild and use the new path.
 
 2. **Tracker token.** Issue one for an agent actor:
 
