@@ -1,4 +1,4 @@
-import { DummyDriver, Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler, type Dialect } from "kysely";
+import { Kysely } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "../db/connection.js";
 import { migrateToLatest, migrationPasses } from "../db/migrate.js";
 import { platformMigrations } from "../db/migrations/index.js";
@@ -15,6 +15,7 @@ import { ScaffoldError } from "../shared/errors.js";
 import { defaultIdGenerator } from "../shared/ids.js";
 import { LinkRegistry } from "../links/link-registry.js";
 import { mergeServices } from "./merge-services.js";
+import { OfflineDialect } from "./offline-dialect.js";
 import { createPlatformServices, type PlatformServices } from "./platform-services.js";
 import type { Root } from "./root.js";
 import type { ComposableModule, ScaffoldModule } from "./scaffold-module.js";
@@ -177,20 +178,4 @@ function activitySubjects(root: Root<any>, modules: readonly ComposableModule[])
     );
   }
   return providers[0]?.activitySubjects?.(root) ?? new NoActivitySubjects();
-}
-
-/** A Kysely dialect that never connects (Kysely's `DummyDriver`), for the checks `open` runs first. */
-class OfflineDialect implements Dialect {
-  createAdapter() {
-    return new SqliteAdapter();
-  }
-  createDriver() {
-    return new DummyDriver();
-  }
-  createIntrospector(db: Kysely<any>) {
-    return new SqliteIntrospector(db);
-  }
-  createQueryCompiler() {
-    return new SqliteQueryCompiler();
-  }
 }
