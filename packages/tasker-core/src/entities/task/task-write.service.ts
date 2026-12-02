@@ -117,7 +117,10 @@ export class TaskWriteService {
 
     const rows = (await this.tasks.query(this.db).where("t.id", "in", ids).orderBy("t.number").execute()) as TaskRow[];
     const created = await this.hydrator.hydrate(this.db, rows);
-    if (input.detail === "compact") return { created: created.map((s, i) => toTaskCompact(s, rows[i]!.version)) as Shaped<D, TaskSummary>[] };
+    if (input.detail === "compact") {
+      const versions = new Map(rows.map((r) => [r.id, r.version]));
+      return { created: created.map((s) => toTaskCompact(s, versions.get(s.id)!)) as Shaped<D, TaskSummary>[] };
+    }
     return { created: created as Shaped<D, TaskSummary>[] };
   }
 
