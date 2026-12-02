@@ -41,7 +41,19 @@ const TOOLS = [
 const TEMPLATES = ["task://{ref}", "space://{key}"];
 const PROMPTS = ["plan_goal", "review_task"];
 
+/**
+ * Paragraphs Tasker's section gained after the split, each with the paragraph it follows. The
+ * split checks below compare the text without them, so they keep guarding the split itself.
+ */
+const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
+  {
+    after: "Recommended workflow:",
+    text: `Response size: update_task and create_tasks return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
+  },
+];
+
 const paragraphs = (text: string) => text.split("\n\n");
+const withoutAdded = (text: string) => paragraphs(text).filter((p) => !ADDED_AFTER_SPLIT.some((a) => a.text === p)).join("\n\n");
 
 describe("instructions split", () => {
   it("is today's text with the identity and activity/errors paragraphs moved into the preamble, word for word", () => {
@@ -49,14 +61,23 @@ describe("instructions split", () => {
     const toPreamble = before.filter((p) => p.startsWith("Identity: ") || p.startsWith("Use get_activity "));
     expect(toPreamble).toHaveLength(2);
     const expected = [...toPreamble, ...before.filter((p) => !toPreamble.includes(p))].join("\n\n");
-    expect(INSTRUCTIONS).toBe(expected);
+    expect(withoutAdded(INSTRUCTIONS)).toBe(expected);
     expect(PREAMBLE).toBe(toPreamble.join("\n\n"));
-    expect(TASKER_INSTRUCTIONS).toBe(before.filter((p) => !toPreamble.includes(p)).join("\n\n"));
+    expect(withoutAdded(TASKER_INSTRUCTIONS)).toBe(before.filter((p) => !toPreamble.includes(p)).join("\n\n"));
   });
 
-  it("keeps every paragraph of today's text and adds none", () => {
-    expect([...paragraphs(INSTRUCTIONS)].sort()).toEqual([...paragraphs(BEFORE_SPLIT)].sort());
-    expect(INSTRUCTIONS.length).toBe(BEFORE_SPLIT.length);
+  it("keeps every paragraph of today's text and adds none besides the listed additions", () => {
+    expect([...paragraphs(withoutAdded(INSTRUCTIONS))].sort()).toEqual([...paragraphs(BEFORE_SPLIT)].sort());
+    expect(withoutAdded(INSTRUCTIONS).length).toBe(BEFORE_SPLIT.length);
+  });
+
+  it("places each later addition in Tasker's section, right after its paragraph", () => {
+    const tasker = paragraphs(TASKER_INSTRUCTIONS);
+    for (const { after, text } of ADDED_AFTER_SPLIT) {
+      const i = tasker.indexOf(text);
+      expect(i).toBeGreaterThan(0);
+      expect(tasker[i - 1]!.startsWith(after)).toBe(true);
+    }
   });
 });
 
