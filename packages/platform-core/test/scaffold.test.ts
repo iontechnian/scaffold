@@ -1,5 +1,8 @@
 // The module contract with fake modules (no Tasker): migrations are composed, services merged,
 // collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
 import { composeMigrations, migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
@@ -48,6 +51,22 @@ describe("Scaffold.open", () => {
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).code).toBe("CONFLICT");
     expect((err as ScaffoldError).message).toContain('"actors" is used by both platform and module "people"');
+  });
+
+  it("checks the module set before opening the database, so a bad set leaves no new SQLite file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-open-"));
+    try {
+      const file = join(dir, "sub", "never.db");
+      const alsoNotes: ScaffoldModule<{ notes: number }> = { name: "also-notes", migrations: {}, createServices: () => ({ notes: 1 }) };
+      await expect(Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes, alsoNotes] })).rejects.toThrow('Service key "notes"');
+      const subjects = { activitySubjects: () => ({}) as never };
+      const a: ScaffoldModule<{ a: number }> = { name: "a", migrations: {}, createServices: () => ({ a: 1 }), ...subjects };
+      const b: ScaffoldModule<{ b: number }> = { name: "b", migrations: {}, createServices: () => ({ b: 1 }), ...subjects };
+      await expect(Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [a, b] })).rejects.toThrow("both provide activity subjects");
+      expect(existsSync(join(dir, "sub"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("throws if a module's migration carries another module's prefix, or a module is repeated", async () => {

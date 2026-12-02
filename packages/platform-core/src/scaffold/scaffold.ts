@@ -1,3 +1,4 @@
+import { DummyDriver, Kysely, SqliteAdapter, SqliteIntrospector, SqliteQueryCompiler, type Dialect } from "kysely";
 import { createDatabase, describeDatabase, resolveDatabaseUrl } from "../db/connection.js";
 import { migrateToLatest, migrationPasses } from "../db/migrate.js";
 import { platformMigrations } from "../db/migrations/index.js";
@@ -77,14 +78,20 @@ export class Scaffold<S extends object = PlatformServices> {
     if (repeated === "platform") throw new ScaffoldError("CONFLICT", 'The module name "platform" is reserved.', "Give the module another name; platform-core's own migrations and services use this one.");
     if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
     const sources = [{ name: "platform", migrations: platformMigrations }, ...opts.modules];
-    migrationPasses(sources); // throws on a repeated migration name before connecting
+    migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
+    // Building one scope against a database that never connects checks the service keys and the
+    // activity subjects before anything is opened, so a bad module set leaves no new SQLite file
+    // behind. Services do no I/O in their constructors, so this is cheap.
+    const offline = new Kysely<any>({ dialect: new OfflineDialect() });
+    const probe: Root<any> = { db: offline, location: "(not opened)", clock: systemClock, ids: defaultIdGenerator };
+    const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules) };
+    new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
 
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
       const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules) };
-      // Building the first scope before migrating checks the service keys without touching the database.
       const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
       await migrateToLatest(db, sources);
       if (opts.register !== false) {
@@ -168,4 +175,20 @@ function activitySubjects(root: Root<any>, modules: readonly ComposableModule[])
     );
   }
   return providers[0]?.activitySubjects?.(root) ?? new NoActivitySubjects();
+}
+
+/** A Kysely dialect that never connects (Kysely's `DummyDriver`), for the checks `open` runs first. */
+class OfflineDialect implements Dialect {
+  createAdapter() {
+    return new SqliteAdapter();
+  }
+  createDriver() {
+    return new DummyDriver();
+  }
+  createIntrospector(db: Kysely<any>) {
+    return new SqliteIntrospector(db);
+  }
+  createQueryCompiler() {
+    return new SqliteQueryCompiler();
+  }
 }
