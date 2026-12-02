@@ -5,8 +5,8 @@ import type { CommentKind } from "./comment-kind.js";
 import type { CommentDTO } from "./comment.dto.js";
 
 export class CommentRepository {
-  /** The most recent `limit` comments of a task, oldest first. */
-  async listForTask(db: Db, row: TaskRow, limit: number): Promise<CommentDTO[]> {
+  /** The most recent `limit` comments of a task, oldest first; `null` for all of them. */
+  async listForTask(db: Db, row: TaskRow, limit: number | null): Promise<CommentDTO[]> {
     return (
       await db
         .selectFrom("comments as c")
@@ -14,7 +14,7 @@ export class CommentRepository {
         .select(["c.id", "c.author_id", "a.kind as author_kind", "c.via", "c.kind", "c.body", "c.created_at"])
         .where("c.task_id", "=", row.id)
         .orderBy("c.id", "desc")
-        .limit(limit)
+        .$if(limit !== null, (q) => q.limit(limit!))
         .execute()
     )
       .reverse()

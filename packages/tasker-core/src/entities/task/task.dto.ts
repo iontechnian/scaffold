@@ -34,6 +34,19 @@ export interface TaskSummaryBase {
  */
 export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart {}
 
+/** What update_task and create_tasks return to agents by default (detail: "compact"). */
+export interface TaskCompact {
+  ref: string;
+  id: string;
+  title: string;
+  status: string;
+  status_category: StatusCategory;
+  assignees: string[];
+  parent_ref: string | null;
+  updated_at: string;
+  version: number;
+}
+
 export interface TaskLink {
   ref: string;
   title: string;

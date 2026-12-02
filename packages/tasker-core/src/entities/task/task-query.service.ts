@@ -150,9 +150,9 @@ export class TaskQueryService {
     const dependsOn = (await db.selectFrom("task_dependencies").select("depends_on_id").where("task_id", "=", row.id).execute()).map((r) => r.depends_on_id);
     const blocking = (await db.selectFrom("task_dependencies").select("task_id").where("depends_on_id", "=", row.id).execute()).map((r) => r.task_id);
 
-    const commentLimit = args.comment_limit ?? 50;
-    const comments = commentLimit ? await this.comments.listForTask(db, row, commentLimit) : [];
-    const activityLimit = args.activity_limit ?? 20;
+    const commentLimit = commentLimitOf(args);
+    const comments = commentLimit !== 0 ? await this.comments.listForTask(db, row, commentLimit) : [];
+    const activityLimit = args.activity === false ? 0 : (args.activity_limit ?? 20);
     const activity = activityLimit ? (await this.activityService.getActivity({ task: row.id, limit: activityLimit })).entries : [];
 
     const detail = {
@@ -178,4 +178,12 @@ export class TaskQueryService {
     for (const e of this.detailEnrichers) Object.assign(detail, await e.detail(db, row));
     return detail as unknown as TaskDetail;
   }
+}
+
+/** How many comments get_task includes: a number, or null for all of them. `comments` wins over `comment_limit`. */
+function commentLimitOf(args: Pick<GetTaskInput, "comments" | "comment_limit">): number | null {
+  if (args.comments === "none") return 0;
+  if (args.comments === "all") return null;
+  if (args.comments?.startsWith("last:")) return Number(args.comments.slice("last:".length));
+  return args.comment_limit ?? 50;
 }

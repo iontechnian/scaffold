@@ -76,6 +76,27 @@ export const getTaskShape = {
   task: taskRef,
   comment_limit: z.number().int().min(0).max(500).optional().describe("Most recent comments to include (default 50)."),
   activity_limit: z.number().int().min(0).max(500).optional().describe("Most recent activity entries to include (default 20)."),
+  comments: z
+    .string()
+    .regex(/^(none|all|last:\d{1,4})$/, 'Use "none", "all" or "last:N", e.g. "last:5".')
+    .optional()
+    .describe('Which comments to include: "none", "all", or "last:N" for the N most recent. Overrides comment_limit. Default: the last 50. Pass "none" when you only need the task\'s fields.'),
+  activity: z.boolean().optional().describe("false leaves out recent_activity (overrides activity_limit). Default true."),
+};
+
+export const taskResponseDetails = ["compact", "full"] as const;
+export type TaskResponseDetail = (typeof taskResponseDetails)[number];
+
+/**
+ * How much of the task a write tool returns. Agent-facing only (spread into the MCP tools'
+ * schemas, not into the HTTP bodies), so the compact default applies to agents while HTTP callers,
+ * which never pass `detail`, keep getting the full DTO from the services.
+ */
+export const taskResponseShape = {
+  detail: z
+    .enum(taskResponseDetails)
+    .default("compact")
+    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at and version. "full": the whole task as get_task returns it (summaries for create_tasks). Ask for "full" only if you need the result right away; get_task reads it later.'),
 };
 
 export const updateTaskShape = {
@@ -109,3 +130,4 @@ export type CreateTasksInput = z.infer<z.ZodObject<typeof createTasksShape>>;
 export type QueryTasksInput = z.infer<z.ZodObject<typeof queryTasksShape>>;
 export type GetTaskInput = z.infer<z.ZodObject<typeof getTaskShape>>;
 export type UpdateTaskInput = z.infer<z.ZodObject<typeof updateTaskShape>>;
+export type TaskResponseInput = { detail?: TaskResponseDetail };
