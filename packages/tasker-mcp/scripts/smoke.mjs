@@ -131,7 +131,7 @@ try {
   const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
   await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  check(["list_docs", "get_doc", "create_doc", "update_doc", "create_collection", "create_asset"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
+  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
   // Fails on an error result unless `expectError` names the error code it should be.
   const callDocs = async (name, args = {}, expectError) => {
     const res = await docs.callTool({ name, arguments: args });
@@ -163,6 +163,17 @@ try {
   check(JSON.parse(resource.contents[0].text).version === 2, "the page is readable as a doc:// resource");
   const pageHistory = await callDocs("get_activity", { subject: "doc://smk/" });
   check(pageHistory.entries.map((e) => e.action).join(",") === "collection_created,doc_created,doc_created,doc_updated", "page activity under the collection's prefix");
+  // DOCS-5: search, outline, one section read and replaced.
+  const runbook = await callDocs("create_doc", { collection: "smk", title: "Runbook", content: "# Runbook\n\n```sh\n# not a heading\n```\n\n## Rollback\n\nRevert it.\n\n## Rollback\n\nAgain.\n" });
+  check(runbook.outline.map((o) => o.slug).join(",") === "runbook,rollback,rollback-2", "get_doc outlines a page, skipping code fences and numbering repeated headings");
+  const found = await callDocs("search_docs", { query: "revert", collection: "smk" });
+  check(found.results.length === 1 && found.results[0].section?.uri === "doc://smk/runbook#rollback", "search_docs finds the page and the section the match is in");
+  const section = await callDocs("get_doc", { doc: found.results[0].section.uri });
+  check(section.section?.content === "## Rollback\n\nRevert it.\n\n", "get_doc reads one section by its #link");
+  const replaced = await callDocs("update_doc", { doc: runbook.uri, section: "rollback-2", section_content: "## Rollback\n\nOnce more.", expected_version: 1 });
+  check(replaced.version === 2 && replaced.content.endsWith("## Rollback\n\nOnce more.\n"), "update_doc replaces one section");
+  await callDocs("get_doc", { doc: runbook.uri, section: "nope" }, "NOT_FOUND");
+
   // Assets (DOCS-4): a text file inline, placed in the tree as a file doc, and served with ranges.
   const asset = await callDocs("create_asset", { text: "ok 1 - smoke\n", filename: "smoke.log" });
   check(/^asset:\/\/ast_/.test(asset.uri) && asset.media_type === "text/plain" && asset.status === "ready", "create_asset stores a text file");
@@ -198,6 +209,10 @@ try {
   check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
   const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`);
   check(docsRes.ok && (await docsRes.json()).version === 2, "GET /api/collections/smk/docs/smoke-overview reads the page");
+  const searchRes = await fetch(`${base}/api/docs/search?q=once+more`);
+  check(searchRes.ok && (await searchRes.json()).results[0]?.uri === "doc://smk/runbook", "GET /api/docs/search finds the page");
+  const sectionRes = await fetch(`${base}/api/collections/smk/docs/runbook?section=rollback-2`);
+  check(sectionRes.ok && (await sectionRes.json()).section?.slug === "rollback-2", "GET ...?section= reads one section");
 } finally {
   // Wait for the server to exit before the stdio server reopens the same SQLite file.
   const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));

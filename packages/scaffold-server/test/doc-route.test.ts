@@ -77,4 +77,19 @@ describe("docs routes", () => {
     expect((await send("GET", "/api/docs/doc_missing")).status).toBe(404);
     expect((await send("PATCH", "/api/collections/arch/docs/a", { position: 2 ** 31 })).status).toBe(400);
   });
+
+  it("reads one section or the whole page, replaces a section, and searches (DOCS-5)", async () => {
+    const created = await send("POST", "/api/collections/arch/docs", { title: "Guide", content: "# Guide\n\n## Install\n\nRun it.\n\n## Usage\n\nUse it.\n" });
+    const section = await send("GET", "/api/collections/arch/docs/guide?section=usage");
+    expect(section).toMatchObject({ status: 200, body: { section: { slug: "usage", content: "## Usage\n\nUse it.\n" } } });
+    expect((await send("GET", `/api/docs/${created.body.id}?full=true`)).body.content).toContain("Run it.");
+    expect((await send("GET", "/api/collections/arch/docs/guide?section=nope")).status).toBe(404);
+    const edited = await send("PATCH", "/api/collections/arch/docs/guide", { section: "install", section_content: "## Install\n\nnpm ci", expected_version: 1 });
+    expect(edited).toMatchObject({ status: 200, body: { version: 2 } });
+    expect(edited.body.content).toContain("npm ci");
+    const found = await send("GET", "/api/docs/search?q=NPM&collection=arch");
+    expect(found).toMatchObject({ status: 200, body: { more: false, results: [{ uri: "doc://arch/guide", section: { slug: "install" } }] } });
+    expect((await send("GET", "/api/docs/search?q=")).status).toBe(400);
+    expect((await send("GET", "/api/docs/search?q=x&limit=500")).status).toBe(400);
+  });
 });

@@ -30,11 +30,11 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Read a doc",
       description:
-        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent, version and, for a markdown page, its whole content; for a file doc, its `asset` (media type, size, content_url). Pass `version` back to update_doc as `expected_version`.",
+        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent and version. A markdown page comes with its outline (each heading's section slug, level and size in characters) and, when it is at most 8000 characters, its content; for a longer page, read the sections you need with `section` (or a link ending in #slug, e.g. from search_docs) rather than `full: true`. A file doc comes with its `asset` (media type, size, content_url). Pass `version` back to update_doc as `expected_version`.",
       inputSchema: { ...getDocShape, ...actingAsShape },
       annotations: read,
     },
-    run((s, a) => s.services.docs.getDoc(a.doc)),
+    run((s, a) => s.services.docs.getDoc(a.doc, undefined, { section: a.section, full: a.full })),
   );
 
   server.registerTool(
@@ -54,7 +54,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Update a doc",
       description:
-        "Change a doc: title, slug, parent (move), position (reorder), archive, or content by `content` (replace all) or `append`. Pass `expected_version` from get_doc so you don't overwrite someone else's edit; on CONFLICT, re-read and merge. Docs have no version history, so replacing content loses the old text.",
+        "Change a doc: title, slug, parent (move), position (reorder), archive, or content by `content` (replace all), `append`, or `section` + `section_content` (replace one section, heading included, leaving the rest of the page as it is). Pass `expected_version` from get_doc so you don't overwrite someone else's edit; on CONFLICT, re-read and merge. Docs have no version history, so replacing content loses the old text.",
       inputSchema: { ...updateDocShape, ...actingAsShape },
       annotations: write,
     },

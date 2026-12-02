@@ -1,7 +1,10 @@
 import { ScaffoldError } from "@scaffold/platform-core";
-import { serialize } from "../context.js";
+import { serialize } from "./serialize.js";
 
-/** Resource reads have no isError channel, so surface the recovery hint in the thrown message (as tasker-mcp's resources do). */
+/**
+ * A resource read returning `load()`'s result as JSON. Resource reads have no isError channel,
+ * so a ScaffoldError becomes a thrown message carrying its code and recovery hint.
+ */
 export async function readJson(uri: URL, load: () => Promise<unknown>) {
   try {
     return { contents: [{ uri: uri.href, mimeType: "application/json", text: serialize(await load()) }] };

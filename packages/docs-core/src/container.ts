@@ -8,6 +8,7 @@ import { UploadService } from "./entities/upload/upload.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
+import { DocSearchService } from "./entities/doc/doc-search.service.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
 import { DocService } from "./entities/doc/doc.service.js";
 import { fileKind } from "./entities/doc/file.kind.js";
@@ -43,6 +44,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const collections = new CollectionService(db, scope, collectionRepo, links, activity, clock, ids);
   const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
+  const docSearch = new DocSearchService(db, collectionRepo);
   // An upload's PUT carries no bearer token, so it is logged as whoever requested the upload.
   const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
   const uploads = new UploadService(db, scope, assetRepo, uploadRepo, assets, activity, activityFor, clock, ids);
@@ -50,6 +52,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   return {
     collections,
     docs,
+    docSearch,
     assets,
     uploads,
   };

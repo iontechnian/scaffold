@@ -1,7 +1,7 @@
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { DocNode } from "@scaffold/docs-core";
+import { one, readJson } from "@scaffold/platform-mcp";
 import type { McpContext } from "../context.js";
-import { one, readJson } from "./read-json.js";
 
 /** At most this many docs are listed; clients find the rest through list_docs or completion. */
 const LISTED = 200;
@@ -38,7 +38,7 @@ export function registerDocResource({ server, svc }: McpContext) {
     }),
     {
       title: "Doc",
-      description: "One doc from the knowledge base (a markdown page with its content), by its readable link doc://KEY/SLUG; identical to get_doc. For a stable link (doc://KEY/doc_... or doc://doc_...), use get_doc.",
+      description: "One doc from the knowledge base (a markdown page with its outline, and its content when short), by its readable link doc://KEY/SLUG; identical to get_doc without `section` or `full`. For a stable link (doc://KEY/doc_... or doc://doc_...), use get_doc.",
       mimeType: "application/json",
     },
     (uri, vars) => readJson(uri, () => svc.services.docs.getDoc(`doc://${decodeURIComponent(one(vars.collection))}/${decodeURIComponent(one(vars.slug))}`)),

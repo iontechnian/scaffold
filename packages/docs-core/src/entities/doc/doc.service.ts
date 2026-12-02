@@ -5,7 +5,9 @@ import type { AssetRepository } from "../asset/asset.repository.js";
 import { collectionUri } from "../collection/collection-key.js";
 import type { CollectionRepository } from "../collection/collection.repository.js";
 import type { CollectionsTable } from "../collection/collection.table.js";
-import type { DocKind, DocKindRegistry } from "./doc-kind.js";
+import type { DocKind, DocKindRegistry, DocView } from "./doc-kind.js";
+import { sectionSlugOf } from "../markdown/sections.js";
+import { DOC_LINK_FORMS } from "./doc-link.js";
 import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
@@ -45,12 +47,28 @@ export class DocService {
   }
 
   /**
-   * One doc, whole (reading by outline and section comes with DOCS-5). With `collection` (a key or
-   * id), `ref` may be a bare slug in it, and a doc in another collection is NOT_FOUND.
+   * One doc. A markdown page comes as its outline plus its content when short; `view.section` reads
+   * one section (a link's `#heading` does the same), `view.full` all of it (decisions.md D11). With
+   * `collection` (a key or id), `ref` may be a bare slug in it, and a doc in another collection is
+   * NOT_FOUND.
    */
-  async getDoc(ref: string, collection?: string): Promise<DocDTO> {
-    const { doc, collection: col } = await this.resolve(this.db, ref, collection);
-    return this.toDto(this.db, col, doc);
+  async getDoc(ref: string, collection?: string, view: DocView = {}): Promise<DocDTO> {
+    const hash = ref.indexOf("#");
+    const fragment = hash < 0 ? null : ref.slice(hash + 1);
+    if (fragment !== null && fragment.trim() === "") throw invalid(`"${ref}" is not a doc link.`, DOC_LINK_FORMS);
+    const { doc, collection: col } = await this.resolve(this.db, hash < 0 ? ref : ref.slice(0, hash), collection);
+    const kind = this.kinds.of(doc);
+    // A fragment names a section only in a kind that has sections; on others (a diagram's
+    // `#node=...`) it points inside the doc, which is read whole.
+    if (fragment !== null && kind.replaceSection) {
+      if (view.section !== undefined && sectionSlugOf(view.section) !== sectionSlugOf(fragment)) {
+        throw invalid(`"${ref}" names section "${fragment}", but \`section\` is "${view.section}".`, "Name the section once: in the link's #fragment or in `section`.");
+      }
+      view = { ...view, section: fragment };
+    }
+    if (view.section !== undefined && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
+    if (view.section !== undefined) this.sectioned(kind);
+    return this.toDto(this.db, col, doc, view);
   }
 
   async createDoc(input: CreateDocInput): Promise<DocDTO> {
@@ -100,8 +118,12 @@ export class DocService {
 
   /** Title, slug, parent, position, content (replace or append) and archive, with an optional version check. */
   async updateDoc(input: UpdateDocInput, collection?: string): Promise<DocDTO> {
-    if (input.content !== undefined && input.append !== undefined) {
-      throw invalid("Pass either `content` (replace) or `append`, not both.", "Use `content` to replace the whole page, or `append` to add to its end.");
+    const edits = [input.content, input.append, input.section].filter((v) => v !== undefined).length;
+    if (edits > 1) {
+      throw invalid("Pass one of `content` (replace), `append` or `section` (replace one section).", "Use `content` to replace the whole page, `append` to add to its end, or `section` with `section_content` to replace one section.");
+    }
+    if ((input.section === undefined) !== (input.section_content === undefined)) {
+      throw invalid("`section` and `section_content` go together.", "Pass the section's heading slug as `section` and its new markdown, heading included, as `section_content`.");
     }
     return this.db.transaction().execute(async (trx) => {
       const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
@@ -132,10 +154,12 @@ export class DocService {
       }
       if (input.position !== undefined && input.position !== doc.position) patch.position = input.position;
       if (patch.position !== undefined && patch.position !== doc.position) changes.position = [doc.position, patch.position];
-      if (input.content !== undefined || input.append !== undefined) {
+      if (input.content !== undefined || input.append !== undefined || input.section !== undefined) {
         const kind = this.kinds.of(doc);
         let next: string | null;
-        if (input.append !== undefined) {
+        if (input.section !== undefined) {
+          next = kind.content(this.sectioned(kind)(doc.content ?? "", input.section, input.section_content!));
+        } else if (input.append !== undefined) {
           if (!kind.appendable) throw invalid(`Docs of kind "${kind.name}" can't be appended to.`, "Replace the content with `content` instead.");
           const current = (doc.content ?? "").replace(/\s+$/, "");
           next = kind.content(current ? `${current}\n\n${input.append}` : input.append);
@@ -178,6 +202,13 @@ export class DocService {
       expected === undefined ? `Doc ${shown} was changed by someone else while this edit ran (it was at version ${read}).` : `Doc ${shown} has changed (version ${read}, you expected ${expected}).`,
       "Re-read it with get_doc, merge your change into the current content, then retry with the new version.",
     );
+  }
+
+  /** The kind's section replacement; VALIDATION for kinds whose content has no sections. */
+  private sectioned(kind: DocKind): NonNullable<DocKind["replaceSection"]> {
+    // Called through the kind, so a class-based kind from another module keeps its `this`.
+    if (kind.replaceSection) return (content, section, replacement) => kind.replaceSection!(content, section, replacement);
+    throw invalid(`Docs of kind "${kind.name}" have no sections.`, "Leave out `section`: read the doc whole with get_doc, and replace its content with `content`.");
   }
 
   private title(raw: string): string {
@@ -228,7 +259,7 @@ export class DocService {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
   }
 
-  private async toDto(db: Db, col: CollectionsTable, row: DocsTable): Promise<DocDTO> {
+  private async toDto(db: Db, col: CollectionsTable, row: DocsTable, view: DocView = {}): Promise<DocDTO> {
     const parent = row.parent_id === null ? null : await db.selectFrom("docs").select("slug").where("id", "=", row.parent_id).executeTakeFirst();
     const kind = this.kinds.of(row);
     return {
@@ -248,7 +279,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
-      ...kind.read(row),
+      ...kind.read(row, view),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }
