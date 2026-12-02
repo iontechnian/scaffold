@@ -44,6 +44,7 @@ export type IdPrefix =
   | "chk" // checklist item
   | "fld" // custom field
   | "col" // docs collection
+  | "ast" // asset (a stored file)
   | "doc"; // doc (a page or file in a collection)
 
 export function newId(prefix: IdPrefix): string {

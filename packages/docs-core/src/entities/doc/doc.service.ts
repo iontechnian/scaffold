@@ -1,9 +1,11 @@
 import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
+import { toAssetDto } from "../asset/asset-view.js";
+import type { AssetRepository } from "../asset/asset.repository.js";
 import { collectionUri } from "../collection/collection-key.js";
 import type { CollectionRepository } from "../collection/collection.repository.js";
 import type { CollectionsTable } from "../collection/collection.table.js";
-import type { DocKindRegistry } from "./doc-kind.js";
+import type { DocKind, DocKindRegistry } from "./doc-kind.js";
 import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
@@ -29,6 +31,7 @@ export class DocService {
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly assets: AssetRepository,
   ) {}
 
   /** A collection's docs as a tree: titles, slugs, kinds and child counts, no content. */
@@ -51,7 +54,7 @@ export class DocService {
   }
 
   async createDoc(input: CreateDocInput): Promise<DocDTO> {
-    const kind = this.kinds.get(input.kind ?? "markdown");
+    const kind = this.kinds.get(input.kind ?? (input.asset !== undefined ? "file" : "markdown"));
     if (kind.creatable !== true) throw invalid(`Docs of kind "${kind.name}" can't be created with create_doc.`, kind.creatable.hint);
     const title = this.title(input.title);
     const content = kind.content(input.content);
@@ -65,6 +68,7 @@ export class DocService {
         this.checkLiveParent(parent.doc);
         parentId = parent.doc.id;
       }
+      const assetId = await this.wrappedAsset(trx, kind, input.asset);
       const slug = input.slug !== undefined ? await this.freeSlug(trx, col, input.slug) : uniqueSlug(slugify(title), await this.docs.slugsLike(trx, col.id, slugify(title)));
       const ts = this.clock.now();
       const row: DocsTable = {
@@ -76,7 +80,7 @@ export class DocService {
         kind: kind.name,
         title,
         content,
-        asset_id: null,
+        asset_id: assetId,
         version: 1,
         created_by: this.scope.actor.id,
         updated_by: this.scope.actor.id,
@@ -204,6 +208,16 @@ export class DocService {
     return slug;
   }
 
+  /** The asset a new doc wraps: required for a kind that wraps one (`file`), refused for the others. */
+  private async wrappedAsset(db: Db, kind: DocKind, asset: string | undefined): Promise<string | null> {
+    if (!kind.wrapsAsset) {
+      if (asset !== undefined) throw invalid(`A ${kind.name} doc doesn't wrap an asset.`, 'Leave out `kind` (or pass "file") to place the asset in the tree, or embed it in a page with ![alt](asset://...).');
+      return null;
+    }
+    if (asset === undefined) throw invalid(`A ${kind.name} doc needs \`asset\`: the file it places in the tree.`, "Create the asset first (create_asset for text), then pass its link (asset://ast_...) as `asset`.");
+    return (await this.assets.resolve(db, asset)).id;
+  }
+
   private checkLiveParent(parent: DocsTable) {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
   }
@@ -229,6 +243,7 @@ export class DocService {
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
       ...kind.read(row),
+      ...(kind.wrapsAsset ? { asset: row.asset_id === null ? null : toAssetDto(await this.assets.resolve(db, row.asset_id)) } : {}),
     };
   }
 }
