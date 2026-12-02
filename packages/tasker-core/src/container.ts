@@ -21,6 +21,7 @@ import { SpaceRepository } from "./entities/space/space.repository.js";
 import { SpaceService } from "./entities/space/space.service.js";
 import { StatusRepository } from "./entities/status/status.repository.js";
 import { StatusService } from "./entities/status/status.service.js";
+import { taskerActivitySubject } from "./entities/task/task-activity-subject.js";
 import { TaskClaimService } from "./entities/task/task-claim.service.js";
 import type { TaskCreateHook, TaskDetailEnricher, TaskQueryExtension, TaskSummaryEnricher, TaskUpdateHook } from "./entities/task/task-extensions.js";
 import { TaskHydrator } from "./entities/task/task-hydrator.js";
@@ -58,7 +59,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const checklistRepo = new ChecklistRepository(ids);
   const fieldRepo = new CustomFieldRepository();
   const viewRepo = new ViewRepository();
-  const activity = new ActivityLogger(scope, clock, ids);
+  const activity = new ActivityLogger(scope, clock, ids, taskerActivitySubject);
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);

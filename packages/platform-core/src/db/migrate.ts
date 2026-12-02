@@ -146,9 +146,33 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
           continue;
         }
       }
+      if (pass.name === PLATFORM_SOURCE) await checkPlatformTables(db);
       throw migrationFailed(pass.name, failed?.migrationName, error);
     }
   }
+}
+
+/** The tables the platform's migrations alter, which Tasker's historical migrations create (decisions.md D23). */
+const PLATFORM_SOURCE = "platform";
+const PLATFORM_TABLES = ["actors", "api_tokens", "activity"] as const;
+
+/**
+ * Called when a platform migration failed: if the platform's tables are missing after the historical
+ * pass, no loaded module creates them (Tasker isn't loaded and has never migrated this database), so
+ * this throws a `VALIDATION` error saying so instead of the migration's raw error. Based on the
+ * database's state, so a module subset opening a database Tasker has already migrated is fine, and
+ * `Scaffold.open` and a direct `migrateToLatest` behave the same (decisions.md D28).
+ */
+async function checkPlatformTables(db: Kysely<any>): Promise<void> {
+  const missing = [];
+  for (const table of PLATFORM_TABLES) if (!(await tableExists(db, table))) missing.push(table);
+  if (missing.length === 0) return;
+  throw new ScaffoldError(
+    "VALIDATION",
+    `The platform's migrations alter tables this database doesn't have (${missing.join(", ")}), and no loaded module creates them.`,
+    "Load taskerModule, whose historical migrations create the platform's tables (decisions.md D23), or open a database Tasker has already migrated.",
+    { missing },
+  );
 }
 
 /** The source a recorded name belongs to: its prefix, or Tasker for the historical unprefixed names. */
