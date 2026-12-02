@@ -1,5 +1,5 @@
 import { notFound } from "@scaffold/platform-core";
-import { slugify } from "../doc/slug.js";
+import { slugify, uniqueSlug } from "../doc/slug.js";
 
 /**
  * A markdown page's sections (docs/suite/docs.md §5, decisions.md D11): each heading starts one,
@@ -53,6 +53,21 @@ const NO_TEXT = "section";
  * comment blocks are skipped too. Other HTML blocks and front matter are read as text.
  */
 export function parseSections(md: string): Section[] {
+  const { headings } = scan(md);
+  const taken = new Set<string>();
+  return headings.map((h, i) => {
+    const next = headings.slice(i + 1).find((n) => n.level <= h.level);
+    const slug = uniqueSlug(headingSlug(h.title), taken);
+    taken.add(slug);
+    return { ...h, slug, end: next ? next.start : md.length };
+  });
+}
+
+/**
+ * The headings of a page, and whether it ends inside a paragraph (a list item or quote included),
+ * whose text would run on into a following line that isn't an ATX heading.
+ */
+function scan(md: string): { headings: Omit<Section, "end" | "slug">[]; openParagraph: boolean } {
   const headings: Omit<Section, "end" | "slug">[] = [];
   let fence: { char: string; length: number } | null = null;
   let inComment = false;
@@ -102,15 +117,12 @@ export function parseSections(md: string): Section[] {
       paragraph = null;
       continue;
     }
-    if (paragraph) paragraph.lines.push(text.trim());
-    else paragraph = { start: line.start, lines: [text.trim()], setext: !NOT_SETEXT_PARAGRAPH.test(text) };
+    // A list item or a quote interrupts a paragraph, and a `---` after it is not a setext underline.
+    if (NOT_SETEXT_PARAGRAPH.test(text)) paragraph = { start: line.start, lines: [text.trim()], setext: false };
+    else if (paragraph) paragraph.lines.push(text.trim());
+    else paragraph = { start: line.start, lines: [text.trim()], setext: true };
   }
-
-  const taken = new Set<string>();
-  return headings.map((h, i) => {
-    const next = headings.slice(i + 1).find((n) => n.level <= h.level);
-    return { ...h, slug: uniqueIn(taken, headingSlug(h.title)), end: next ? next.start : md.length };
-  });
+  return { headings, openParagraph: paragraph !== null && fence === null && !inComment };
 }
 
 /** The outline `get_doc` shows: every heading with its slug, level and size. */
@@ -120,10 +132,15 @@ export function outline(md: string, sections: readonly Section[] = parseSections
 
 /** One section by its slug (any case); NOT_FOUND listing the page's slugs otherwise. */
 export function findSection(md: string, slug: string, sections: readonly Section[] = parseSections(md)): Section {
-  const wanted = slug.trim().toLowerCase().replace(/^#/, "");
+  const wanted = sectionSlugOf(slug);
   const found = sections.find((s) => s.slug === wanted);
   if (found) return found;
   throw notFound(`Section "${slug}"`, sections.length ? `This page's sections are: ${listSlugs(sections)}.` : "This page has no headings, so it has no sections; read it whole with get_doc.");
+}
+
+/** A section name as given (any case, with or without a leading "#"), as slugs are compared. */
+export function sectionSlugOf(given: string): string {
+  return given.trim().toLowerCase().replace(/^#/, "");
 }
 
 /** A section as `get_doc` returns it. */
@@ -138,15 +155,31 @@ export function sectionDto(md: string, section: Section): SectionDTO {
  */
 export function replaceSection(md: string, slug: string, replacement: string): string {
   const section = findSection(md, slug);
-  const before = md.slice(0, section.start);
+  const nl = md.includes("\r\n") ? "\r\n" : "\n";
+  let before = md.slice(0, section.start);
   const after = md.slice(section.end);
   const body = replacement.replace(/\s+$/, "");
-  if (!body) return before + after;
-  // Keep the whitespace the section ended with, so writing back an unchanged section changes
-  // nothing; before a setext heading (whose text would join a paragraph), keep a blank line.
+  // Text left ending in a paragraph (no blank line after it) would run on into what now follows
+  // it unless that is an ATX heading: a setext title would join the paragraph. A blank line
+  // keeps them apart. Where the page had a paragraph run straight into the section, the section's
+  // heading is ATX (a setext title would have taken the paragraph in), so an unchanged write-back
+  // adds nothing and stays a no-op (decisions.md D36).
+  const joins = (text: string, next: string) => next !== "" && !startsWithAtx(next) && scan(text).openParagraph;
+  if (!body) return joins(before, after) ? `${before}${nl}${after}` : before + after;
+  if (joins(before, body)) before += nl;
+  // Keep the whitespace the section ended with, so an unchanged section written back changes nothing.
   let tail = /\s*$/.exec(md.slice(section.start, section.end))![0];
-  if (after && !/^ {0,3}#/.test(after) && !/\n[ \t]*\n/.test(tail)) tail = "\n\n";
+  if (!BLANK_LINE.test(tail) && joins(body, after)) tail = `${nl}${nl}`;
   return `${before}${body}${tail}${after}`;
+}
+
+/** A line break, optional spaces, then another: the whitespace holds a blank line (CRLF too). */
+const BLANK_LINE = /\n[ \t\r]*\n/;
+
+/** Whether the text's first line is an ATX heading, which interrupts a paragraph. */
+function startsWithAtx(text: string): boolean {
+  const first = text.slice(0, text.indexOf("\n") < 0 ? text.length : text.indexOf("\n")).replace(/\r$/, "");
+  return ATX.test(first);
 }
 
 /** The innermost section holding `offset` (a match found by search), or null before the first heading. */
@@ -164,13 +197,6 @@ export function headingSlug(title: string): string {
   return /[a-z0-9]/i.test(title.normalize("NFKD")) ? slugify(title) : NO_TEXT;
 }
 
-function uniqueIn(taken: Set<string>, base: string): string {
-  let slug = base;
-  for (let n = 2; taken.has(slug); n++) slug = `${base}-${n}`;
-  taken.add(slug);
-  return slug;
-}
-
 /** Heading text without link targets and image syntax: "[API](doc://arch/api) notes" reads "API notes". */
 function plain(title: string): string {
   return title.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
@@ -182,14 +208,14 @@ function listSlugs(sections: readonly Section[]): string {
   return sections.length > MAX ? `${shown}, and ${sections.length - MAX} more (see the outline from get_doc)` : shown;
 }
 
-/** The page's lines with where each starts; a trailing "\r" is dropped from the text. */
+/** The page's lines with where each starts; a trailing "\r" is dropped from the text, and a final line break ends the last line. */
 function* lines(md: string): Generator<{ text: string; start: number }> {
   let pos = 0;
   while (pos <= md.length) {
     const nl = md.indexOf("\n", pos);
     const end = nl < 0 ? md.length : nl;
     yield { text: md.slice(pos, end).replace(/\r$/, ""), start: pos };
-    if (nl < 0) return;
+    if (nl < 0 || nl + 1 === md.length) return;
     pos = nl + 1;
   }
 }

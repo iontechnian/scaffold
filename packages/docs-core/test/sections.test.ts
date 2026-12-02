@@ -103,4 +103,54 @@ describe("markdown sections", () => {
     // The second of two equal headings is addressed by its numbered slug.
     expect(replaceSection("# X\n1\n# X\n2\n", "x-2", "# X\nthree")).toBe("# X\n1\n# X\nthree\n");
   });
+
+  it("lets a list item or a quote interrupt a paragraph, so a --- after it is no setext underline", () => {
+    expect(slugs("Steps:\n- build\n- deploy\n---\n")).toEqual([]);
+    expect(slugs("Said:\n> a quote\n---\n")).toEqual([]);
+    expect(slugs("1. one\n2. two\n===\n")).toEqual([]);
+    // A plain paragraph line after them is still a setext title.
+    expect(slugs("- item\n\nTitle\n---\n")).toEqual(["title"]);
+  });
+
+  it("keeps a blank line where removing a section would join a paragraph to a setext heading", () => {
+    const md = "Intro text\n## A\nbody\n\nB\n===\n";
+    const out = replaceSection(md, "a", "");
+    expect(out).toBe("Intro text\n\nB\n===\n");
+    expect(slugs(out)).toEqual(["b"]);
+    // Before an ATX heading no blank line is needed.
+    expect(replaceSection("Intro\n## A\nx\n## C\n", "a", "")).toBe("Intro\n## C\n");
+  });
+
+  it("decides on a blank line from the text's last line, not from a leading #", () => {
+    // "#hashtag" has no space after "#", so it is a setext title, not an ATX heading.
+    const md = "# A\n```\nx\n```\n#hashtag\n===\n";
+    expect(slugs(md)).toEqual(["a", "hashtag"]);
+    const out = replaceSection(md, "a", "# A\nplain text");
+    expect(out).toBe("# A\nplain text\n\n#hashtag\n===\n");
+    expect(slugs(out)).toEqual(["a", "hashtag"]);
+    // A replacement ending in code needs none.
+    expect(replaceSection(md, "a", "# A\n```\ny\n```")).toBe("# A\n```\ny\n```\n#hashtag\n===\n");
+    // A setext replacement right after a paragraph gets one in front, so it keeps its title.
+    const front = replaceSection("text\n## A\nbody\n", "a", "A\n===\nbody");
+    expect(front).toBe("text\n\nA\n===\nbody\n");
+    expect(slugs(front)).toEqual(["a"]);
+  });
+
+  it("changes nothing when an unchanged section is written back, CRLF pages included", () => {
+    const pages = [
+      "Intro\n\n# A\na\n\n## A1\na1\n# B\nb",
+      "text\n## A\nbody\nB\n===\n",
+      "# A\n```\nx\n```\n#hashtag\n===\nend\n",
+      "Setup\n=====\n\n```bash\n# not\n```\n\n## Notes\n1\n\n## Notes\n2\n\nDeploy\n======\n\nShip.\n",
+      "# A\r\ntext\r\n\r\nB\r\n---\r\nb\r\n# C\r\nc\r\n",
+      "- item\n# A\n- x\n# B\n",
+    ];
+    for (const md of pages) {
+      for (const s of parseSections(md)) {
+        expect(replaceSection(md, s.slug, md.slice(s.start, s.end)), `${JSON.stringify(md)} #${s.slug}`).toBe(md);
+      }
+    }
+    // A CRLF page whose section ends in a blank line gets no extra one.
+    expect(replaceSection("# A\r\na\r\n\r\nB\r\n===\r\n", "a", "# A\r\nnew")).toBe("# A\r\nnew\r\n\r\nB\r\n===\r\n");
+  });
 });
