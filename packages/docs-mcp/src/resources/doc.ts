@@ -1,7 +1,7 @@
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { DocNode } from "@scaffold/docs-core";
+import { one, readJson } from "@scaffold/platform-mcp";
 import type { McpContext } from "../context.js";
-import { one, readJson } from "./read-json.js";
 
 /** At most this many docs are listed; clients find the rest through list_docs or completion. */
 const LISTED = 200;

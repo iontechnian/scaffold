@@ -1,6 +1,6 @@
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { one, readJson } from "@scaffold/platform-mcp";
 import type { McpContext } from "../context.js";
-import { one, readJson } from "./read-json.js";
 
 /** task://REF: attachable context, read as this connection's identity. */
 export function registerTaskResource({ server, svc }: McpContext) {
