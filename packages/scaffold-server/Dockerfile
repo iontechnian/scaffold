@@ -25,11 +25,13 @@ RUN npm run build \
 FROM node:${NODE_VERSION}-bookworm-slim
 # Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
 # TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
+# The data dir (Docs' files, in /data/blobs) is set explicitly so it stays in the /data volume with a Postgres database too.
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
     SCAFFOLD_DEFAULT_AUTH=token \
-    SCAFFOLD_DEFAULT_DATABASE_URL=sqlite:/data/tasker.db
+    SCAFFOLD_DEFAULT_DATABASE_URL=sqlite:/data/tasker.db \
+    SCAFFOLD_DEFAULT_DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules

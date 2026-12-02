@@ -2,10 +2,15 @@
 #   docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
 # Set SCAFFOLD_DB_PASSWORD (e.g. in a .env file next to this file) before the first start.
 # The old name TASKER_DB_PASSWORD is still read as a fallback.
+# Docs' files (the data dir) stay in the "tasker-data" volume at /data, as with SQLite.
 services:
   tasker:
     environment:
       SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:?set SCAFFOLD_DB_PASSWORD}}@postgres:5432/tasker
+      # Docs' files stay on disk, not in Postgres: a Postgres database needs the data dir set.
+      SCAFFOLD_DATA_DIR: /data
+    volumes:
+      - tasker-data:/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -26,4 +31,5 @@ services:
       retries: 20
 
 volumes:
+  tasker-data:
   tasker-pg:
