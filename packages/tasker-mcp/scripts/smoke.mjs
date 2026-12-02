@@ -112,6 +112,11 @@ const port = await new Promise((done) => {
   });
 });
 const base = `http://127.0.0.1:${port}`;
+// Unlike the Tasker steps above, which print what they see, every Docs check fails the script.
+const check = (ok, what) => {
+  console.log(`${what}: ${ok}`);
+  if (!ok) throw new Error(`smoke check failed: ${what}`);
+};
 const http = spawn(process.execPath, [fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url))], {
   env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "none", SCAFFOLD_USER: "smoke-human" },
   stdio: ["ignore", "ignore", "inherit"],
@@ -126,29 +131,38 @@ try {
   const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
   await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  console.log("\n/mcp has docs tools:", ["list_docs", "create_collection"].every((n) => docTools.includes(n)), "and tasker tools:", docTools.includes("get_overview"));
-  const callDocs = async (name, args = {}) => {
+  check(["list_docs", "create_collection"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
+  // Fails on an error result unless `expectError` names the error code it should be.
+  const callDocs = async (name, args = {}, expectError) => {
     const res = await docs.callTool({ name, arguments: args });
     const data = JSON.parse(res.content[0].text);
     console.log(`\n▶ /mcp ${name} ${JSON.stringify(args)}${res.isError ? "  [error]" : ""}\n${JSON.stringify(data).slice(0, 400)}`);
+    if (expectError) check(!!res.isError && data.error === expectError && !!data.hint, `${name} fails with ${expectError} and a hint`);
+    else check(!res.isError, `${name} succeeds`);
     return data;
   };
-  await callDocs("create_collection", { key: "smk", name: "Smoke docs", description: "Pages written by the smoke test.", space: "SMK" });
-  await callDocs("create_collection", { key: "smk", name: "Duplicate" });
+  const created = await callDocs("create_collection", { key: "smk", name: "Smoke docs", description: "Pages written by the smoke test.", space: "SMK" });
+  check(created.key === "smk" && created.uri === "doc://smk/" && created.space === "space://SMK", "collection created with its uri and space link");
+  await callDocs("create_collection", { key: "smk", name: "Duplicate" }, "CONFLICT");
   const listed = await callDocs("list_docs");
-  console.log("collection linked to space:", listed.collections.find((c) => c.key === "smk")?.space === "space://SMK");
+  check(listed.collections.find((c) => c.key === "smk")?.space === "space://SMK", "list_docs shows the collection linked to its space");
   const history = await callDocs("get_activity", { subject: "doc://smk/" });
-  console.log("collection activity:", history.entries.map((e) => e.action).join(","));
+  check(history.entries.map((e) => `${e.action} ${e.subject}`).join(",") === "collection_created doc://smk/", "collection activity under doc://smk/");
   await docs.close();
-  const rest = await fetch(`${base}/api/collections`).then((r) => r.json());
-  console.log("GET /api/collections:", rest.map((c) => c.key).join(","));
+  const res = await fetch(`${base}/api/collections`);
+  const rest = await res.json();
+  check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
 } finally {
+  // Wait for the server to exit before the stdio server reopens the same SQLite file.
+  const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));
   http.kill();
+  await exited;
 }
 
 // The stdio server (Tasker only) still opens a database that Docs has migrated.
 const again = new Client({ name: "smoke-again", version: "0.0.0" });
 await again.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env }, stderr: "inherit" }));
 const overview = JSON.parse((await again.callTool({ name: "get_overview", arguments: {} })).content[0].text);
-console.log("\ntasker-only stdio server reopens the docs-migrated database:", Array.isArray(overview.spaces));
+if (!Array.isArray(overview.spaces)) throw new Error("smoke check failed: the tasker-only stdio server reopens the docs-migrated database");
+console.log("\ntasker-only stdio server reopens the docs-migrated database: true");
 await again.close();
