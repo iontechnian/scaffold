@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, ScaffoldError } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { collectionUri } from "../collection/collection-key.js";
 import type { CollectionRepository } from "../collection/collection.repository.js";
@@ -7,7 +7,7 @@ import type { DocKindRegistry } from "./doc-kind.js";
 import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
-import type { DocRepository } from "./doc.repository.js";
+import type { DocRepository, DocWithCollection } from "./doc.repository.js";
 import type { CreateDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
 import type { DocsTable } from "./doc.table.js";
 import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
@@ -41,10 +41,13 @@ export class DocService {
     };
   }
 
-  /** One doc, whole (reading by outline and section comes with DOCS-5). */
-  async getDoc(ref: string): Promise<DocDTO> {
-    const { doc, collection } = await this.docs.resolve(this.db, ref);
-    return this.toDto(this.db, collection, doc);
+  /**
+   * One doc, whole (reading by outline and section comes with DOCS-5). With `collection` (a key or
+   * id), `ref` may be a bare slug in it, and a doc in another collection is NOT_FOUND.
+   */
+  async getDoc(ref: string, collection?: string): Promise<DocDTO> {
+    const { doc, collection: col } = await this.resolve(this.db, ref, collection);
+    return this.toDto(this.db, col, doc);
   }
 
   async createDoc(input: CreateDocInput): Promise<DocDTO> {
@@ -92,16 +95,14 @@ export class DocService {
   }
 
   /** Title, slug, parent, position, content (replace or append) and archive, with an optional version check. */
-  async updateDoc(input: UpdateDocInput): Promise<DocDTO> {
+  async updateDoc(input: UpdateDocInput, collection?: string): Promise<DocDTO> {
     if (input.content !== undefined && input.append !== undefined) {
       throw invalid("Pass either `content` (replace) or `append`, not both.", "Use `content` to replace the whole page, or `append` to add to its end.");
     }
     return this.db.transaction().execute(async (trx) => {
-      const { doc, collection: col } = await this.docs.resolve(trx, input.doc);
+      const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
       const shown = `${col.key}/${doc.slug}`;
-      if (input.expected_version !== undefined && input.expected_version !== doc.version) {
-        throw new ScaffoldError("CONFLICT", `Doc ${shown} has changed (version ${doc.version}, you expected ${input.expected_version}).`, "Re-read it with get_doc, merge your change into the current content, then retry with the new version.");
-      }
+      if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
       const patch: Partial<DocsTable> = {};
       const changes: Record<string, [unknown, unknown]> = {};
       if (input.title !== undefined) {
@@ -145,11 +146,15 @@ export class DocService {
       }
       if (!Object.keys(changes).length) return this.toDto(trx, col, doc);
       const row: DocsTable = { ...doc, ...patch, version: doc.version + 1, updated_by: this.scope.actor.id, updated_at: this.clock.now() };
-      await trx
+      // Guarded by the version read above, so a concurrent write in between (two appends, or two
+      // edits with the same expected_version on Postgres) fails instead of being silently lost.
+      const updated = await trx
         .updateTable("docs")
         .set({ ...patch, version: row.version, updated_by: row.updated_by, updated_at: row.updated_at })
         .where("id", "=", doc.id)
-        .execute();
+        .where("version", "=", doc.version)
+        .executeTakeFirst();
+      if (Number(updated.numUpdatedRows) !== 1) throw this.conflict(shown, doc.version);
       // Archiving alone is its own action; with anything else it is an update whose changes include `archived`.
       const archivedOnly = changes.archived !== undefined && Object.keys(changes).length === 1;
       const what = archivedOnly ? `${input.archived ? "archived" : "unarchived"} doc ${col.key}/${row.slug}` : `updated doc ${col.key}/${row.slug}: ${describeChanges(changes)}`;
@@ -163,10 +168,27 @@ export class DocService {
     });
   }
 
+  private conflict(shown: string, read: number, expected?: number) {
+    return new ScaffoldError(
+      "CONFLICT",
+      expected === undefined ? `Doc ${shown} was changed by someone else while this edit ran (it was at version ${read}).` : `Doc ${shown} has changed (version ${read}, you expected ${expected}).`,
+      "Re-read it with get_doc, merge your change into the current content, then retry with the new version.",
+    );
+  }
+
   private title(raw: string): string {
     const title = raw.trim();
     if (!title) throw invalid("A doc's title can't be empty.", "Pass a non-empty `title`.");
     return title;
+  }
+
+  /** A doc by reference, optionally within a collection given by key or id (as the HTTP routes address it). */
+  private async resolve(db: Db, ref: string, collection?: string): Promise<DocWithCollection> {
+    if (collection === undefined) return this.docs.resolve(db, ref);
+    const col = await this.collections.resolve(db, collection);
+    const found = await this.docs.resolve(db, ref, col);
+    if (found.collection.id !== col.id) throw notFound(`Doc "${ref}" in collection ${col.key}`, `list_docs with collection "${col.key}" lists its docs and their slugs.`);
+    return found;
   }
 
   /** A slug given explicitly: checked, lowercased and free in the collection (CONFLICT otherwise). */

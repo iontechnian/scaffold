@@ -1,10 +1,12 @@
 // DOCS-2: docs in a collection's tree, the kind registry and doc:// links, on in-memory SQLite (or
 // Postgres with SCAFFOLD_TEST_DATABASE_URL).
 import { Scaffold, ScaffoldError, withNeeds, type ActorInput } from "@scaffold/platform-core";
+import { sql } from "kysely";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
-import { docsModule, type DocKind, type DocNode } from "../src/index.js";
-import { freshDatabase } from "../../tasker-core/test/db.js";
+import { z } from "zod";
+import { docsModule, updateDocShape, createDocShape, type DocKind, type DocNode } from "../src/index.js";
+import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -229,5 +231,62 @@ describe("docs", () => {
     const twice = await open(withNeeds(docsModule, { kinds: [{ ...diagramKind, name: "markdown" }] })).catch((e) => e);
     expect(twice).toBeInstanceOf(ScaffoldError);
     expect(twice.code).toBe("CONFLICT");
+    const upper = await open(withNeeds(docsModule, { kinds: [{ ...diagramKind, name: "Diagram" }] })).catch((e) => e);
+    expect(upper).toBeInstanceOf(ScaffoldError);
+    expect(upper.code).toBe("VALIDATION");
+  });
+
+  it("never loses a concurrent edit: the update is guarded by the version it read", async () => {
+    const svc = await open();
+    const d = svc.services.docs;
+    const page = await d.createDoc({ collection: "arch", title: "Log", content: "start" });
+    // SQLite serializes the two transactions, so both succeed; on Postgres both read version 1, and
+    // the second's guarded UPDATE matches no row once the first commits, so it is a CONFLICT.
+    const results = await Promise.allSettled([d.updateDoc({ doc: page.uri, append: "one" }), d.updateDoc({ doc: page.uri, append: "two" })]);
+    const after = await d.getDoc(page.uri);
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    for (const r of results) if (r.status === "rejected") expect((r.reason as ScaffoldError).code).toBe("CONFLICT");
+    expect(after.version).toBe(1 + ok);
+    expect(["one", "two"].filter((w) => (after.content as string).includes(w))).toHaveLength(ok);
+  });
+
+  it("bounds positions to the integer column's range", () => {
+    expect(z.object(updateDocShape).safeParse({ doc: "arch/a", position: 2 ** 31 }).success).toBe(false);
+    expect(z.object(createDocShape).safeParse({ collection: "arch", title: "A", position: -(2 ** 31) - 1 }).success).toBe(false);
+    expect(z.object(updateDocShape).safeParse({ doc: "arch/a", position: 2 ** 31 - 1 }).success).toBe(true);
+  });
+
+  it("reads and updates a doc within a collection given by key or id, and not across collections", async () => {
+    const svc = await open();
+    const d = svc.services.docs;
+    const col = await svc.services.collections.getCollection("arch");
+    const page = await d.createDoc({ collection: "arch", title: "Overview" });
+    expect((await d.getDoc("overview", col.id)).id).toBe(page.id);
+    expect((await d.updateDoc({ doc: "overview", title: "New" }, col.id)).title).toBe("New");
+    await svc.services.collections.createCollection({ key: "other", name: "Other" });
+    await rejects(d.getDoc("overview", "other"), "NOT_FOUND");
+    await rejects(d.getDoc(page.id, "other"), "NOT_FOUND");
+  });
+
+  // Deterministic on Postgres: another transaction holds the row while the edit reads version 1,
+  // then bumps the version and commits; the edit's guarded UPDATE then matches nothing.
+  it.skipIf(testDialect !== "postgres")("refuses an edit whose row changed between its read and its write (Postgres)", async () => {
+    const svc = await open();
+    const page = await svc.services.docs.createDoc({ collection: "arch", title: "Raced", content: "start" });
+    let edit!: Promise<unknown>;
+    await svc.db.transaction().execute(async (trx) => {
+      await sql`select id from docs where id = ${page.id} for update`.execute(trx);
+      edit = svc.services.docs.updateDoc({ doc: page.uri, append: "lost?" }).then(
+        () => null,
+        (e) => e,
+      );
+      await new Promise((r) => setTimeout(r, 300)); // the edit reads version 1, then waits on the row lock
+      await sql`update docs set version = version + 1, content = 'other' where id = ${page.id}`.execute(trx);
+    });
+    const err = (await edit) as ScaffoldError;
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect(err.code).toBe("CONFLICT");
+    expect(err.hint).toContain("get_doc");
+    expect(await svc.services.docs.getDoc(page.uri)).toMatchObject({ version: 2, content: "other" });
   });
 });
