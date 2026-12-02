@@ -182,6 +182,20 @@ describe("composed migrations", () => {
     expect((await facade.services.spaces.listSpaces()).map((s) => s.key)).toEqual(["WEB"]);
     await migrateToLatest((await connect(url)) as Kysely<any>);
   });
+
+  it("opens a database Tasker has migrated with a set that doesn't include Tasker (D28)", async () => {
+    const url = await sharedDatabase();
+    await (await open(url)).services.spaces.createSpace({ name: "Website", key: "WEB" });
+    const notes: ScaffoldModule<{ notes: number }> = {
+      name: "notes",
+      migrations: { "notes/0001_notes": { up: (d) => d.schema.createTable("notes").addColumn("id", "text", (c) => c.primaryKey()).execute() } },
+      createServices: () => ({ notes: 1 }),
+    };
+    const notesOnly = await Scaffold.open({ modules: [notes], databaseUrl: url, actor });
+    cleanups.push(() => notesOnly.close());
+    expect(await appliedMigrations(notesOnly)).toEqual([...currentMigrations, "notes/0001_notes"].sort());
+    expect((await notesOnly.services.activity.getActivity({ subject: "space://" })).entries).toHaveLength(1);
+  });
 });
 
 // decisions.md D25: a process skips applied migrations of modules it doesn't load, but refuses to

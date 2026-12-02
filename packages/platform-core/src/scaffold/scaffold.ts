@@ -86,15 +86,6 @@ export class Scaffold<S extends object = PlatformServices> {
     const probe: Root<any> = { db: offline, location: "(not opened)", clock: systemClock, ids: defaultIdGenerator };
     const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules) };
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
-    // The platform's migrations alter its tables, which Tasker's historical `0001_initial` creates
-    // (decisions.md D23), so a module set without it would fail half-way through migrating.
-    if (Object.keys(platformMigrations).length > 0 && !opts.modules.some((m) => "0001_initial" in m.migrations)) {
-      throw new ScaffoldError(
-        "VALIDATION",
-        "No loaded module creates the platform's tables (actors, api_tokens, activity), which the platform's migrations alter.",
-        "Load taskerModule, whose historical migrations create them (decisions.md D23).",
-      );
-    }
 
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const db = await createDatabase<any>(config);

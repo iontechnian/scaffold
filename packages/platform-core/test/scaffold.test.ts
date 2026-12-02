@@ -3,9 +3,9 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
-import { composeMigrations, migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { DummyDriver, Kysely, MysqlAdapter, sql, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
+import { composeMigrations, createDatabase, migrateToLatest, migrationPasses, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
@@ -123,12 +123,25 @@ describe("Scaffold.open", () => {
     await expect(Scaffold.open({ ...base, modules: [platform] })).rejects.toThrow('The module name "platform" is reserved.');
   });
 
-  it("refuses, before connecting, a module set in which no module creates the platform's tables", async () => {
+  it("refuses a module set that doesn't create the platform's tables on a database that lacks them", async () => {
     for (const register of [true, false]) {
       const err = await Scaffold.open({ ...base, register, modules: [notes] }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ScaffoldError);
       expect((err as ScaffoldError).code).toBe("VALIDATION");
+      expect((err as ScaffoldError).message).toContain("no loaded module creates them");
       expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+    }
+  });
+
+  it("gives a direct migrateToLatest the same refusal as Scaffold.open", async () => {
+    const db = await createDatabase<any>(resolveDatabaseUrl("sqlite::memory:"));
+    try {
+      const err = await migrateToLatest(db, [{ name: "platform", migrations: platformMigrations }, notes]).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ScaffoldError);
+      expect((err as ScaffoldError).code).toBe("VALIDATION");
+      expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+    } finally {
+      await db.destroy();
     }
   });
 
@@ -228,5 +241,23 @@ describe("migration names", () => {
     ]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toBe('Migration "notes/0001_notes" is defined by both notes and notes.');
+  });
+});
+
+describe("platform/0001_activity_subject", () => {
+  it("refuses a dialect it has no index definition for, instead of falling back to SQLite's", async () => {
+    const db = new Kysely<any>({
+      dialect: {
+        createAdapter: () => new MysqlAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (k) => new MysqlIntrospector(k),
+        createQueryCompiler: () => new MysqlQueryCompiler(),
+      },
+    });
+    const err = await platformMigrations["platform/0001_activity_subject"]!.up(db).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).code).toBe("VALIDATION");
+    expect((err as ScaffoldError).message).toContain("MysqlAdapter");
+    await db.destroy();
   });
 });
