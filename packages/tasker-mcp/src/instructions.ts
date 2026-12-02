@@ -18,7 +18,7 @@ Recommended workflow:
 4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
 5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
 
-Response size: update_task and create_tasks return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.
+Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted), and claim_task's compact result adds the description (read the comments with get_task); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.
 
 Team conventions: when a team has customised its process, get_overview shows it as "process" (instance-wide, and per space) and get_task shows the task's review conventions as "process". Follow them; they override generic habits. The plan_goal and review_task prompts include them too.
 
