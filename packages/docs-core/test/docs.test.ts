@@ -67,13 +67,14 @@ describe("docs", () => {
     await rejects(svc.services.docs.createDoc({ collection: "nope", title: "X" }), "NOT_FOUND");
   });
 
-  it("reads a doc by link, path, stable link or id, and refuses fragments and collections", async () => {
+  it("reads a doc by link, path, stable link or id, reads a #fragment as a section, and refuses collections", async () => {
     const svc = await open();
     const page = await svc.services.docs.createDoc({ collection: "arch", title: "Overview" });
     for (const ref of ["doc://arch/overview", "DOC://ARCH/Overview", "arch/overview", page.id, `doc://${page.id}`, page.stable_uri]) {
       expect((await svc.services.docs.getDoc(ref)).id).toBe(page.id);
     }
-    await rejects(svc.services.docs.getDoc("doc://arch/overview#intro"), "VALIDATION");
+    // DOCS-5: a #fragment reads that section, so a heading the page lacks is NOT_FOUND.
+    await rejects(svc.services.docs.getDoc("doc://arch/overview#intro"), "NOT_FOUND");
     await rejects(svc.services.docs.getDoc("doc://arch/"), "VALIDATION");
     await rejects(svc.services.docs.getDoc("overview"), "VALIDATION");
     const missing = await rejects(svc.services.docs.getDoc("doc://arch/missing"), "NOT_FOUND");
@@ -182,12 +183,15 @@ describe("docs", () => {
 
   it("resolves doc:// links through the registry: collections, docs and fragments", async () => {
     const svc = await open();
-    const page = await svc.services.docs.createDoc({ collection: "arch", title: "Overview" });
-    const uris = ["doc://arch/", "doc://arch/overview", "doc://arch/overview#data-flow", `doc://${page.id}`, `doc://arch/${page.id}`, "doc://arch/missing", "doc://nope/"];
+    const page = await svc.services.docs.createDoc({ collection: "arch", title: "Overview", content: "Intro.\n\n## Data flow\n\nText." });
+    const uris = ["doc://arch/", "doc://arch/overview", "doc://arch/overview#data-flow", "doc://arch/overview#Data-Flow", "doc://arch/overview#nope", `doc://${page.id}`, `doc://arch/${page.id}`, "doc://arch/missing", "doc://nope/"];
     const described = await svc.services.links.describe(uris);
     expect(described.get("doc://arch/")).toMatchObject({ exists: true, kind: "collection", title: "Architecture", stable: "doc://arch/", readable: "doc://arch/" });
     expect(described.get("doc://arch/overview")).toMatchObject({ exists: true, kind: "doc", title: "Overview", stable: page.stable_uri, readable: page.uri });
     expect(described.get("doc://arch/overview#data-flow")).toMatchObject({ stable: `${page.stable_uri}#data-flow`, readable: `${page.uri}#data-flow` });
+    // DOCS-5: a fragment on a markdown page is checked against its outline, and shown lowercase.
+    expect(described.get("doc://arch/overview#Data-Flow")).toMatchObject({ exists: true, readable: `${page.uri}#data-flow` });
+    expect(described.get("doc://arch/overview#nope")!.exists).toBe(false);
     expect(described.get(`doc://${page.id}`)).toMatchObject({ exists: true, readable: page.uri, stable: page.stable_uri });
     expect(described.get(`doc://arch/${page.id}`)).toMatchObject({ exists: true, readable: page.uri });
     expect(described.get("doc://arch/missing")!.exists).toBe(false);

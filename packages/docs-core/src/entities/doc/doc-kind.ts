@@ -26,8 +26,24 @@ export interface DocKind {
    * what is stored. Throws VALIDATION with a hint saying what the kind accepts.
    */
   content(content: string | undefined): string | null;
-  /** The kind's own fields on `get_doc` (markdown: `content`; file: its asset). */
-  read(row: DocsTable): Record<string, unknown>;
+  /**
+   * The kind's own fields on `get_doc` (markdown: its outline and content; file: its asset). `view`
+   * asks for part of the content (`section`) or all of it (`full`); a kind without sections ignores it.
+   */
+  read(row: DocsTable, view?: DocView): Record<string, unknown>;
+  /**
+   * For kinds whose content has sections (markdown): the content with one section replaced
+   * (`update_doc` `section` + `section_content`). Kinds without it refuse `section`.
+   */
+  replaceSection?(content: string, section: string, replacement: string): string;
+}
+
+/** What part of a doc `get_doc` returns: by default an outline, plus the content when it is short. */
+export interface DocView {
+  /** One section, by its heading slug. */
+  section?: string;
+  /** The whole content, however long. */
+  full?: boolean;
 }
 
 /** A kind name: lowercase, as stored in `docs.kind` and matched by `get`. */

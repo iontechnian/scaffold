@@ -30,7 +30,7 @@ export class DocRepository {
     }
     const { target } = parseDocLink(r.includes("://") ? r : `doc://${r}`);
     if (target.type === "collection") throw invalid(`"${r}" is a collection, not a doc.`, `Pass a doc in it: "doc://${target.key}/<slug>"; list_docs with collection "${target.key}" lists them.`);
-    if (target.fragment !== null) throw invalid(`"${r}" points at part of a doc.`, `Drop the "#${target.fragment}" part to name the whole doc.`);
+    if (target.fragment !== null) throw invalid(`"${r}" points at part of a doc.`, `Drop the "#${target.fragment}" part to name the whole doc; to edit that section, pass section: "${target.fragment}" with \`section_content\`.`);
     if (target.type === "id") return this.byId(db, target.id, r);
     const collection = await this.collections.resolve(db, target.key);
     if (target.type === "path") return this.bySlug(db, collection, target.slug, r);
