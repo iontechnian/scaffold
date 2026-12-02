@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Kysely, sql } from "kysely";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDatabase, migrateToLatest, ScaffoldError, type MigrationSource } from "../src/index.js";
-import { LockingSqliteDialect } from "../src/db/sqlite-migration-lock.js";
+import { LockingSqliteDialect, sqlitePassRolledBack } from "../src/db/sqlite-migration-lock.js";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -22,16 +22,22 @@ function scratchFile(): string {
 
 /**
  * A `LockingSqliteDialect` handle on `path` whose better-sqlite3 database fails to prepare a
- * `rollback` while `failRollback()` says so, as a rollback failing on a broken connection would.
- * Left in SQLite's default rollback-journal mode, unlike `createDatabase`'s WAL.
+ * `rollback` while `failRollback()` says so, as a rollback failing on a broken connection would, and
+ * any query `failQuery` returns true for. Left in SQLite's default rollback-journal mode, unlike
+ * `createDatabase`'s WAL.
  */
-function lockingHandle(path: string, failRollback: () => boolean = () => false): { db: Kysely<any>; raw: Database.Database } {
+function lockingHandle(
+  path: string,
+  failRollback: () => boolean = () => false,
+  failQuery: (query: string) => boolean = () => false,
+): { db: Kysely<any>; raw: Database.Database } {
   const raw = new Database(path);
   const database = new Proxy(raw, {
     get(target, prop) {
       if (prop === "prepare") {
         return (query: string) => {
           if (/^\s*rollback\b/i.test(query) && failRollback()) throw new Error("rollback failed (simulated)");
+          if (failQuery(query)) throw new Error(`query failed (simulated): ${query}`);
           return target.prepare(query);
         };
       }
@@ -65,7 +71,7 @@ function failingSource(before: () => void = () => {}): MigrationSource {
 }
 
 describe("LockingSqliteDialect", () => {
-  it("commits on release, and leaves an error to surface when SQLite has already rolled back", async () => {
+  it("commits on release, and throws when a pass that succeeded finds SQLite has already rolled it back", async () => {
     const db = await createDatabase<any>({ driver: "sqlite", path: ":memory:" });
     try {
       const adapter = db.getExecutor().adapter;
@@ -73,11 +79,16 @@ describe("LockingSqliteDialect", () => {
       await sql`create table kept (id text)`.execute(db);
       await adapter.releaseMigrationLock(db, {} as never);
       expect((await sql<{ n: number }>`select count(*) as n from kept`.execute(db)).rows[0]!.n).toBe(0);
+      expect(sqlitePassRolledBack(db)).toBe(false);
 
-      // As after SQLITE_FULL or an I/O error: the transaction is gone before the Migrator releases.
+      // As after SQLITE_FULL or an I/O error whose error didn't reach the migration: the transaction
+      // is gone before the Migrator releases, so the pass's recorded names were discarded.
       await adapter.acquireMigrationLock(db, {} as never);
+      await sql`create table lost (id text)`.execute(db);
       await sql`rollback`.execute(db);
-      await expect(adapter.releaseMigrationLock(db, {} as never)).resolves.toBeUndefined();
+      await expect(adapter.releaseMigrationLock(db, {} as never)).rejects.toThrow(/already ended its transaction/);
+      expect(sqlitePassRolledBack(db)).toBe(true);
+      expect(await tables(db)).not.toContain("lost");
     } finally {
       await db.destroy();
     }
@@ -179,5 +190,61 @@ describe("LockingSqliteDialect", () => {
     expect(raw.inTransaction).toBe(false);
     expect(reader.prepare("select name from sqlite_master where name = 'kept'").get()).toBeTruthy();
     expect(raw.pragma("busy_timeout", { simple: true })).toBe(5000); // restored after the retries
+  });
+
+  it("gives up on a BUSY commit after a few seconds, rolls the pass back and reports it", async () => {
+    const path = scratchFile();
+    const { db, raw } = lockingHandle(path);
+    const reader = new Database(path);
+    cleanups.push(() => reader.close());
+    const adapter = db.getExecutor().adapter;
+
+    await adapter.acquireMigrationLock(db, {} as never);
+    await sql`create table dropped (id text)`.execute(db);
+    reader.exec("begin");
+    reader.prepare("select count(*) from sqlite_master").get(); // held for longer than the retries
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    try {
+      const release = adapter.releaseMigrationLock(db, {} as never).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(raw.inTransaction).toBe(true); // still retrying
+      await vi.advanceTimersByTimeAsync(2_000);
+      const err = await release;
+      expect((err as { code?: string }).code).toMatch(/^SQLITE_BUSY/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(raw.inTransaction).toBe(false); // rolled back, so the reader's lock no longer waits on it
+    expect(sqlitePassRolledBack(db)).toBe(true);
+    reader.exec("commit");
+    expect(reader.prepare("select name from sqlite_master where name = 'dropped'").get()).toBeUndefined();
+  });
+
+  it("keeps a committed pass committed when restoring busy_timeout fails afterwards", async () => {
+    const path = scratchFile();
+    let committed = false;
+    const { db, raw } = lockingHandle(
+      path,
+      () => false,
+      (query) => {
+        if (/^\s*commit\b/i.test(query)) committed = true;
+        return committed && /^\s*pragma busy_timeout = [1-9]/i.test(query);
+      },
+    );
+    raw.pragma("busy_timeout = 5000");
+    const adapter = db.getExecutor().adapter;
+
+    await adapter.acquireMigrationLock(db, {} as never);
+    await sql`create table kept (id text)`.execute(db);
+    await expect(adapter.releaseMigrationLock(db, {} as never)).resolves.toBeUndefined();
+    expect(committed).toBe(true);
+    expect(raw.inTransaction).toBe(false);
+    expect(sqlitePassRolledBack(db)).toBe(false);
+    const other = new Database(path);
+    cleanups.push(() => other.close());
+    expect(other.prepare("select name from sqlite_master where name = 'kept'").get()).toBeTruthy();
   });
 });
