@@ -59,7 +59,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const checklistRepo = new ChecklistRepository(ids);
   const fieldRepo = new CustomFieldRepository();
   const viewRepo = new ViewRepository();
-  const activity = new ActivityLogger(scope, clock, ids, taskerActivitySubject);
+  const activity = new ActivityLogger(scope, clock, ids, platform.links, taskerActivitySubject);
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);

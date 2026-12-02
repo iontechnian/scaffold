@@ -13,6 +13,7 @@ import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/plat
 import type { Env } from "./env.js";
 import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
+import { validationError } from "./validation-error.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = resolve(readEnv("WEB_DIST") ?? join(here, "..", "..", "scaffold-web", "dist"));
@@ -39,7 +40,7 @@ const app = new Hono<Env>();
 const STATUS: Record<string, 400 | 404 | 409> = { NOT_FOUND: 404, VALIDATION: 400, AMBIGUOUS: 400, CONFLICT: 409, BLOCKED: 409 };
 app.onError((err, c) => {
   if (err instanceof ScaffoldError) return c.json(err.toJSON(), STATUS[err.code] ?? 400);
-  if (err instanceof ZodError) return c.json({ error: "VALIDATION", message: "Invalid request body.", details: err.issues }, 400);
+  if (err instanceof ZodError) return c.json(validationError(err), 400);
   console.error(err);
   return c.json({ error: "INTERNAL", message: err.message }, 500);
 });

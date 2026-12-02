@@ -4,7 +4,7 @@ import { taskRef } from "../../shared/zod-primitives.js";
 export const getActivityShape = {
   task: taskRef.optional(),
   space: z.string().optional(),
-  actor: z.string().optional(),
+  actor: z.string().optional().describe('Only entries by this actor id, e.g. "elly" or "reviewer".'),
   subject: z
     .string()
     .regex(/^[a-z][a-z0-9+.-]*:\/\/\S*$/, 'Expected a URI with a lowercase scheme, such as "task://tsk_...", "doc://arch/overview", or a prefix ending in "/" such as "doc://arch/".')
