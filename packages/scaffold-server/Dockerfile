@@ -12,6 +12,8 @@ COPY packages/platform-core/package.json packages/platform-core/
 COPY packages/platform-mcp/package.json packages/platform-mcp/
 COPY packages/tasker-core/package.json packages/tasker-core/
 COPY packages/tasker-mcp/package.json packages/tasker-mcp/
+COPY packages/docs-core/package.json packages/docs-core/
+COPY packages/docs-mcp/package.json packages/docs-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
 RUN npm ci --no-audit --no-fund
@@ -39,6 +41,10 @@ COPY --from=build /app/packages/tasker-core/package.json packages/tasker-core/
 COPY --from=build /app/packages/tasker-core/dist packages/tasker-core/dist
 COPY --from=build /app/packages/tasker-mcp/package.json packages/tasker-mcp/
 COPY --from=build /app/packages/tasker-mcp/dist packages/tasker-mcp/dist
+COPY --from=build /app/packages/docs-core/package.json packages/docs-core/
+COPY --from=build /app/packages/docs-core/dist packages/docs-core/dist
+COPY --from=build /app/packages/docs-mcp/package.json packages/docs-mcp/
+COPY --from=build /app/packages/docs-mcp/dist packages/docs-mcp/dist
 COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-server/
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
 COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist

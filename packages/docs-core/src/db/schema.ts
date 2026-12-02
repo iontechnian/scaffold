@@ -1,0 +1,11 @@
+/**
+ * Docs' database type: every Docs table, one line each, on top of the platform's (`PlatformDB`).
+ * Table interfaces live with their entity. Dialect-neutral like Tasker's: text and integer columns,
+ * ISO-8601 timestamps as text, JSON as text.
+ */
+import type { PlatformDB } from "@scaffold/platform-core";
+import type { CollectionsTable } from "../entities/collection/collection.table.js";
+
+export interface DocsDB extends PlatformDB {
+  collections: CollectionsTable;
+}

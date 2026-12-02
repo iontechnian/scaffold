@@ -1,4 +1,5 @@
 import type { App } from "../env.js";
+import { registerDocsRoutes } from "./docs.js";
 import { registerPlatformRoutes } from "./platform.js";
 import { registerTaskerRoutes } from "./tasker.js";
 
@@ -9,4 +10,5 @@ import { registerTaskerRoutes } from "./tasker.js";
 export function registerApiRoutes(app: App) {
   registerPlatformRoutes(app);
   registerTaskerRoutes(app);
+  registerDocsRoutes(app);
 }

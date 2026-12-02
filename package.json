@@ -11,6 +11,8 @@
     "packages/platform-mcp",
     "packages/tasker-core",
     "packages/tasker-mcp",
+    "packages/docs-core",
+    "packages/docs-mcp",
     "packages/scaffold-server",
     "packages/scaffold-web"
   ],

@@ -1,0 +1,16 @@
+import type { Services } from "@scaffold/docs-core";
+import type { McpModule } from "@scaffold/platform-mcp";
+import { DOCS_INSTRUCTIONS } from "./instructions.js";
+import { registerCollectionTools } from "./tools/collections.js";
+import { registerDocTools } from "./tools/docs.js";
+
+/**
+ * Docs as an MCP module (docs/suite/platform.md §7), composed by platform-mcp's
+ * `createMcpServer(scaffold, modules)` after Tasker's. One file per entity; register each with one
+ * line here, in the order clients list them.
+ */
+export const docsMcp: McpModule<Services> = {
+  name: "docs",
+  instructions: DOCS_INSTRUCTIONS,
+  tools: [registerDocTools, registerCollectionTools],
+};

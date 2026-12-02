@@ -42,7 +42,8 @@ export type IdPrefix =
   | "pbk" // playbook override
   | "view" // saved view
   | "chk" // checklist item
-  | "fld"; // custom field
+  | "fld" // custom field
+  | "col"; // docs collection
 
 export function newId(prefix: IdPrefix): string {
   const now = Date.now();

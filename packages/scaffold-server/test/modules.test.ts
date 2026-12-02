@@ -1,11 +1,13 @@
 // PLAT-7: the server composes modules (src/modules.ts). Opening it must give every module's
-// services, links across modules, and an /mcp server that agents can't tell from the one the server
-// served before (tasker-mcp's `createMcpServer`, Tasker alone).
+// services, links across modules, and an /mcp server that still serves, unchanged, everything the
+// server served before (tasker-mcp's `createMcpServer`, Tasker alone), with Docs' tools and
+// instructions section after Tasker's (DOCS-1).
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ActorInput } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
+import { DOCS_INSTRUCTIONS } from "@scaffold/docs-mcp";
 import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,13 +51,16 @@ async function surface(client: Client) {
 
 describe("the server's composition", () => {
   it("lists each module once, Tasker first, with its core and MCP parts named alike", () => {
-    expect(serverModules.map((m) => [m.core.name, m.mcp.name])).toEqual([["tasker", "tasker"]]);
+    expect(serverModules.map((m) => [m.core.name, m.mcp.name])).toEqual([
+      ["tasker", "tasker"],
+      ["docs", "docs"],
+    ]);
     expect(coreModules.map((m) => m.name)).toEqual(mcpModules.map((m) => m.name));
   });
 
   it("opens the database with every module and serves the platform's and every module's services", async () => {
     const { svc } = await open();
-    expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "links", "tasks", "taskWrites", "spaces", "playbooks"]));
+    expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "links", "tasks", "taskWrites", "spaces", "playbooks", "collections"]));
 
     await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
     const { created } = await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "First" }] });
@@ -65,15 +70,18 @@ describe("the server's composition", () => {
     expect(links.get("https://example.com")).toMatchObject({ checked: false, exists: null });
   });
 
-  it("serves the same /mcp surface as before the server composed modules", async () => {
+  it("serves Tasker's /mcp surface unchanged, followed by Docs' tools and instructions", async () => {
     const { svc, url } = await open({ id: "tester", kind: "agent" });
     const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
     cleanups.push(() => before.close());
 
     const composed = await surface(await connect(createMcpServer(svc, mcpModules, mcpServerInfo)));
-    expect(composed).toEqual(await surface(await connect(taskerOnlyMcpServer(before))));
+    const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
+    const docsTools = ["list_docs", "create_collection"];
+    expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools]);
+    expect({ ...composed, tools: composed.tools.slice(0, -docsTools.length), instructions: taskerOnly.instructions }).toEqual(taskerOnly);
+    expect(composed.instructions).toBe(`${taskerOnly.instructions}\n\n${DOCS_INSTRUCTIONS}`);
     expect(composed.server).toEqual({ name: "scaffold-tasker", version: "0.2.0" });
-    expect(composed.tools.map((t) => t.name)).toContain("get_overview");
   });
 
   it("runs /mcp tools as the caller, with personas attributed through `via`", async () => {
