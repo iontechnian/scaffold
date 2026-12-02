@@ -218,6 +218,12 @@ export class DocService {
     return (await this.assets.resolve(db, asset)).id;
   }
 
+  /** A file doc's asset, or null when it has none or its row is gone, so the doc stays readable and editable. */
+  private async wrapped(db: Db, assetId: string | null) {
+    const row = assetId === null ? undefined : (await this.assets.byIds(db, [assetId])).get(assetId);
+    return row ? toAssetDto(row) : null;
+  }
+
   private checkLiveParent(parent: DocsTable) {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
   }
@@ -243,7 +249,7 @@ export class DocService {
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
       ...kind.read(row),
-      ...(kind.wrapsAsset ? { asset: row.asset_id === null ? null : toAssetDto(await this.assets.resolve(db, row.asset_id)) } : {}),
+      ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }
 }

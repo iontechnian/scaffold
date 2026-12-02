@@ -1,5 +1,8 @@
 import type { MediaType } from "./media-type.js";
 
+/** The largest value an integer column holds (int4 on Postgres); larger dimensions are treated as unknown. */
+const MAX_DIMENSION = 2_147_483_647;
+
 export interface ImageSize {
   width: number;
   height: number;
@@ -8,11 +11,13 @@ export interface ImageSize {
 /**
  * An image's dimensions read from its header, without decoding it or a native library: png, gif
  * and webp from fixed offsets, jpeg by walking its segments to the first frame header. Null for
- * other types, or when the header isn't within `head` (a jpeg with a large embedded thumbnail).
+ * other types, when the header isn't within `head` (a jpeg with a large embedded thumbnail), or
+ * when a dimension is 0 or beyond an integer column (a crafted png header can claim up to 2^32-1).
  */
 export function imageSize(type: MediaType, head: Uint8Array): ImageSize | null {
   const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
-  const ok = (size: ImageSize | null) => (size && size.width > 0 && size.height > 0 ? size : null);
+  const fits = (n: number) => n > 0 && n <= MAX_DIMENSION;
+  const ok = (size: ImageSize | null) => (size && fits(size.width) && fits(size.height) ? size : null);
   try {
     switch (type) {
       case "image/png":

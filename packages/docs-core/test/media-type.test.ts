@@ -36,6 +36,9 @@ describe("media types", () => {
     expect(sniffMediaType(gif(1, 1))).toBe("image/gif");
     expect(sniffMediaType(webpVp8x(1, 1))).toBe("image/webp");
     expect(sniffMediaType(mp4())).toBe("video/mp4");
+    expect(sniffMediaType(mp4("mp42"))).toBe("video/mp4");
+    // Other ISO-BMFF files share the ftyp box: HEIC, AVIF, QuickTime and 3GP aren't mp4.
+    for (const brand of ["heic", "avif", "qt  ", "3gp4"]) expect(sniffMediaType(mp4(brand))).toBe("binary");
     expect(sniffMediaType(webm())).toBe("video/webm");
     expect(sniffMediaType(pdf())).toBe("application/pdf");
     expect(sniffMediaType(svg())).toBe("image/svg+xml");
@@ -63,6 +66,7 @@ describe("media types", () => {
     err = error(() => checkMediaType("image/svg+xml", text("<html><svg></svg></html>")));
     expect(err.message).toContain("looks like text");
     expect(error(() => checkMediaType("application/pdf", Uint8Array.from([0, 1, 2]))).message).toContain("none of the allowed types");
+    expect(error(() => checkMediaType("video/mp4", mp4("heic"))).message).toContain("none of the allowed types");
   });
 });
 
@@ -83,6 +87,10 @@ describe("image dimensions", () => {
     expect(imageSize("image/png", png(10, 10).subarray(0, 20))).toBeNull();
     expect(imageSize("image/jpeg", jpeg(10, 10, 1000).subarray(0, 500))).toBeNull();
     expect(imageSize("image/png", png(0, 10))).toBeNull();
+    // Dimensions beyond an integer column (int4 on Postgres) are unknown rather than stored.
+    expect(imageSize("image/png", png(2 ** 31, 10))).toBeNull();
+    expect(imageSize("image/png", png(10, 2 ** 32 - 1))).toBeNull();
+    expect(imageSize("image/png", png(2 ** 31 - 1, 1))).toEqual({ width: 2 ** 31 - 1, height: 1 });
   });
 });
 

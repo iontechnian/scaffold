@@ -17,6 +17,8 @@ export interface Spooled {
   size: number;
   /** The first `HEAD_BYTES` (fewer if the content is shorter). */
   head: Uint8Array;
+  /** With `checkText`: whether the whole content is UTF-8 without NUL bytes. Null without it. */
+  text: boolean | null;
   /** The content again, from the start. Can be read more than once. */
   body(): AsyncIterable<Uint8Array>;
   /** Removes the temporary file, if one was used. Always call it, also after a failure. */
@@ -27,9 +29,10 @@ export interface Spooled {
  * Reads a stream once, hashing it and keeping its first bytes, and holds it (in memory, or in a
  * temporary file once it outgrows `IN_MEMORY`) so it can be checked before it is stored: the blob
  * store's `put` needs the hash up front. Content over `maxBytes` fails with VALIDATION as soon as
- * it crosses the limit, without reading the rest.
+ * it crosses the limit, without reading the rest. With `checkText`, every byte is also checked for
+ * being UTF-8 without NUL (text types must be text throughout, not only in the sniffed head).
  */
-export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number): Promise<Spooled> {
+export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number, opts: { checkText?: boolean } = {}): Promise<Spooled> {
   const hash = createHash("sha256");
   const head = new Uint8Array(HEAD_BYTES);
   let headLength = 0;
@@ -37,6 +40,8 @@ export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number)
   let chunks: Uint8Array[] | null = [];
   let dir: string | null = null;
   let file: FileHandle | null = null;
+  const decoder = opts.checkText ? new TextDecoder("utf-8", { fatal: true }) : null;
+  let text: boolean | null = decoder ? true : null;
   const dispose = async () => {
     await file?.close().catch(() => {});
     file = null;
@@ -50,6 +55,14 @@ export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number)
         throw invalid(`The file is larger than ${formatBytes(maxBytes)}, the most the server stores.`, "Send a smaller file (compress or trim it), or ask the server's admin to raise SCAFFOLD_MAX_UPLOAD_MB.");
       }
       hash.update(chunk);
+      if (decoder && text) {
+        try {
+          decoder.decode(chunk, { stream: true });
+          if (chunk.includes(0)) text = false;
+        } catch {
+          text = false;
+        }
+      }
       if (headLength < HEAD_BYTES) {
         const take = chunk.subarray(0, HEAD_BYTES - headLength);
         head.set(take, headLength);
@@ -63,6 +76,13 @@ export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number)
       }
       if (chunks) chunks.push(Uint8Array.from(chunk)); // a copy: the source may reuse its buffer
       else await writeAll(file!, chunk);
+    }
+    if (decoder && text) {
+      try {
+        decoder.decode(); // a character cut off at the very end is invalid
+      } catch {
+        text = false;
+      }
     }
     if (file) {
       await file.close();
@@ -78,6 +98,7 @@ export async function spool(source: AsyncIterable<Uint8Array>, maxBytes: number)
     sha256: hash.digest("hex"),
     size,
     head: head.slice(0, headLength),
+    text,
     body: () => (path ? createReadStream(path) : fromChunks(held!)),
     dispose,
   };

@@ -106,9 +106,17 @@ export class AssetService {
 
   private async store(input: { filename: string; media_type: MediaType; title?: string }, source: AsyncIterable<Uint8Array>): Promise<AssetDTO> {
     const title = input.title?.trim() || null;
-    const content = await spool(source, maxUploadBytes());
+    const isText = isTextMediaType(input.media_type);
+    const content = await spool(source, maxUploadBytes(), { checkText: isText });
     try {
       checkMediaType(input.media_type, content.head);
+      if (isText && !content.text) {
+        throw invalid(
+          `The content was declared as ${input.media_type} but isn't text throughout: past its start it has NUL bytes or invalid UTF-8.`,
+          "Send text as UTF-8 without NUL bytes, or check that you sent the right file; a binary file needs its own media type.",
+          { declared: input.media_type, detected: "binary" },
+        );
+      }
       const size = imageSize(input.media_type, content.head);
       // The blob goes in first: a failure after it leaves an unreferenced blob (collected later),
       // never a ready asset without its bytes.

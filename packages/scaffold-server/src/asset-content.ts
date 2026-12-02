@@ -1,4 +1,4 @@
-import type { ByteRange, ReadyAsset } from "@scaffold/docs-core";
+import { type ByteRange, isTextMediaType, type ReadyAsset } from "@scaffold/docs-core";
 
 /**
  * How `GET /api/assets/:id/content` answers (docs/suite/docs.md §6): the stored media type, the
@@ -51,7 +51,7 @@ export function requestedRange(range: string | undefined, ifRange: string | unde
  */
 export function contentHeaders(asset: ReadyAsset, fetchDest: string | undefined): Record<string, string> {
   const svg = asset.media_type === "image/svg+xml";
-  const text = ["text/plain", "text/markdown", "application/json"].includes(asset.media_type);
+  const text = isTextMediaType(asset.media_type);
   const disposition = svg && fetchDest !== "image" ? "attachment" : "inline";
   return {
     "content-type": text ? `${asset.media_type}; charset=utf-8` : asset.media_type,

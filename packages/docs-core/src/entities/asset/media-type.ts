@@ -70,12 +70,18 @@ export function mediaTypeFor(declared: string | undefined, filename: string): Me
 /** What the first bytes of some content look like: one of the binary types, SVG, other text, or unknown binary. */
 export type Sniffed = MediaType | "text" | "binary";
 
+/**
+ * Major brands of the ISO base media files served as video/mp4. Other ISO-BMFF files share the
+ * `ftyp` box (HEIC and AVIF images, QuickTime, 3GP) and are refused as unknown binary.
+ */
+const MP4_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso8", "iso9", "mp41", "mp42", "avc1", "dash", "mmp4", "msnv", "M4V ", "M4VH", "M4VP", "f4v "]);
+
 const startsWith = (head: Uint8Array, bytes: readonly number[], at = 0) => bytes.every((b, i) => head[at + i] === b);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 
 /**
  * Sniffs the first bytes of some content (64 KiB is plenty): the signatures of the binary types
- * (png, jpeg, gif, webp, mp4, webm, pdf), else text when it has no NUL byte and is valid UTF-8 (SVG
+ * (png, jpeg, gif, webp, mp4 by its major brand, webm, pdf), else text when it has no NUL byte and is valid UTF-8 (SVG
  * when it opens with an `<svg` element), else unknown binary.
  */
 export function sniffMediaType(head: Uint8Array): Sniffed {
@@ -83,7 +89,7 @@ export function sniffMediaType(head: Uint8Array): Sniffed {
   if (startsWith(head, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (startsWith(head, ascii("GIF87a")) || startsWith(head, ascii("GIF89a"))) return "image/gif";
   if (startsWith(head, ascii("RIFF")) && startsWith(head, ascii("WEBP"), 8)) return "image/webp";
-  if (startsWith(head, ascii("ftyp"), 4)) return "video/mp4";
+  if (startsWith(head, ascii("ftyp"), 4)) return MP4_BRANDS.has(String.fromCharCode(...head.subarray(8, 12))) ? "video/mp4" : "binary";
   if (startsWith(head, [0x1a, 0x45, 0xdf, 0xa3])) return "video/webm";
   if (startsWith(head, ascii("%PDF-"))) return "application/pdf";
   if (head.includes(0)) return "binary";

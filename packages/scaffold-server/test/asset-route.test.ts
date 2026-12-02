@@ -90,6 +90,45 @@ describe("asset routes", () => {
     expect(await range("bytes=2-4", { "If-Range": `"${asset.sha256}"` })).toEqual([206, "bytes 2-4/10", "3", "234"]);
   });
 
+  it("answers HEAD with the headers without opening the content", async () => {
+    const asset = await svc.services.assets.createFromText({ text: "0123456789", filename: "digits.txt" });
+    const open = vi.spyOn(svc.services.assets, "openContent");
+    const whole = await app.request(asset.content_url, { method: "HEAD" });
+    expect([whole.status, whole.headers.get("content-length"), whole.headers.get("etag"), await whole.text()]).toEqual([200, "10", `"${asset.sha256}"`, ""]);
+    const part = await app.request(asset.content_url, { method: "HEAD", headers: { Range: "bytes=2-4" } });
+    expect([part.status, part.headers.get("content-length"), part.headers.get("content-range")]).toEqual([206, "3", "bytes 2-4/10"]);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it("cancels the content stream when the client goes away", async () => {
+    const asset = await svc.services.assets.createFromText({ text: "0123456789", filename: "digits.txt" });
+    const real = svc.services.assets.openContent.bind(svc.services.assets);
+    let cancelled = false;
+    const spy = vi.spyOn(svc.services.assets, "openContent").mockImplementation(async (ref, range) => {
+      const content = await real(ref, range);
+      const reader = content.body.getReader();
+      const body = new (content.body.constructor as typeof ReadableStream)<Uint8Array>({
+        pull: async (ctrl) => {
+          const { done, value } = await reader.read();
+          if (done) ctrl.close();
+          else ctrl.enqueue(value);
+        },
+        cancel: () => {
+          cancelled = true;
+          return reader.cancel();
+        },
+      });
+      return { ...content, body } as typeof content;
+    });
+    const abort = new AbortController();
+    const res = await app.request(new Request(`http://localhost${asset.content_url}`, { signal: abort.signal }));
+    expect(res.status).toBe(200);
+    abort.abort();
+    await vi.waitFor(() => expect(cancelled).toBe(true));
+    spy.mockRestore();
+  });
+
   it("serves SVG with a restrictive CSP, as a download unless loaded as an image", async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
     const asset = await svc.services.assets.createFromStream({ filename: "logo.svg" }, (async function* () {

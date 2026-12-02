@@ -33,7 +33,9 @@ export const createDocShape = {
     .string()
     .min(1)
     .optional()
-    .describe('For a file doc: the asset to place in the tree, as its link ("asset://ast_...") from create_asset. Not for markdown pages, which embed assets with ![alt](asset://...).'),
+    .describe(
+      'For a file doc: the asset to place in the tree, as its link ("asset://ast_...") from create_asset (or an upload). An asset whose upload hasn\'t finished can be used right away; its `status` stays "pending" (shown as uploading) until it does. Not for markdown pages, which embed assets with ![alt](asset://...).',
+    ),
   parent: parentRef.optional(),
   slug: slug.optional(),
   position: position.optional(),

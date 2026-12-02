@@ -101,6 +101,24 @@ describe("assets", () => {
     const err = await rejects(svc.services.assets.createFromStream({ filename: "shot.jpg" }, chunks(image)), "VALIDATION");
     expect(err.hint).toContain('"image/png"');
     expect((await svc.services.assets.createFromStream({ filename: "photo.jpeg" }, chunks(jpeg(800, 600)))).width).toBe(800);
+    const huge = await svc.services.assets.createFromStream({ filename: "crafted.png" }, chunks(png(2 ** 32 - 1, 2 ** 32 - 1)));
+    expect([huge.width, huge.height]).toEqual([null, null]);
+  });
+
+  it("checks that text types are text throughout, not only in the sniffed head", async () => {
+    const svc = await open();
+    const start = text("a".repeat(70 * 1024));
+    const withNul = Uint8Array.from([...start, 0x61, 0x00, 0x62]);
+    let err = await rejects(svc.services.assets.createFromStream({ filename: "run.log" }, chunks(withNul, 4096)), "VALIDATION");
+    expect(err.message).toContain("isn't text throughout");
+    const badUtf8 = Uint8Array.from([...start, 0xc3, 0x28]);
+    await rejects(svc.services.assets.createFromStream({ filename: "run.log" }, chunks(badUtf8, 4096)), "VALIDATION");
+    const cutOff = Uint8Array.from([...start, 0xc3]);
+    err = await rejects(svc.services.assets.createFromStream({ filename: "run.md" }, chunks(cutOff, 4096)), "VALIDATION");
+    // A multi-byte character split across chunks is fine.
+    const split = text(`${"a".repeat(4095)}é and more`);
+    expect((await svc.services.assets.createFromStream({ filename: "ok.txt" }, chunks(split, 4096))).size_bytes).toBe(split.length);
+    expect((await svc.services.activity.getActivity({ subject: "asset://" })).entries).toHaveLength(1);
   });
 
   it("refuses a stream over SCAFFOLD_MAX_UPLOAD_MB, and spools large ones through a file", async () => {
@@ -200,6 +218,16 @@ describe("file docs", () => {
     await rejects(svc.services.docs.updateDoc({ doc: file.uri, content: "x" }), "VALIDATION");
     await rejects(svc.services.docs.updateDoc({ doc: file.uri, append: "x" }), "VALIDATION");
     expect((await svc.services.docs.updateDoc({ doc: file.uri, title: "Diagram", parent: null })).asset).toEqual(asset);
+  });
+
+  it("keeps a file doc readable and archivable when its asset row is gone", async () => {
+    const svc = await open();
+    await svc.services.collections.createCollection({ key: "arch", name: "Architecture" });
+    const asset = await svc.services.assets.createFromText({ text: "x", filename: "a.txt" });
+    const file = await svc.services.docs.createDoc({ collection: "arch", title: "Gone", asset: asset.uri });
+    await svc.db.deleteFrom("assets").where("id", "=", asset.id).execute();
+    expect((await svc.services.docs.getDoc(file.uri)).asset).toBeNull();
+    expect(await svc.services.docs.updateDoc({ doc: file.uri, archived: true })).toMatchObject({ archived: true, asset: null });
   });
 
   it("requires an existing asset for file docs and refuses one elsewhere", async () => {

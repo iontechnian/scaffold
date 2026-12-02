@@ -20,7 +20,7 @@ export const jpeg = (w: number, h: number, padding = 0) =>
 export const webpVp8x = (w: number, h: number) => bytes("RIFF", le32(22), "WEBP", "VP8X", le32(10), [0, 0, 0, 0], le24(w - 1), le24(h - 1));
 export const webpVp8l = (w: number, h: number) => bytes("RIFF", le32(14), "WEBP", "VP8L", le32(5), [0x2f], le32((w - 1) | ((h - 1) << 14)));
 export const webpVp8 = (w: number, h: number) => bytes("RIFF", le32(18), "WEBP", "VP8 ", le32(10), [0, 0, 0], [0x9d, 0x01, 0x2a], le16(w), le16(h));
-export const mp4 = () => bytes(be32(24), "ftypisom", [0, 0, 2, 0], "isomiso2");
+export const mp4 = (brand = "isom") => bytes(be32(24), "ftyp", brand, [0, 0, 2, 0], "isomiso2");
 export const webm = () => bytes([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01]);
 export const pdf = () => bytes("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
 export const svg = (prefix = "") => new TextEncoder().encode(`${prefix}<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script></svg>`);

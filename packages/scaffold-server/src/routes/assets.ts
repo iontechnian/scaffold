@@ -20,9 +20,14 @@ export function registerAssetRoutes(app: App) {
     if (notModified(c.req.header("if-none-match"), etag)) return c.body(null, 304, headers);
     const range = requestedRange(c.req.header("range"), c.req.header("if-range"), etag, size);
     if (range === "unsatisfiable") return c.body(null, 416, { ...headers, "content-range": `bytes */${size}` });
+    const status = range ? 206 : 200;
+    const length = range ? range.end! - range.start + 1 : size;
+    const sized = { ...headers, "content-length": String(length), ...(range ? { "content-range": `bytes ${range.start}-${range.end}/${size}` } : {}) };
+    // HEAD gets the same headers without opening the blob (Hono runs GET handlers for HEAD and drops the body).
+    if (c.req.method === "HEAD") return c.body(null, status, sized);
     const { body: stream } = await assets.openContent(asset.id, range ?? undefined);
-    if (!range) return c.body(stream as unknown as ReadableStream, 200, { ...headers, "content-length": String(size) });
-    const end = range.end!;
-    return c.body(stream as unknown as ReadableStream, 206, { ...headers, "content-length": String(end - range.start + 1), "content-range": `bytes ${range.start}-${end}/${size}` });
+    // A client that goes away mid-download releases the blob's file handle (node-server also cancels on close).
+    c.req.raw.signal.addEventListener("abort", () => void stream.cancel().catch(() => {}), { once: true });
+    return c.body(stream as unknown as ReadableStream, status, sized);
   });
 }
