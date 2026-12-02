@@ -17,6 +17,8 @@ const slug = z
   .max(80)
   .describe('The doc\'s slug, used in its link (doc://KEY/<slug>): lowercase words joined by hyphens, e.g. "system-overview". Unique within the collection.');
 
+const sectionSlug = z.string().min(1).max(200);
+
 const position = z
   .number()
   .int()
@@ -48,13 +50,20 @@ export const updateDocShape = {
   slug: slug.optional().describe("New slug. Links using the old slug stop working (no redirects), so only change it when asked to."),
   parent: parentRef.nullable().optional().describe("Move under this doc (same collection); null moves it to the top level. Moving under itself or its own descendant is refused."),
   position: position.optional().describe("New sort order among its siblings (lower first). On a move without it, the doc goes last."),
-  content: z.string().optional().describe("Replaces the whole content. Not with `append`."),
-  append: z.string().min(1).optional().describe("Appended to the end of the content, after a blank line. Not with `content`."),
+  content: z.string().optional().describe("Replaces the whole content. Not with `append` or `section`."),
+  append: z.string().min(1).optional().describe("Appended to the end of the content, after a blank line. Not with `content` or `section`."),
   archived: z.boolean().optional().describe("true hides the doc and its subtree from the tree; false restores it. Its link keeps working."),
+  section: sectionSlug.optional().describe("Replace this section (a heading slug from get_doc's outline) with `section_content`. Not with `content` or `append`."),
+  section_content: z
+    .string()
+    .optional()
+    .describe("The section's new markdown, heading line included (as get_doc with `section` returns it, edited); its subsections are part of it. An empty string removes the section."),
 };
 
 export const getDocShape = {
   doc: docRef,
+  section: sectionSlug.optional().describe("Return only this section (a heading slug from the outline, e.g. \"setup\"), with its subsections, instead of the outline."),
+  full: z.boolean().optional().describe("Return the whole content however long it is. By default a long page returns only its outline."),
 };
 
 export const listDocTreeShape = {

@@ -49,7 +49,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-6)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "create_collection", "create_asset"]);
+    expect(names.slice(-7)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -100,6 +100,27 @@ describe("docs over MCP", () => {
 
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
     expect(entries.map((e) => e.action)).toEqual(["collection_created", "doc_created", "doc_created", "doc_updated", "doc_updated"]);
+  });
+
+  it("finds a page, reads its outline and one section, and replaces that section (DOCS-5)", async () => {
+    const { call } = await connect();
+    await call("create_collection", { key: "ops", name: "Operations" });
+    const content = `# Runbook\n\n${"Background. ".repeat(800)}\n\n## Rollback\n\nRevert the release.\n\n## Contacts\n\nOn call.\n`;
+    await call("create_doc", { collection: "ops", title: "Runbook", content });
+    const found = await call("search_docs", { query: "revert" });
+    expect(found.data.results).toHaveLength(1);
+    expect(found.data.results[0]).toMatchObject({ uri: "doc://ops/runbook", section: { slug: "rollback", uri: "doc://ops/runbook#rollback" } });
+    const outline = await call("get_doc", { doc: "doc://ops/runbook" });
+    expect(outline.data.content).toBeUndefined();
+    expect(outline.data.outline.map((o: { slug: string }) => o.slug)).toEqual(["runbook", "rollback", "contacts"]);
+    const section = await call("get_doc", { doc: found.data.results[0].section.uri });
+    expect(section.data.section.content).toBe("## Rollback\n\nRevert the release.\n\n");
+    const edited = await call("update_doc", { doc: "doc://ops/runbook", section: "rollback", section_content: "## Rollback\n\nRedeploy the previous tag.", expected_version: 1 });
+    expect(edited.data).toMatchObject({ version: 2, size: content.replace("Revert the release.", "Redeploy the previous tag.").length });
+    expect((await call("get_doc", { doc: "doc://ops/runbook", section: "contacts" })).data.section.content).toBe("## Contacts\n\nOn call.\n");
+    const missing = await call("get_doc", { doc: "doc://ops/runbook", section: "nope" });
+    expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND" } });
+    expect(missing.data.hint).toContain('"rollback"');
   });
 
   it("stores text files with create_asset and places them in the tree as file docs", async () => {
