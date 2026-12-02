@@ -18,7 +18,7 @@ interface Props {
   tick: number;
   onClose: () => void;
   onOpen: (ref: string) => void;
-  /** Called when the task was opened by another form than its ref (a task://tsk_... link), to show the ref instead. */
+  /** Called when the task was opened by another form than its ref (a task://tsk_... link), to show the ref in the URL. The drawer keeps taskRef as it was opened. */
   onResolved: (ref: string) => void;
   onChanged: () => void;
 }
@@ -65,9 +65,9 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" aria-label={`Task ${taskRef}`}>
+      <aside className="drawer" aria-label={`Task ${task?.ref ?? taskRef}`}>
         <header className="drawer-head">
-          <span className="ref">{taskRef}</span>
+          <span className="ref">{task?.ref ?? taskRef}</span>
           {task?.parent && (
             <button className="link small" onClick={() => onOpen(task.parent!.ref)}>
               ↑ {task.parent.ref} {task.parent.title}
