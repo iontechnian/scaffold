@@ -3,6 +3,8 @@ import type { DocsDB } from "./db/schema.js";
 import type { DocsRoot } from "./docs-root.js";
 import { AssetRepository } from "./entities/asset/asset.repository.js";
 import { AssetService } from "./entities/asset/asset.service.js";
+import { AttachmentRepository } from "./entities/attachment/attachment.repository.js";
+import { AttachmentService } from "./entities/attachment/attachment.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
@@ -42,12 +44,14 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
+  const attachments = new AttachmentService(db, scope, new AttachmentRepository(), docRepo, assetRepo, links, activity, clock, ids, needs.subjectActivity);
 
   return {
     collections,
     docs,
     docSearch,
     assets,
+    attachments,
   };
 }
 
