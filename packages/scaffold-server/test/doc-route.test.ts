@@ -52,6 +52,9 @@ describe("docs routes", () => {
     expect(tree.body.docs).toMatchObject([{ slug: "overview", child_count: 1, children: [{ slug: "api" }] }]);
     expect((await send("GET", "/api/collections/arch/docs/overview")).body).toEqual(page.body);
     expect((await send("GET", `/api/docs/${page.body.id}`)).body).toEqual(page.body);
+    const colId = (await send("GET", "/api/collections/arch")).body.id;
+    expect((await send("GET", `/api/collections/${colId}/docs/overview`)).body).toEqual(page.body);
+    expect((await send("GET", `/api/collections/${colId}/docs`)).body.docs).toHaveLength(1);
 
     const edited = await send("PATCH", "/api/collections/arch/docs/overview", { content: "# New", expected_version: 1 });
     expect(edited).toMatchObject({ status: 200, body: { content: "# New", version: 2 } });
@@ -72,5 +75,6 @@ describe("docs routes", () => {
     expect((await send("GET", "/api/collections/arch/docs/missing")).status).toBe(404);
     expect((await send("GET", "/api/collections/nope/docs")).status).toBe(404);
     expect((await send("GET", "/api/docs/doc_missing")).status).toBe(404);
+    expect((await send("PATCH", "/api/collections/arch/docs/a", { position: 2 ** 31 })).status).toBe(400);
   });
 });

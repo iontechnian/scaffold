@@ -30,12 +30,21 @@ export interface DocKind {
   read(row: DocsTable): Record<string, unknown>;
 }
 
-/** Every doc kind loaded: Docs' own plus those other modules contribute. Built per scope, so cheap. */
+/** A kind name: lowercase, as stored in `docs.kind` and matched by `get`. */
+const KIND_NAME = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * Every doc kind loaded: Docs' own plus those other modules contribute. Checked (names, duplicates)
+ * when it is built, which the container does once per list of contributed kinds (`kindRegistry`).
+ */
 export class DocKindRegistry {
   private readonly kinds = new Map<string, DocKind>();
 
   constructor(kinds: readonly DocKind[]) {
     for (const kind of kinds) {
+      if (!KIND_NAME.test(kind.name)) {
+        throw invalid(`Doc kind name "${kind.name}" isn't lowercase letters, digits and hyphens.`, 'Name the kind in lowercase, e.g. "diagram"; kind names are stored and matched lowercase.');
+      }
       if (this.kinds.has(kind.name)) {
         throw new ScaffoldError("CONFLICT", `Doc kind "${kind.name}" is registered twice.`, "Give each module's doc kind its own name, and pass each kind to docsModule once.");
       }

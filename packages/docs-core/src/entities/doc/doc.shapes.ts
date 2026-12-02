@@ -17,7 +17,12 @@ const slug = z
   .max(80)
   .describe('The doc\'s slug, used in its link (doc://KEY/<slug>): lowercase words joined by hyphens, e.g. "system-overview". Unique within the collection.');
 
-const position = z.number().int().describe("Sort order among its siblings (lower first). Omit to place it last.");
+const position = z
+  .number()
+  .int()
+  .min(-2_147_483_648)
+  .max(2_147_483_647) // an integer column (int4 on Postgres)
+  .describe("Sort order among its siblings (lower first). Omit to place it last.");
 
 export const createDocShape = {
   collection: collectionRef,

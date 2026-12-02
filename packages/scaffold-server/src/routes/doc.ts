@@ -11,9 +11,10 @@ export function registerDocRoutes(app: App) {
     c.json(await c.get("svc").services.docs.listTree({ collection: c.req.param("key"), include_archived: c.req.query("include_archived") === "true" })),
   );
   app.post("/api/collections/:key/docs", async (c) => c.json(await c.get("svc").services.docs.createDoc(await body(c, createDocShape, { collection: c.req.param("key") })), 201));
-  app.get("/api/collections/:key/docs/:slug", async (c) => c.json(await c.get("svc").services.docs.getDoc(`${c.req.param("key")}/${c.req.param("slug")}`)));
+  // `:key` is a collection key or id, as on the routes above; the service resolves the slug within it.
+  app.get("/api/collections/:key/docs/:slug", async (c) => c.json(await c.get("svc").services.docs.getDoc(c.req.param("slug"), c.req.param("key"))));
   app.patch("/api/collections/:key/docs/:slug", async (c) =>
-    c.json(await c.get("svc").services.docs.updateDoc(await body(c, updateDocShape, { doc: `${c.req.param("key")}/${c.req.param("slug")}` }))),
+    c.json(await c.get("svc").services.docs.updateDoc(await body(c, updateDocShape, { doc: c.req.param("slug") }), c.req.param("key"))),
   );
   app.get("/api/docs/:id", async (c) => c.json(await c.get("svc").services.docs.getDoc(c.req.param("id"))));
   app.patch("/api/docs/:id", async (c) => c.json(await c.get("svc").services.docs.updateDoc(await body(c, updateDocShape, { doc: c.req.param("id") }))));

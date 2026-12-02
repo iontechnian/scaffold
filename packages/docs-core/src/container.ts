@@ -2,7 +2,7 @@ import { ActivityLogger, type ActorScope, type PlatformServices, type Root as Pl
 import type { DocsDB } from "./db/schema.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
-import { DocKindRegistry } from "./entities/doc/doc-kind.js";
+import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
 import { DocService } from "./entities/doc/doc.service.js";
 import { fileKind } from "./entities/doc/file.kind.js";
@@ -27,8 +27,7 @@ export function createDocsServices(root: Root, scope: ActorScope, platform: Plat
   // Repositories: stateless lookups that take the executor per call.
   const collectionRepo = new CollectionRepository();
   const docRepo = new DocRepository(collectionRepo);
-  // Doc kinds: Docs' own, then those other modules contribute through its needs.
-  const kinds = new DocKindRegistry([markdownKind, fileKind, ...(needs.kinds ?? [])]);
+  const kinds = kindRegistry(needs.kinds ?? NO_KINDS);
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
 
@@ -40,6 +39,20 @@ export function createDocsServices(root: Root, scope: ActorScope, platform: Plat
     collections,
     docs,
   };
+}
+
+const NO_KINDS: readonly DocKind[] = [];
+const registries = new WeakMap<readonly DocKind[], DocKindRegistry>();
+
+/**
+ * Doc kinds: Docs' own, then those other modules contribute through its needs. Built and checked
+ * once per list (the composition passes the same one to every scope), so a bad or duplicate kind
+ * fails on the first scope, which `Scaffold.open` creates, and later scopes reuse it.
+ */
+function kindRegistry(contributed: readonly DocKind[]): DocKindRegistry {
+  let registry = registries.get(contributed);
+  if (!registry) registries.set(contributed, (registry = new DocKindRegistry([markdownKind, fileKind, ...contributed])));
+  return registry;
 }
 
 /** Docs' own services, as its module contributes them. */
