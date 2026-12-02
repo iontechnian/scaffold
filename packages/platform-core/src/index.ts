@@ -26,6 +26,12 @@ export { resolveDatabaseUrl, createDatabase, describeDatabase, DEFAULT_SQLITE_PA
 export { composeMigrations, migrateToLatest, migrationPasses, type MigrationSource } from "./db/migrate.js";
 export { platformMigrations } from "./db/migrations/index.js";
 export type { LinkResolver } from "./links/link-resolver.js";
+export type { LinkTarget } from "./links/link-target.js";
+export type { LinkDescription } from "./links/link-description.js";
+export type { LinkForm } from "./links/link-form.js";
+export { splitLink, type ParsedLink } from "./links/parsed-link.js";
+export { UNCHECKED_SCHEMES } from "./links/unchecked-schemes.js";
+export { LinkRegistry, type LinkOwner } from "./links/link-registry.js";
 export type { Root } from "./scaffold/root.js";
 export type { ScaffoldModule, ComposableModule } from "./scaffold/scaffold-module.js";
 export { withNeeds } from "./scaffold/with-needs.js";

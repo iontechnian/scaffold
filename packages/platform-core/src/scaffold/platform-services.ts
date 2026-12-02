@@ -5,6 +5,7 @@ import type { ActorScope } from "../entities/actor/actor-scope.js";
 import { ActorRepository } from "../entities/actor/actor.repository.js";
 import { ActorService } from "../entities/actor/actor.service.js";
 import { TokenService } from "../entities/token/token.service.js";
+import type { LinkRegistry } from "../links/link-registry.js";
 import { asPlatformDb } from "../shared/db.js";
 import type { Root } from "./root.js";
 
@@ -12,9 +13,10 @@ import type { Root } from "./root.js";
  * The platform's own services for one scope, wired with constructor injection like a module's
  * `container.ts`. They sit beside every module's services in `scaffold.services`, and each module's
  * `createServices` receives them so it can depend on them (Tasker's overview lists actors; its task
- * detail reads activity). `subjects` comes from the module that labels activity (Tasker).
+ * detail reads activity). `subjects` comes from the module that labels activity (Tasker); `links` is
+ * the registry `Scaffold.open` built from every module's resolvers, the same object in every scope.
  */
-export function createPlatformServices(root: Root<any>, scope: ActorScope, subjects: ActivitySubjectResolver) {
+export function createPlatformServices(root: Root<any>, scope: ActorScope, subjects: ActivitySubjectResolver, links: LinkRegistry) {
   const db = asPlatformDb(root.db);
   const { clock, ids } = root;
   const activity = new ActivityLogger(scope, clock, ids);
@@ -22,6 +24,7 @@ export function createPlatformServices(root: Root<any>, scope: ActorScope, subje
     actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock),
     tokens: new TokenService(db, scope, activity, clock, ids),
     activity: new ActivityService(db, scope, subjects),
+    links,
   };
 }
 
