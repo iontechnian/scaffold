@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/platform-core/package.json packages/platform-core/
+COPY packages/platform-mcp/package.json packages/platform-mcp/
 COPY packages/tasker-core/package.json packages/tasker-core/
 COPY packages/tasker-mcp/package.json packages/tasker-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
@@ -32,6 +33,8 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/packages/platform-core/package.json packages/platform-core/
 COPY --from=build /app/packages/platform-core/dist packages/platform-core/dist
+COPY --from=build /app/packages/platform-mcp/package.json packages/platform-mcp/
+COPY --from=build /app/packages/platform-mcp/dist packages/platform-mcp/dist
 COPY --from=build /app/packages/tasker-core/package.json packages/tasker-core/
 COPY --from=build /app/packages/tasker-core/dist packages/tasker-core/dist
 COPY --from=build /app/packages/tasker-mcp/package.json packages/tasker-mcp/

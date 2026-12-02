@@ -11,8 +11,9 @@ A collection of tools that connect with agentic systems. Each tool is designed A
 ```
 packages/
   platform-core/   shared layer for every tool: errors, ids, clock, Db typing, env, small helpers
+  platform-mcp/    MCP layer for every tool: run(), the instructions preamble, createMcpServer(scaffold, modules)
   tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
-  tasker-mcp/      MCP tools (createMcpServer) + stdio entry point for local agents
+  tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), createMcpServer(svc) + stdio entry point for local agents
   scaffold-server/ HTTP API, MCP over HTTP (/mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
   scaffold-web/    React UI: board, list, task drawer, live activity feed
 ```
