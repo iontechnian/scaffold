@@ -9,4 +9,5 @@ export { createRun, type Run } from "./run.js";
 export type { McpContext } from "./mcp-context.js";
 export type { McpModule, McpRegistration } from "./mcp-module.js";
 export { PREAMBLE, composeInstructions } from "./instructions.js";
+export { REQUIRED_MCP_MODULE, checkModules } from "./check-modules.js";
 export { createMcpServer, type McpServerInfo } from "./create-mcp-server.js";

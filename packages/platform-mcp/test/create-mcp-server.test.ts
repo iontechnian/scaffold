@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ScaffoldError } from "@scaffold/platform-core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { PREAMBLE, createMcpServer, read, serialize, type McpHandle, type McpModule } from "../src/index.js";
+import { PREAMBLE, composeInstructions, createMcpServer, read, serialize, type McpHandle, type McpModule } from "../src/index.js";
 
 interface Fake {
   whoami: () => string;
@@ -30,7 +30,8 @@ const resource = (name: string) => (ctx: Parameters<McpModule<Fake>["tools"][num
 const prompt = (name: string) => (ctx: Parameters<McpModule<Fake>["tools"][number]>[0]) =>
   ctx.server.registerPrompt(name, { description: name }, () => ({ messages: [{ role: "user", content: { type: "text", text: name } }] }));
 
-const alpha: McpModule<Fake> = { name: "alpha", instructions: "Alpha section.", tools: [tool("a_one"), tool("a_two")], resources: [resource("ares")], prompts: [prompt("a_prompt")] };
+// The preamble assumes Tasker is loaded (D23), so every server here includes a module named "tasker".
+const alpha: McpModule<Fake> = { name: "tasker", instructions: "Alpha section.", tools: [tool("a_one"), tool("a_two")], resources: [resource("ares")], prompts: [prompt("a_prompt")] };
 const beta: McpModule<Fake> = { name: "beta", instructions: "Beta section.\n\nSecond paragraph.", tools: [tool("b_one")], prompts: [prompt("b_prompt")] };
 
 async function connect(handle: McpHandle<Fake>, modules: readonly McpModule<Fake>[]) {
@@ -73,7 +74,7 @@ describe("createMcpServer", () => {
       instructions: "",
       tools: [(ctx) => ctx.server.registerTool("boom", { inputSchema: {} }, ctx.run(async () => { throw new Error("kaput"); }))],
     };
-    const res2 = await (await connect(fakeHandle("conn"), [broken])).callTool({ name: "boom", arguments: {} });
+    const res2 = await (await connect(fakeHandle("conn"), [alpha, broken])).callTool({ name: "boom", arguments: {} });
     expect(res2.isError).toBe(true);
     expect(text(res2)).toEqual({ error: "INTERNAL", message: "kaput" });
   });
@@ -81,6 +82,21 @@ describe("createMcpServer", () => {
   it("refuses two modules registering the same tool name", () => {
     const clash: McpModule<Fake> = { name: "clash", instructions: "", tools: [tool("a_one")] };
     expect(() => createMcpServer(fakeHandle("conn"), [alpha, clash])).toThrow(/a_one/);
+  });
+
+  it("refuses a module name given twice", () => {
+    const again: McpModule<Fake> = { name: "beta", instructions: "", tools: [tool("c_one")] };
+    expect(() => createMcpServer(fakeHandle("conn"), [alpha, beta, again])).toThrow(expect.objectContaining({ code: "CONFLICT", message: 'MCP module "beta" is given twice.' }));
+  });
+
+  it("refuses a module list without the tasker module, whose tools the preamble names", () => {
+    expect(() => createMcpServer(fakeHandle("conn"), [beta])).toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("taskerMcp") }));
+    expect(() => createMcpServer(fakeHandle("conn"), [])).toThrow(/No "tasker" MCP module/);
+  });
+
+  it("leaves empty and whitespace-only sections out of the instructions", () => {
+    const blank = (instructions: string) => ({ instructions });
+    expect(composeInstructions([blank("One."), blank(""), blank("  \n\n "), blank("Two.")])).toBe(`${PREAMBLE}\n\nOne.\n\nTwo.`);
   });
 
   it("serialize drops nulls", () => {
