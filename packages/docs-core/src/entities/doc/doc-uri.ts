@@ -7,7 +7,7 @@ export const docUri = (collectionKey: string, slug: string) => `doc://${collecti
 /**
  * The stable link of a doc (`doc://arch/doc_...`): what is stored, in activity subjects and later
  * attachments. It survives a slug change, and sits under its collection's prefix (`doc://arch/`)
- * so a prefix filter covers a collection and its docs (decisions.md D34). Docs never move between
+ * so a prefix filter covers a collection and its docs (decisions.md D35). Docs never move between
  * collections, and collection keys never change, so the prefix is as stable as the id.
  */
 export const docStableUri = (collectionKey: string, id: string) => `doc://${collectionKey}/${id}`;

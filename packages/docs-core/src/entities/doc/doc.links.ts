@@ -10,7 +10,7 @@ import { docStableUri, docUri } from "./doc-uri.js";
  * - `doc://KEY/`: a collection. Its key never changes, so this is its stable and readable form, the
  *   one collection activity is logged under (decisions.md D33).
  * - `doc://KEY/SLUG`, `doc://KEY/doc_...` and `doc://doc_...`: a doc. Readable as
- *   `doc://KEY/SLUG`, stable as `doc://KEY/doc_...` (decisions.md D34), so a slug change doesn't
+ *   `doc://KEY/SLUG`, stable as `doc://KEY/doc_...` (decisions.md D35), so a slug change doesn't
  *   break a stored link and the collection's prefix covers its docs.
  * - A `#fragment` on a doc (a heading slug, a diagram's `node=id`) is kept on both forms; whether
  *   the section exists isn't checked yet (DOCS-5).

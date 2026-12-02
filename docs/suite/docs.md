@@ -19,7 +19,7 @@ packages/docs-core/src/
     attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
                   attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
   blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts
-  links/          asset.links.ts (LinkResolver for asset://; doc:// lives in entities/doc, D34)
+  links/          asset.links.ts (LinkResolver for asset://; doc:// lives in entities/doc, D35)
   db/migrations/  docs/0001_collections, docs/0002_docs, docs/0003_assets, docs/0004_uploads, docs/0005_attachments
   needs.ts        DocsNeeds: what other modules supply (doc kinds)
   container.ts    createDocsServices(root, scope, platform, needs)
@@ -43,7 +43,7 @@ All text and integer columns, ISO timestamps as text, JSON as text.
 **docs**: `id` (`doc_`), `collection_id`, `parent_id` (null for top level; pages nest like ClickUp's), `position` (integer, sparse like task positions), `slug` (unique within the collection), `kind` (`markdown` | `file` | `diagram`), `title`, `content` (text: markdown for pages, JSON for diagrams, null for files), `asset_id` (for `file` docs), `version` (integer, optimistic lock as on tasks), `created_by`, `updated_by`, `created_at`, `updated_at`, `archived_at`.
 
 - **Slugs** come from the title on creation and don't change on rename, so `doc://arch/system-overview` keeps working. `update_doc` can change a slug explicitly; the old slug is not kept (no redirects in the first version). A slug is lowercase letters and digits joined by hyphens (never `_`, so it can't look like an id), unique in its collection including archived docs; a clash on a generated slug adds `-2`, `-3`, ...
-- **Links** (D34): `doc://arch/system-overview` is a doc's readable form, `doc://arch/doc_...` its stable form (stored, and logged as its activity subject, inside the collection's prefix `doc://arch/`); `doc://doc_...` is accepted too. A doc never moves to another collection.
+- **Links** (D35): `doc://arch/system-overview` is a doc's readable form, `doc://arch/doc_...` its stable form (stored, and logged as its activity subject, inside the collection's prefix `doc://arch/`); `doc://doc_...` is accepted too. A doc never moves to another collection.
 - **No version history** (decided). Content is overwritten in place; the activity entry records that the content changed and its new length, not the text.
 - **Kinds are a registry.** A kind declares how to validate content, what `get_doc` returns for it, and which viewer the web app opens. Docs registers `markdown` and `file`. diagram-core registers `diagram` through the module's `needs` (Q3), so docs-core never imports diagram code.
 
@@ -115,7 +115,7 @@ Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`.
 An attachment links a subject to a doc or asset. The first subject type is tasks; the table takes any URI so other subjects can come later.
 
 - `attach` takes `subject` (`TASKER-12` or `task://TASKER-12`) and `target` (a doc URI, an asset URI, or `request_upload` first and then the asset URI), and an optional `note`.
-- References are stored by stable id (`task://tsk_...`, `doc://arch/doc_...`, decisions.md D34) and shown with their readable form. Docs needs Tasker's link resolver to turn `task://TASKER-12` into an id; it gets it through the platform link registry, not by importing Tasker.
+- References are stored by stable id (`task://tsk_...`, `doc://arch/doc_...`, decisions.md D35) and shown with their readable form. Docs needs Tasker's link resolver to turn `task://TASKER-12` into an id; it gets it through the platform link registry, not by importing Tasker.
 - `get_task` shows `attachments` (title, kind, media type, URI) through Docs' `TaskDetailEnricher`. `query_tasks` summaries show only a count.
 - Detaching an asset doesn't delete it; it may be used elsewhere.
 
