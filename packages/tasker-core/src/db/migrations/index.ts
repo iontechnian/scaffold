@@ -11,8 +11,13 @@ import { m0008_custom_fields } from "./0008_custom_fields.js";
 /**
  * Every migration, keyed by the name the database records, so a name never changes. Migrations
  * live in code (not loose SQL files) so they ship inside the build and run identically on every
- * dialect; only use portable column types. Never edit a merged migration. To add one, create
- * `NNNN_name.ts` next to this file, then add one import and one entry here.
+ * dialect; only use portable column types. Never edit a merged migration.
+ *
+ * `0001_initial` to `0008_custom_fields` keep their historical, unprefixed names (renaming them
+ * would make Kysely report the database as corrupted). Every new migration is prefixed with the
+ * module's name, because platform-core's migrator runs the union of every module's migrations in
+ * one table (docs/suite/platform.md §4): create `NNNN_name.ts` next to this file and register it
+ * as `"tasker/NNNN_name"` (e.g. `"tasker/0009_evidence"`), with one import and one entry here.
  */
 export const migrations: Record<string, Migration> = {
   "0001_initial": m0001_initial,

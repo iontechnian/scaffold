@@ -1,10 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
-import type { DB } from "./schema.js";
-import { envName, readEnv } from "@scaffold/platform-core";
+import { envName, readEnv } from "../shared/env.js";
+import type { PlatformDB } from "./schema.js";
+import { retryWhileBusy } from "./sqlite-busy.js";
+import { LockingSqliteDialect } from "./sqlite-migration-lock.js";
 
 /**
  * Storage is selected by a single URL so swapping backends is a config change only:
@@ -33,16 +35,23 @@ export function resolveDatabaseUrl(url?: string): DatabaseConfig {
   throw new Error(`Unsupported ${source} "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`);
 }
 
-export async function createDatabase(config: DatabaseConfig): Promise<Kysely<DB>> {
+/**
+ * Opens a connection. `D` is the database type the caller sees: the composed set of modules
+ * (`Scaffold.open`) or one module's `DB`; it doesn't change what is opened.
+ */
+export async function createDatabase<D extends PlatformDB = PlatformDB>(config: DatabaseConfig): Promise<Kysely<D>> {
   if (config.driver === "sqlite") {
     const { default: Database } = await import("better-sqlite3");
     if (config.path !== ":memory:") mkdirSync(dirname(config.path), { recursive: true });
     const sqlite = new Database(config.path);
     // WAL + busy timeout let several MCP servers and the web server share one file safely.
-    sqlite.pragma("journal_mode = WAL");
     sqlite.pragma("busy_timeout = 5000");
+    // Switching a new file to WAL needs an exclusive lock. When two processes open the same new file
+    // at once (D25), SQLite answers one of them SQLITE_BUSY straight away, without the busy timeout,
+    // since both waiting could deadlock; so retry for as long as that timeout would have waited.
+    await retryWhileBusy(() => sqlite.pragma("journal_mode = WAL"), 5000);
     sqlite.pragma("foreign_keys = ON");
-    return new Kysely<DB>({ dialect: new SqliteDialect({ database: sqlite }) });
+    return new Kysely<D>({ dialect: new LockingSqliteDialect({ database: sqlite }) });
   }
 
   let pg: any;
@@ -52,16 +61,16 @@ export async function createDatabase(config: DatabaseConfig): Promise<Kysely<DB>
     throw new Error('Postgres support requires the "pg" package. Install it with: npm install pg');
   }
   const Pool = pg.default?.Pool ?? pg.Pool;
-  return new Kysely<DB>({
+  return new Kysely<D>({
     dialect: new CurrentSchemaPostgresDialect({ pool: new Pool({ connectionString: config.connectionString }) }),
   });
 }
 
 /**
  * Kysely's stock Postgres introspector lists tables in *every* schema. Its Migrator uses that to
- * decide whether its bookkeeping tables exist, so another schema holding tasker tables (a second
+ * decide whether its bookkeeping tables exist, so another schema holding scaffold tables (a second
  * instance, a parallel test run) makes it skip creating them here, and a schema dropped
- * mid-query makes it fail outright (TASKER-24). Tasker only ever works in the connection's
+ * mid-query makes it fail outright (TASKER-24). Scaffold only ever works in the connection's
  * current schema (the search_path target), so introspect just that one.
  */
 class CurrentSchemaPostgresDialect extends PostgresDialect {

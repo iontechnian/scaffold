@@ -1,7 +1,7 @@
 {
   "name": "@scaffold/platform-core",
   "version": "0.1.0",
-  "description": "The shared layer of the scaffold suite: errors, ids, clock, database typing, env and other helpers every tool builds on.",
+  "description": "The shared layer of the scaffold suite: helpers, identity, tokens, activity, the database connection and migrator, and the module contract with the Scaffold handle that composes tools.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,11 +22,21 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "better-sqlite3": "^13.0.3",
     "kysely": "^0.29.8",
     "zod": "^4.6.7"
   },
+  "peerDependencies": {
+    "pg": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": { "optional": true }
+  },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.15.0",
+    "pg": "^8.23.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
   }

@@ -1,30 +1,20 @@
-import { createDatabase, describeDatabase, resolveDatabaseUrl } from "./db/connection.js";
-import { migrateToLatest } from "./db/migrate.js";
-import { createServices, type Root, type Services } from "./container.js";
-import { normalizeActorId, type ActorKind, ActorScope, type Actor, systemClock, defaultIdGenerator } from "@scaffold/platform-core";
+import { normalizeActorId, type Actor, Scaffold, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import type { Services } from "./container.js";
+import { taskerModule } from "./module.js";
 import type { Db } from "./shared/db.js";
 
 export { normalizeActorId };
 
-export interface OpenOptions {
-  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
-  databaseUrl?: string;
-  actor: { id: string; kind?: ActorKind; display_name?: string | null };
-  /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */
-  register?: boolean;
-}
-
-function toActor(a: OpenOptions["actor"]): Actor {
-  return { id: normalizeActorId(a.id), kind: a.kind ?? "human", display_name: a.display_name ?? null };
-}
+export type OpenOptions = Omit<ScaffoldOpenOptions<readonly []>, "modules">;
 
 type S = Services;
 
 /**
- * The single entry point used by every interface (MCP, HTTP, admin CLI, tests). It opens the
- * database, binds a scope to the actor making the calls (`as`, `actingAs` and `authenticate` return
- * a new instance for another actor on the same database) and exposes that scope's entity services
- * as `services`, built by the composition root (container.ts), where the behaviour lives.
+ * Tasker's facade over a `Scaffold` handle that loads only the tasker module (platform-core's
+ * `Scaffold` opens the database, runs the migrations and manages scopes). `as`, `actingAs` and
+ * `authenticate` return a new instance for another actor on the same database; `services` holds
+ * the platform's services (`actors`, `tokens`, `activity`) and Tasker's, built by the composition
+ * root (container.ts), where the behaviour lives.
  *
  * The adapters (MCP tools, resources and prompts, HTTP routes, the admin CLI) call
  * `svc.services.<entity>.<method>()` directly. The delegating methods below are a convenience kept
@@ -34,46 +24,35 @@ export class TaskerService {
   /** The per-entity services for this scope; adapters call these directly. */
   readonly services: Services;
 
-  private constructor(
-    private readonly root: Root,
-    private readonly scope: ActorScope,
-  ) {
-    this.services = createServices(root, scope);
+  private constructor(private readonly scaffold: Scaffold<Services>) {
+    this.services = scaffold.services;
   }
 
   get db(): Db {
-    return this.root.db;
+    return this.scaffold.db;
   }
   get location(): string {
-    return this.root.location;
+    return this.scaffold.location;
   }
   get actor(): Actor {
-    return this.scope.actor;
+    return this.scaffold.actor;
   }
   /** Set when acting as a persona: the identity of the underlying connection. */
   get via(): string | null {
-    return this.scope.via;
+    return this.scaffold.via;
   }
   /** Label used in human-readable activity summaries. */
   get who(): string {
-    return this.scope.who;
+    return this.scaffold.who;
   }
 
   static async open(opts: OpenOptions): Promise<TaskerService> {
-    const config = resolveDatabaseUrl(opts.databaseUrl);
-    const db = await createDatabase(config);
-    await migrateToLatest(db);
-    const root: Root = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
-    const svc = new TaskerService(root, new ActorScope(toActor(opts.actor)));
-    if (opts.register !== false) await svc.services.actors.registerSelf();
-    return svc;
+    return new TaskerService(await Scaffold.open({ ...opts, modules: [taskerModule] }));
   }
 
   /** Same database, different acting identity (e.g. per HTTP request). */
   async as(actor: OpenOptions["actor"]): Promise<TaskerService> {
-    const svc = new TaskerService(this.root, new ActorScope(toActor(actor)));
-    await svc.services.actors.registerSelf();
-    return svc;
+    return new TaskerService(await this.scaffold.as(actor));
   }
 
   /**
@@ -82,19 +61,18 @@ export class TaskerService {
    * post as the user. Passing undefined, or this service's own id, returns this service unchanged.
    */
   async actingAs(personaId: string | undefined | null): Promise<TaskerService> {
-    const persona = await this.services.actors.resolvePersona(personaId);
-    if (!persona) return this;
-    return new TaskerService(this.root, new ActorScope(persona, this.scope.via ?? this.scope.actor.id));
+    const next = await this.scaffold.actingAs(personaId);
+    return next === this.scaffold ? this : new TaskerService(next);
   }
 
   /** Resolve a bearer token to a service acting as its actor, or null if unknown/revoked. */
   async authenticate(secret: string): Promise<TaskerService | null> {
-    const actor = await this.services.tokens.authenticate(secret);
-    return actor ? new TaskerService(this.root, new ActorScope(actor)) : null;
+    const next = await this.scaffold.authenticate(secret);
+    return next ? new TaskerService(next) : null;
   }
 
   async close(): Promise<void> {
-    await this.root.db.destroy();
+    await this.scaffold.close();
   }
 
   // Actors and tokens

@@ -22,3 +22,13 @@ export {
   DEFAULT_ENV_PREFIX,
 } from "./shared/env.js";
 export * from "./entities/index.js";
+export { resolveDatabaseUrl, createDatabase, describeDatabase, DEFAULT_SQLITE_PATH, type DatabaseConfig } from "./db/connection.js";
+export { composeMigrations, migrateToLatest, migrationPasses, type MigrationSource } from "./db/migrate.js";
+export { platformMigrations } from "./db/migrations/index.js";
+export type { LinkResolver } from "./links/link-resolver.js";
+export type { Root } from "./scaffold/root.js";
+export type { ScaffoldModule, ComposableModule } from "./scaffold/scaffold-module.js";
+export { withNeeds } from "./scaffold/with-needs.js";
+export { mergeServices } from "./scaffold/merge-services.js";
+export { createPlatformServices, type PlatformServices } from "./scaffold/platform-services.js";
+export { Scaffold, type ScaffoldOpenOptions, type ActorInput, type ComposedServices } from "./scaffold/scaffold.js";

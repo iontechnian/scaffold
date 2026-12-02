@@ -2,6 +2,9 @@
 // Set SCAFFOLD_TEST_DATABASE_URL=postgres://... (the old TASKER_TEST_DATABASE_URL still works) to run the same suite against Postgres:
 // each test gets its own schema (via search_path), dropped again afterwards.
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readEnv } from "@scaffold/platform-core";
 
 const PG_URL = readEnv("TEST_DATABASE_URL")?.trim();
@@ -35,4 +38,14 @@ export async function freshDatabase(): Promise<{ url: string; drop: () => Promis
     url: url.toString(),
     drop: () => admin((c) => c.query(`drop schema "${schema}" cascade`)),
   };
+}
+
+/**
+ * A database URL that several connections can share, plus a cleanup function: a fresh Postgres
+ * schema, or (unlike `freshDatabase`) a SQLite file in a temp directory rather than `:memory:`.
+ */
+export async function sharedTestDatabase(): Promise<{ url: string; drop: () => Promise<void> }> {
+  if (PG_URL) return freshDatabase();
+  const dir = mkdtempSync(join(tmpdir(), "scaffold-test-"));
+  return { url: `sqlite:${join(dir, "shared.db")}`, drop: async () => rmSync(dir, { recursive: true, force: true }) };
 }

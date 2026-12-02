@@ -1,5 +1,5 @@
-import { type Clock, type IdGenerator, ActivityLogger, ActivityService, type ActorScope, ActorRepository, ActorService, TokenService } from "@scaffold/platform-core";
-import type { Db } from "./shared/db.js";
+import { ActivityLogger, type ActorScope, ActorRepository, type PlatformServices, type Root as PlatformRoot } from "@scaffold/platform-core";
+import type { DB } from "./db/schema.js";
 import { ChecklistDetail, ChecklistOnCreate, ChecklistSummary } from "./entities/checklist/checklist.extensions.js";
 import { ChecklistRepository } from "./entities/checklist/checklist.repository.js";
 import { ChecklistService } from "./entities/checklist/checklist.service.js";
@@ -26,30 +26,25 @@ import type { TaskCreateHook, TaskDetailEnricher, TaskQueryExtension, TaskSummar
 import { TaskHydrator } from "./entities/task/task-hydrator.js";
 import { TaskQueryService } from "./entities/task/task-query.service.js";
 import { TaskWriteService } from "./entities/task/task-write.service.js";
-import { TaskActivitySubjects } from "./entities/task/task.extensions.js";
 import { TaskRepository } from "./entities/task/task.repository.js";
 import { ViewQueryFilters } from "./entities/view/view.extensions.js";
 import { ViewRepository } from "./entities/view/view.repository.js";
 import { ViewService } from "./entities/view/view.service.js";
 
-/** The root scope: shared by every actor on one database. */
-export interface Root {
-  db: Db;
-  /** Human-readable database location, shown in get_overview. */
-  location: string;
-  clock: Clock;
-  ids: IdGenerator;
-}
+/** The root scope (platform-core's `Root`) seen through Tasker's tables: shared by every actor on one database. */
+export type Root = PlatformRoot<DB>;
 
 /**
  * The composition root. Wires every entity service for one actor scope with plain constructor
  * injection (no container library, no reflection). It runs once per scope, e.g. per HTTP request,
- * and only allocates small objects.
+ * and only allocates small objects. `Scaffold` calls it through `taskerModule` (module.ts) and
+ * merges the result with the platform's services (`actors`, `tokens`, `activity`), which arrive
+ * here as `platform` so Tasker's services can depend on them.
  *
  * To add an entity: construct its repository and service below and add it to the returned object.
  * If it takes part in task reads/writes or space DTOs, add one line to the matching extension list.
  */
-export function createServices(root: Root, scope: ActorScope) {
+export function createServices(root: Root, scope: ActorScope, platform: PlatformServices) {
   const { db, location, clock, ids } = root;
 
   // Repositories: stateless lookups that take the executor (`db` or `trx`) per call.
@@ -76,10 +71,8 @@ export function createServices(root: Root, scope: ActorScope) {
 
   // Services.
   const hydrator = new TaskHydrator(clock, summaryEnrichers);
-  const actors = new ActorService(db, scope, actorRepo, activity, clock);
-  const tokens = new TokenService(db, scope, activity, clock, ids);
+  const { actors, activity: activityService } = platform;
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
-  const activityService = new ActivityService(db, scope, new TaskActivitySubjects(db, taskRepo, spaceRepo));
   const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
   const lists = new ListService(db, scope, spaceRepo, activity, clock, ids);
@@ -110,10 +103,7 @@ export function createServices(root: Root, scope: ActorScope) {
   const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo);
 
   return {
-    actors,
-    tokens,
     playbooks,
-    activity: activityService,
     spaces,
     statuses,
     lists,
@@ -129,4 +119,7 @@ export function createServices(root: Root, scope: ActorScope) {
   };
 }
 
-export type Services = ReturnType<typeof createServices>;
+/** Tasker's own services, as its module contributes them. */
+export type TaskerServices = ReturnType<typeof createServices>;
+/** `svc.services` of a Tasker handle: the platform's services plus Tasker's. */
+export type Services = PlatformServices & TaskerServices;

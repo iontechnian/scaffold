@@ -10,9 +10,9 @@ Platform gets everything a second tool would otherwise copy.
 | --- | --- |
 | `tasker-core/src/shared/` (errors, ids, clock, db, dates, json, chunk, sets, zod-primitives, env) | `platform-core/src/shared/` (done in PLAT-1; `instance-scope.ts` stays in Tasker) |
 | `tasker-core/src/entities/actor/`, `token/`, `activity/` | `platform-core/src/entities/...` (done in PLAT-2; `ActivityService` reaches tasks and spaces through the `ActivitySubjectResolver` port, which Tasker implements) |
-| `tasker-core/src/db/migrate.ts` | `platform-core/src/db/migrate.ts`, composing every module's migrations |
-| `Root` (in `container.ts`) and `ActorScope` | `platform-core` |
-| The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core`. `TaskerService` stays as a thin facade for the tests |
+| `tasker-core/src/db/migrate.ts` and `connection.ts` | `platform-core/src/db/migrate.ts` (composing every module's migrations) and `connection.ts` (done in PLAT-3) |
+| `Root` (in `container.ts`) and `ActorScope` | `platform-core` (`ActorScope` in PLAT-2, `Root` in PLAT-3) |
+| The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core` (done in PLAT-3). `TaskerService` stays as a thin facade for the tests |
 | `tasker-mcp/src/context.ts` (`run()`, persona resolution, error mapping, `serialize`, annotation presets) | `platform-mcp` |
 | `scaffold-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package (renamed from `tasker-server` in PLAT-8), which now composes modules |
 
@@ -68,18 +68,28 @@ The repo's code layout rules from `CLAUDE.md` apply inside every new package: on
 
 ## 3. The module contract
 
-A module is how a tool plugs into the platform. It is a plain object, with no classes or decorators:
+A module is how a tool plugs into the platform. It is a plain object, with no classes or decorators (`platform-core/src/scaffold/scaffold-module.ts`, built in PLAT-3):
 
 ```ts
-interface ScaffoldModule<S, Needs = {}> {
+interface ScaffoldModule<S extends object, Needs extends object = {}> {
   name: string;                                // "tasker", "docs", "diagram"
   migrations: Record<string, Migration>;       // see §4
-  links?: LinkResolver[];                      // the URI schemes it owns, see §5
-  createServices(root: Root, scope: ActorScope, needs: Needs): S;
+  links?: readonly LinkResolver[];             // the URI schemes it owns, see §5 (PLAT-5 fills in the resolver)
+  activitySubjects?: (root: Root<any>) => ActivitySubjectResolver;   // Tasker only, until PLAT-4
+  createServices: (root: Root<any>, scope: ActorScope, needs: Needs, platform: PlatformServices) => S;
 }
 ```
 
-`Scaffold.open({ modules })` opens the database, runs every module's migrations, and builds a per-scope `services` object that merges each module's services under its own keys: `svc.services.tasks`, `svc.services.taskWrites`, `svc.services.docs`, `svc.services.assets`, `svc.services.diagrams`. Platform services (`actors`, `tokens`, `activity`) sit alongside them. Keys must not collide, and `open` throws if two modules use the same key.
+`Scaffold.open({ modules, databaseUrl?, actor, register? })` opens the database (`SCAFFOLD_DATABASE_URL`, or the old `TASKER_DATABASE_URL`, as before), runs the platform's and every module's migrations, and builds a per-scope `services` object that merges each module's services under its own keys: `svc.services.tasks`, `svc.services.taskWrites`, `svc.services.docs`, `svc.services.assets`, `svc.services.diagrams`. Platform services (`actors`, `tokens`, `activity`) sit alongside them. Keys must not collide: `open` builds the first scope before migrating and throws a `CONFLICT` if two modules, or a module and the platform, use the same key. It also throws if a module or a migration name appears twice, or a module is named `platform` (reserved). With `register` left on, it throws a `VALIDATION` error with a hint if no loaded module created the `actors` table. The handle has `as`, `actingAs`, `authenticate` and `close`, like `TaskerService` had; `services` is typed as the platform's services plus every module's.
+
+Details settled in PLAT-3 (decisions.md D24):
+
+- **`root`** is the same for every module: one handle, its location, the clock and the id generator. Its `db` is typed loosely (`Root<any>`) because it holds every module's tables; a module views it through its own `DB` (tasker-core: `type Root = PlatformRoot<DB>`).
+- **`platform`** is a fourth argument to `createServices`: the scope's platform services, so a module's services can depend on them (Tasker's overview lists actors, its task detail reads activity) without building second copies. A module still constructs its own `ActivityLogger` and `ActorRepository`, which are stateless and cheap.
+- **`activitySubjects`** is how `ActivityService` (built by the platform) gets its `ActivitySubjectResolver` port (D22): the module that labels activity with tasks and spaces provides it, once per `open`. At most one module may for now; with none, task and space filters on `get_activity` fail with a hint. PLAT-4 generalises activity subjects.
+- **`needs`** are supplied by the composition with `withNeeds(module, needs)`, which returns a module that needs nothing more. `Scaffold.open` accepts only such modules: one whose `Needs` has a required field can't be passed bare (a compile error, because `createServices` is a property, so its parameter is checked strictly). A module whose needs are all optional, like Tasker today, can be passed as it is.
+
+tasker-core exports `taskerModule` (`src/module.ts`), and `TaskerService.open(opts)` is `Scaffold.open({ ...opts, modules: [taskerModule] })` wrapped in the facade.
 
 **Cross-module dependencies go through small interfaces ("ports") declared by the module that needs them.** Evidence needs to check that an asset exists and get its metadata, so tasker-core declares:
 
@@ -95,14 +105,16 @@ The same mechanism carries extension points across modules. Docs contributes a `
 
 Every module's `createServices` runs once per scope (per HTTP request), so the "no I/O in constructors, keep it cheap" rule now covers all modules together.
 
+The example above is the target for DOCS-7; Tasker declares no `Needs` yet, and adds `detailEnrichers` to them when Docs needs it.
+
 ## 4. Migrations
 
-One database, one migration table (`tasker_migrations`, kept for existing databases), and one migrator that takes the union of every module's migrations.
+One database, one migration table (`tasker_migrations`, kept for existing databases), and one migrator (`platform-core/src/db/migrate.ts`) that takes the union of the platform's own migrations (`platform-core/src/db/migrations/index.ts`, empty so far) and every module's, refusing a name defined twice. It runs them in passes (decisions.md D25), because Kysely's Migrator would otherwise run them alphabetically: first the historical unprefixed names (Tasker's, which create the platform's tables), then `platform/...`, then each module's in load order. Every pass also lists as no-ops the applied names of modules that aren't loaded (and those of its other passes), so a process that loads fewer modules than the database has seen (the stdio MCP server next to the full HTTP server) opens it without Kysely reporting those migrations as missing. An applied name of a loaded module (or of the platform) that this build doesn't define, or an unknown unprefixed name, means a newer build has migrated the database: opening throws a `CONFLICT` `ScaffoldError` ("this build is older than the database"; update and rebuild) rather than run on a schema it doesn't know. Names are prefixed with their module's name (`tasker/0009_...`); only Tasker's historical `0001_initial` to `0008_custom_fields` are unprefixed, and anything else is refused. Processes starting together on one database are safe: each pass takes a migration lock (an advisory lock on Postgres, `begin immediate` on SQLite), reads the applied names just before it, and retries when another process recorded more names in between. On SQLite that lock is the write lock, held for the whole pass, so other processes' writes wait (and fail after 5s): keep migrations short.
 
 - **Existing names never change.** Tasker's `0001_initial` to `0008_custom_fields` keep their names and stay in tasker-core, including the ones that created `actors`, `api_tokens` and `activity`. Renaming them would make Kysely report the database as corrupted.
 - **New migrations are prefixed by module**: `platform/0001_activity_subject`, `docs/0001_collections`, `tasker/0009_evidence`. The prefix keeps names unique across modules and makes ownership readable in the table. Tasker's own new migrations use the `tasker/` prefix from now on, and its registry comment says so.
-- The migrator already runs with `allowUnorderedMigrations: true`, so modules add migrations independently. A migration may only depend on tables from its own module or from platform.
-- Platform's tables are created by Tasker's historical migrations, so **the tasker module is always loaded** for now. A module set without Tasker is not supported (Q2).
+- The migrator runs with `allowUnorderedMigrations: true`, so modules add migrations independently. A migration may only depend on tables from its own module or from platform; the pass order above guarantees platform's have run first.
+- Platform's tables are created by Tasker's historical migrations, so **the tasker module is always loaded** for now. A module set without Tasker is not supported, and platform has no baseline migration (D23, settling Q2).
 
 ## 5. Links between tools
 
@@ -150,5 +162,5 @@ The web app gains top-level sections (Tasks, Docs) in its sidebar. New screens f
 ## 9. Testing
 
 - Each module's tests run against in-memory SQLite and, after storage changes, Postgres (`compose.test.yaml`), as today.
-- A platform test opens `Scaffold` with all modules and checks that migrations apply both on an empty database and on a database created by the current release (a fixture), that service keys don't collide, and that links resolve across modules.
+- A platform test opens `Scaffold` with all modules and checks that migrations apply both on an empty database and on a database created by the current release (a fixture), that service keys don't collide, and that links resolve across modules. Since PLAT-3: `platform-core/test/scaffold.test.ts` checks the contract with fake modules (composed migrations, merged services, collisions, `withNeeds`), and `tasker-core/test/scaffold.test.ts` opens every module (its `allModules` list; it moves to the server when the server composes modules, PLAT-7) on an empty database and on a fixture built in the test by running Tasker's migrations the way the release did and inserting rows (D24), on both dialects. Links are added with PLAT-5.
 - The MCP smoke test (`packages/tasker-mcp/scripts/smoke.mjs`) keeps working unchanged after the split, as proof nothing regressed, and grows a section per tool.

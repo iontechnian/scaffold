@@ -1,0 +1,41 @@
+import type { Migration } from "kysely/migration";
+import type { ActivitySubjectResolver } from "../entities/activity/activity-subject-resolver.js";
+import type { ActorScope } from "../entities/actor/actor-scope.js";
+import type { LinkResolver } from "../links/link-resolver.js";
+import type { PlatformServices } from "./platform-services.js";
+import type { Root } from "./root.js";
+
+/**
+ * How a tool plugs into the platform (docs/suite/platform.md §3): a plain object, no classes or
+ * decorators. `Scaffold.open({ modules })` runs every module's migrations and, once per scope,
+ * calls each `createServices` and merges the results into `scaffold.services`.
+ *
+ * - `S` is the module's services object; its keys must not collide with another module's or the
+ *   platform's (`actors`, `tokens`, `activity`), or `open` throws.
+ * - `Needs` is what the module needs from other modules: ports and extension points it declares
+ *   itself (D5). The composition (the server) supplies them with `withNeeds(module, needs)`. A module
+ *   whose needs are all optional can be passed bare; one with required needs can't (a type error).
+ */
+export interface ScaffoldModule<S extends object, Needs extends object = {}> {
+  /** "tasker", "docs", "diagram": also the prefix of its new migrations. */
+  name: string;
+  /** Keyed by the name the database records; new ones are `<name>/NNNN_...` (platform.md §4). */
+  migrations: Record<string, Migration>;
+  /** The URI schemes it owns (platform.md §5; the registry arrives with PLAT-5). */
+  links?: readonly LinkResolver[];
+  /**
+   * Labels activity entries with the task and space they are about and resolves `get_activity`'s
+   * task and space filters. Built once per `open`. At most one module provides it for now (Tasker);
+   * PLAT-4 generalises activity subjects.
+   */
+  activitySubjects?: (root: Root<any>) => ActivitySubjectResolver;
+  /**
+   * Wires the module's services for one actor scope. Runs per scope (per HTTP request), so no I/O
+   * and only small allocations. `root.db` holds every module's tables; bind it to your own `DB`.
+   * Declared as a property (not a method) so the compiler checks `needs` strictly.
+   */
+  createServices: (root: Root<any>, scope: ActorScope, needs: Needs, platform: PlatformServices) => S;
+}
+
+/** Any module whose needs are satisfied: what `Scaffold.open` accepts. */
+export type ComposableModule = ScaffoldModule<object, {}>;
