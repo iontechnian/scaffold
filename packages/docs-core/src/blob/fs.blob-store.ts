@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { mkdir, open, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -13,7 +14,8 @@ import type { BlobStore, ByteRange } from "./blob-store.js";
  *
  * A put streams into its own temporary file under `<dataDir>/blobs/tmp/` (same filesystem, so the
  * rename is atomic), hashing as it writes, flushes it to disk and renames it into place only when
- * the hash matches. A failed or mismatched put deletes its temporary file, so a partial blob is
+ * the hash matches, then flushes the directory entries it changed, so once `put` resolves the blob
+ * survives a crash. A failed or mismatched put deletes its temporary file, so a partial blob is
  * never visible under its hash. Concurrent puts of one hash each write their own temporary file;
  * the contents are identical, so whichever rename lands last changes nothing, and a rename refused
  * because another put's file is already there (Windows, while it is being read) counts as stored.
@@ -45,7 +47,7 @@ export class FsBlobStore implements BlobStore {
       try {
         for await (const chunk of body) {
           hash.update(chunk);
-          await file.write(chunk);
+          await writeAll(file, chunk);
         }
         await file.sync();
       } finally {
@@ -54,12 +56,15 @@ export class FsBlobStore implements BlobStore {
       const actual = hash.digest("hex");
       if (actual !== sha256) throw hashMismatch(sha256, actual);
       if (await this.has(sha256)) return; // already stored: identical content, nothing to do
-      await mkdir(dirname(target), { recursive: true });
+      const created = await mkdir(dirname(target), { recursive: true });
       try {
         await rename(tmp, target);
       } catch (err) {
         if (!(await this.has(sha256))) throw err;
       }
+      // Make the new directory entries durable too, so an asset row committed after this put can't
+      // point at a blob whose entry a crash lost: the blob's directory, and any it had to create.
+      for (const dir of createdDirs(dirname(target), created)) await syncDir(dir);
     } finally {
       await rm(tmp, { force: true }); // gone already after a successful rename
     }
@@ -77,6 +82,42 @@ export class FsBlobStore implements BlobStore {
 
   async has(sha256: string): Promise<boolean> {
     return (await fileSize(this.pathOf(sha256))) !== null;
+  }
+}
+
+/** Writes the whole chunk: one `write` may write fewer bytes than asked. */
+async function writeAll(file: FileHandle, chunk: Uint8Array): Promise<void> {
+  for (let at = 0; at < chunk.length; ) {
+    const { bytesWritten } = await file.write(chunk, at, chunk.length - at);
+    if (bytesWritten <= 0) throw new Error("Writing a blob's temporary file made no progress.");
+    at += bytesWritten;
+  }
+}
+
+/**
+ * The directories whose entries changed when `dir` was made with `mkdir -p`: `dir` itself (it gets
+ * the blob) and, when `mkdir` created some, the parent of each created directory up to the parent
+ * of the first one (`created`).
+ */
+function createdDirs(dir: string, created: string | undefined): string[] {
+  const dirs = [dir];
+  if (!created) return dirs;
+  for (let d = dir; d !== created && dirname(d) !== d; d = dirname(d)) dirs.push(dirname(d));
+  dirs.push(dirname(created));
+  return [...new Set(dirs)];
+}
+
+/**
+ * fsyncs a directory, so the entries renamed or created in it survive a crash. Windows can't open a
+ * directory for this (NTFS journals its metadata), so there it does nothing.
+ */
+async function syncDir(dir: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const handle = await open(dir, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
   }
 }
 
