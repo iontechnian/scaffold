@@ -6,9 +6,22 @@ import { Scaffold } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DOCS_INSTRUCTIONS, docsMcp } from "../src/index.js";
-import { freshDatabase } from "../../tasker-core/test/db.js";
+import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+
+// Postgres has no SQLite file to keep files next to, so give the assets test a data dir (docs.md §3).
+let dataDir: string | null = null;
+beforeAll(() => {
+  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-docs-mcp-"))));
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+});
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -36,7 +49,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-6)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection"]);
+    expect(names.slice(-7)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -108,5 +121,18 @@ describe("docs over MCP", () => {
     const missing = await call("get_doc", { doc: "doc://ops/runbook", section: "nope" });
     expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND" } });
     expect(missing.data.hint).toContain('"rollback"');
+  });
+
+  it("stores text files with create_asset and places them in the tree as file docs", async () => {
+    const { call } = await connect();
+    await call("create_collection", { key: "runs", name: "Test runs" });
+    const log = await call("create_asset", { text: "not ok 1 - login\n", filename: "run.log", title: "Run 1" });
+    expect(log).toMatchObject({ isError: false, data: { media_type: "text/plain", size_bytes: 17, status: "ready", created_by: "tester" } });
+    expect(log.data.uri).toMatch(/^asset:\/\/ast_/);
+    const binary = await call("create_asset", { text: "x", filename: "shot.png" });
+    expect(binary).toMatchObject({ isError: true, data: { error: "VALIDATION" } });
+    const file = await call("create_doc", { collection: "runs", title: "Run 1 log", asset: log.data.uri });
+    expect(file.data).toMatchObject({ kind: "file", asset: { uri: log.data.uri, content_url: log.data.content_url } });
+    expect((await call("get_doc", { doc: file.data.uri })).data).toEqual(file.data);
   });
 });

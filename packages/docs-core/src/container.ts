@@ -1,5 +1,8 @@
 import { ActivityLogger, type ActorScope, type PlatformServices, type Root as PlatformRoot } from "@scaffold/platform-core";
 import type { DocsDB } from "./db/schema.js";
+import type { DocsRoot } from "./docs-root.js";
+import { AssetRepository } from "./entities/asset/asset.repository.js";
+import { AssetService } from "./entities/asset/asset.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
@@ -12,6 +15,7 @@ import type { DocsNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through Docs' tables. */
 export type Root = PlatformRoot<DocsDB>;
+// The container takes `DocsRoot`, which adds Docs' root dependencies (the blob store) to it (decisions.md D34).
 
 /**
  * Docs' composition root, like Tasker's `container.ts`: wires every Docs repository and service for
@@ -21,26 +25,29 @@ export type Root = PlatformRoot<DocsDB>;
  *
  * To add an entity: construct its repository and service below and add it to the returned object.
  */
-export function createDocsServices(root: Root, scope: ActorScope, platform: PlatformServices, needs: DocsNeeds = {}) {
-  const { db, clock, ids } = root;
+export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: PlatformServices, needs: DocsNeeds = {}) {
+  const { db, clock, ids, blobs } = root;
   const { links } = platform;
 
   // Repositories: stateless lookups that take the executor per call.
   const collectionRepo = new CollectionRepository();
   const docRepo = new DocRepository(collectionRepo);
+  const assetRepo = new AssetRepository();
   const kinds = kindRegistry(needs.kinds ?? NO_KINDS);
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
 
   // Services.
   const collections = new CollectionService(db, scope, collectionRepo, links, activity, clock, ids);
-  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids);
+  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo);
+  const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
 
   return {
     collections,
     docs,
     docSearch,
+    assets,
   };
 }
 

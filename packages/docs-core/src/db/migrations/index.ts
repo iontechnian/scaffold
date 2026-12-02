@@ -1,6 +1,7 @@
 import type { Migration } from "kysely/migration";
 import { m0001_collections } from "./0001_collections.js";
 import { m0002_docs } from "./0002_docs.js";
+import { m0003_assets } from "./0003_assets.js";
 
 /**
  * Docs' migrations, keyed by the name the database records, each prefixed `docs/` (platform.md §4).
@@ -14,4 +15,5 @@ import { m0002_docs } from "./0002_docs.js";
 export const migrations: Record<string, Migration> = {
   "docs/0001_collections": m0001_collections,
   "docs/0002_docs": m0002_docs,
+  "docs/0003_assets": m0003_assets,
 };

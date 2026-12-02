@@ -163,7 +163,7 @@ export function replaceSection(md: string, slug: string, replacement: string): s
   // it unless that is an ATX heading: a setext title would join the paragraph. A blank line
   // keeps them apart. Where the page had a paragraph run straight into the section, the section's
   // heading is ATX (a setext title would have taken the paragraph in), so an unchanged write-back
-  // adds nothing and stays a no-op (decisions.md D36).
+  // adds nothing and stays a no-op (decisions.md D37).
   const joins = (text: string, next: string) => next !== "" && !startsWithAtx(next) && scan(text).openParagraph;
   if (!body) return joins(before, after) ? `${before}${nl}${after}` : before + after;
   if (joins(before, body)) before += nl;

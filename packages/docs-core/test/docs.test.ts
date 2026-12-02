@@ -209,9 +209,15 @@ describe("docs", () => {
     expect(err!.hint).toContain('"doc://arch/"');
   });
 
-  it("registers markdown and file, refuses unknown kinds and file docs for now, and takes kinds through needs", async () => {
+  it("registers markdown and file, refuses unknown kinds, file docs without an asset and markdown with one, and takes kinds through needs", async () => {
     const svc = await open();
-    await rejects(svc.services.docs.createDoc({ collection: "arch", title: "F", kind: "file" }), "VALIDATION");
+    expect((await rejects(svc.services.docs.createDoc({ collection: "arch", title: "F", kind: "file" }), "VALIDATION")).message).toContain("needs `asset`");
+    // The asset's row is enough for this rule; its bytes (and a data dir on Postgres) aren't needed.
+    await svc.db
+      .insertInto("assets")
+      .values({ id: "ast_rule1", sha256: null, size_bytes: null, media_type: "text/plain", filename: "a.txt", title: null, width: null, height: null, duration_ms: null, status: "pending", created_by: "elly", created_at: new Date().toISOString() })
+      .execute();
+    expect((await rejects(svc.services.docs.createDoc({ collection: "arch", title: "M", kind: "markdown", asset: "asset://ast_rule1" }), "VALIDATION")).message).toContain("doesn't wrap an asset");
     const unknown = await rejects(svc.services.docs.createDoc({ collection: "arch", title: "D", kind: "diagram" }), "VALIDATION");
     expect(unknown.hint).toContain("markdown, file");
 

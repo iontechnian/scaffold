@@ -131,7 +131,7 @@ try {
   const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
   await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
+  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
   // Fails on an error result unless `expectError` names the error code it should be.
   const callDocs = async (name, args = {}, expectError) => {
     const res = await docs.callTool({ name, arguments: args });
@@ -174,7 +174,15 @@ try {
   check(replaced.version === 2 && replaced.content.endsWith("## Rollback\n\nOnce more.\n"), "update_doc replaces one section");
   await callDocs("get_doc", { doc: runbook.uri, section: "nope" }, "NOT_FOUND");
 
+  // Assets (DOCS-4): a text file inline, placed in the tree as a file doc, and served with ranges.
+  const asset = await callDocs("create_asset", { text: "ok 1 - smoke\n", filename: "smoke.log" });
+  check(/^asset:\/\/ast_/.test(asset.uri) && asset.media_type === "text/plain" && asset.status === "ready", "create_asset stores a text file");
+  await callDocs("create_asset", { text: "x", filename: "shot.png" }, "VALIDATION");
+  const fileDoc = await callDocs("create_doc", { collection: "smk", title: "Smoke log", asset: asset.uri });
+  check(fileDoc.kind === "file" && fileDoc.asset?.uri === asset.uri, "create_doc places the asset in the tree as a file doc");
   await docs.close();
+  const content = await fetch(`${base}${asset.content_url}`, { headers: { Range: "bytes=3-" } });
+  check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);
   const res = await fetch(`${base}/api/collections`);
   const rest = await res.json();
   check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");

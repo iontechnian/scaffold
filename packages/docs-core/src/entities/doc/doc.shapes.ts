@@ -30,7 +30,14 @@ export const createDocShape = {
   collection: collectionRef,
   title: z.string().min(1).max(300).describe("Page title. The slug is made from it unless `slug` is given, and doesn't change when the title does."),
   content: z.string().optional().describe("The page's markdown. Omit for an empty page."),
-  kind: z.string().optional().describe('"markdown" (default), or another kind a loaded module registers.'),
+  kind: z.string().optional().describe('"markdown" (default), "file" (an asset placed in the tree; implied by `asset`), or another kind a loaded module registers.'),
+  asset: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'For a file doc: the asset to place in the tree, as its link ("asset://ast_...") from create_asset (or an upload). An asset whose upload hasn\'t finished can be used right away; its `status` stays "pending" (shown as uploading) until it does. Not for markdown pages, which embed assets with ![alt](asset://...).',
+    ),
   parent: parentRef.optional(),
   slug: slug.optional(),
   position: position.optional(),
