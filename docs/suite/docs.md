@@ -14,14 +14,15 @@ packages/docs-core/src/
                   doc.links.ts (the doc:// LinkResolver, for collections and docs), index.ts
     markdown/     sections.ts (heading outline, section by slug), asset-refs.ts (asset:// links in a page), search.ts
     asset/        asset.table.ts, asset.dto.ts, asset.shapes.ts, asset.repository.ts, asset.service.ts,
-                  media-type.ts (allowed types, sniffing), asset.port.ts (AssetPort for Tasker), index.ts
+                  media-type.ts (allowed types, sniffing), image-size.ts (dimensions from headers),
+                  spool.ts (hash and hold a stream before it is stored), asset-limits.ts, asset-uri.ts,
+                  asset.links.ts (the asset:// LinkResolver), asset.port.ts (AssetPort for Tasker), index.ts
     upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.service.ts, index.ts
     attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
                   attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
   blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts, data-dir.ts (SCAFFOLD_DATA_DIR),
                   blob-hash.ts (hash and range checks), unconfigured.blob-store.ts (fails every call: no data dir)
   docs-root.ts    DocsRoot: the platform's root plus the blob store, created once per opened database
-  links/          asset.links.ts (LinkResolver for asset://; doc:// lives in entities/doc, D35)
   db/migrations/  docs/0001_collections, docs/0002_docs, docs/0003_assets, docs/0004_uploads, docs/0005_attachments
   needs.ts        DocsNeeds: what other modules supply (doc kinds)
   container.ts    createDocsServices(root, scope, platform, needs)
@@ -49,7 +50,7 @@ All text and integer columns, ISO timestamps as text, JSON as text.
 - **No version history** (decided). Content is overwritten in place; the activity entry records that the content changed and its new length, not the text.
 - **Kinds are a registry.** A kind declares how to validate content, what `get_doc` returns for it, and which viewer the web app opens. Docs registers `markdown` and `file`. diagram-core registers `diagram` through the module's `needs` (Q3), so docs-core never imports diagram code.
 
-**assets**: `id` (`ast_`), `sha256`, `size_bytes`, `media_type`, `filename` (as uploaded), `title` (optional), `width`, `height` (images, when known), `duration_ms` (video, when known), `status` (`pending` | `ready`), `created_by`, `created_at`. The bytes live in the blob store under their hash. Two assets may share one hash; the blob is stored once.
+**assets**: `id` (`ast_`), `sha256`, `size_bytes`, `media_type`, `filename` (as uploaded), `title` (optional), `width`, `height` (images, when known), `duration_ms` (video, when known), `status` (`pending` | `ready`; `sha256` and `size_bytes` are null while pending), `created_by`, `created_at`. The bytes live in the blob store under their hash. Two assets may share one hash; the blob is stored once.
 
 **uploads**: `id` (`upl_`), `token_hash` (sha256 of the one-time secret, like API tokens), `asset_id`, `max_bytes`, `media_type` (expected), `expires_at`, `completed_at`, `created_by`.
 
@@ -112,7 +113,7 @@ Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`.
 
 ## 6. HTTP
 
-`GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the first version lets the browser scale images. `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
+`GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the browser scales images (decisions.md D36, settling Q4). `GET /api/assets/:id` returns the metadata. `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
 
 ## 7. Attachments
 

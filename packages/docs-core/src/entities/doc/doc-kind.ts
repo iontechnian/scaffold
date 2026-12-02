@@ -16,17 +16,19 @@ export interface DocKind {
   readonly description: string;
   /** true when content can be appended to (`update_doc` `append`); text formats only. */
   readonly appendable: boolean;
-  /**
-   * true, or why `create_doc` can't create this kind (yet): a file doc wraps an asset, which
-   * arrives with assets. The hint says what to do instead.
-   */
+  /** true, or why `create_doc` can't create this kind. The hint says what to do instead. */
   readonly creatable: true | { hint: string };
+  /**
+   * true when a doc of this kind wraps an asset (`file`): `create_doc` then requires `asset`, and
+   * `get_doc` returns the asset's metadata and content URL as `asset`. Other kinds refuse `asset`.
+   */
+  readonly wrapsAsset?: boolean;
   /**
    * Checks content given on create (`undefined` when none was given) or a replacement, and returns
    * what is stored. Throws VALIDATION with a hint saying what the kind accepts.
    */
   content(content: string | undefined): string | null;
-  /** The kind's own fields on `get_doc` (markdown: `content`; file: its asset). */
+  /** The kind's own fields on `get_doc` (markdown: `content`). A wrapped asset is added by the service. */
   read(row: DocsTable): Record<string, unknown>;
 }
 
