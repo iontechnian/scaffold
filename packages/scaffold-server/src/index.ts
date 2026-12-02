@@ -5,12 +5,13 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { createMcpServer } from "@scaffold/tasker-mcp";
+import { createMcpServer } from "@scaffold/platform-mcp";
 import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ZodError } from "zod";
-import { TaskerError, TaskerService, envName, legacyEnvNotice, readEnv } from "@scaffold/tasker-core";
+import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
 import type { Env } from "./env.js";
+import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,13 +32,13 @@ if (AUTH !== "none" && AUTH !== "token") {
 
 const userId = (readEnv("USER") ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
 // In token mode this base handle only authenticates; every request runs as the token's actor.
-const svc = await TaskerService.open({ actor: { id: AUTH === "none" ? userId : "server", kind: "human" }, register: AUTH === "none" });
+const svc = await openServer({ actor: { id: AUTH === "none" ? userId : "server", kind: "human" }, register: AUTH === "none" });
 
 const app = new Hono<Env>();
 
 const STATUS: Record<string, 400 | 404 | 409> = { NOT_FOUND: 404, VALIDATION: 400, AMBIGUOUS: 400, CONFLICT: 409, BLOCKED: 409 };
 app.onError((err, c) => {
-  if (err instanceof TaskerError) return c.json(err.toJSON(), STATUS[err.code] ?? 400);
+  if (err instanceof ScaffoldError) return c.json(err.toJSON(), STATUS[err.code] ?? 400);
   if (err instanceof ZodError) return c.json({ error: "VALIDATION", message: "Invalid request body.", details: err.issues }, 400);
   console.error(err);
   return c.json({ error: "INTERNAL", message: err.message }, 500);
@@ -46,7 +47,7 @@ app.onError((err, c) => {
 app.get("/healthz", (c) => c.json({ ok: true, auth: AUTH }));
 
 /** Unauthenticated MCP agents in `none` mode identify themselves with an X-Tasker-Actor header. */
-const anonymousAgents = new Map<string, TaskerService>();
+const anonymousAgents = new Map<string, ServerScaffold>();
 
 const authenticate = createMiddleware<Env>(async (c, next) => {
   if (AUTH === "none") {
@@ -77,16 +78,17 @@ const authenticate = createMiddleware<Env>(async (c, next) => {
 app.use("/api/*", authenticate);
 app.use("/mcp", authenticate);
 
-// MCP over Streamable HTTP for agents on other machines. Stateless: one server per request,
-// bound to the caller's identity, so personas (`actor`) and `via` work exactly as over stdio.
+// MCP over Streamable HTTP for agents on other machines. Stateless: one server per request, carrying
+// every module's tools (modules.ts) and bound to the caller's identity, so personas (`actor`) and
+// `via` work exactly as over stdio.
 app.all("/mcp", async (c) => {
-  const server = createMcpServer(c.get("svc"));
+  const server = createMcpServer(c.get("svc"), mcpModules, mcpServerInfo);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(c.req.raw);
 });
 
-// REST API for the web UI: one module per entity under routes/.
+// REST API for the web UI: each module's route group under routes/.
 registerApiRoutes(app);
 
 // --- Static web UI (single-page app) ---------------------------------------
