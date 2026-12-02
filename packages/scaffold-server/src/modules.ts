@@ -1,6 +1,6 @@
 import { Scaffold, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
-import { taskerMcp } from "@scaffold/tasker-mcp";
+import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
 
 /**
  * The server's composition (docs/suite/platform.md §3 and §8): every module the server loads, one
@@ -24,10 +24,10 @@ export const coreModules = serverModules.map((m) => m.core) as unknown as CoreMo
 export const mcpModules = serverModules.map((m) => m.mcp);
 
 /**
- * The name and version MCP clients see at /mcp. Kept from before the server composed modules, when
- * /mcp served tasker-mcp's `scaffold-tasker` server, so clients see no change (decisions.md D30).
+ * The name and version MCP clients see at /mcp: tasker-mcp's, kept from before the server composed
+ * modules, when /mcp served tasker-mcp's `scaffold-tasker` server, so clients see no change (decisions.md D30).
  */
-export const mcpServerInfo = { name: "scaffold-tasker", version: "0.2.0" };
+export const mcpServerInfo = TASKER_SERVER_INFO;
 
 /** `svc.services` on the server: the platform's services plus every loaded module's. */
 export type ServerServices = ComposedServices<CoreModules>;
