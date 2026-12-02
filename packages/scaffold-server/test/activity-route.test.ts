@@ -1,0 +1,51 @@
+// GET /api/activity validates its query against getActivityShape, like the get_activity tool.
+import { TaskerService } from "@scaffold/tasker-core";
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
+import type { Env } from "../src/env.js";
+import { registerActivityRoutes } from "../src/routes/activity.js";
+
+let svc: TaskerService;
+let app: Hono<Env>;
+
+beforeEach(async () => {
+  svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
+  await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
+  app = new Hono<Env>();
+  app.use(async (c, next) => {
+    c.set("svc", svc);
+    await next();
+  });
+  // index.ts maps a ZodError to the same 400.
+  app.onError((err, c) => (err instanceof ZodError ? c.json({ error: "VALIDATION", details: err.issues }, 400) : c.json({ error: String(err) }, 500)));
+  registerActivityRoutes(app);
+});
+
+afterEach(() => svc.close());
+
+const get = async (query: string) => {
+  const res = await app.request(`/api/activity?${query}`);
+  return { status: res.status, body: (await res.json()) as any };
+};
+
+describe("GET /api/activity", () => {
+  it("filters by subject", async () => {
+    const { status, body } = await get(`subject=${encodeURIComponent("space://")}`);
+    expect(status).toBe(200);
+    expect(body.entries.map((e: { action: string }) => e.action)).toEqual(["space_created"]);
+  });
+
+  it("refuses a subject or limit the shared shape rejects", async () => {
+    for (const [query, field] of [
+      [`subject=${encodeURIComponent("DOC://arch/")}`, "subject"],
+      ["subject=not-a-uri", "subject"],
+      ["limit=abc", "limit"],
+      ["limit=0", "limit"],
+    ] as const) {
+      const { status, body } = await get(query);
+      expect(status, query).toBe(400);
+      expect(body.details[0].path, query).toEqual([field]);
+    }
+  });
+});
