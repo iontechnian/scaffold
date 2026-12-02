@@ -53,7 +53,11 @@ export async function createDatabase<D extends PlatformDB = PlatformDB>(config: 
       await retryWhileBusy(() => sqlite.pragma("journal_mode = WAL"), 5000);
       sqlite.pragma("foreign_keys = ON");
     } catch (err) {
-      sqlite.close(); // the caller never gets the handle, so nothing else would close it
+      // The caller never gets the handle, so nothing else would close it. A failing close mustn't
+      // hide the error that got us here.
+      try {
+        sqlite.close();
+      } catch {}
       throw err;
     }
     return new Kysely<D>({ dialect: new LockingSqliteDialect({ database: sqlite }) });
