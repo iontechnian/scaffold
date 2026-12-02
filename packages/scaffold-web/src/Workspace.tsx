@@ -11,6 +11,7 @@ import { TaskDrawer } from "./components/TaskDrawer";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
 import { defaultFilters } from "./filters";
+import { useDrawerTask } from "./hooks/useDrawerTask";
 import { useLiveTick } from "./hooks/useLiveTick";
 import { useRoute } from "./hooks/useRoute";
 import { useSavedViews } from "./hooks/useSavedViews";
@@ -28,6 +29,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   const [modal, setModal] = useState<WorkspaceModal>(null);
   const [tick, refresh] = useLiveTick();
   const [viewDialog, setViewDialog] = useState<ViewDialog>(null);
+  const drawer = useDrawerTask(route.task, replaceRoute);
 
   useEffect(() => {
     api.overview().then(setOverview, (e) => (e instanceof AuthRequired ? onAuthRequired() : setError(String(e.message ?? e))));
@@ -95,18 +97,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
             modified={saved.viewModified}
             onSave={() => setViewDialog({ kind: "save" })}
             onUpdate={saved.updateActiveView}
-            onClear={() => {
-              setSearch("");
-              navigate({ saved: undefined, filters: defaultFilters() });
-            }}
+            onClear={() => { setSearch(""); navigate({ saved: undefined, filters: defaultFilters() }); }}
           />
         )}
 
-        {error && (
-          <div className="banner error" onClick={() => setError(null)}>
-            {error}
-          </div>
-        )}
+        {error && <div className="banner error" onClick={() => setError(null)}>{error}</div>}
 
         {route.view === "space" && space && <QuickAdd onAdd={quickAdd} placeholder={`Add a task to ${list?.name ?? space.name}…`} />}
 
@@ -129,8 +124,8 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         )}
       </main>
 
-      {route.task && overview && (
-        <TaskDrawer key={route.task} taskRef={route.task} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={(ref) => replaceRoute({ task: ref })} onChanged={refresh} />
+      {drawer.taskRef && overview && (
+        <TaskDrawer key={drawer.taskRef} taskRef={drawer.taskRef} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={drawer.onResolved} onChanged={refresh} />
       )}
 
       <WorkspaceDialogs
