@@ -108,6 +108,10 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * what a process loading fewer modules than the database has seen (the stdio MCP server next to the
  * full HTTP server) would hit. So every pass also lists each already-applied name it doesn't own as
  * a no-op: applied names are never run again, and only the pass's own migrations can be pending.
+ * That is only for names this build knows (another pass's) or names of a source that isn't loaded
+ * here. An applied name with a loaded source's prefix that this build doesn't define (or an
+ * unprefixed name outside Tasker's historical set) means a newer build of that module has migrated
+ * the database, so `checkApplied` throws instead of running an old build on a schema it doesn't know.
  *
  * Several processes may migrate one database at once (D25). Each pass runs under the Migrator's
  * lock (Postgres: an advisory lock; SQLite: `LockingSqliteDialect`), but the applied names are read
@@ -117,8 +121,12 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * long as the new read finds names it didn't have; the set only grows, so this ends.
  */
 export async function migrateToLatest(db: Kysely<any>, sources: readonly MigrationSource[]): Promise<void> {
-  for (const pass of migrationPasses(sources)) {
+  const passes = migrationPasses(sources);
+  const known = new Set(passes.flatMap((p) => Object.keys(p.migrations)));
+  const loaded = new Set(sources.map((s) => s.name));
+  for (const pass of passes) {
     let applied = new Set(await appliedMigrationNames(db));
+    checkApplied(applied, known, loaded);
     for (;;) {
       const { error, results } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
@@ -126,6 +134,7 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
       if (!failed && isMissingMigration(error)) {
         const again = new Set(await appliedMigrationNames(db));
         if ([...again].some((name) => !applied.has(name))) {
+          checkApplied(again, known, loaded);
           applied = again;
           continue;
         }
@@ -133,6 +142,34 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
       throw migrationFailed(pass.name, failed?.migrationName, error);
     }
   }
+}
+
+/** The source a recorded name belongs to: its prefix, or Tasker for the historical unprefixed names. */
+function ownerOf(name: string): string | undefined {
+  const slash = name.indexOf("/");
+  if (slash !== -1) return name.slice(0, slash);
+  return HISTORICAL_NAMES.has(name) ? HISTORICAL_SOURCE : undefined;
+}
+
+/**
+ * Throws when the database records a migration that belongs to a source loaded here but that this
+ * build doesn't define: a newer build of that module (or of the platform) has migrated the database.
+ * Names of sources that aren't loaded are fine; their passes are skipped (decisions.md D25).
+ */
+function checkApplied(applied: ReadonlySet<string>, known: ReadonlySet<string>, loaded: ReadonlySet<string>): void {
+  const unknown = [...applied].filter((name) => {
+    if (known.has(name)) return false;
+    const owner = ownerOf(name);
+    return owner === undefined || loaded.has(owner);
+  });
+  if (unknown.length === 0) return;
+  const shown = unknown.sort().map((n) => `"${n}"`).join(", ");
+  throw new ScaffoldError(
+    "CONFLICT",
+    `This build is older than the database: it records migration${unknown.length > 1 ? "s" : ""} ${shown}, which this build doesn't define.`,
+    "A newer build of a loaded module has migrated this database. Update this checkout or install (git pull / npm ci), rebuild (npm run build) and start again; don't point an older build at a newer database.",
+    { unknown },
+  );
 }
 
 function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<string>): Promise<MigrationResultSet> {

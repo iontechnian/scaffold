@@ -4,7 +4,7 @@
 import { sql, type Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 import { afterEach, describe, expect, it } from "vitest";
-import { createDatabase, migrateToLatest as migrateSources, resolveDatabaseUrl, Scaffold, type ScaffoldModule } from "@scaffold/platform-core";
+import { createDatabase, migrateToLatest as migrateSources, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, type ScaffoldModule } from "@scaffold/platform-core";
 import { migrateToLatest, taskerModule, TaskerService } from "../src/index.js";
 import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
 import { sharedTestDatabase } from "./db.js";
@@ -177,5 +177,68 @@ describe("composed migrations", () => {
     cleanups.push(() => facade.close());
     expect((await facade.services.spaces.listSpaces()).map((s) => s.key)).toEqual(["WEB"]);
     await migrateToLatest((await connect(url)) as Kysely<any>);
+  });
+});
+
+// decisions.md D25: a process skips applied migrations of modules it doesn't load, but refuses to
+// start when the database records a migration of a module it does load that this build doesn't
+// know: a newer build has migrated the database (e.g. the HTTP server upgraded, a stdio MCP server
+// still on the old dist).
+describe("older build, newer database", () => {
+  const noop = { up: async () => {} };
+
+  /** Migrates a new database as a newer build would: the current migrations plus `extra`. */
+  async function migratedByNewerBuild(extra: Record<string, Record<string, typeof noop>>): Promise<string> {
+    const url = await sharedDatabase();
+    const db = await createDatabase<any>(resolveDatabaseUrl(url));
+    try {
+      await migrateSources(db, [
+        { name: "platform", migrations: { ...platformMigrations, ...extra.platform } },
+        { name: "tasker", migrations: { ...releaseMigrations, ...extra.tasker } },
+        ...Object.entries(extra).filter(([name]) => name !== "platform" && name !== "tasker").map(([name, migrations]) => ({ name, migrations })),
+      ]);
+    } finally {
+      await db.destroy();
+    }
+    return url;
+  }
+
+  async function refusal(promise: Promise<unknown>): Promise<ScaffoldError> {
+    const err = await promise.then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ScaffoldError);
+    return err as ScaffoldError;
+  }
+
+  it("refuses to start on a database with a newer tasker/ migration, through every entry point", async () => {
+    const url = await migratedByNewerBuild({ tasker: { "tasker/0099_future": noop } });
+    const err = await refusal(Scaffold.open({ modules: allModules, databaseUrl: url, actor }));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toBe('This build is older than the database: it records migration "tasker/0099_future", which this build doesn\'t define.');
+    expect(err.hint).toContain("rebuild");
+    await refusal(TaskerService.open({ databaseUrl: url, actor }));
+    const db = await createDatabase<any>(resolveDatabaseUrl(url));
+    cleanups.push(() => db.destroy());
+    await refusal(migrateToLatest(db as Kysely<any>));
+  });
+
+  it("refuses a newer platform/ migration and an unknown unprefixed name", async () => {
+    const platform = await migratedByNewerBuild({ platform: { "platform/0099_future": noop } });
+    expect((await refusal(Scaffold.open({ modules: allModules, databaseUrl: platform, actor }))).message).toContain('"platform/0099_future"');
+
+    const url = await sharedDatabase();
+    const db = await createDatabase<any>(resolveDatabaseUrl(url));
+    cleanups.push(() => db.destroy());
+    await migrateToLatest(db as Kysely<any>);
+    await db.insertInto("tasker_migrations").values({ name: "0099_mystery", timestamp: new Date().toISOString() }).execute();
+    const err = await refusal(Scaffold.open({ modules: allModules, databaseUrl: url, actor }));
+    expect(err.message).toContain('"0099_mystery"');
+    expect(err.details).toEqual({ unknown: ["0099_mystery"] });
+  });
+
+  it("still starts with a subset of modules when a module it doesn't load is newer", async () => {
+    const url = await migratedByNewerBuild({ notes: { "notes/0001_notes": noop, "notes/0002_newer": noop } });
+    const scaffold = await open(url);
+    expect(await appliedMigrations(scaffold)).toEqual([...Object.keys(releaseMigrations), "notes/0001_notes", "notes/0002_newer"].sort());
+    await scaffold.services.spaces.createSpace({ name: "Website", key: "WEB" });
   });
 });
