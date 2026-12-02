@@ -3,6 +3,7 @@ import type { McpModule } from "@scaffold/platform-mcp";
 import { DOCS_INSTRUCTIONS } from "./instructions.js";
 import { registerDocResource } from "./resources/doc.js";
 import { registerAssetTools } from "./tools/assets.js";
+import { registerAttachmentTools } from "./tools/attachments.js";
 import { registerCollectionTools } from "./tools/collections.js";
 import { registerDocSearchTools } from "./tools/doc-search.js";
 import { registerDocTools } from "./tools/docs.js";
@@ -17,7 +18,7 @@ import { registerUploadTools } from "./tools/uploads.js";
 export const docsMcp: McpModule<Services> = {
   name: "docs",
   instructions: DOCS_INSTRUCTIONS,
-  tools: [registerDocTools, registerDocSearchTools, registerCollectionTools, registerAssetTools, registerUploadTools],
+  tools: [registerDocTools, registerDocSearchTools, registerCollectionTools, registerAssetTools, registerUploadTools, registerAttachmentTools],
   resources: [registerDocResource],
 };
 

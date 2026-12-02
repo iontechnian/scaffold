@@ -19,13 +19,15 @@ packages/docs-core/src/
                   asset.links.ts (the asset:// LinkResolver), asset.port.ts (AssetPort for Tasker), index.ts
     upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.repository.ts, upload.service.ts,
                   upload-secret.ts (one-time secrets and their hashes), upload-url.ts (URLs, SCAFFOLD_PUBLIC_URL, curl), index.ts
-    attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
-                  attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
+    attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .repository.ts, .service.ts,
+                  attachment-target.ts (targets by stable link), attachment-view.ts (rows as shown),
+                  attachment.extensions.ts (enrichers for Tasker: attachments on get_task, attachment_count),
+                  subject-activity.port.ts (SubjectActivityPort, implemented by Tasker), index.ts
   blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts, data-dir.ts (SCAFFOLD_DATA_DIR),
                   blob-hash.ts (hash and range checks), unconfigured.blob-store.ts (fails every call: no data dir)
   docs-root.ts    DocsRoot: the platform's root plus the blob store, created once per opened database
   db/migrations/  docs/0001_collections, docs/0002_docs, docs/0003_assets, docs/0004_uploads, docs/0005_attachments
-  needs.ts        DocsNeeds: what other modules supply (doc kinds)
+  needs.ts        DocsNeeds: what other modules supply (doc kinds, the SubjectActivityPort)
   container.ts    createDocsServices(root, scope, platform, needs)
   module.ts       docsModule: ScaffoldModule
 packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, upload-file.ts (stdio only), attachments.ts; instructions.ts
@@ -85,7 +87,7 @@ The hard part. An agent's screenshot is a file on its machine. Sending it as bas
    curl -sS --fail-with-body -X PUT --data-binary @shot-before.png -H 'Content-Type: image/png' 'https://host/api/uploads/upl_...?t=<secret>'
    ```
 
-   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading". The URL's host is `SCAFFOLD_PUBLIC_URL` when set (behind a proxy, or for a stdio server next to an HTTP one), else the origin the agent reached `/mcp` at; over stdio without the variable, `request_upload` refuses and points to `upload_file`. A PUT that fails (wrong type, too large, cut off) uses nothing up, so the same command can be rerun until the URL expires; once a PUT succeeds the URL is used up (CONFLICT, naming the asset). The Content-Type header is not trusted: the type given to `request_upload` is what the bytes are checked against. A pending asset whose URL expires unused becomes `failed` when it is next read (no background job), logged as `asset_upload_expired` for the requester. The command is for a POSIX shell (bash or sh; on Windows, Git Bash or WSL), with the filename and URL single-quoted. Requesting logs `asset_created` per file, the PUT `asset_uploaded`, both as the requester (decisions.md D38).
+   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading". The URL's host is `SCAFFOLD_PUBLIC_URL` when set (behind a proxy, or for a stdio server next to an HTTP one), else the origin the agent reached `/mcp` at; over stdio without the variable, `request_upload` refuses and points to `upload_file`. A PUT that fails (wrong type, too large, cut off) uses nothing up, so the same command can be rerun until the URL expires; once a PUT succeeds the URL is used up (CONFLICT, naming the asset). The Content-Type header is not trusted: the type given to `request_upload` is what the bytes are checked against. A pending asset whose URL expires unused becomes `failed` when it is next read (no background job), logged as `asset_upload_expired` for the requester. The command is for a POSIX shell (bash or sh; on Windows, Git Bash or WSL), with the filename and URL single-quoted. Requesting logs `asset_created` per file, the PUT `asset_uploaded`, both as the requester (decisions.md D39).
 2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` (absolute, or relative to the server's working directory) and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files: docs-mcp exports `docsMcpStdio` (`docsMcp` plus `upload_file`) for a stdio server, and `/mcp` uses `docsMcp`. The stdio entry point serves Docs once DOCS-11 composes every module there.
 3. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
 
@@ -118,12 +120,14 @@ Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`.
 
 ## 7. Attachments
 
-An attachment links a subject to a doc or asset. The first subject type is tasks; the table takes any URI so other subjects can come later.
+An attachment links a subject to a doc or asset. The first subject type is tasks; the table takes any URI so other subjects can come later. Built in DOCS-7 (decisions.md D38).
 
-- `attach` takes `subject` (`TASKER-12` or `task://TASKER-12`) and `target` (a doc URI, an asset URI, or `request_upload` first and then the asset URI), and an optional `note`.
-- References are stored by stable id (`task://tsk_...`, `doc://arch/doc_...`, decisions.md D35) and shown with their readable form. Docs needs Tasker's link resolver to turn `task://TASKER-12` into an id; it gets it through the platform link registry, not by importing Tasker.
-- `get_task` shows `attachments` (title, kind, media type, URI) through Docs' `TaskDetailEnricher`. `query_tasks` summaries show only a count.
-- Detaching an asset doesn't delete it; it may be used elsewhere.
+- `attach` takes `subject` (`TASKER-12` or `task://TASKER-12`), `target` (a doc link in any form Docs accepts, an asset link, or `request_upload` first and then the asset link) and an optional `note`, and returns the attachment. Attaching the same target twice is CONFLICT, and a task has at most 500 attachments (VALIDATION; the most `order` can list); a missing task or target is NOT_FOUND, another subject scheme, a collection or a `#section` VALIDATION, each with a hint. New attachments go last; `PUT /api/attachments/order` reorders them.
+- References are stored by stable id (`task://tsk_...`, `doc://arch/doc_...`, `asset://ast_...`, decisions.md D35) and shown in their readable form. Docs turns `task://TASKER-12` into an id through the platform link registry, not by importing Tasker; targets are Docs' own and resolve through its repositories.
+- `get_task` shows `attachments` (id, readable `uri`, `kind`: the doc's kind or `asset`, and for a target that no longer exists `missing: true` with `kind` `doc`, `asset` or `unknown`, `title`, `media_type` and `content_url` for files, `note`, `position`, creator) through Docs' detail enricher, and summaries (`query_tasks`, boards) show `attachment_count` when a task has any. Docs' enrichers match Tasker's interfaces structurally and the server passes them in through `TaskerNeeds` (platform.md §3).
+- Attach and detach log one entry each, about the target (`subject` is its stable link, so `get_activity` with `doc://arch/` or the asset's link finds it), placed in the task's history through `DocsNeeds.subjectActivity` (Tasker's `TaskActivityColumns` fills `task_id` and `space_id`), so `get_task`'s recent activity shows it too. A reorder is logged under the task's link.
+- Detaching an asset doesn't delete it; it may be used elsewhere. A target that no longer resolves is still detached by any id form of its link (`ast_...`, `doc_...`, `doc://KEY/doc_...`) or by the stored link.
+- HTTP: `GET /api/attachments?subject=`, `POST /api/attachments`, `DELETE /api/attachments?subject=&target=` and `PUT /api/attachments/order` (`{ subject, order: [att_...] }`, every attachment once). MCP has `attach` and `detach`; `get_task` lists them.
 
 ## 8. Web UI
 

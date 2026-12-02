@@ -4,6 +4,7 @@ import type { CommentDTO } from "../comment/comment.dto.js";
 import type { FieldsSummaryPart } from "../custom-field/custom-field.dto.js";
 import type { StatusCategory } from "../status/status-category.js";
 import type { Priority } from "./priority.js";
+import type { AttachmentsDetailPart, AttachmentsSummaryPart } from "./task-attachment.dto.js";
 
 /** The task's own summary fields. Other entities add theirs through the *Part interfaces below. */
 export interface TaskSummaryBase {
@@ -32,7 +33,7 @@ export interface TaskSummaryBase {
  * A task in query results and on boards. Entities that add to it declare a `*SummaryPart`
  * in their own folder and get one line here.
  */
-export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart {}
+export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart {}
 
 /** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact"). */
 export interface TaskCompact {
@@ -59,7 +60,7 @@ export interface TaskLink {
   status_category: StatusCategory;
 }
 
-export interface TaskDetail extends TaskSummaryBase, FieldsSummaryPart, ChecklistDetailPart {
+export interface TaskDetail extends TaskSummaryBase, FieldsSummaryPart, ChecklistDetailPart, AttachmentsSummaryPart, AttachmentsDetailPart {
   description: string | null;
   start_at: string | null;
   estimate_minutes: number | null;

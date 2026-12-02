@@ -6,6 +6,8 @@ import { AssetService } from "./entities/asset/asset.service.js";
 import { UploadExpiry } from "./entities/upload/upload-expiry.js";
 import { UploadRepository } from "./entities/upload/upload.repository.js";
 import { UploadService } from "./entities/upload/upload.service.js";
+import { AttachmentRepository } from "./entities/attachment/attachment.repository.js";
+import { AttachmentService } from "./entities/attachment/attachment.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
@@ -49,6 +51,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
   const uploads = new UploadService(db, scope, assetRepo, uploadRepo, assets, activity, activityFor, clock, ids);
+  const attachments = new AttachmentService(db, scope, new AttachmentRepository(), docRepo, assetRepo, links, activity, clock, ids, needs.subjectActivity);
 
   return {
     collections,
@@ -56,6 +59,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
     docSearch,
     assets,
     uploads,
+    attachments,
   };
 }
 
