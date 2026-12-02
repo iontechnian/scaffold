@@ -4,7 +4,7 @@ import { isClosed } from "../status/is-closed.js";
 import type { StatusRepository } from "../status/status.repository.js";
 import { activeLease } from "./lease.js";
 import type { ClaimTaskInput, ReleaseTaskInput } from "./task-claim.shapes.js";
-import { toTaskCompact, type Shaped } from "./task-compact.js";
+import type { Shaped } from "./task-compact.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf } from "./task-row.js";
@@ -118,9 +118,8 @@ export class TaskClaimService {
   /** The claimed task as claim_task returns it: compact with its description, or the full task. */
   private async claimed<D extends TaskResponseDetail>(id: string, detail: D | undefined): Promise<Shaped<D, TaskDetail, TaskClaimCompact>> {
     if (detail === "compact") {
-      const row = await this.tasks.resolveRow(this.db, id);
-      const [summary] = await this.hydrator.hydrate(this.db, [row]);
-      const compact: TaskClaimCompact = { ...toTaskCompact(summary!, row.version), description: row.description };
+      const { description } = await this.db.selectFrom("tasks").select("description").where("id", "=", id).executeTakeFirstOrThrow();
+      const compact: TaskClaimCompact = { ...(await this.query.getCompact(id)), description };
       return compact as Shaped<D, TaskDetail, TaskClaimCompact>;
     }
     return (await this.query.getTask(id)) as Shaped<D, TaskDetail, TaskClaimCompact>;
