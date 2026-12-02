@@ -4,12 +4,14 @@ import { isClosed } from "../status/is-closed.js";
 import type { StatusRepository } from "../status/status.repository.js";
 import { activeLease } from "./lease.js";
 import type { ClaimTaskInput, ReleaseTaskInput } from "./task-claim.shapes.js";
+import { toTaskCompact, type Shaped } from "./task-compact.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf } from "./task-row.js";
 import type { TaskWriteService } from "./task-write.service.js";
-import type { TaskDetail } from "./task.dto.js";
+import type { TaskClaimCompact, TaskDetail } from "./task.dto.js";
 import type { TaskRepository } from "./task.repository.js";
+import type { TaskResponseDetail } from "./task.shapes.js";
 import type { TasksTable } from "./task.table.js";
 
 /** Claims (time-limited leases) and releases. */
@@ -33,7 +35,9 @@ export class TaskClaimService {
    * task (assigned to you first, then unassigned) and claims it atomically, so parallel agents
    * never grab the same work.
    */
-  async claimTask(input: ClaimTaskInput): Promise<{ claimed: TaskDetail | null; message: string }> {
+  async claimTask<D extends TaskResponseDetail = "full">(
+    input: ClaimTaskInput & { detail?: D },
+  ): Promise<{ claimed: Shaped<D, TaskDetail, TaskClaimCompact> | null; message: string }> {
     const me = this.scope.actor.id;
     const leaseMinutes = input.lease_minutes ?? 60;
     if (input.task) {
@@ -54,7 +58,7 @@ export class TaskClaimService {
       }
       const ok = await this.db.transaction().execute((trx) => this.performClaim(trx, row.id, leaseMinutes, !!input.force, this.clock.now()));
       if (!ok) throw new TaskerError("CONFLICT", `${ref} was just claimed by someone else.`, "Pick another task.");
-      return { claimed: await this.query.getTask(row.id), message: `Claimed ${ref} for ${leaseMinutes} minutes.` };
+      return { claimed: await this.claimed(row.id, input.detail), message: `Claimed ${ref} for ${leaseMinutes} minutes.` };
     }
 
     // Auto-pick: unleased work in backlog/todo/in_progress (an unleased in_progress task is abandoned
@@ -74,7 +78,7 @@ export class TaskClaimService {
       .sort((a, b) => Number(b.assignees.includes(me)) - Number(a.assignees.includes(me)));
     for (const c of eligible) {
       const ok = await this.db.transaction().execute((trx) => this.performClaim(trx, c.id, leaseMinutes, false, at));
-      if (ok) return { claimed: await this.query.getTask(c.id), message: `Claimed ${c.ref} for ${leaseMinutes} minutes.` };
+      if (ok) return { claimed: await this.claimed(c.id, input.detail), message: `Claimed ${c.ref} for ${leaseMinutes} minutes.` };
     }
     const held = (await this.query.queryTasks({ assignee: "me", limit: 200 })).tasks.filter((t) => t.lease_owner === me).map((t) => t.ref);
     return {
@@ -86,7 +90,7 @@ export class TaskClaimService {
     };
   }
 
-  async releaseTask(input: ReleaseTaskInput): Promise<TaskDetail> {
+  async releaseTask<D extends TaskResponseDetail = "full">(input: ReleaseTaskInput & { detail?: D }): Promise<Shaped<D, TaskDetail>> {
     const me = this.scope.actor.id;
     const row = await this.tasks.resolveRow(this.db, input.task);
     const lease = activeLease(row, this.clock.now());
@@ -104,9 +108,22 @@ export class TaskClaimService {
         remove_assignees: input.unassign ? [me] : undefined,
         comment: input.comment,
         comment_kind: "progress",
+        detail: input.detail,
       });
     }
-    return this.query.getTask(row.id);
+    if (input.detail === "compact") return (await this.query.getCompact(row.id)) as Shaped<D, TaskDetail>;
+    return (await this.query.getTask(row.id)) as Shaped<D, TaskDetail>;
+  }
+
+  /** The claimed task as claim_task returns it: compact with its description, or the full task. */
+  private async claimed<D extends TaskResponseDetail>(id: string, detail: D | undefined): Promise<Shaped<D, TaskDetail, TaskClaimCompact>> {
+    if (detail === "compact") {
+      const row = await this.tasks.resolveRow(this.db, id);
+      const [summary] = await this.hydrator.hydrate(this.db, [row]);
+      const compact: TaskClaimCompact = { ...toTaskCompact(summary!, row.version), description: row.description };
+      return compact as Shaped<D, TaskDetail, TaskClaimCompact>;
+    }
+    return (await this.query.getTask(id)) as Shaped<D, TaskDetail, TaskClaimCompact>;
   }
 
   private async performClaim(trx: Db, taskId: string, leaseMinutes: number, force: boolean, at: string): Promise<boolean> {

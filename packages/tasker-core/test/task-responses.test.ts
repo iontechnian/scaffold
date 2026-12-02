@@ -106,3 +106,52 @@ describe("get_task trimming", () => {
     }
   });
 });
+
+describe("claim_task / release_task / set_dependency response detail", () => {
+  beforeEach(async () => {
+    await human.createTasks({ tasks: [{ title: "A", description: "Build the thing." }, { title: "B" }] });
+    await human.addComment({ task: "WEB-1", body: "Earlier note" });
+  });
+
+  it("return the full DTOs when no detail is given (HTTP and existing callers)", async () => {
+    const { claimed } = await human.claimTask({ task: "WEB-1" });
+    expect(claimed!.comments.map((c) => c.body)).toEqual(["Earlier note"]);
+    expect(claimed!.recent_activity.length).toBeGreaterThan(0);
+    expect(await human.releaseTask({ task: "WEB-1" })).toEqual(await human.getTask("WEB-1"));
+    const dep = await human.setDependency({ task: "WEB-2", depends_on: "WEB-1" });
+    expect(dep.depends_on.map((d) => d.ref)).toEqual(["WEB-1"]);
+  });
+
+  it("claim_task with detail compact returns the compact task plus its description", async () => {
+    const { claimed, message } = await human.claimTask({ task: "WEB-1", detail: "compact" });
+    expect(Object.keys(claimed!).sort()).toEqual([...COMPACT_KEYS, "description"].sort());
+    expect(claimed).toMatchObject({ ref: "WEB-1", description: "Build the thing.", status: "In Progress", assignees: ["elly"], version: 2 });
+    expect(message).toBe("Claimed WEB-1 for 60 minutes.");
+  });
+
+  it("claim_task auto-pick with detail compact, and claimed: null when nothing is left", async () => {
+    await human.claimTask({ task: "WEB-1" });
+    const { claimed } = await human.claimTask({ detail: "compact" });
+    expect(claimed).toMatchObject({ ref: "WEB-2", description: null, status_category: "in_progress" });
+    expect((await human.claimTask({ detail: "compact" })).claimed).toBeNull();
+  });
+
+  it("release_task with detail compact, with and without a hand-off", async () => {
+    await human.claimTask({ task: "WEB-1" });
+    const plain = await human.releaseTask({ task: "WEB-1", detail: "compact" });
+    expect(Object.keys(plain).sort()).toEqual(COMPACT_KEYS);
+    await human.claimTask({ task: "WEB-1" });
+    const handed = await human.releaseTask({ task: "WEB-1", status: "review", unassign: true, comment: "Over to you", detail: "compact" });
+    expect(Object.keys(handed).sort()).toEqual(COMPACT_KEYS);
+    expect(handed).toMatchObject({ status_category: "review", assignees: [] });
+    expect((await human.getTask("WEB-1")).comments.at(-1)!.body).toBe("Over to you");
+  });
+
+  it("set_dependency with detail compact returns the dependent task", async () => {
+    const t = await human.setDependency({ task: "WEB-2", depends_on: "WEB-1", detail: "compact" });
+    expect(Object.keys(t).sort()).toEqual(COMPACT_KEYS);
+    expect(t.ref).toBe("WEB-2");
+    expect((await human.getTask("WEB-2")).depends_on.map((d) => d.ref)).toEqual(["WEB-1"]);
+    expect(await human.setDependency({ task: "WEB-2", depends_on: "WEB-1", remove: true, detail: "full" })).toMatchObject({ depends_on: [] });
+  });
+});

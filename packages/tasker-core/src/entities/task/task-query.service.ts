@@ -13,7 +13,8 @@ import { normalizeTag } from "./tag.js";
 import type { TaskDetailEnricher, TaskQueryExtension } from "./task-extensions.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import { refOf, type TaskRow } from "./task-row.js";
-import type { TaskDetail, TaskLink, TaskSummary } from "./task.dto.js";
+import { toTaskCompact } from "./task-compact.js";
+import type { TaskCompact, TaskDetail, TaskLink, TaskSummary } from "./task.dto.js";
 import type { TaskRepository } from "./task.repository.js";
 import type { GetTaskInput, QueryTasksInput } from "./task.shapes.js";
 
@@ -31,6 +32,13 @@ export class TaskQueryService {
     private readonly detailEnrichers: TaskDetailEnricher[],
     private readonly clock: Clock,
   ) {}
+
+  /** The compact form of one task (what the MCP write tools return by default). */
+  async getCompact(id: string): Promise<TaskCompact> {
+    const row = await this.tasks.resolveRow(this.db, id);
+    const [summary] = await this.hydrator.hydrate(this.db, [row]);
+    return toTaskCompact(summary!, row.version);
+  }
 
   async queryTasks(input: QueryTasksInput): Promise<{ tasks: TaskSummary[]; total: number; has_more: boolean }> {
     for (const ext of this.queryExtensions) if (ext.prepare) input = await ext.prepare(input);
