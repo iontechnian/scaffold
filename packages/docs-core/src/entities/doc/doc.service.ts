@@ -1,0 +1,212 @@
+import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, ScaffoldError } from "@scaffold/platform-core";
+import type { Db } from "../../shared/db.js";
+import { collectionUri } from "../collection/collection-key.js";
+import type { CollectionRepository } from "../collection/collection.repository.js";
+import type { CollectionsTable } from "../collection/collection.table.js";
+import type { DocKindRegistry } from "./doc-kind.js";
+import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
+import { docStableUri, docUri } from "./doc-uri.js";
+import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
+import type { DocRepository } from "./doc.repository.js";
+import type { CreateDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
+import type { DocsTable } from "./doc.table.js";
+import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
+
+/**
+ * Docs in a collection's tree (docs/suite/docs.md §2, §5): create, read, edit, move, reorder and
+ * archive. No version history (decisions.md D10): content is overwritten in place, guarded by
+ * `expected_version`, and the activity entry records that it changed and its new length, never the
+ * text. Every mutation is logged under the doc's stable link (`doc://arch/doc_...`), inside the
+ * collection's prefix, so `get_activity` with `doc://arch/` covers the collection and its docs.
+ */
+export class DocService {
+  constructor(
+    private readonly db: Db,
+    private readonly scope: ActorScope,
+    private readonly collections: CollectionRepository,
+    private readonly docs: DocRepository,
+    private readonly kinds: DocKindRegistry,
+    private readonly activity: ActivityLogger,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  /** A collection's docs as a tree: titles, slugs, kinds and child counts, no content. */
+  async listTree(input: ListDocTreeInput): Promise<DocTreeDTO> {
+    const col = await this.collections.resolve(this.db, input.collection);
+    const rows = await this.docs.tree(this.db, col.id);
+    return {
+      collection: { key: col.key, name: col.name, description: col.description, uri: collectionUri(col.key) },
+      docs: buildTree(col.key, rows, !!input.include_archived),
+    };
+  }
+
+  /** One doc, whole (reading by outline and section comes with DOCS-5). */
+  async getDoc(ref: string): Promise<DocDTO> {
+    const { doc, collection } = await this.docs.resolve(this.db, ref);
+    return this.toDto(this.db, collection, doc);
+  }
+
+  async createDoc(input: CreateDocInput): Promise<DocDTO> {
+    const kind = this.kinds.get(input.kind ?? "markdown");
+    if (kind.creatable !== true) throw invalid(`Docs of kind "${kind.name}" can't be created with create_doc.`, kind.creatable.hint);
+    const title = this.title(input.title);
+    const content = kind.content(input.content);
+    return this.db.transaction().execute(async (trx) => {
+      const col = await this.collections.resolve(trx, input.collection);
+      if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or create the page in another collection.");
+      let parentId: string | null = null;
+      if (input.parent !== undefined) {
+        const parent = await this.docs.resolve(trx, input.parent, col);
+        if (parent.collection.id !== col.id) throw invalid(`The parent "${input.parent}" is in collection ${parent.collection.key}, not ${col.key}.`, "Pick a parent in the same collection, or omit `parent` for the top level.");
+        this.checkLiveParent(parent.doc);
+        parentId = parent.doc.id;
+      }
+      const slug = input.slug !== undefined ? await this.freeSlug(trx, col, input.slug) : uniqueSlug(slugify(title), await this.docs.slugsLike(trx, col.id, slugify(title)));
+      const ts = this.clock.now();
+      const row: DocsTable = {
+        id: this.ids.newId("doc"),
+        collection_id: col.id,
+        parent_id: parentId,
+        position: input.position ?? (await lastPosition(trx, col.id, parentId)),
+        slug,
+        kind: kind.name,
+        title,
+        content,
+        asset_id: null,
+        version: 1,
+        created_by: this.scope.actor.id,
+        updated_by: this.scope.actor.id,
+        created_at: ts,
+        updated_at: ts,
+        archived_at: null,
+      };
+      await trx.insertInto("docs").values(row).execute();
+      await this.activity.log(trx, {
+        subject: docStableUri(col.key, row.id),
+        action: "doc_created",
+        summary: `${this.scope.who} created doc ${col.key}/${slug} (${title})`,
+      });
+      return this.toDto(trx, col, row);
+    });
+  }
+
+  /** Title, slug, parent, position, content (replace or append) and archive, with an optional version check. */
+  async updateDoc(input: UpdateDocInput): Promise<DocDTO> {
+    if (input.content !== undefined && input.append !== undefined) {
+      throw invalid("Pass either `content` (replace) or `append`, not both.", "Use `content` to replace the whole page, or `append` to add to its end.");
+    }
+    return this.db.transaction().execute(async (trx) => {
+      const { doc, collection: col } = await this.docs.resolve(trx, input.doc);
+      const shown = `${col.key}/${doc.slug}`;
+      if (input.expected_version !== undefined && input.expected_version !== doc.version) {
+        throw new ScaffoldError("CONFLICT", `Doc ${shown} has changed (version ${doc.version}, you expected ${input.expected_version}).`, "Re-read it with get_doc, merge your change into the current content, then retry with the new version.");
+      }
+      const patch: Partial<DocsTable> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+      if (input.title !== undefined) {
+        const title = this.title(input.title);
+        if (title !== doc.title) [patch.title, changes.title] = [title, [doc.title, title]];
+      }
+      if (input.slug !== undefined && input.slug.trim().toLowerCase() !== doc.slug) {
+        const slug = await this.freeSlug(trx, col, input.slug);
+        [patch.slug, changes.slug] = [slug, [doc.slug, slug]];
+      }
+      if (input.parent !== undefined) {
+        const parent = input.parent === null ? null : (await this.docs.resolve(trx, input.parent, col)).doc;
+        if ((parent?.id ?? null) !== doc.parent_id) {
+          if (parent) {
+            await checkMove(trx, doc, parent);
+            this.checkLiveParent(parent);
+          }
+          const was = doc.parent_id === null ? null : await trx.selectFrom("docs").select("slug").where("id", "=", doc.parent_id).executeTakeFirst();
+          patch.parent_id = parent?.id ?? null;
+          changes.parent = [was ? docUri(col.key, was.slug) : null, parent ? docUri(col.key, parent.slug) : null];
+          if (input.position === undefined) patch.position = await lastPosition(trx, col.id, patch.parent_id);
+        }
+      }
+      if (input.position !== undefined && input.position !== doc.position) patch.position = input.position;
+      if (patch.position !== undefined && patch.position !== doc.position) changes.position = [doc.position, patch.position];
+      if (input.content !== undefined || input.append !== undefined) {
+        const kind = this.kinds.of(doc);
+        let next: string | null;
+        if (input.append !== undefined) {
+          if (!kind.appendable) throw invalid(`Docs of kind "${kind.name}" can't be appended to.`, "Replace the content with `content` instead.");
+          const current = (doc.content ?? "").replace(/\s+$/, "");
+          next = kind.content(current ? `${current}\n\n${input.append}` : input.append);
+        } else {
+          next = kind.content(input.content);
+        }
+        if (next !== doc.content) [patch.content, changes.content_length] = [next, [doc.content?.length ?? 0, next?.length ?? 0]];
+      }
+      if (input.archived !== undefined && input.archived !== (doc.archived_at !== null)) {
+        patch.archived_at = input.archived ? this.clock.now() : null;
+        changes.archived = [doc.archived_at !== null, input.archived];
+      }
+      if (!Object.keys(changes).length) return this.toDto(trx, col, doc);
+      const row: DocsTable = { ...doc, ...patch, version: doc.version + 1, updated_by: this.scope.actor.id, updated_at: this.clock.now() };
+      await trx
+        .updateTable("docs")
+        .set({ ...patch, version: row.version, updated_by: row.updated_by, updated_at: row.updated_at })
+        .where("id", "=", doc.id)
+        .execute();
+      // Archiving alone is its own action; with anything else it is an update whose changes include `archived`.
+      const archivedOnly = changes.archived !== undefined && Object.keys(changes).length === 1;
+      const what = archivedOnly ? `${input.archived ? "archived" : "unarchived"} doc ${col.key}/${row.slug}` : `updated doc ${col.key}/${row.slug}: ${describeChanges(changes)}`;
+      await this.activity.log(trx, {
+        subject: docStableUri(col.key, doc.id),
+        action: archivedOnly ? (input.archived ? "doc_archived" : "doc_unarchived") : "doc_updated",
+        summary: `${this.scope.who} ${what}`,
+        changes,
+      });
+      return this.toDto(trx, col, row);
+    });
+  }
+
+  private title(raw: string): string {
+    const title = raw.trim();
+    if (!title) throw invalid("A doc's title can't be empty.", "Pass a non-empty `title`.");
+    return title;
+  }
+
+  /** A slug given explicitly: checked, lowercased and free in the collection (CONFLICT otherwise). */
+  private async freeSlug(db: Db, col: CollectionsTable, raw: string): Promise<string> {
+    const slug = raw.trim().toLowerCase();
+    if (!DOC_SLUG.test(slug) || slug.length > MAX_SLUG) {
+      throw invalid(`"${raw}" is not a valid slug.`, `Use lowercase words joined by single hyphens, at most ${MAX_SLUG} characters, e.g. "${slugify(raw)}".`);
+    }
+    const clash = await db.selectFrom("docs").select(["id", "title", "archived_at"]).where("collection_id", "=", col.id).where("slug", "=", slug).executeTakeFirst();
+    if (clash) {
+      throw new ScaffoldError("CONFLICT", `Slug "${slug}" is already used in ${col.key}${clash.archived_at ? " (by an archived doc)" : ""}.`, `Pick another slug; "${slug}" is "${clash.title}" (${clash.id}).`);
+    }
+    return slug;
+  }
+
+  private checkLiveParent(parent: DocsTable) {
+    if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
+  }
+
+  private async toDto(db: Db, col: CollectionsTable, row: DocsTable): Promise<DocDTO> {
+    const parent = row.parent_id === null ? null : await db.selectFrom("docs").select("slug").where("id", "=", row.parent_id).executeTakeFirst();
+    const kind = this.kinds.of(row);
+    return {
+      id: row.id,
+      collection: col.key,
+      slug: row.slug,
+      uri: docUri(col.key, row.slug),
+      stable_uri: docStableUri(col.key, row.id),
+      kind: row.kind,
+      viewer: kind.viewer,
+      title: row.title,
+      parent: parent ? docUri(col.key, parent.slug) : null,
+      position: row.position,
+      version: row.version,
+      created_by: row.created_by,
+      updated_by: row.updated_by,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      ...(row.archived_at ? { archived: true } : {}),
+      ...kind.read(row),
+    };
+  }
+}

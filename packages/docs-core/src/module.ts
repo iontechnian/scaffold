@@ -1,15 +1,19 @@
 import type { ScaffoldModule } from "@scaffold/platform-core";
 import { createDocsServices, type DocsServices, type Root } from "./container.js";
 import { migrations } from "./db/migrations/index.js";
+import { DocLinkResolver } from "./entities/doc/doc.links.js";
+import type { DocsNeeds } from "./needs.js";
 
 /**
  * Docs as a scaffold module (docs/suite/platform.md §3, docs/suite/docs.md): its migrations
- * (`docs/...`, run after Tasker's and the platform's) and its composition root. It needs nothing
- * from other modules yet: it reaches Tasker's spaces through the platform's link registry. The
- * `doc://` and `asset://` resolvers arrive with docs and assets (DOCS-2, DOCS-4).
+ * (`docs/...`, run after Tasker's and the platform's) and its composition root. It reaches
+ * Tasker's spaces through the platform's link registry, not through its needs. The
+ * `doc://` resolver covers collections and docs; `asset://` arrives with assets (DOCS-4). Other
+ * modules' doc kinds come in through its needs (`DocsNeeds`).
  */
-export const docsModule: ScaffoldModule<DocsServices> = {
+export const docsModule: ScaffoldModule<DocsServices, DocsNeeds> = {
   name: "docs",
   migrations,
-  createServices: (root, scope, _needs, platform) => createDocsServices(root as Root, scope, platform),
+  links: [new DocLinkResolver()],
+  createServices: (root, scope, needs, platform) => createDocsServices(root as Root, scope, platform, needs),
 };
