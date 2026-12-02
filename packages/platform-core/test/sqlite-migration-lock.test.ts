@@ -154,6 +154,36 @@ describe("LockingSqliteDialect", () => {
     });
   });
 
+  it("reports a migration's error that comes with SQLite's own rollback, not the release's", async () => {
+    const { db, raw } = lockingHandle(scratchFile());
+    const source: MigrationSource = {
+      name: "notes",
+      migrations: {
+        "notes/0001_notes": { up: (d) => d.schema.createTable("notes").addColumn("id", "text").execute() },
+        "notes/0002_disk_full": {
+          up: async (d) => {
+            // As SQLITE_FULL or an I/O error does: SQLite ends the transaction itself, then the error
+            // reaches the migration.
+            await sql`rollback`.execute(d);
+            throw new Error("database or disk is full (simulated)");
+          },
+        },
+      },
+    };
+    const err = await migrateToLatest(db, [source]).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).message).toContain("database or disk is full (simulated)");
+    expect((err as ScaffoldError).message).toContain("notes/0002_disk_full");
+    expect((err as ScaffoldError).message).not.toContain("already ended its transaction");
+    expect((err as ScaffoldError).details).not.toHaveProperty("handle_open");
+    expect(sqlitePassRolledBack(db)).toBe(true);
+    expect(raw.inTransaction).toBe(false);
+    expect(await tables(db)).not.toContain("notes");
+  });
+
   it("still reports the migration's error when every rollback fails, and says the handle is open", async () => {
     let failing = false;
     const { db, raw } = lockingHandle(scratchFile(), () => failing);
@@ -223,17 +253,22 @@ describe("LockingSqliteDialect", () => {
     expect(reader.prepare("select name from sqlite_master where name = 'dropped'").get()).toBeUndefined();
   });
 
-  it("keeps a committed pass committed when restoring busy_timeout fails afterwards", async () => {
+  it("keeps a committed pass committed when restoring busy_timeout fails afterwards, and warns", async () => {
     const path = scratchFile();
     let committed = false;
+    let restores = 0;
     const { db, raw } = lockingHandle(
       path,
       () => false,
       (query) => {
         if (/^\s*commit\b/i.test(query)) committed = true;
-        return committed && /^\s*pragma busy_timeout = [1-9]/i.test(query);
+        const restoring = committed && /^\s*pragma busy_timeout = [1-9]/i.test(query);
+        if (restoring) restores++;
+        return restoring;
       },
     );
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    cleanups.push(() => warn.mockRestore());
     raw.pragma("busy_timeout = 5000");
     const adapter = db.getExecutor().adapter;
 
@@ -246,5 +281,35 @@ describe("LockingSqliteDialect", () => {
     const other = new Database(path);
     cleanups.push(() => other.close());
     expect(other.prepare("select name from sqlite_master where name = 'kept'").get()).toBeTruthy();
+    expect(restores).toBe(2); // tried once more before giving up
+    expect(raw.pragma("busy_timeout", { simple: true })).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/busy_timeout to 5000 ms/);
+    expect(warn.mock.calls[0]![1]).toMatchObject({ code: "SCAFFOLD_SQLITE_BUSY_TIMEOUT" });
+  });
+
+  it("restores busy_timeout when only the first try fails, without a warning", async () => {
+    let committed = false;
+    let restores = 0;
+    const { db, raw } = lockingHandle(
+      scratchFile(),
+      () => false,
+      (query) => {
+        if (/^\s*commit\b/i.test(query)) committed = true;
+        if (!(committed && /^\s*pragma busy_timeout = [1-9]/i.test(query))) return false;
+        return ++restores === 1;
+      },
+    );
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    cleanups.push(() => warn.mockRestore());
+    raw.pragma("busy_timeout = 5000");
+    const adapter = db.getExecutor().adapter;
+
+    await adapter.acquireMigrationLock(db, {} as never);
+    await sql`create table kept (id text)`.execute(db);
+    await adapter.releaseMigrationLock(db, {} as never);
+    expect(restores).toBe(2);
+    expect(raw.pragma("busy_timeout", { simple: true })).toBe(5000);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

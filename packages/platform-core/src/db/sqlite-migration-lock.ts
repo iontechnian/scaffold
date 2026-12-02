@@ -191,7 +191,8 @@ class LockingSqliteAdapter extends SqliteAdapter {
    * `commit`, retried for a short while when SQLite answers SQLITE_BUSY, without blocking the event
    * loop. Failing to restore `busy_timeout` afterwards never fails it: after a successful commit the
    * pass is committed and must not be reported as failed, and after a failed one the commit's error is
-   * the one to report. The handle then keeps `busy_timeout` 0.
+   * the one to report. The restore is tried twice; if both fail, the handle keeps `busy_timeout` 0
+   * (its writes then fail at once on contention instead of waiting), so a process warning says so.
    */
   private async commit(db: Kysely<any>): Promise<void> {
     const { rows } = await sql<{ timeout: number }>`pragma busy_timeout`.execute(db);
@@ -200,11 +201,7 @@ class LockingSqliteAdapter extends SqliteAdapter {
     try {
       await retryWhileBusy(() => sql`commit`.execute(db), COMMIT_BUSY_WAIT_MS, RETRY_MS);
     } finally {
-      try {
-        await sql.raw(`pragma busy_timeout = ${timeout}`).execute(db);
-      } catch {
-        // see above: neither a committed pass nor the commit's own error is replaced by this
-      }
+      await restoreBusyTimeout(db, timeout);
     }
   }
 
@@ -217,6 +214,28 @@ class LockingSqliteAdapter extends SqliteAdapter {
   lastPassRolledBack(): boolean {
     return this.lock.outcome === "rolled_back";
   }
+}
+
+/**
+ * Sets `busy_timeout` back to `timeout` after the commit's polling, trying twice. Never throws (see
+ * `commit`); if both tries fail, emits a process warning (`SCAFFOLD_SQLITE_BUSY_TIMEOUT`) naming the
+ * value the handle was left with, so it isn't silently 0.
+ */
+async function restoreBusyTimeout(db: Kysely<any>, timeout: number): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await sql.raw(`pragma busy_timeout = ${timeout}`).execute(db);
+      return;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  const reason = lastError instanceof Error ? lastError.message : String(lastError);
+  process.emitWarning(
+    `Could not restore SQLite's busy_timeout to ${timeout} ms after the migration commit (${reason}); this connection keeps busy_timeout 0, so its writes fail at once while another connection writes. Restart the process to reset it.`,
+    { code: "SCAFFOLD_SQLITE_BUSY_TIMEOUT" },
+  );
 }
 
 /**
@@ -264,14 +283,17 @@ class LockingSqliteDriver extends SqliteDriver {
   }
 
   /**
-   * While the lock is held, a rollback that fails is swallowed: Kysely would otherwise throw the
-   * rollback's error in place of the failed migration's. `releaseMigrationLock` then sees the pass
-   * marked failed and the transaction still open, and rolls back again instead of committing.
+   * While the lock is held, a rollback marks the pass failed first, even when SQLite has already
+   * ended the transaction itself (a migration failing with SQLITE_FULL or an I/O error): otherwise
+   * the release would take the pass for one that succeeded, and its "already ended its transaction"
+   * error would replace the migration's. A rollback that fails is swallowed: Kysely would otherwise
+   * throw the rollback's error in place of the failed migration's. `releaseMigrationLock` then sees
+   * the pass marked failed and the transaction still open, and rolls back again instead of committing.
    */
   override async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
+    if (this.lock.held) this.lock.failed = true;
     if (!this.inTransaction()) return;
     if (!this.lock.held) return super.rollbackTransaction(connection);
-    this.lock.failed = true;
     try {
       await super.rollbackTransaction(connection);
     } catch {
