@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import type { Env } from "../src/env.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerActivityRoutes } from "../src/routes/activity.js";
+import { validationError } from "../src/validation-error.js";
 
 let svc: ServerScaffold;
 let app: Hono<Env>;
@@ -17,8 +18,8 @@ beforeEach(async () => {
     c.set("svc", svc);
     await next();
   });
-  // index.ts maps a ZodError to the same 400.
-  app.onError((err, c) => (err instanceof ZodError ? c.json({ error: "VALIDATION", details: err.issues }, 400) : c.json({ error: String(err) }, 500)));
+  // The same mapping as index.ts.
+  app.onError((err, c) => (err instanceof ZodError ? c.json(validationError(err), 400) : c.json({ error: String(err) }, 500)));
   registerActivityRoutes(app);
 });
 
@@ -46,6 +47,8 @@ describe("GET /api/activity", () => {
       const { status, body } = await get(query);
       expect(status, query).toBe(400);
       expect(body.details[0].path, query).toEqual([field]);
+      // Names the query parameter; it isn't a request body.
+      expect(body.message, query).toMatch(new RegExp(`^Invalid request\\. ${field}: `));
     }
   });
 });
