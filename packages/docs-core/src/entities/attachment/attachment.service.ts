@@ -2,11 +2,11 @@ import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, inv
 import type { Db } from "../../shared/db.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
 import type { DocRepository } from "../doc/doc.repository.js";
-import { stableTarget } from "./attachment-target.js";
+import { stableTarget, storedTarget, targetIdOf } from "./attachment-target.js";
 import { attachmentViews } from "./attachment-view.js";
 import type { AttachmentDTO, AttachmentView } from "./attachment.dto.js";
 import type { AttachmentRepository } from "./attachment.repository.js";
-import type { AttachInput, DetachInput, ListAttachmentsInput, ReorderAttachmentsInput } from "./attachment.shapes.js";
+import { type AttachInput, type DetachInput, type ListAttachmentsInput, MAX_ATTACHMENTS_PER_SUBJECT, type ReorderAttachmentsInput } from "./attachment.shapes.js";
 import type { AttachmentsTable } from "./attachment.table.js";
 import type { SubjectActivityPort } from "./subject-activity.port.js";
 
@@ -58,6 +58,12 @@ export class AttachmentService {
           "Nothing to do: get_task lists the task's attachments. To change its note, detach it and attach it again.",
         );
       }
+      if (((await this.attachments.counts(trx, [subject.stable])).get(subject.stable) ?? 0) >= MAX_ATTACHMENTS_PER_SUBJECT) {
+        throw invalid(
+          `${refOf(subject)} already has ${MAX_ATTACHMENTS_PER_SUBJECT} attachments, the most a task can have.`,
+          "Detach ones it no longer needs, or collect related pages under one parent page and attach that instead.",
+        );
+      }
       const row: AttachmentsTable = {
         id: this.ids.newId("att"),
         subject: subject.stable,
@@ -79,16 +85,15 @@ export class AttachmentService {
     return this.db.transaction().execute(async (trx) => {
       const subject = await this.subject(trx, input.subject);
       const given = input.target.trim();
-      // A target that no longer resolves can still be detached under the link it was stored as.
       const target = await stableTarget(trx, given, this.docs, this.assets).catch((e: unknown) => {
-        if (e instanceof ScaffoldError && e.code === "NOT_FOUND") return given;
+        if (e instanceof ScaffoldError && e.code === "NOT_FOUND") return null;
         throw e;
       });
-      const row = await this.attachments.find(trx, subject.stable, target);
+      const row = target !== null ? await this.attachments.find(trx, subject.stable, target) : await this.dangling(trx, subject, given);
       if (!row) throw notFound(`Attachment of "${given}" to ${refOf(subject)}`, "get_task lists the task's attachments; pass one of their `uri`s as `target`.");
       const [dto] = await this.toDtos(trx, subject, [row]);
       await trx.deleteFrom("attachments").where("id", "=", row.id).execute();
-      await this.log(trx, subject, target, "detached", `${this.scope.who} detached ${shown(dto!)} from ${refOf(subject)}`);
+      await this.log(trx, subject, row.target, "detached", `${this.scope.who} detached ${shown(dto!)} from ${refOf(subject)}`);
       return { detached: dto! };
     });
   }
@@ -136,6 +141,19 @@ export class AttachmentService {
     const found = (await this.links.describe([uri], db)).get(uri)!;
     if (!found.exists) throw notFound(`Task "${r}"`, "Check the ref with query_tasks or get_overview; attachments go on tasks that exist.");
     return { stable: found.stable!, readable: found.readable! };
+  }
+
+  /**
+   * The attachment of a target that no longer resolves, matched by the id the reference names in
+   * any form (`ast_...`, `asset://ast_...`, `doc_...`, `doc://doc_...`, `doc://KEY/doc_...`) or by
+   * the stored link itself, so it can still be detached.
+   */
+  private async dangling(db: Db, subject: Subject, given: string): Promise<AttachmentsTable | undefined> {
+    const id = targetIdOf(given);
+    return (await this.attachments.forSubject(db, subject.stable)).find((r) => {
+      const t = storedTarget(r.target);
+      return r.target === given || (id !== null && t.type !== "unknown" && t.id === id);
+    });
   }
 
   /** One entry about the target, placed in the subject's history by the subject's module. */

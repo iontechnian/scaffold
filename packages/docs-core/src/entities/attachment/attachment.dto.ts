@@ -7,7 +7,11 @@ export interface AttachmentView {
   id: string;
   /** The target's readable link: `doc://arch/system-overview` or `asset://ast_...`. */
   uri: string;
-  /** The doc's kind (`markdown`, `file`, `diagram`), or `asset` for an asset attached directly. */
+  /**
+   * The doc's kind (`markdown`, `file`, `diagram`, or another loaded kind), or `asset` for an asset
+   * attached directly. For a target that no longer exists (`missing`), what its stored link names:
+   * `doc`, `asset`, or `unknown` for a link of neither form.
+   */
   kind: string;
   /** The doc's title, or the asset's title (its filename when it has none). Null when the target no longer exists. */
   title: string | null;

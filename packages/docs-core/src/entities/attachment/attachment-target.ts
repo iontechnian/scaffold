@@ -19,6 +19,17 @@ export function storedTarget(link: string): StoredTarget {
   return { type: "unknown" };
 }
 
+const STORED_ID = /(?:^|\/)((?:doc|ast)_[0-9a-z]+)$/;
+
+/**
+ * The doc or asset id a target reference names, without looking it up: from a bare id or any id
+ * form of a link (`asset://ast_...`, `doc://doc_...`, `doc://KEY/doc_...`); null for a slug form.
+ * Lets `detach` find an attachment whose target no longer resolves, whatever id form it is given.
+ */
+export function targetIdOf(ref: string): string | null {
+  return STORED_ID.exec(ref.trim().replace(/#.*$/, ""))?.[1] ?? null;
+}
+
 const TARGET_FORMS =
   'Attach a doc ("doc://arch/system-overview", "doc://arch/doc_..." or "doc_...") or an asset ("asset://ast_..." or "ast_..."); list_docs lists a collection\'s docs, create_asset stores a text file.';
 

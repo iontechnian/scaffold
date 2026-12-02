@@ -23,12 +23,18 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
+// A module with no migrations or services that hands the tests the database handle, so they can
+// remove rows no API removes (a target that no longer exists) or fill a table quickly.
+let rawDb: any;
+const probe = { name: "probe", migrations: {}, createServices: (root: { db: unknown }) => ((rawDb = root.db), {}) };
+
 /** The server's composition (scaffold-server/src/modules.ts); `bare` loads both modules without needs. */
 function composed(bare: boolean) {
-  if (bare) return [taskerModule, docsModule] as const;
+  if (bare) return [taskerModule, docsModule, probe] as const;
   return [
     withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }),
     withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }),
+    probe,
   ] as const;
 }
 
@@ -141,6 +147,42 @@ describe("attachments", () => {
 
     await rejects(s.attachments.detach({ subject: "WEB-1", target: asset.uri }), "NOT_FOUND");
     await rejects(s.attachments.detach({ subject: "WEB-2", target: page.uri }), "NOT_FOUND");
+  });
+
+  it("detaches a target that no longer exists by any id form of its link", async () => {
+    const { s, page, asset } = await open();
+    await s.attachments.attach({ subject: "WEB-1", target: page.uri });
+    await s.attachments.attach({ subject: "WEB-1", target: asset.uri });
+    await s.attachments.attach({ subject: "WEB-2", target: page.uri });
+    await rawDb.deleteFrom("assets").where("id", "=", asset.id).execute();
+    await rawDb.deleteFrom("docs").where("id", "=", page.id).execute();
+    expect((await s.tasks.getTask("WEB-1")).attachments).toMatchObject([
+      { uri: `doc://arch/${page.id}`, kind: "doc", title: null, missing: true },
+      { uri: asset.uri, kind: "asset", title: null, missing: true },
+    ]);
+    await rejects(s.attachments.detach({ subject: "WEB-1", target: "ast_0000000000000000" }), "NOT_FOUND");
+    expect((await s.attachments.detach({ subject: "WEB-1", target: asset.id })).detached).toMatchObject({ uri: asset.uri, missing: true });
+    expect((await s.attachments.detach({ subject: "WEB-1", target: page.id })).detached).toMatchObject({ uri: `doc://arch/${page.id}` });
+    expect((await s.attachments.detach({ subject: "WEB-2", target: `doc://${page.id}` })).detached).toMatchObject({ uri: `doc://arch/${page.id}` });
+    expect((await s.activity.getActivity({ subject: asset.uri })).entries.map((e) => e.action)).toEqual(["asset_created", "attached", "detached"]);
+  });
+
+  it("caps a task's attachments at the most reorder can list", async () => {
+    const { s, page } = await open();
+    const task = await s.tasks.getTask("WEB-1");
+    const rows = Array.from({ length: 500 }, (_, i) => ({
+      id: `att_fill${i}`,
+      subject: `task://${task.id}`,
+      target: `asset://ast_fill${i}`,
+      note: null,
+      position: (i + 1) * 1024,
+      created_by: "elly",
+      created_at: "2026-12-02T00:00:00.000Z",
+    }));
+    for (let i = 0; i < rows.length; i += 100) await rawDb.insertInto("attachments").values(rows.slice(i, i + 100)).execute();
+    const err = await rejects(s.attachments.attach({ subject: "WEB-1", target: page.uri }), "VALIDATION");
+    expect(err.message).toContain("500");
+    await s.attachments.attach({ subject: "WEB-2", target: page.uri });
   });
 
   it("reorders a subject's attachments when given each of them once", async () => {

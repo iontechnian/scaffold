@@ -8,7 +8,11 @@ export interface TaskAttachment {
   id: string;
   /** The target's readable link: `doc://arch/system-overview` or `asset://ast_...`. */
   uri: string;
-  /** The doc's kind (`markdown`, `file`, `diagram`), or `asset` for a file attached directly. */
+  /**
+   * The doc's kind (`markdown`, `file`, `diagram`, or another loaded kind), or `asset` for a file
+   * attached directly. For a target that no longer exists (`missing`), what its stored link names:
+   * `doc`, `asset`, or `unknown` for a link of neither form.
+   */
   kind: string;
   /** Null when the target can't be found any more. */
   title: string | null;

@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** At most this many attachments per subject, so `reorder`'s `order` can always list them all. */
+export const MAX_ATTACHMENTS_PER_SUBJECT = 500;
+
 const subject = z
   .string()
   .min(1)
@@ -27,7 +30,7 @@ export const reorderAttachmentsShape = {
   order: z
     .array(z.string().min(1))
     .min(1)
-    .max(500)
+    .max(MAX_ATTACHMENTS_PER_SUBJECT)
     .describe("Every attachment of the subject, as attachment ids (att_...) in the new order, first to last."),
 };
 
