@@ -1,6 +1,6 @@
-import { listCollectionsShape } from "@scaffold/docs-core";
+import { collectionRef, createDocShape, getDocShape, listCollectionsShape, updateDocShape } from "@scaffold/docs-core";
 import { actingAsShape } from "@scaffold/platform-core";
-import { read, type McpContext } from "../context.js";
+import { read, write, type McpContext } from "../context.js";
 
 export function registerDocTools({ server, run }: McpContext) {
   server.registerTool(
@@ -8,10 +8,54 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "List docs",
       description:
-        "List the docs collections with their keys, descriptions and the Tasker space each belongs to. Read the descriptions to decide where a page belongs.",
-      inputSchema: { ...listCollectionsShape, ...actingAsShape },
+        "Without `collection`: the docs collections with their keys, descriptions and the Tasker space each belongs to; read the descriptions to decide where a page belongs. With `collection`: that collection's page tree (titles, slugs, links, kinds, child counts, versions), without content; read a page with get_doc.",
+      inputSchema: {
+        collection: collectionRef.optional().describe('Collection key (e.g. "arch") or id: list its page tree instead of the collections.'),
+        ...listCollectionsShape,
+        ...actingAsShape,
+      },
       annotations: read,
     },
-    run(async (s, a) => ({ collections: await s.services.collections.listCollections(a) })),
+    run(async (s, a) =>
+      a.collection === undefined
+        ? { collections: await s.services.collections.listCollections(a) }
+        : s.services.docs.listTree({ collection: a.collection, include_archived: a.include_archived }),
+    ),
+  );
+
+  server.registerTool(
+    "get_doc",
+    {
+      title: "Read a doc",
+      description:
+        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent, version and, for a markdown page, its whole content. Pass `version` back to update_doc as `expected_version`.",
+      inputSchema: { ...getDocShape, ...actingAsShape },
+      annotations: read,
+    },
+    run((s, a) => s.services.docs.getDoc(a.doc)),
+  );
+
+  server.registerTool(
+    "create_doc",
+    {
+      title: "Create a doc",
+      description:
+        "Create a markdown page in a collection, optionally under a parent page. Its slug (doc://KEY/<slug>) is made from the title unless given, and doesn't change when the title does. Check list_docs first so you don't duplicate an existing page.",
+      inputSchema: { ...createDocShape, ...actingAsShape },
+      annotations: write,
+    },
+    run((s, a) => s.services.docs.createDoc(a)),
+  );
+
+  server.registerTool(
+    "update_doc",
+    {
+      title: "Update a doc",
+      description:
+        "Change a doc: title, slug, parent (move), position (reorder), archive, or content by `content` (replace all) or `append`. Pass `expected_version` from get_doc so you don't overwrite someone else's edit; on CONFLICT, re-read and merge. Docs have no version history, so replacing content loses the old text.",
+      inputSchema: { ...updateDocShape, ...actingAsShape },
+      annotations: write,
+    },
+    run((s, a) => s.services.docs.updateDoc(a)),
   );
 }

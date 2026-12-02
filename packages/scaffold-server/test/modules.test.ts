@@ -60,7 +60,7 @@ describe("the server's composition", () => {
 
   it("opens the database with every module and serves the platform's and every module's services", async () => {
     const { svc } = await open();
-    expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "links", "tasks", "taskWrites", "spaces", "playbooks", "collections"]));
+    expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "links", "tasks", "taskWrites", "spaces", "playbooks", "collections", "docs"]));
 
     await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
     const { created } = await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "First" }] });
@@ -70,16 +70,22 @@ describe("the server's composition", () => {
     expect(links.get("https://example.com")).toMatchObject({ checked: false, exists: null });
   });
 
-  it("serves Tasker's /mcp surface unchanged, followed by Docs' tools and instructions", async () => {
+  it("serves Tasker's /mcp surface unchanged, followed by Docs' tools, resource and instructions", async () => {
     const { svc, url } = await open({ id: "tester", kind: "agent" });
     const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
     cleanups.push(() => before.close());
 
     const composed = await surface(await connect(createMcpServer(svc, mcpModules, mcpServerInfo)));
     const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
-    const docsTools = ["list_docs", "create_collection"];
+    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "create_collection"];
     expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools]);
-    expect({ ...composed, tools: composed.tools.slice(0, -docsTools.length), instructions: taskerOnly.instructions }).toEqual(taskerOnly);
+    expect(composed.templates.map((t) => t.uriTemplate)).toEqual([...taskerOnly.templates.map((t) => t.uriTemplate), "doc://{collection}/{slug}"]);
+    expect({
+      ...composed,
+      tools: composed.tools.slice(0, -docsTools.length),
+      templates: composed.templates.slice(0, -1),
+      instructions: taskerOnly.instructions,
+    }).toEqual(taskerOnly);
     expect(composed.instructions).toBe(`${taskerOnly.instructions}\n\n${DOCS_INSTRUCTIONS}`);
     expect(composed.server).toEqual({ name: "scaffold-tasker", version: "0.2.0" });
   });

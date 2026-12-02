@@ -36,7 +36,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-2)).toEqual(["list_docs", "create_collection"]);
+    expect(names.slice(-5)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "create_collection"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -56,5 +56,36 @@ describe("docs over MCP", () => {
 
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
     expect(entries.map((e) => [e.actor, e.via, e.action])).toEqual([["writer", "tester", "collection_created"]]);
+  });
+
+  it("creates, nests, edits and reads pages, with conflicts reported and docs readable as resources", async () => {
+    const { call, client, svc } = await connect();
+    await call("create_collection", { key: "arch", name: "Architecture" });
+    const page = await call("create_doc", { collection: "arch", title: "System overview", content: "# Overview" });
+    expect(page).toMatchObject({ isError: false, data: { uri: "doc://arch/system-overview", version: 1, content: "# Overview", created_by: "tester" } });
+    await call("create_doc", { collection: "arch", title: "API", parent: "system-overview" });
+
+    const tree = await call("list_docs", { collection: "arch" });
+    expect(tree.data.docs).toMatchObject([{ slug: "system-overview", child_count: 1, children: [{ slug: "api", uri: "doc://arch/api" }] }]);
+    expect(tree.data.docs[0]).not.toHaveProperty("content");
+    expect((await call("list_docs")).data.collections).toHaveLength(1);
+
+    const edited = await call("update_doc", { doc: "doc://arch/system-overview", append: "More.", expected_version: 1 });
+    expect(edited.data).toMatchObject({ version: 2, content: "# Overview\n\nMore." });
+    const conflict = await call("update_doc", { doc: "doc://arch/system-overview", content: "Lost", expected_version: 1 });
+    expect(conflict).toMatchObject({ isError: true, data: { error: "CONFLICT" } });
+    expect(conflict.data.hint).toContain("get_doc");
+    expect((await call("get_doc", { doc: "arch/system-overview" })).data).toEqual(edited.data);
+    const top = await call("update_doc", { doc: "arch/api", parent: null });
+    expect([top.isError, top.data.parent, top.data.version]).toEqual([false, undefined, 2]); // nulls are dropped
+
+    const listed = await client.listResources();
+    expect(listed.resources.map((r) => r.uri)).toEqual(expect.arrayContaining(["doc://arch/system-overview", "doc://arch/api"]));
+    const res = await client.readResource({ uri: "doc://arch/system-overview" });
+    expect(JSON.parse((res.contents[0] as { text: string }).text)).toEqual(edited.data);
+    await expect(client.readResource({ uri: "doc://arch/missing" })).rejects.toThrow(/NOT_FOUND/);
+
+    const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
+    expect(entries.map((e) => e.action)).toEqual(["collection_created", "doc_created", "doc_created", "doc_updated", "doc_updated"]);
   });
 });
