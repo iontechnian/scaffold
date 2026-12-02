@@ -49,8 +49,21 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-7)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"]);
+    expect(names.slice(-9)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "attach", "detach"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
+  });
+
+  it("attaches and detaches docs on tasks, with hints on errors", async () => {
+    const { call } = await connect();
+    await call("create_space", { name: "Website", key: "WEB" });
+    await call("create_tasks", { space: "WEB", tasks: [{ title: "Login page" }] });
+    await call("create_collection", { key: "arch", name: "Architecture" });
+    await call("create_doc", { collection: "arch", title: "Overview" });
+    const attached = await call("attach", { subject: "WEB-1", target: "doc://arch/overview", note: "design" });
+    expect(attached).toMatchObject({ isError: false, data: { subject: "task://WEB-1", uri: "doc://arch/overview", note: "design" } });
+    const missing = await call("attach", { subject: "WEB-1", target: "doc://arch/nope" });
+    expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND", hint: expect.any(String) } });
+    expect(await call("detach", { subject: "WEB-1", target: "doc://arch/overview" })).toMatchObject({ isError: false, data: { detached: { id: attached.data.id } } });
   });
 
   it("creates collections and lists them, attributed to personas", async () => {
