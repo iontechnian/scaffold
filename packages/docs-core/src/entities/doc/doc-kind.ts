@@ -1,0 +1,85 @@
+import { invalid, ScaffoldError } from "@scaffold/platform-core";
+import type { DocsTable } from "./doc.table.js";
+
+/**
+ * A kind of doc (docs/suite/docs.md §2): how its content is checked, what `get_doc` returns for it
+ * and which viewer the web app opens. Docs registers `markdown` and `file`; another module adds its
+ * own through Docs' needs (`withNeeds(docsModule, { kinds: [diagramKind] })`), so docs-core never
+ * imports it.
+ */
+export interface DocKind {
+  /** Lowercase name stored in `docs.kind`, e.g. "markdown". */
+  readonly name: string;
+  /** The web app's viewer for it, e.g. "markdown". */
+  readonly viewer: string;
+  /** One line for agents: what this kind is and what its content holds. */
+  readonly description: string;
+  /** true when content can be appended to (`update_doc` `append`); text formats only. */
+  readonly appendable: boolean;
+  /**
+   * true, or why `create_doc` can't create this kind (yet): a file doc wraps an asset, which
+   * arrives with assets. The hint says what to do instead.
+   */
+  readonly creatable: true | { hint: string };
+  /**
+   * Checks content given on create (`undefined` when none was given) or a replacement, and returns
+   * what is stored. Throws VALIDATION with a hint saying what the kind accepts.
+   */
+  content(content: string | undefined): string | null;
+  /** The kind's own fields on `get_doc` (markdown: `content`; file: its asset). */
+  read(row: DocsTable): Record<string, unknown>;
+}
+
+/** A kind name: lowercase, as stored in `docs.kind` and matched by `get`. */
+const KIND_NAME = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * Every doc kind loaded: Docs' own plus those other modules contribute. Checked (names, duplicates)
+ * when it is built, which the container does once per list of contributed kinds (`kindRegistry`).
+ */
+export class DocKindRegistry {
+  private readonly kinds = new Map<string, DocKind>();
+
+  constructor(kinds: readonly DocKind[]) {
+    for (const kind of kinds) {
+      if (!KIND_NAME.test(kind.name)) {
+        throw invalid(`Doc kind name "${kind.name}" isn't lowercase letters, digits and hyphens.`, 'Name the kind in lowercase, e.g. "diagram"; kind names are stored and matched lowercase.');
+      }
+      if (this.kinds.has(kind.name)) {
+        throw new ScaffoldError("CONFLICT", `Doc kind "${kind.name}" is registered twice.`, "Give each module's doc kind its own name, and pass each kind to docsModule once.");
+      }
+      this.kinds.set(kind.name, kind);
+    }
+  }
+
+  names(): string[] {
+    return [...this.kinds.keys()];
+  }
+
+  /** The kind by name (any case); VALIDATION naming the known kinds otherwise. */
+  get(name: string): DocKind {
+    const kind = this.kinds.get(name.trim().toLowerCase());
+    if (kind) return kind;
+    throw invalid(`Unknown doc kind "${name}".`, `Use one of: ${this.names().join(", ")}.`);
+  }
+
+  /** The kind of a stored doc. A kind whose module isn't loaded falls back to a read-only view of its content. */
+  of(row: DocsTable): DocKind {
+    return this.kinds.get(row.kind) ?? unloadedKind(row.kind);
+  }
+}
+
+/** A stored doc whose kind no loaded module registers (its module isn't loaded in this process). */
+function unloadedKind(name: string): DocKind {
+  return {
+    name,
+    viewer: "unknown",
+    description: `A ${name} doc; the module that owns this kind isn't loaded.`,
+    appendable: false,
+    creatable: { hint: `Load the module that registers the "${name}" kind, or create a markdown page.` },
+    content() {
+      throw invalid(`The "${name}" doc kind isn't loaded on this server, so its content can't be checked or changed.`, "Load the module that registers this kind, or change only the title, slug, parent, position or archive state.");
+    },
+    read: (row) => ({ content: row.content }),
+  };
+}

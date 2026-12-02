@@ -3,6 +3,7 @@
  * table interfaces stay internal.
  */
 export { docsModule } from "./module.js";
+export type { DocsNeeds } from "./needs.js";
 export { createDocsServices, type DocsServices, type Services } from "./container.js";
 export { migrations as docsMigrations } from "./db/migrations/index.js";
 export * from "./entities/index.js";

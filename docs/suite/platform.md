@@ -125,7 +125,8 @@ Tools refer to each other's objects with URIs. They are stored as text, shown to
 | --- | --- | --- |
 | `task://REF` | tasker | `task://TASKER-12` (already used for MCP resources) |
 | `space://KEY` | tasker | `space://TASKER` |
-| `doc://collection/slug` | docs | `doc://arch/system-overview` |
+| `doc://collection/` | docs | `doc://arch/` (a collection) |
+| `doc://collection/slug` | docs | `doc://arch/system-overview` (stored as `doc://arch/doc_...`, D35) |
 | `doc://collection/slug#heading-slug` | docs | one section of a markdown page |
 | `asset://id` | docs | `asset://ast_1m7...` |
 | `doc://collection/slug#node=id` | diagram | one node of a diagram (`#edge=id` for an arrow) |

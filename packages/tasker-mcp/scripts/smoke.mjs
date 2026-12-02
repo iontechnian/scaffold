@@ -131,7 +131,7 @@ try {
   const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
   await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  check(["list_docs", "create_collection"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
+  check(["list_docs", "get_doc", "create_doc", "update_doc", "create_collection"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
   // Fails on an error result unless `expectError` names the error code it should be.
   const callDocs = async (name, args = {}, expectError) => {
     const res = await docs.callTool({ name, arguments: args });
@@ -148,10 +148,27 @@ try {
   check(listed.collections.find((c) => c.key === "smk")?.space === "space://SMK", "list_docs shows the collection linked to its space");
   const history = await callDocs("get_activity", { subject: "doc://smk/" });
   check(history.entries.map((e) => `${e.action} ${e.subject}`).join(",") === "collection_created doc://smk/", "collection activity under doc://smk/");
+  const page = await callDocs("create_doc", { collection: "smk", title: "Smoke overview", content: "# Smoke" });
+  check(page.uri === "doc://smk/smoke-overview" && page.version === 1, "page created with a slug from its title");
+  await callDocs("create_doc", { collection: "smk", title: "Child", parent: "smoke-overview" });
+  const tree = await callDocs("list_docs", { collection: "smk" });
+  check(tree.docs[0]?.slug === "smoke-overview" && tree.docs[0].children[0]?.slug === "child", "list_docs shows the page tree");
+  const edited = await callDocs("update_doc", { doc: page.uri, append: "More.", expected_version: 1 });
+  check(edited.version === 2 && edited.content === "# Smoke\n\nMore.", "update_doc appends with a version check");
+  await callDocs("update_doc", { doc: page.uri, content: "Lost", expected_version: 1 }, "CONFLICT");
+  await callDocs("update_doc", { doc: page.uri, parent: "child" }, "VALIDATION");
+  const read = await callDocs("get_doc", { doc: page.stable_uri });
+  check(read.content === edited.content, "get_doc reads the page by its stable link");
+  const resource = await docs.readResource({ uri: page.uri });
+  check(JSON.parse(resource.contents[0].text).version === 2, "the page is readable as a doc:// resource");
+  const pageHistory = await callDocs("get_activity", { subject: "doc://smk/" });
+  check(pageHistory.entries.map((e) => e.action).join(",") === "collection_created,doc_created,doc_created,doc_updated", "page activity under the collection's prefix");
   await docs.close();
   const res = await fetch(`${base}/api/collections`);
   const rest = await res.json();
   check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
+  const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`);
+  check(docsRes.ok && (await docsRes.json()).version === 2, "GET /api/collections/smk/docs/smoke-overview reads the page");
 } finally {
   // Wait for the server to exit before the stdio server reopens the same SQLite file.
   const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));

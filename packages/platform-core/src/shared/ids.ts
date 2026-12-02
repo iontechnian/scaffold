@@ -43,7 +43,8 @@ export type IdPrefix =
   | "view" // saved view
   | "chk" // checklist item
   | "fld" // custom field
-  | "col"; // docs collection
+  | "col" // docs collection
+  | "doc"; // doc (a page or file in a collection)
 
 export function newId(prefix: IdPrefix): string {
   const now = Date.now();

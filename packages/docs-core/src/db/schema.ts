@@ -5,7 +5,9 @@
  */
 import type { PlatformDB } from "@scaffold/platform-core";
 import type { CollectionsTable } from "../entities/collection/collection.table.js";
+import type { DocsTable } from "../entities/doc/doc.table.js";
 
 export interface DocsDB extends PlatformDB {
   collections: CollectionsTable;
+  docs: DocsTable;
 }

@@ -1,0 +1,61 @@
+import { z } from "zod";
+import { collectionRef } from "../collection/collection.shapes.js";
+
+export const docRef = z
+  .string()
+  .min(1)
+  .describe('The doc: its link ("doc://arch/system-overview" or "doc://doc_..."), "arch/system-overview", or its id ("doc_...").');
+
+const parentRef = z
+  .string()
+  .min(1)
+  .describe('Parent doc in the same collection: its slug ("overview"), link ("doc://arch/overview") or id. Omit for the top level.');
+
+const slug = z
+  .string()
+  .min(1)
+  .max(80)
+  .describe('The doc\'s slug, used in its link (doc://KEY/<slug>): lowercase words joined by hyphens, e.g. "system-overview". Unique within the collection.');
+
+const position = z
+  .number()
+  .int()
+  .min(-2_147_483_648)
+  .max(2_147_483_647) // an integer column (int4 on Postgres)
+  .describe("Sort order among its siblings (lower first). Omit to place it last.");
+
+export const createDocShape = {
+  collection: collectionRef,
+  title: z.string().min(1).max(300).describe("Page title. The slug is made from it unless `slug` is given, and doesn't change when the title does."),
+  content: z.string().optional().describe("The page's markdown. Omit for an empty page."),
+  kind: z.string().optional().describe('"markdown" (default), or another kind a loaded module registers.'),
+  parent: parentRef.optional(),
+  slug: slug.optional(),
+  position: position.optional(),
+};
+
+export const updateDocShape = {
+  doc: docRef,
+  expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the doc changed since you read this version (get_doc's `version`)."),
+  title: z.string().min(1).max(300).optional().describe("New title. The slug stays, so links keep working."),
+  slug: slug.optional().describe("New slug. Links using the old slug stop working (no redirects), so only change it when asked to."),
+  parent: parentRef.nullable().optional().describe("Move under this doc (same collection); null moves it to the top level. Moving under itself or its own descendant is refused."),
+  position: position.optional().describe("New sort order among its siblings (lower first). On a move without it, the doc goes last."),
+  content: z.string().optional().describe("Replaces the whole content. Not with `append`."),
+  append: z.string().min(1).optional().describe("Appended to the end of the content, after a blank line. Not with `content`."),
+  archived: z.boolean().optional().describe("true hides the doc and its subtree from the tree; false restores it. Its link keeps working."),
+};
+
+export const getDocShape = {
+  doc: docRef,
+};
+
+export const listDocTreeShape = {
+  collection: collectionRef,
+  include_archived: z.boolean().optional().describe("Include archived docs (hidden by default)."),
+};
+
+export type CreateDocInput = z.infer<z.ZodObject<typeof createDocShape>>;
+export type UpdateDocInput = z.infer<z.ZodObject<typeof updateDocShape>>;
+export type GetDocInput = z.infer<z.ZodObject<typeof getDocShape>>;
+export type ListDocTreeInput = z.infer<z.ZodObject<typeof listDocTreeShape>>;
