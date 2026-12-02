@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Overview, type SpaceDTO, type ViewDTO } from "../api";
 import type { Route } from "../route";
 import { Avatar, Icon } from "../util";
+import { SectionNav } from "./sidebar/SectionNav";
 
 interface Props {
   overview: Overview | null;
@@ -51,6 +52,8 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
         <span>scaffold</span>
         <span className="brand-sub">tasker</span>
       </div>
+
+      <SectionNav route={route} navigate={navigate} />
 
       <nav className="nav">
         <button className={`nav-item ${active("all")}`} onClick={() => navigate({ view: "all", space: undefined, list: undefined })}>
