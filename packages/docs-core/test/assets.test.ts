@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Scaffold, ScaffoldError } from "@scaffold/platform-core";
+import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocsAssetPort, docsModule, MAX_INLINE_TEXT_BYTES } from "../src/index.js";
@@ -177,7 +177,7 @@ describe("asset links and the AssetPort", () => {
   it("gives Tasker asset info through the AssetPort, null for missing assets", async () => {
     const svc = await open();
     const asset = await svc.services.assets.createFromStream({ filename: "shot.png" }, chunks(png(10, 20)));
-    const port = new DocsAssetPort();
+    const port = new DocsAssetPort(systemClock);
     const db = svc.db;
     const info = await port.describe(db, [asset.uri, "asset://ast_missing"]);
     expect(info.get(asset.uri)).toEqual({

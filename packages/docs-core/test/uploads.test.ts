@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Scaffold, ScaffoldError } from "@scaffold/platform-core";
+import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocsAssetPort, docsModule, publicBaseUrl, uploadCommand } from "../src/index.js";
@@ -73,7 +73,7 @@ describe("upload URLs", () => {
     expect(before).toMatchObject({ filename: "shot-before.png", media_type: "image/png" });
     expect(before!.uri).toMatch(/^asset:\/\/ast_/);
     expect(before!.upload_url).toMatch(/^http:\/\/127\.0\.0\.1:4317\/api\/uploads\/upl_[0-9a-z]+\?t=[A-Za-z0-9_-]{43}$/);
-    expect(before!.command).toBe(`curl -sS --fail-with-body -X PUT --data-binary @shot-before.png -H "Content-Type: image/png" "${before!.upload_url}"`);
+    expect(before!.command).toBe(`curl -sS --fail-with-body -X PUT --data-binary @shot-before.png -H 'Content-Type: image/png' '${before!.upload_url}'`);
     expect(spaced!.command).toContain("--data-binary @'my shot.png' ");
     expect(log!.media_type).toBe("text/plain");
 
@@ -99,7 +99,7 @@ describe("upload URLs", () => {
       ["asset_uploaded", "tester", "elly", `Tester uploaded shot.png (image/png, ${bytes.length} bytes)`],
     ]);
     // The port sees it ready too.
-    expect((await new DocsAssetPort().describe(svc.db, [done.uri])).get(done.uri)).toMatchObject({ status: "ready", width: 640 });
+    expect((await new DocsAssetPort(systemClock).describe(svc.db, [done.uri])).get(done.uri)).toMatchObject({ status: "ready", width: 640 });
   });
 
   it("works once; a wrong secret or id is NOT_FOUND", async () => {
@@ -149,15 +149,43 @@ describe("upload URLs", () => {
     expect(err.hint).toContain("request_upload");
     expect((await svc.services.assets.getAsset(uploads[0]!.uri)).status).toBe("failed");
     expect((await svc.services.assets.getAsset(uploads[1]!.uri)).status).toBe("ready"); // completed uploads never fail
+    // Logged once, as the requester, however often it is read.
+    await svc.services.assets.getAsset(uploads[0]!.uri);
+    const { entries } = await svc.services.activity.getActivity({ subject: uploads[0]!.uri });
+    expect(entries.map((e) => [e.action, e.actor])).toEqual([["asset_created", "elly"], ["asset_upload_expired", "elly"]]);
+    expect(entries[1]!.summary).toMatch(/^The upload URL for late\.png expired unused \(requested by elly at .+\); the asset has no content$/);
     const content = await rejects(svc.services.assets.openContent(uploads[0]!.uri), "CONFLICT");
     expect(content.message).toContain("expired");
   });
 
-  it("marks expired pending assets failed when the AssetPort reads them", async () => {
+  it("reports expired pending assets as failed through the AssetPort, by its clock, without writing", async () => {
     const svc = await open();
     const { uploads } = await svc.services.uploads.requestUploads({ files: [{ filename: "late.png" }] }, ORIGIN);
+    const uri = uploads[0]!.uri;
+    const later = { now: () => new Date(Date.now() + 16 * 60_000).toISOString() };
+    expect((await new DocsAssetPort(systemClock).describe(svc.db, [uri])).get(uri)?.status).toBe("pending");
+    expect((await new DocsAssetPort(later).describe(svc.db, [uri])).get(uri)?.status).toBe("failed");
+    const row = await svc.db.selectFrom("assets").select("status").where("id", "=", uri.slice(8)).executeTakeFirstOrThrow();
+    expect(row.status).toBe("pending");
+  });
+
+  it("settles from what the update changed: an upload completed meanwhile stays ready and logs no expiry", async () => {
+    const svc = await open();
+    const { uploads } = await svc.services.uploads.requestUploads({ files: [{ filename: "race.png" }] }, ORIGIN);
+    const uri = uploads[0]!.uri;
     await svc.db.updateTable("uploads").set({ expires_at: "2000-01-01T00:00:00.000Z" }).execute();
-    expect((await new DocsAssetPort().describe(svc.db, [uploads[0]!.uri])).get(uploads[0]!.uri)?.status).toBe("failed");
+    // As if the PUT committed between the settler's select and its update: the asset is ready, its
+    // upload row not yet marked complete.
+    await svc.db.updateTable("assets").set({ status: "ready", sha256: "0".repeat(64), size_bytes: 1 }).where("id", "=", uri.slice(8)).execute();
+    const pendingRow = { ...(await svc.db.selectFrom("assets").selectAll().where("id", "=", uri.slice(8)).executeTakeFirstOrThrow()), status: "pending" as const };
+    const { UploadExpiry } = await import("../src/entities/upload/upload-expiry.js");
+    const { UploadRepository } = await import("../src/entities/upload/upload.repository.js");
+    const expiry = new UploadExpiry(new UploadRepository(), () => {
+      throw new Error("nothing should be logged");
+    }, systemClock);
+    const [settled] = await expiry.settle(svc.db as never, [pendingRow]);
+    expect(settled!.status).toBe("ready");
+    expect((await svc.services.activity.getActivity({ subject: uri })).entries.map((e) => e.action)).toEqual(["asset_created"]);
   });
 
   it("uses SCAFFOLD_PUBLIC_URL when set, and needs an address over stdio", async () => {
@@ -168,6 +196,16 @@ describe("upload URLs", () => {
     expect(uploads[0]!.upload_url.startsWith("https://scaffold.example.com/api/uploads/upl_")).toBe(true);
     vi.stubEnv("SCAFFOLD_PUBLIC_URL", "ftp://x");
     expect(() => publicBaseUrl(ORIGIN)).toThrow(/http/);
+    for (const bad of ["https://h/?x=1", "https://h/#frag", "https://u:p@h/"]) {
+      vi.stubEnv("SCAFFOLD_PUBLIC_URL", bad);
+      expect(() => publicBaseUrl(ORIGIN)).toThrow(/query, fragment or credentials/);
+    }
+    vi.stubEnv("SCAFFOLD_PUBLIC_URL", "https://example.com/scaffold/");
+    expect(publicBaseUrl(null)).toBe("https://example.com/scaffold");
+    vi.stubEnv("SCAFFOLD_PUBLIC_URL", "");
+    // A request origin is rebuilt from its parsed parts.
+    expect(publicBaseUrl("http://127.0.0.1:4317")).toBe("http://127.0.0.1:4317");
+    expect(() => publicBaseUrl("javascript:alert(1)")).toThrow(/http/);
     // Nothing half-made when a request is refused.
     vi.stubEnv("SCAFFOLD_PUBLIC_URL", "");
     await rejects(svc.services.uploads.requestUploads({ files: [{ filename: "ok.png" }, { filename: "bad.exe" }] }, ORIGIN), "VALIDATION");
@@ -175,7 +213,12 @@ describe("upload URLs", () => {
   });
 
   it("quotes filenames for the shell", () => {
-    expect(uploadCommand("it's here.png", "image/png", "http://h/u")).toBe(`curl -sS --fail-with-body -X PUT --data-binary @'it'\\''s here.png' -H "Content-Type: image/png" "http://h/u"`);
+    expect(uploadCommand("it's here.png", "image/png", "http://h/u")).toBe(`curl -sS --fail-with-body -X PUT --data-binary @'it'\\''s here.png' -H 'Content-Type: image/png' http://h/u`);
+    // A name that would read stdin, or look like an option.
+    expect(uploadCommand("-", "text/plain", "http://h/u")).toContain("--data-binary @./- ");
+    expect(uploadCommand("-rf.txt", "text/plain", "http://h/u")).toContain("--data-binary @./-rf.txt ");
+    // The URL is single-quoted, so nothing in it reaches the shell.
+    expect(uploadCommand("a.png", "image/png", "http://h/u?t=x$(id)`id`")).toMatch(/ 'http:\/\/h\/u\?t=x\$\(id\)`id`'$/);
   });
 });
 

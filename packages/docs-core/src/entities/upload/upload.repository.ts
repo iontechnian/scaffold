@@ -22,6 +22,12 @@ export class UploadRepository {
     return row;
   }
 
+  /** The uploads of these assets whose URL expired (`expires_at <= now`) without being used. */
+  async expiredUnused(db: Db, assetIds: readonly string[], now: string): Promise<UploadsTable[]> {
+    if (!assetIds.length) return [];
+    return db.selectFrom("uploads").selectAll().where("asset_id", "in", [...new Set(assetIds)]).where("completed_at", "is", null).where("expires_at", "<=", now).execute();
+  }
+
   /** Marks the upload used; false when another request completed it first. */
   async complete(db: Db, id: string, now: string): Promise<boolean> {
     const res = await db.updateTable("uploads").set({ completed_at: now }).where("id", "=", id).where("completed_at", "is", null).executeTakeFirst();

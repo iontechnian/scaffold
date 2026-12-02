@@ -3,6 +3,7 @@ import type { DocsDB } from "./db/schema.js";
 import type { DocsRoot } from "./docs-root.js";
 import { AssetRepository } from "./entities/asset/asset.repository.js";
 import { AssetService } from "./entities/asset/asset.service.js";
+import { UploadExpiry } from "./entities/upload/upload-expiry.js";
 import { UploadRepository } from "./entities/upload/upload.repository.js";
 import { UploadService } from "./entities/upload/upload.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
@@ -34,8 +35,10 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   // Repositories: stateless lookups that take the executor per call.
   const collectionRepo = new CollectionRepository();
   const docRepo = new DocRepository(collectionRepo);
-  const assetRepo = new AssetRepository(clock);
   const uploadRepo = new UploadRepository();
+  // An upload's PUT and expiry carry no caller of their own, so they are logged as whoever requested the upload.
+  const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
+  const assetRepo = new AssetRepository(new UploadExpiry(uploadRepo, activityFor, clock));
   const kinds = kindRegistry(needs.kinds ?? NO_KINDS);
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
@@ -45,8 +48,6 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
-  // An upload's PUT carries no bearer token, so it is logged as whoever requested the upload.
-  const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
   const uploads = new UploadService(db, scope, assetRepo, uploadRepo, assets, activity, activityFor, clock, ids);
 
   return {

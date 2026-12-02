@@ -1,7 +1,8 @@
-import { type Clock, notFound, systemClock } from "@scaffold/platform-core";
+import { notFound } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { assetIdOf } from "./asset-uri.js";
 import type { AssetsTable } from "./asset.table.js";
+import type { PendingAssetSettler } from "./pending-asset-settler.js";
 
 /** What storing an asset's bytes found out about them: the columns a `ready` asset fills in. */
 export interface StoredContent {
@@ -15,12 +16,12 @@ export interface StoredContent {
  * Asset lookups other services reuse (file docs, the AssetPort, uploads). Stateless; every method
  * takes the executor.
  *
- * Every read settles expired uploads first: a `pending` asset whose upload URL expired unused is
- * marked `failed` as it is read (docs/suite/docs.md §4), so no background job is needed. The clock
- * decides what has expired; the port, which has no scope, uses the system clock.
+ * With a settler (the container passes the upload entity's `UploadExpiry`), every read settles
+ * pending assets first: one whose upload URL expired unused is marked `failed`, with an activity
+ * entry, as it is read (docs/suite/docs.md §4), so no background job is needed.
  */
 export class AssetRepository {
-  constructor(private readonly clock: Clock = systemClock) {}
+  constructor(private readonly settler: PendingAssetSettler | null = null) {}
 
   /** By link (`asset://ast_...`) or id; NOT_FOUND otherwise, VALIDATION for anything else. */
   async resolve(db: Db, ref: string): Promise<AssetsTable> {
@@ -50,20 +51,7 @@ export class AssetRepository {
     await db.updateTable("assets").set({ ...content, status: "ready" }).where("id", "=", id).where("status", "in", ["pending", "failed"]).execute();
   }
 
-  /** Marks the pending rows among `rows` whose upload expired unused as `failed`, and returns the rows as they now are. */
   private async settle(db: Db, rows: AssetsTable[]): Promise<AssetsTable[]> {
-    const pending = rows.filter((r) => r.status === "pending").map((r) => r.id);
-    if (!pending.length) return rows;
-    const expired = await db
-      .selectFrom("uploads")
-      .select("asset_id")
-      .where("asset_id", "in", pending)
-      .where("completed_at", "is", null)
-      .where("expires_at", "<=", this.clock.now())
-      .execute();
-    if (!expired.length) return rows;
-    const ids = new Set(expired.map((u) => u.asset_id));
-    await db.updateTable("assets").set({ status: "failed" }).where("id", "in", [...ids]).where("status", "=", "pending").execute();
-    return rows.map((r) => (ids.has(r.id) ? { ...r, status: "failed" as const } : r));
+    return this.settler && rows.some((r) => r.status === "pending") ? this.settler.settle(db, rows) : rows;
   }
 }
