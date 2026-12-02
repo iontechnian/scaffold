@@ -180,6 +180,35 @@ try {
   await callDocs("create_asset", { text: "x", filename: "shot.png" }, "VALIDATION");
   const fileDoc = await callDocs("create_doc", { collection: "smk", title: "Smoke log", asset: asset.uri });
   check(fileDoc.kind === "file" && fileDoc.asset?.uri === asset.uri, "create_doc places the asset in the tree as a file doc");
+  // Uploads (DOCS-6): request_upload's curl command, run as an agent would, in the file's directory.
+  {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { execSync } = await import("node:child_process");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "smoke-upload-"));
+    try {
+      writeFileSync(join(dir, "smoke shot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
+      const { uploads } = await callDocs("request_upload", { files: [{ filename: "smoke shot.png" }] });
+      check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");
+      let out;
+      if (process.platform === "win32") {
+        // The command is for a POSIX shell (Git Bash or WSL on Windows); send the same PUT with fetch instead.
+        console.log("(win32: the curl command is for a POSIX shell; sending the PUT with fetch)");
+        const { readFileSync } = await import("node:fs");
+        out = await (await fetch(uploads[0].upload_url, { method: "PUT", body: readFileSync(join(dir, "smoke shot.png")) })).json();
+      } else {
+        out = JSON.parse(execSync(uploads[0].command, { cwd: dir, encoding: "utf8", shell: "/bin/sh" }));
+      }
+      check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the upload command stores the file");
+      const shot = await fetch(`${base}${out.content_url}`);
+      check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
+      const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });
+      check(again.status === 409, "an upload URL works once");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
   // Attachments (DOCS-7): a page and a file on a task, shown on get_task through the composition.
   await callDocs("attach", { subject: "SMK-1", target: page.uri, note: "schema notes" });
   await callDocs("attach", { subject: "task://SMK-1", target: asset.uri });
