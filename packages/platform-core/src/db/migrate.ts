@@ -122,8 +122,10 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * pass didn't list. So when a pass fails without a failed migration, it reads the names again and
  * retries, as long as the new read finds names it didn't have; the set only grows, so this ends.
  * That decision rests on the fresh read, not on Kysely's error text. If that read fails too, the
- * pass's own error is reported, not the read's. It never retries while the SQLite handle is still
- * inside a transaction (a failed commit whose rollback failed too), since the read would then count
+ * pass's own error is reported, not the read's, with a hint that the pass's outcome is unknown (it
+ * may have been committed before the error); the next start reads what was applied and runs only
+ * what is pending. It never retries while the SQLite handle is still inside a transaction (a failed
+ * pass or commit whose rollbacks failed too), since the read would then count
  * the pass's own uncommitted names: it rolls back once more first, and if that fails as well, the
  * error says the handle must be closed.
  *
@@ -148,10 +150,10 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
       const { error, results } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
       if (!error && !failed) break;
-      if (!(await closeOpenSqliteTransaction(db))) throw migrationFailed(pass.name, failed?.migrationName, error, true);
+      if (!(await closeOpenSqliteTransaction(db))) throw migrationFailed(pass.name, failed?.migrationName, error, "handle_open");
       if (!failed) {
         const again = await reread(db);
-        if (again === undefined) throw migrationFailed(pass.name, undefined, error);
+        if (again === undefined) throw migrationFailed(pass.name, undefined, error, "unknown");
         if ([...again].some((name) => !applied.has(name))) {
           checkApplied(again, known, loaded);
           applied = again;
@@ -234,9 +236,25 @@ function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<st
   return migrator.migrateToLatest();
 }
 
-function migrationFailed(pass: string, migration: string | undefined, error: unknown, handleOpen = false): ScaffoldError {
+/**
+ * What is known about a failed pass: `rolled_back` (nothing of it was kept), `handle_open` (the
+ * SQLite handle couldn't roll it back and is still inside its transaction), or `unknown` (it failed
+ * without a failed migration and the applied names couldn't be read back, so it may have been
+ * committed before the error, as when a connection drops around the commit).
+ */
+type PassOutcome = "rolled_back" | "handle_open" | "unknown";
+
+function migrationFailed(pass: string, migration: string | undefined, error: unknown, outcome: PassOutcome = "rolled_back"): ScaffoldError {
   const cause = error instanceof Error ? error.message : String(error);
-  if (handleOpen) {
+  if (outcome === "unknown") {
+    return new ScaffoldError(
+      "CONFLICT",
+      `Database migration failed (${pass} migrations), and the applied migrations could not be read back afterwards: ${cause}`,
+      "Whether the pass was kept is unknown: it may have been committed before the error. Migrations recorded before it stay applied. Start again once the database is reachable; the next start reads which migrations were applied and runs only those still pending.",
+      { pass, cause, outcome_unknown: true },
+    );
+  }
+  if (outcome === "handle_open") {
     return new ScaffoldError(
       "CONFLICT",
       `Database migration failed${migration ? ` at ${migration}` : ""} (${pass} migrations), and the SQLite handle could not roll the pass back: ${cause}`,
@@ -253,8 +271,8 @@ function migrationFailed(pass: string, migration: string | undefined, error: unk
 }
 
 /**
- * After a failed pass: if the SQLite handle is still inside a transaction (a failed commit whose
- * rollback failed too), rolls back once more. Returns whether the handle is now outside one; always
+ * After a failed pass: if the SQLite handle is still inside a transaction (a failed pass or commit
+ * whose rollbacks failed too), rolls back once more. Returns whether the handle is now outside one; always
  * true on other dialects.
  */
 async function closeOpenSqliteTransaction(db: Kysely<any>): Promise<boolean> {
