@@ -16,7 +16,10 @@ export const serverModules = [
 ] as const;
 
 type ServerModules = typeof serverModules;
-type CoreModules = { readonly [K in keyof ServerModules]: ServerModules[K] extends { core: infer C } ? C : never };
+// Generic, so the mapped type over the tuple stays a tuple (with a concrete tuple, `keyof` would
+// also map its methods, and `coreModules.map` would be `never`).
+type CoresOf<T extends readonly unknown[]> = { readonly [K in keyof T]: T[K] extends { core: infer C } ? C : never };
+type CoreModules = CoresOf<ServerModules>;
 
 /** Every loaded module's core part, in load order: what `Scaffold.open` takes. */
 export const coreModules = serverModules.map((m) => m.core) as unknown as CoreModules;

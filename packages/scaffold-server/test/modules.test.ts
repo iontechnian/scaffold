@@ -4,6 +4,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ActorInput } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
@@ -17,7 +18,7 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function open(actor = { id: "elly", kind: "human" as const }) {
+async function open(actor: ActorInput = { id: "elly", kind: "human" }) {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const svc = await openServer({ databaseUrl: db.url, actor });
@@ -65,7 +66,7 @@ describe("the server's composition", () => {
   });
 
   it("serves the same /mcp surface as before the server composed modules", async () => {
-    const { svc, url } = await open({ id: "tester", kind: "agent" as const });
+    const { svc, url } = await open({ id: "tester", kind: "agent" });
     const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
     cleanups.push(() => before.close());
 
@@ -76,7 +77,7 @@ describe("the server's composition", () => {
   });
 
   it("runs /mcp tools as the caller, with personas attributed through `via`", async () => {
-    const { svc } = await open({ id: "tester", kind: "agent" as const });
+    const { svc } = await open({ id: "tester", kind: "agent" });
     const client = await connect(createMcpServer(svc, mcpModules, mcpServerInfo));
     await client.callTool({ name: "register_agent", arguments: { id: "planner", display_name: "Planner" } });
     const created = await client.callTool({ name: "create_space", arguments: { actor: "planner", name: "Test", key: "TST" } });
