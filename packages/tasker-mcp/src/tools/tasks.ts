@@ -19,7 +19,7 @@ export function registerTaskTools({ server, run }: McpContext) {
     {
       title: "Get task details",
       description:
-        "Full context for one task: description, metadata, parent, subtasks, dependencies (depends_on / blocking), comments and recent activity. Read this before starting work on a task. To re-check a task you already know, trim it with comments (\"none\" or \"last:N\") and activity: false.",
+        "Full context for one task: description, metadata, parent, subtasks, dependencies (depends_on / blocking), comments and recent activity, and, when Docs is loaded, attachments (each with uri, kind: the doc's kind or asset; a target that no longer exists has missing: true and kind doc, asset or unknown). Read this before starting work on a task. To re-check a task you already know, trim it with comments (\"none\" or \"last:N\") and activity: false.",
       inputSchema: { ...getTaskShape, ...actingAsShape },
       annotations: read,
     },

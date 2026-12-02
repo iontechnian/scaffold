@@ -131,7 +131,7 @@ try {
   const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
   await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
   const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
+  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "attach", "detach"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
   // Fails on an error result unless `expectError` names the error code it should be.
   const callDocs = async (name, args = {}, expectError) => {
     const res = await docs.callTool({ name, arguments: args });
@@ -180,6 +180,16 @@ try {
   await callDocs("create_asset", { text: "x", filename: "shot.png" }, "VALIDATION");
   const fileDoc = await callDocs("create_doc", { collection: "smk", title: "Smoke log", asset: asset.uri });
   check(fileDoc.kind === "file" && fileDoc.asset?.uri === asset.uri, "create_doc places the asset in the tree as a file doc");
+  // Attachments (DOCS-7): a page and a file on a task, shown on get_task through the composition.
+  await callDocs("attach", { subject: "SMK-1", target: page.uri, note: "schema notes" });
+  await callDocs("attach", { subject: "task://SMK-1", target: asset.uri });
+  await callDocs("attach", { subject: "SMK-1", target: asset.uri }, "CONFLICT");
+  await callDocs("attach", { subject: "SMK-99", target: asset.uri }, "NOT_FOUND");
+  const attachedTask = await callDocs("get_task", { task: "SMK-1" });
+  check(attachedTask.attachments?.map((a) => a.uri).join(",") === `${page.uri},${asset.uri}` && attachedTask.attachment_count === 2, "get_task lists the task's attachments");
+  check(attachedTask.recent_activity.some((e) => e.action === "attached" && e.subject === asset.uri), "the attach entries are in the task's history");
+  await callDocs("detach", { subject: "SMK-1", target: asset.uri });
+  check((await callDocs("get_task", { task: "SMK-1" })).attachments.length === 1, "detach removes the attachment");
   await docs.close();
   const content = await fetch(`${base}${asset.content_url}`, { headers: { Range: "bytes=3-" } });
   check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);

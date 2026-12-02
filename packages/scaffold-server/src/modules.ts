@@ -1,7 +1,7 @@
-import { docsModule } from "@scaffold/docs-core";
+import { AttachmentDetail, AttachmentSummary, docsModule } from "@scaffold/docs-core";
 import { docsMcp } from "@scaffold/docs-mcp";
-import { Scaffold, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
-import { taskerModule } from "@scaffold/tasker-core";
+import { Scaffold, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import { TaskActivityColumns, taskerModule } from "@scaffold/tasker-core";
 import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
 
 /**
@@ -10,12 +10,17 @@ import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
  * any) and its MCP module. This is the only place that knows every module, so cross-module ports
  * are wired here. Adding a module is one line here plus one line in `routes/index.ts`.
  *
+ * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
+ * `attachments`, summaries' `attachment_count`), and Tasker's `TaskActivityColumns` into Docs' needs
+ * (attach and detach entries in the task's history). Each side matches the other's interface
+ * structurally, so this is where the compiler checks that they fit.
+ *
  * Order matters: modules are migrated and their MCP tools listed in this order. Tasker comes first
  * and is always loaded (decisions.md D23).
  */
 export const serverModules = [
-  { core: taskerModule, mcp: taskerMcp },
-  { core: docsModule, mcp: docsMcp },
+  { core: withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }), mcp: taskerMcp },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }), mcp: docsMcp },
 ] as const;
 
 type ServerModules = typeof serverModules;

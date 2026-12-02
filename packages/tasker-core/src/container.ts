@@ -31,6 +31,7 @@ import { TaskRepository } from "./entities/task/task.repository.js";
 import { ViewQueryFilters } from "./entities/view/view.extensions.js";
 import { ViewRepository } from "./entities/view/view.repository.js";
 import { ViewService } from "./entities/view/view.service.js";
+import type { TaskerNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through Tasker's tables: shared by every actor on one database. */
 export type Root = PlatformRoot<DB>;
@@ -44,8 +45,9 @@ export type Root = PlatformRoot<DB>;
  *
  * To add an entity: construct its repository and service below and add it to the returned object.
  * If it takes part in task reads/writes or space DTOs, add one line to the matching extension list.
+ * Other modules' extensions arrive in `needs` (TaskerNeeds, supplied by the server's composition).
  */
-export function createServices(root: Root, scope: ActorScope, platform: PlatformServices) {
+export function createServices(root: Root, scope: ActorScope, platform: PlatformServices, needs: TaskerNeeds = {}) {
   const { db, location, clock, ids } = root;
 
   // Repositories: stateless lookups that take the executor (`db` or `trx`) per call.
@@ -64,8 +66,8 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
   const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo)];
-  const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary()];
-  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo)];
+  const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), ...(needs.summaryEnrichers ?? [])];
+  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo), ...(needs.detailEnrichers ?? [])];
   const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite];
   const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite];
   const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo)];

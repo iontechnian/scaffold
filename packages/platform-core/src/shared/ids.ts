@@ -43,6 +43,7 @@ export type IdPrefix =
   | "view" // saved view
   | "chk" // checklist item
   | "fld" // custom field
+  | "att" // attachment (a doc or asset linked to a task)
   | "col" // docs collection
   | "ast" // asset (a stored file)
   | "doc"; // doc (a page or file in a collection)

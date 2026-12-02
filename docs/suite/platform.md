@@ -101,11 +101,11 @@ interface AssetPort {
 
 and receives an implementation through `needs`. docs-core implements it. The server's composition is the only place that knows both modules, just as `container.ts` is the only place that knows the service graph inside one module. Tasker never imports docs-core at runtime, and its tests pass an in-memory fake.
 
-The same mechanism carries extension points across modules. Docs contributes a `TaskDetailEnricher` that adds `attachments` to `get_task`. It is implemented in docs-core against tasker-core's exported extension interface (a type-only import), and the composition passes it in through Tasker's `needs.detailEnrichers`. Tasker's own enrichers keep their one-line registrations in its `container.ts`.
+The same mechanism carries extension points across modules. Docs contributes a `TaskDetailEnricher` that adds `attachments` to `get_task`. It is implemented in docs-core to match tasker-core's exported extension interface (structurally, see below), and the composition passes it in through Tasker's `needs.detailEnrichers`. Tasker's own enrichers keep their one-line registrations in its `container.ts`.
 
 Every module's `createServices` runs once per scope (per HTTP request), so the "no I/O in constructors, keep it cheap" rule now covers all modules together.
 
-The example above is the target for DOCS-7; Tasker declares no `Needs` yet, and adds `detailEnrichers` to them when Docs needs it.
+Built in DOCS-7 (decisions.md D38): Tasker's `Needs` are `TaskerNeeds` (`tasker-core/src/needs.ts`: `detailEnrichers` and `summaryEnrichers`, all optional, appended after Tasker's own), and Docs' attachment enrichers match those interfaces structurally rather than by a type import, so docs-core still depends on platform-core only; Tasker declares the fields they fill (`TaskAttachment`). The server's `modules.ts` wires them with `withNeeds`, which is where the compiler checks that they fit. The other direction works the same way: Docs declares `SubjectActivityPort` in its needs (where to place an attach entry in the subject's history) and tasker-core's `TaskActivityColumns` implements it.
 
 ## 4. Migrations
 
