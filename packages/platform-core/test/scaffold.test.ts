@@ -109,6 +109,26 @@ describe("Scaffold.open", () => {
     }
   });
 
+  it("refuses that set before creating a new SQLite file, so none is left behind", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-open-"));
+    try {
+      const file = join(dir, "sub", "new.db");
+      for (const register of [true, false]) {
+        const err = await Scaffold.open({ ...base, register, databaseUrl: `sqlite:${file}`, modules: [notes] }).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ScaffoldError);
+        expect((err as ScaffoldError).code).toBe("VALIDATION");
+        expect((err as ScaffoldError).message).toContain("no loaded module creates them");
+        expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+      }
+      expect(existsSync(join(dir, "sub"))).toBe(false);
+      // A module set that creates the tables makes the file; after that, a subset may open it.
+      await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [platformTables] })).close();
+      await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes] })).close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("gives a direct migrateToLatest the same refusal as Scaffold.open", async () => {
     const db = await createDatabase<any>(resolveDatabaseUrl("sqlite::memory:"));
     try {

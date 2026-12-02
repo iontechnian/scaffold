@@ -15,6 +15,7 @@ import { ScaffoldError } from "../shared/errors.js";
 import { defaultIdGenerator } from "../shared/ids.js";
 import { LinkRegistry } from "../links/link-registry.js";
 import { mergeServices } from "./merge-services.js";
+import { refuseNewDatabaseWithoutPlatformTables } from "./new-database-check.js";
 import { OfflineDialect } from "./offline-dialect.js";
 import { createPlatformServices, type PlatformServices } from "./platform-services.js";
 import type { Root } from "./root.js";
@@ -81,7 +82,7 @@ export class Scaffold<S extends object = PlatformServices> {
     if (repeated === "platform") throw new ScaffoldError("CONFLICT", 'The module name "platform" is reserved.', "Give the module another name; platform-core's own migrations and services use this one.");
     if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
     const sources = [{ name: "platform", migrations: platformMigrations }, ...opts.modules];
-    migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
+    const passes = migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
     // Building one scope against a database that never connects checks the service keys, the
     // activity subjects and the link schemes before anything is opened, so a bad module set leaves no new SQLite file
     // behind. Services do no I/O in their constructors, so this is cheap.
@@ -91,6 +92,7 @@ export class Scaffold<S extends object = PlatformServices> {
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
 
     const config = resolveDatabaseUrl(opts.databaseUrl);
+    refuseNewDatabaseWithoutPlatformTables(config, passes);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
