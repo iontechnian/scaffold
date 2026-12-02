@@ -1,0 +1,15 @@
+import type { Migration } from "kysely/migration";
+import { m0001_collections } from "./0001_collections.js";
+
+/**
+ * Docs' migrations, keyed by the name the database records, each prefixed `docs/` (platform.md §4).
+ * They run after Tasker's and the platform's (decisions.md D25), so they may rely on the platform's
+ * tables but not on Tasker's. Add `NNNN_name.ts` next to this file and register it here as
+ * `"docs/NNNN_name"`; never edit a merged migration.
+ *
+ * Each migration runs inside its pass's transaction (decisions.md D29): it can't call
+ * `db.transaction()`, and never rebuilds (drops and re-creates) a table others reference.
+ */
+export const migrations: Record<string, Migration> = {
+  "docs/0001_collections": m0001_collections,
+};

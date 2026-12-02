@@ -1,3 +1,5 @@
+import { docsModule } from "@scaffold/docs-core";
+import { docsMcp } from "@scaffold/docs-mcp";
 import { Scaffold, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
@@ -13,6 +15,7 @@ import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
  */
 export const serverModules = [
   { core: taskerModule, mcp: taskerMcp },
+  { core: docsModule, mcp: docsMcp },
 ] as const;
 
 type ServerModules = typeof serverModules;

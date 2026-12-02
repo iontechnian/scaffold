@@ -1,0 +1,42 @@
+import { describedText } from "@scaffold/platform-core";
+import { z } from "zod";
+
+export const collectionRef = z
+  .string()
+  .min(1)
+  .describe('Collection key (e.g. "arch") or id ("col_...").');
+
+const spaceLink = z
+  .string()
+  .min(1)
+  .describe('Tasker space the collection belongs to, so a project\'s docs and tasks group together: its key ("WEB") or link ("space://WEB").');
+
+export const createCollectionShape = {
+  key: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9-]{1,19}$/, "2 to 20 letters, digits or hyphens, starting with a letter")
+    .describe('Short key used in links, e.g. "arch" -> doc://arch/<page>. 2 to 20 letters, digits or hyphens, starting with a letter; stored lowercase. It never changes.'),
+  name: z.string().min(1).max(80).describe('Human-readable name, e.g. "Architecture".'),
+  description: z
+    .string()
+    .max(2000)
+    .optional()
+    .describe("What the collection is for and what belongs in it, read by agents deciding where a page goes."),
+  space: spaceLink.optional(),
+};
+
+export const updateCollectionShape = {
+  collection: collectionRef,
+  name: z.string().min(1).max(80).optional().describe("New display name. The key never changes, because links depend on it."),
+  description: describedText,
+  space: spaceLink.nullable().optional().describe('Tasker space the collection belongs to: its key ("WEB") or link ("space://WEB"); null removes the link.'),
+  archived: z.boolean().optional().describe("true hides the collection from listings; false restores it."),
+};
+
+export const listCollectionsShape = {
+  include_archived: z.boolean().optional().describe("Include archived collections (hidden by default)."),
+};
+
+export type CreateCollectionInput = z.infer<z.ZodObject<typeof createCollectionShape>>;
+export type UpdateCollectionInput = z.infer<z.ZodObject<typeof updateCollectionShape>>;
+export type ListCollectionsInput = z.infer<z.ZodObject<typeof listCollectionsShape>>;
