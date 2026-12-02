@@ -17,7 +17,8 @@ packages/docs-core/src/
                   media-type.ts (allowed types, sniffing), image-size.ts (dimensions from headers),
                   spool.ts (hash and hold a stream before it is stored), asset-limits.ts, asset-uri.ts,
                   asset.links.ts (the asset:// LinkResolver), asset.port.ts (AssetPort for Tasker), index.ts
-    upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.service.ts, index.ts
+    upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.repository.ts, upload.service.ts,
+                  upload-secret.ts (one-time secrets and their hashes), upload-url.ts (URLs, SCAFFOLD_PUBLIC_URL, curl), index.ts
     attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
                   attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
   blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts, data-dir.ts (SCAFFOLD_DATA_DIR),
@@ -27,7 +28,7 @@ packages/docs-core/src/
   needs.ts        DocsNeeds: what other modules supply (doc kinds)
   container.ts    createDocsServices(root, scope, platform, needs)
   module.ts       docsModule: ScaffoldModule
-packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts; instructions.ts
+packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, upload-file.ts (stdio only), attachments.ts; instructions.ts
 scaffold-server/src/routes/   collections.ts, doc.ts, assets.ts, uploads.ts, attachments.ts (docs.ts is the module's route group)
 scaffold-web/src/
   api/            collections.ts, docs.ts, assets.ts, attachments.ts
@@ -50,9 +51,9 @@ All text and integer columns, ISO timestamps as text, JSON as text.
 - **No version history** (decided). Content is overwritten in place; the activity entry records that the content changed and its new length, not the text.
 - **Kinds are a registry.** A kind declares how to validate content, what `get_doc` returns for it, and which viewer the web app opens. Docs registers `markdown` and `file`. diagram-core registers `diagram` through the module's `needs` (Q3), so docs-core never imports diagram code.
 
-**assets**: `id` (`ast_`), `sha256`, `size_bytes`, `media_type`, `filename` (as uploaded), `title` (optional), `width`, `height` (images, when known), `duration_ms` (video, when known), `status` (`pending` | `ready`; `sha256` and `size_bytes` are null while pending), `created_by`, `created_at`. The bytes live in the blob store under their hash. Two assets may share one hash; the blob is stored once.
+**assets**: `id` (`ast_`), `sha256`, `size_bytes`, `media_type`, `filename` (as uploaded), `title` (optional), `width`, `height` (images, when known), `duration_ms` (video, when known), `status` (`pending` | `ready` | `failed`; `sha256` and `size_bytes` are null until ready; `failed` is a pending asset whose upload URL expired unused, recorded when it is next read), `created_by`, `created_at`. The bytes live in the blob store under their hash. Two assets may share one hash; the blob is stored once.
 
-**uploads**: `id` (`upl_`), `token_hash` (sha256 of the one-time secret, like API tokens), `asset_id`, `max_bytes`, `media_type` (expected), `expires_at`, `completed_at`, `created_by`.
+**uploads**: `id` (`upl_`), `token_hash` (sha256 of the one-time secret, like API tokens), `asset_id`, `max_bytes`, `media_type` (expected), `expires_at`, `completed_at`, `created_by`, `via` (who requested it, to whom the PUT is attributed), `created_at`.
 
 **attachments**: `id` (`att_`), `subject` (a URI: `task://TASKER-12` stored as the task's id URI `task://tsk_...` so renaming a space key doesn't break it, see §7), `target` (`doc://...` or `asset://...`, stored by id the same way), `note` (optional), `position`, `created_by`, `created_at`. Unique on (subject, target).
 
@@ -81,11 +82,11 @@ The hard part. An agent's screenshot is a file on its machine. Sending it as bas
 1. **Upload URL** (works for every agent that can run a shell command). `request_upload` takes `filename`, `media_type` and optionally `size_bytes`, `title` and up to 20 files in one call. It creates a `pending` asset per file and returns, for each, the `asset://` URI, a one-time upload URL that expires in 15 minutes, and a ready-to-run command:
 
    ```
-   curl -sf -X PUT --data-binary @shot-before.png -H "Content-Type: image/png" "https://host/api/uploads/upl_...?t=<secret>"
+   curl -sS --fail-with-body -X PUT --data-binary @shot-before.png -H "Content-Type: image/png" "https://host/api/uploads/upl_...?t=<secret>"
    ```
 
-   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading".
-2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files.
+   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading". The URL's host is `SCAFFOLD_PUBLIC_URL` when set (behind a proxy, or for a stdio server next to an HTTP one), else the origin the agent reached `/mcp` at; over stdio without the variable, `request_upload` refuses and points to `upload_file`. A PUT that fails (wrong type, too large, cut off) uses nothing up, so the same command can be rerun until the URL expires; once a PUT succeeds the URL is used up (CONFLICT, naming the asset). The Content-Type header is not trusted: the type given to `request_upload` is what the bytes are checked against. A pending asset whose URL expires unused becomes `failed` when it is next read (no background job). Requesting logs `asset_created` per file, the PUT `asset_uploaded`, both as the requester (decisions.md D38).
+2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` (absolute, or relative to the server's working directory) and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files: docs-mcp exports `docsMcpStdio` (`docsMcp` plus `upload_file`) for a stdio server, and `/mcp` uses `docsMcp`. The stdio entry point serves Docs once DOCS-11 composes every module there.
 3. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
 
 Limits: `SCAFFOLD_MAX_UPLOAD_MB` (default 100). Allowed media types: images (png, jpeg, gif, webp, svg), video (mp4, webm), pdf, plain text, json, markdown. SVG is served with a restrictive `Content-Security-Policy` and as an attachment download unless shown in an `<img>`, to avoid script injection. The server sniffs the first bytes and rejects a mismatch with the declared type, with a hint naming the detected type.
@@ -113,7 +114,7 @@ Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`.
 
 ## 6. HTTP
 
-`GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the browser scales images (decisions.md D36, settling Q4). `GET /api/assets/:id` returns the metadata. `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
+`GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the browser scales images (decisions.md D36, settling Q4). `GET /api/assets/:id` returns the metadata. `POST /api/uploads` requests upload URLs like `request_upload` (for the web app). `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware: the middleware in `scaffold-server/src/index.ts` lets exactly `PUT /api/uploads/upl_...` through, on the server's base handle, and the upload service checks the secret and attributes the upload to its requester. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
 
 ## 7. Attachments
 
