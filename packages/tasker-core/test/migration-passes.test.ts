@@ -22,6 +22,8 @@ const taskerOnly: MigrationSource[] = [
   { name: "platform", migrations: platformMigrations },
   { name: "tasker", migrations: taskerMigrations },
 ];
+/** What `taskerOnly` records: the historical pass and the platform's own migrations. */
+const baseNames = [...Object.keys(taskerMigrations), ...Object.keys(platformMigrations)];
 const notes: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes") } };
 const pins: MigrationSource = { name: "pins", migrations: { "pins/0001_pins": table("pins") } };
 
@@ -84,7 +86,7 @@ describe("a migration inside its pass (D29)", () => {
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("notes/0002_nested");
     expect(await hasTable(db, "notes")).toBe(false);
-    expect(await applied(db)).toEqual(Object.keys(taskerMigrations).sort());
+    expect(await applied(db)).toEqual(baseNames.sort());
   });
 
   it.runIf(testDialect === "sqlite")("on SQLite, can't turn foreign keys off, so dropping a referenced table cascades", async () => {
@@ -135,12 +137,12 @@ describe("a failing pass (D29)", () => {
     expect(err.message).toContain("notes/0002_broken");
     expect(err.message).toContain("boom");
     expect(await hasTable(db, "notes")).toBe(false);
-    expect(await applied(db)).toEqual(Object.keys(taskerMigrations).sort()); // the historical pass stays
+    expect(await applied(db)).toEqual(baseNames.sort()); // the historical and platform passes stay
 
     // The lock was released: another connection can migrate, and the fixed pass runs from its start.
     const fixed: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes"), "notes/0002_broken": table("more_notes") } };
     await migrateToLatest(await connect(url), [...taskerOnly, fixed]);
-    expect(await applied(db)).toEqual([...Object.keys(taskerMigrations), "notes/0001_notes", "notes/0002_broken"].sort());
+    expect(await applied(db)).toEqual([...baseNames, "notes/0001_notes", "notes/0002_broken"].sort());
     expect(await hasTable(db, "notes")).toBe(true);
   });
 });
@@ -188,7 +190,7 @@ describe("the concurrency retry", () => {
     );
     await migrateToLatest(b, [...taskerOnly, notes, pins]);
     expect(interrupted).toBe(true);
-    expect(await applied(b)).toEqual([...Object.keys(taskerMigrations), "notes/0001_notes", "pins/0001_pins"].sort());
+    expect(await applied(b)).toEqual([...baseNames, "notes/0001_notes", "pins/0001_pins"].sort());
   });
 
   it("surfaces the error when the fresh read finds nothing new", async () => {
@@ -203,6 +205,6 @@ describe("the concurrency retry", () => {
     const err = await failure(migrateToLatest(b, [...taskerOnly, notes]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("connection reset (simulated)");
-    expect(await applied(await connect(url))).toEqual(Object.keys(taskerMigrations).sort());
+    expect(await applied(await connect(url))).toEqual(baseNames.sort());
   });
 });
