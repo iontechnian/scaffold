@@ -13,6 +13,7 @@ import { systemClock } from "../shared/clock.js";
 import type { Db } from "../shared/db.js";
 import { ScaffoldError } from "../shared/errors.js";
 import { defaultIdGenerator } from "../shared/ids.js";
+import { LinkRegistry } from "../links/link-registry.js";
 import { mergeServices } from "./merge-services.js";
 import { createPlatformServices, type PlatformServices } from "./platform-services.js";
 import type { Root } from "./root.js";
@@ -45,6 +46,7 @@ interface Opened {
   root: Root<any>;
   modules: readonly ComposableModule[];
   subjects: ActivitySubjectResolver;
+  links: LinkRegistry;
 }
 
 function toActor(a: ActorInput): Actor {
@@ -54,7 +56,7 @@ function toActor(a: ActorInput): Actor {
 /**
  * The suite's entry point (docs/suite/platform.md §3): opens the database, runs the platform's and
  * every module's migrations, and binds a scope to the actor making the calls. `services` holds the
- * platform's services (`actors`, `tokens`, `activity`) and each module's, merged under their own
+ * platform's services (`actors`, `tokens`, `activity`, `links`) and each module's, merged under their own
  * keys. `as`, `actingAs` and `authenticate` return a handle for another actor on the same database.
  */
 export class Scaffold<S extends object = PlatformServices> {
@@ -65,8 +67,8 @@ export class Scaffold<S extends object = PlatformServices> {
     private readonly opened: Opened,
     private readonly scope: ActorScope,
   ) {
-    const { root, modules, subjects } = opened;
-    const platform = createPlatformServices(root, scope, subjects);
+    const { root, modules, subjects, links } = opened;
+    const platform = createPlatformServices(root, scope, subjects, links);
     const parts = [{ name: "platform", services: platform as object }];
     for (const m of modules) parts.push({ name: `module "${m.name}"`, services: m.createServices(root, scope, {}, platform) });
     this.services = mergeServices(parts) as S;
@@ -79,19 +81,19 @@ export class Scaffold<S extends object = PlatformServices> {
     if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
     const sources = [{ name: "platform", migrations: platformMigrations }, ...opts.modules];
     migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
-    // Building one scope against a database that never connects checks the service keys and the
-    // activity subjects before anything is opened, so a bad module set leaves no new SQLite file
+    // Building one scope against a database that never connects checks the service keys, the
+    // activity subjects and the link schemes before anything is opened, so a bad module set leaves no new SQLite file
     // behind. Services do no I/O in their constructors, so this is cheap.
     const offline = new Kysely<any>({ dialect: new OfflineDialect() });
     const probe: Root<any> = { db: offline, location: "(not opened)", clock: systemClock, ids: defaultIdGenerator };
-    const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules) };
+    const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules) };
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
 
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
-      const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules) };
+      const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules), links: new LinkRegistry(db, opts.modules) };
       const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
       await migrateToLatest(db, sources);
       if (opts.register !== false) {

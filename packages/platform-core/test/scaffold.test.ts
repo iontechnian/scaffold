@@ -6,35 +6,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DummyDriver, Kysely, MysqlAdapter, sql, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
 import { composeMigrations, createDatabase, migrateToLatest, migrationPasses, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { platformTables } from "./platform-tables.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
 const base = { databaseUrl: "sqlite::memory:", actor, register: false } as const;
-
-// Stands in for Tasker, whose historical 0001_initial creates the platform's tables (D23); the
-// platform's own migrations (platform/0001_activity_subject) alter them. It only creates `activity`,
-// so register: false still applies.
-const platformTables: ScaffoldModule<{}> = {
-  name: "tasker",
-  migrations: {
-    "0001_initial": {
-      up: (db) =>
-        db.schema
-          .createTable("activity")
-          .addColumn("id", "text", (c) => c.primaryKey())
-          .addColumn("task_id", "text")
-          .addColumn("space_id", "text")
-          .addColumn("actor_id", "text", (c) => c.notNull())
-          .addColumn("via", "text")
-          .addColumn("action", "text", (c) => c.notNull())
-          .addColumn("summary", "text", (c) => c.notNull())
-          .addColumn("changes", "text")
-          .addColumn("created_at", "text", (c) => c.notNull())
-          .execute(),
-    },
-  },
-  createServices: () => ({}),
-};
 
 const notes: ScaffoldModule<{ notes: { tables: () => Promise<string[]> } }> = {
   name: "notes",
@@ -58,7 +34,7 @@ describe("Scaffold.open", () => {
   it("runs every module's migrations in one table and merges their services with the platform's", async () => {
     const scaffold = await Scaffold.open({ ...base, modules: [platformTables, notes, pins] });
     try {
-      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "notes", "pins", "tokens"]);
+      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "tokens"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
       expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject"]);

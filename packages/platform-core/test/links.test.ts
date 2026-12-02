@@ -1,0 +1,143 @@
+// PLAT-5: the link registry with fake modules (no Tasker): parsing, unknown and unchecked schemes,
+// scheme conflicts, batching per scheme, missing objects and both forms. Tasker's own resolvers are
+// tested against real data in tasker-core/test/links.test.ts.
+import { describe, expect, it } from "vitest";
+import { LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, type ScaffoldModule } from "../src/index.js";
+import { platformTables } from "./platform-tables.js";
+
+const actor = { id: "elly", kind: "human" as const };
+const base = { databaseUrl: "sqlite::memory:", actor, register: false } as const;
+
+/** A fake `note://n1` resolver over an in-memory list; `n1` is readable, `id-n1` stable. Records each describe call. */
+function noteResolver(existing: Record<string, string>, calls: string[][] = []): LinkResolver {
+  return {
+    schemes: ["note"],
+    parse(uri: string): ParsedLink {
+      const link = splitLink(uri);
+      if (!/^(id-)?n\d+$/.test(link.target)) throw new ScaffoldError("VALIDATION", `"${uri}" is not a note link.`, "Use note://n<number>.");
+      return link;
+    },
+    async describe(_db, links): Promise<Map<string, LinkTarget>> {
+      calls.push(links.map((l) => l.uri));
+      const out = new Map<string, LinkTarget>();
+      for (const l of links) {
+        const name = l.target.replace(/^id-/, "");
+        const title = existing[name];
+        if (title) out.set(l.uri, { kind: "note", title, stable: `note://id-${name}`, readable: `note://${name}` });
+      }
+      return out;
+    },
+  };
+}
+
+const module = (name: string, links: LinkResolver[]): ScaffoldModule<{}> => ({ name, migrations: {}, links, createServices: () => ({}) });
+const registry = (...resolvers: LinkResolver[]) => new LinkRegistry(null as never, [{ name: "notes", links: resolvers }]);
+
+const thrown = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    return e as ScaffoldError;
+  }
+  throw new Error("expected a throw");
+};
+
+describe("LinkRegistry.parse", () => {
+  const links = registry(noteResolver({}));
+
+  it("splits a link into scheme, target and fragment", () => {
+    expect(links.parse("note://n1")).toEqual({ uri: "note://n1", scheme: "note", target: "n1", fragment: null });
+    expect(links.parse("NOTE://n1")).toMatchObject({ scheme: "note" });
+    expect(links.parse("file://src/index.ts#L10-L20")).toEqual({ uri: "file://src/index.ts#L10-L20", scheme: "file", target: "src/index.ts", fragment: "L10-L20" });
+    expect(links.parse("https://github.com/x/y/pull/1")).toMatchObject({ scheme: "https", target: "github.com/x/y/pull/1" });
+    // A trailing "#" is an empty fragment, not none, so a resolver that refuses fragments sees it.
+    expect(links.parse("file://README.md#")).toMatchObject({ target: "README.md", fragment: "" });
+  });
+
+  it("refuses whitespace around a link rather than trimming it", () => {
+    for (const bad of [" note://n1", "note://n1 ", "\tfile://README.md\n"]) {
+      const err = thrown(() => links.parse(bad));
+      expect(err.code, bad).toBe("VALIDATION");
+      expect(err.hint, bad).toBe("Remove the leading and trailing whitespace from the link.");
+    }
+  });
+
+  it("refuses an unknown scheme with a hint listing the known ones", () => {
+    const err = thrown(() => links.parse("doc://arch/overview"));
+    expect(err.code).toBe("VALIDATION");
+    expect(err.message).toBe('Unknown link scheme "doc" in "doc://arch/overview".');
+    expect(err.hint).toBe("Known schemes: file://, https://, note://.");
+  });
+
+  it("refuses what isn't a link, and what the owning resolver calls malformed", () => {
+    for (const bad of ["n1", "note:n1", "note://", "://n1", ""]) expect(thrown(() => links.parse(bad)).code).toBe("VALIDATION");
+    expect(thrown(() => links.parse("note://x")).message).toBe('"note://x" is not a note link.');
+    // Unchecked schemes aren't checked beyond their shape.
+    expect(links.parse("file://anything at all")).toMatchObject({ target: "anything at all" });
+  });
+});
+
+describe("LinkRegistry.describe and normalize", () => {
+  it("calls each resolver once per call with every link of its scheme, and labels unchecked and missing links", async () => {
+    const calls: string[][] = [];
+    const links = registry(noteResolver({ n1: "First", n2: "Second" }, calls));
+    const out = await links.describe(["note://n1", "https://example.com", "note://id-n2", "note://n3", "note://n1"]);
+    expect(calls).toEqual([["note://n1", "note://id-n2", "note://n3"]]);
+    expect([...out.keys()]).toEqual(["note://n1", "note://id-n2", "note://n3", "https://example.com"]);
+    expect(out.get("note://n1")).toEqual({ uri: "note://n1", scheme: "note", checked: true, exists: true, kind: "note", title: "First", stable: "note://id-n1", readable: "note://n1" });
+    expect(out.get("note://n3")).toEqual({ uri: "note://n3", scheme: "note", checked: true, exists: false, kind: null, title: null, stable: null, readable: null });
+    expect(out.get("https://example.com")).toEqual({ uri: "https://example.com", scheme: "https", checked: false, exists: null, kind: "web", title: null, stable: "https://example.com", readable: "https://example.com" });
+  });
+
+  it("parses every link before reading anything", async () => {
+    const calls: string[][] = [];
+    const links = registry(noteResolver({ n1: "First" }, calls));
+    await expect(links.describe(["note://n1", "ftp://x"])).rejects.toThrow('Unknown link scheme "ftp"');
+    expect(calls).toEqual([]);
+  });
+
+  it("normalizes both ways; a missing object fails for stable and stays as given for readable", async () => {
+    const links = registry(noteResolver({ n1: "First" }));
+    expect(await links.normalize(["note://n1", "note://id-n1", "file://README.md"], "stable")).toEqual(
+      new Map([
+        ["note://n1", "note://id-n1"],
+        ["note://id-n1", "note://id-n1"],
+        ["file://README.md", "file://README.md"],
+      ]),
+    );
+    expect(await links.normalize(["note://id-n1", "note://id-n9"], "readable")).toEqual(
+      new Map([
+        ["note://id-n1", "note://n1"],
+        ["note://id-n9", "note://id-n9"],
+      ]),
+    );
+    await expect(links.normalize(["note://n1", "note://n9"], "stable")).rejects.toMatchObject({ code: "NOT_FOUND", message: 'Linked object "note://n9" not found.' });
+  });
+});
+
+describe("the registry in Scaffold.open", () => {
+  it("is built from every module's links and served as services.links", async () => {
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, module("notes", [noteResolver({ n1: "First" })])] });
+    try {
+      expect(scaffold.services.links.schemes()).toEqual(["file", "https", "note"]);
+      expect((await scaffold.services.links.describe(["note://n1"])).get("note://n1")?.title).toBe("First");
+    } finally {
+      await scaffold.close();
+    }
+  });
+
+  it("refuses a scheme claimed by two modules, twice by one, or one the platform accepts unchecked", async () => {
+    const a = module("a", [noteResolver({})]);
+    const b = module("b", [noteResolver({})]);
+    await expect(Scaffold.open({ ...base, modules: [a, b] })).rejects.toMatchObject({ code: "CONFLICT", message: 'Link scheme "note" is claimed by both module "a" and module "b".' });
+    const web = module("web", [{ ...noteResolver({}), schemes: ["https"] }]);
+    await expect(Scaffold.open({ ...base, modules: [web] })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: 'Link scheme "https" is claimed by both the platform (accepted unchecked) and module "web".',
+    });
+    const twice = module("twice", [noteResolver({}), noteResolver({})]);
+    await expect(Scaffold.open({ ...base, modules: [twice] })).rejects.toMatchObject({ code: "CONFLICT", message: 'Module "twice" claims the link scheme "note" twice.' });
+    const bad = module("bad", [{ ...noteResolver({}), schemes: ["Note://"] }]);
+    await expect(Scaffold.open({ ...base, modules: [bad] })).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+});
