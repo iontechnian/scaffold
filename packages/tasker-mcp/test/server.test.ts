@@ -48,7 +48,7 @@ const PROMPTS = ["plan_goal", "review_task"];
 const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
   {
     after: "Recommended workflow:",
-    text: `Response size: update_task and create_tasks return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
+    text: `Response size: update_task and create_tasks return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
   },
 ];
 
