@@ -86,7 +86,7 @@ describe("a migration inside its pass (D29)", () => {
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("notes/0002_nested");
     expect(await hasTable(db, "notes")).toBe(false);
-    expect(await applied(db)).toEqual(baseNames.sort());
+    expect(await applied(db)).toEqual([...baseNames].sort());
   });
 
   it.runIf(testDialect === "sqlite")("on SQLite, can't turn foreign keys off, so dropping a referenced table cascades", async () => {
@@ -137,7 +137,7 @@ describe("a failing pass (D29)", () => {
     expect(err.message).toContain("notes/0002_broken");
     expect(err.message).toContain("boom");
     expect(await hasTable(db, "notes")).toBe(false);
-    expect(await applied(db)).toEqual(baseNames.sort()); // the historical and platform passes stay
+    expect(await applied(db)).toEqual([...baseNames].sort()); // the historical and platform passes stay
 
     // The lock was released: another connection can migrate, and the fixed pass runs from its start.
     const fixed: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes"), "notes/0002_broken": table("more_notes") } };
@@ -165,7 +165,8 @@ const dangling: MigrationSource = {
 function onQuery(check: (node: string) => void): KyselyPlugin {
   return {
     transformQuery({ node }) {
-      check(JSON.stringify(node));
+      // Postgres's advisory lock id is a BigInt, which JSON.stringify refuses on its own.
+      check(JSON.stringify(node, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value)));
       return node;
     },
     async transformResult({ result }) {
@@ -185,12 +186,12 @@ describe("a pass whose commit fails (D29)", () => {
     const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toMatch(/foreign key/i);
-    expect(await applied(db)).toEqual(baseNames.sort());
+    expect(await applied(db)).toEqual([...baseNames].sort());
     expect(await hasTable(db, "note_children")).toBe(false);
     await db.transaction().execute(async (trx) => {
       await sql`select 1`.execute(trx); // nothing left open on the connection
     });
-    expect(await applied(await connect(url))).toEqual(baseNames.sort());
+    expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 
   it.runIf(testDialect === "sqlite")("on SQLite, rolls back once more when the rollback after the failed commit fails too", async () => {
@@ -209,10 +210,43 @@ describe("a pass whose commit fails (D29)", () => {
     expect(rollbacks).toBe(2);
     expect(err.message).toMatch(/foreign key/i);
     expect(err.details).not.toHaveProperty("handle_open");
-    expect(await applied(db)).toEqual(baseNames.sort());
+    expect(await applied(db)).toEqual([...baseNames].sort());
     await db.transaction().execute(async (trx) => {
       await sql`select 1`.execute(trx); // nothing left open on the connection
     });
+  });
+});
+
+describe("a pass whose commit fails and whose applied names can't be read back", () => {
+  it("says the outcome is unknown only when it is: on SQLite the lock saw the rollback, on Postgres it can't tell", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), taskerOnly);
+    // The migration finishes, the COMMIT fails on the deferred foreign key, and every read of the
+    // applied names after it fails, as on a connection lost around the commit.
+    let migrated = false;
+    const db = await connect(
+      url,
+      onQuery((node) => {
+        if (node.includes("insert into note_children")) migrated = true;
+        else if (migrated && node.includes('"SelectQueryNode"') && node.includes('"tasker_migrations"')) {
+          throw new Error("read failed (simulated)");
+        }
+      }),
+    );
+    const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
+    expect(migrated).toBe(true);
+    expect(err.message).toMatch(/foreign key/i);
+    expect(err.message).not.toContain("read failed");
+    if (testDialect === "sqlite") {
+      // The lock's release rolled the pass back after the failed COMMIT, and recorded that.
+      expect(err.hint).toContain("Nothing of the failing pass was kept");
+      expect(err.details).not.toHaveProperty("outcome_unknown");
+    } else {
+      // A failed COMMIT on Postgres can't be told apart from a connection lost during it.
+      expect(err.hint).toMatch(/unknown/);
+      expect(err.details).toMatchObject({ outcome_unknown: true });
+    }
+    expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 });
 
@@ -232,8 +266,15 @@ describe("a pass with nothing pending", () => {
     await writer.connection().execute(async (c) => {
       await sql`begin immediate`.execute(c);
       try {
-        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("waited for the write lock")), 3000));
-        await Promise.race([migrateToLatest(await connect(url), [...taskerOnly, notes]), timeout]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("waited for the write lock")), 3000);
+        });
+        try {
+          await Promise.race([migrateToLatest(await connect(url), [...taskerOnly, notes]), timeout]);
+        } finally {
+          clearTimeout(timer);
+        }
       } finally {
         await sql`rollback`.execute(c);
       }
@@ -274,10 +315,10 @@ describe("the concurrency retry", () => {
     const err = await failure(migrateToLatest(b, [...taskerOnly, notes]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("connection reset (simulated)");
-    expect(await applied(await connect(url))).toEqual(baseNames.sort());
+    expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 
-  it("surfaces the pass's error, not the fresh read's, when that read fails too", async () => {
+  it("surfaces the pass's error, not the fresh read's, when that read fails too; no migration ran, so nothing was kept", async () => {
     const url = await database();
     await migrateToLatest(await connect(url), taskerOnly);
     // The pass fails; then the read of the applied names after it fails as well, as on a lost connection.
@@ -296,6 +337,9 @@ describe("the concurrency retry", () => {
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("connection reset (simulated)");
     expect(err.message).not.toContain("read failed");
-    expect(await applied(await connect(url))).toEqual(baseNames.sort());
+    // The pass failed before any of its migrations finished, so it had nothing to commit.
+    expect(err.hint).toContain("Nothing of the failing pass was kept");
+    expect(err.details).not.toHaveProperty("outcome_unknown");
+    expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 });

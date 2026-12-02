@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Overview, type Priority, type TaskDetail } from "../api";
 import { Avatar, CATEGORY_COLOR, Icon, PriorityFlag, timeAgo } from "../util";
 import { Checklist } from "./Checklist";
@@ -18,7 +18,7 @@ interface Props {
   tick: number;
   onClose: () => void;
   onOpen: (ref: string) => void;
-  /** Called when the task was opened by another form than its ref (a task://tsk_... link), to show the ref instead. */
+  /** Called once per mount, when the first loaded task's ref differs from the form it was opened by (a task://tsk_... link), to show the ref in the URL. The drawer keeps taskRef as it was opened. */
   onResolved: (ref: string) => void;
   onChanged: () => void;
 }
@@ -37,8 +37,11 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
     );
   }, [taskRef, tick]);
 
+  const reported = useRef(false);
   useEffect(() => {
-    if (task && task.ref !== taskRef) onResolved(task.ref);
+    if (!task || reported.current) return;
+    reported.current = true;
+    if (task.ref !== taskRef) onResolved(task.ref);
   }, [task, taskRef, onResolved]);
 
   useEffect(() => {
@@ -65,9 +68,9 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" aria-label={`Task ${taskRef}`}>
+      <aside className="drawer" aria-label={`Task ${task?.ref ?? taskRef}`}>
         <header className="drawer-head">
-          <span className="ref">{taskRef}</span>
+          <span className="ref">{task?.ref ?? taskRef}</span>
           {task?.parent && (
             <button className="link small" onClick={() => onOpen(task.parent!.ref)}>
               ↑ {task.parent.ref} {task.parent.title}
