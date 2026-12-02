@@ -37,6 +37,9 @@ export class LinkRegistry {
             throw invalid(`Module "${name}" declares the link scheme "${scheme}", which isn't a valid scheme name.`, 'Use a lowercase name without "://", e.g. "task".');
           }
           const taken = UNCHECKED_SCHEMES.has(scheme) ? "the platform (accepted unchecked)" : ownerOf.get(scheme);
+          if (taken === `module "${name}"`) {
+            throw new ScaffoldError("CONFLICT", `Module "${name}" claims the link scheme "${scheme}" twice.`, "List each scheme once across the module's link resolvers.");
+          }
           if (taken) {
             throw new ScaffoldError("CONFLICT", `Link scheme "${scheme}" is claimed by both ${taken} and module "${name}".`, "Each URI scheme belongs to one module; rename one of them.");
           }
@@ -75,7 +78,9 @@ export class LinkRegistry {
       if (seen.has(uri)) continue;
       seen.add(uri);
       const link = this.parse(uri);
-      byScheme.set(link.scheme, [...(byScheme.get(link.scheme) ?? []), link]);
+      let group = byScheme.get(link.scheme);
+      if (!group) byScheme.set(link.scheme, (group = []));
+      group.push(link);
     }
     const found = new Map<string, LinkTarget>();
     for (const [scheme, links] of byScheme) {

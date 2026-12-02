@@ -49,6 +49,16 @@ describe("LinkRegistry.parse", () => {
     expect(links.parse("NOTE://n1")).toMatchObject({ scheme: "note" });
     expect(links.parse("file://src/index.ts#L10-L20")).toEqual({ uri: "file://src/index.ts#L10-L20", scheme: "file", target: "src/index.ts", fragment: "L10-L20" });
     expect(links.parse("https://github.com/x/y/pull/1")).toMatchObject({ scheme: "https", target: "github.com/x/y/pull/1" });
+    // A trailing "#" is an empty fragment, not none, so a resolver that refuses fragments sees it.
+    expect(links.parse("file://README.md#")).toMatchObject({ target: "README.md", fragment: "" });
+  });
+
+  it("refuses whitespace around a link rather than trimming it", () => {
+    for (const bad of [" note://n1", "note://n1 ", "\tfile://README.md\n"]) {
+      const err = thrown(() => links.parse(bad));
+      expect(err.code, bad).toBe("VALIDATION");
+      expect(err.hint, bad).toBe("Remove the leading and trailing whitespace from the link.");
+    }
   });
 
   it("refuses an unknown scheme with a hint listing the known ones", () => {
@@ -115,7 +125,7 @@ describe("the registry in Scaffold.open", () => {
     }
   });
 
-  it("refuses a scheme claimed by two modules, or one the platform accepts unchecked", async () => {
+  it("refuses a scheme claimed by two modules, twice by one, or one the platform accepts unchecked", async () => {
     const a = module("a", [noteResolver({})]);
     const b = module("b", [noteResolver({})]);
     await expect(Scaffold.open({ ...base, modules: [a, b] })).rejects.toMatchObject({ code: "CONFLICT", message: 'Link scheme "note" is claimed by both module "a" and module "b".' });
@@ -124,6 +134,8 @@ describe("the registry in Scaffold.open", () => {
       code: "CONFLICT",
       message: 'Link scheme "https" is claimed by both the platform (accepted unchecked) and module "web".',
     });
+    const twice = module("twice", [noteResolver({}), noteResolver({})]);
+    await expect(Scaffold.open({ ...base, modules: [twice] })).rejects.toMatchObject({ code: "CONFLICT", message: 'Module "twice" claims the link scheme "note" twice.' });
     const bad = module("bad", [{ ...noteResolver({}), schemes: ["Note://"] }]);
     await expect(Scaffold.open({ ...base, modules: [bad] })).rejects.toMatchObject({ code: "VALIDATION" });
   });
