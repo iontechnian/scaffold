@@ -30,7 +30,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Read a doc",
       description:
-        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent, version and, for a markdown page, its whole content. Pass `version` back to update_doc as `expected_version`.",
+        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent, version and, for a markdown page, its whole content; for a file doc, its `asset` (media type, size, content_url). Pass `version` back to update_doc as `expected_version`.",
       inputSchema: { ...getDocShape, ...actingAsShape },
       annotations: read,
     },
@@ -42,7 +42,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Create a doc",
       description:
-        "Create a markdown page in a collection, optionally under a parent page. Its slug (doc://KEY/<slug>) is made from the title unless given, and doesn't change when the title does. Check list_docs first so you don't duplicate an existing page.",
+        "Create a markdown page in a collection, optionally under a parent page, or with `asset` a file doc that places an asset (from create_asset) in the tree. Its slug (doc://KEY/<slug>) is made from the title unless given, and doesn't change when the title does. Check list_docs first so you don't duplicate an existing page.",
       inputSchema: { ...createDocShape, ...actingAsShape },
       annotations: write,
     },

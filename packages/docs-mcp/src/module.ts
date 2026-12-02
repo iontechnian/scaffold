@@ -2,6 +2,7 @@ import type { Services } from "@scaffold/docs-core";
 import type { McpModule } from "@scaffold/platform-mcp";
 import { DOCS_INSTRUCTIONS } from "./instructions.js";
 import { registerDocResource } from "./resources/doc.js";
+import { registerAssetTools } from "./tools/assets.js";
 import { registerCollectionTools } from "./tools/collections.js";
 import { registerDocTools } from "./tools/docs.js";
 
@@ -13,6 +14,6 @@ import { registerDocTools } from "./tools/docs.js";
 export const docsMcp: McpModule<Services> = {
   name: "docs",
   instructions: DOCS_INSTRUCTIONS,
-  tools: [registerDocTools, registerCollectionTools],
+  tools: [registerDocTools, registerCollectionTools, registerAssetTools],
   resources: [registerDocResource],
 };
