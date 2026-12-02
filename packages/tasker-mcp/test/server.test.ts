@@ -1,0 +1,120 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { PREAMBLE, createMcpServer as composeMcpServer } from "@scaffold/platform-mcp";
+import { Scaffold } from "@scaffold/platform-core";
+import { TaskerService, taskerModule } from "@scaffold/tasker-core";
+import { afterEach, describe, expect, it } from "vitest";
+import { INSTRUCTIONS, TASKER_INSTRUCTIONS, createMcpServer, taskerMcp } from "../src/server.js";
+
+/**
+ * The server instructions exactly as agents read them before PLAT-6 split them into platform-mcp's
+ * preamble and Tasker's section (copied byte for byte from tasker-mcp/src/instructions.ts at
+ * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording.
+ */
+const BEFORE_SPLIT = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
+
+Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
+Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
+Spaces and statuses may have a "description" saying what they are for (e.g. which statuses only humans move tasks out of). Read them in get_overview or space://KEY and respect them when choosing a space or a status.
+Custom fields: a space can define typed fields (text, number, select, date); get_overview lists them per space. Set values with \`fields\` on create_tasks / update_task (null clears) and filter with query_tasks \`fields\` (a value, or an array for any-of). Define new ones with create_field.
+
+Recommended workflow:
+1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
+2. To pick up work: claim_task (no args = best ready task for you). Claiming leases the task to you, assigns you and moves it to in_progress so other agents skip it. Claim again to renew a long-running lease.
+3. While working, log meaningful progress with add_comment (kind "progress"); record important choices with kind "decision"; if you need a human, use kind "question" and move the task to review. If the task has a checklist, tick items with edit_checklist as you finish them.
+4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
+5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
+
+Identity: every tool accepts an optional "actor". If you are a specialised agent (planner, reviewer, ...), pass your persona id on EVERY call so your comments, claims and changes are attributed to you; the human sees your display name. Personas must be registered once with register_agent (get_overview lists known agents). Without "actor" you act as this connection's default identity.
+
+Team conventions: when a team has customised its process, get_overview shows it as "process" (instance-wide, and per space) and get_task shows the task's review conventions as "process". Follow them; they override generic habits. The plan_goal and review_task prompts include them too.
+
+Resources: every task is also readable as task://REF (same content as get_task) and every space as space://KEY, so clients can attach them as context.
+
+Use get_activity with the returned cursor to catch up on what others changed since you last looked. Errors include a "hint" explaining how to fix the call.`;
+
+/** The tools, resource templates and prompts the server listed before the split, in client order. */
+const TOOLS = [
+  "get_overview", "query_tasks", "get_task", "create_tasks", "update_task", "claim_task", "release_task", "add_comment",
+  "set_dependency", "get_activity", "create_space", "create_list", "register_agent", "edit_checklist", "create_field", "update_field",
+];
+const TEMPLATES = ["task://{ref}", "space://{key}"];
+const PROMPTS = ["plan_goal", "review_task"];
+
+const paragraphs = (text: string) => text.split("\n\n");
+
+describe("instructions split", () => {
+  it("is today's text with the identity and activity/errors paragraphs moved into the preamble, word for word", () => {
+    const before = paragraphs(BEFORE_SPLIT);
+    const toPreamble = before.filter((p) => p.startsWith("Identity: ") || p.startsWith("Use get_activity "));
+    expect(toPreamble).toHaveLength(2);
+    const expected = [...toPreamble, ...before.filter((p) => !toPreamble.includes(p))].join("\n\n");
+    expect(INSTRUCTIONS).toBe(expected);
+    expect(PREAMBLE).toBe(toPreamble.join("\n\n"));
+    expect(TASKER_INSTRUCTIONS).toBe(before.filter((p) => !toPreamble.includes(p)).join("\n\n"));
+  });
+
+  it("keeps every paragraph of today's text and adds none", () => {
+    expect([...paragraphs(INSTRUCTIONS)].sort()).toEqual([...paragraphs(BEFORE_SPLIT)].sort());
+    expect(INSTRUCTIONS.length).toBe(BEFORE_SPLIT.length);
+  });
+});
+
+describe("tasker-mcp composed by platform-mcp", () => {
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    while (closers.length) await closers.pop()!();
+  });
+
+  async function connect(server: ReturnType<typeof createMcpServer>) {
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverSide);
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(clientSide);
+    closers.push(() => client.close());
+    return client;
+  }
+
+  async function surface(client: Client) {
+    return {
+      server: client.getServerVersion(),
+      instructions: client.getInstructions(),
+      tools: (await client.listTools()).tools.map((t) => t.name),
+      templates: (await client.listResourceTemplates()).resourceTemplates.map((r) => r.uriTemplate),
+      prompts: (await client.listPrompts()).prompts.map((p) => p.name),
+    };
+  }
+
+  it("createMcpServer(svc) serves the same tools, resources, prompts and name as before", async () => {
+    const svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "tester", kind: "agent" } });
+    closers.push(() => svc.close());
+    expect(await surface(await connect(createMcpServer(svc)))).toEqual({
+      server: { name: "scaffold-tasker", version: "0.2.0" },
+      instructions: INSTRUCTIONS,
+      tools: TOOLS,
+      templates: TEMPLATES,
+      prompts: PROMPTS,
+    });
+  });
+
+  it("platform-mcp's createMcpServer composes taskerMcp on a Scaffold handle, and tools run as the persona", async () => {
+    const scaffold = await Scaffold.open({ databaseUrl: "sqlite::memory:", modules: [taskerModule], actor: { id: "tester", kind: "agent" } });
+    closers.push(() => scaffold.close());
+    const client = await connect(composeMcpServer(scaffold, [taskerMcp]));
+    const s = await surface(client);
+    expect(s.server).toEqual({ name: "scaffold", version: "0.1.0" });
+    expect(s.instructions).toBe(INSTRUCTIONS);
+    expect(s.tools).toEqual(TOOLS);
+
+    await client.callTool({ name: "register_agent", arguments: { id: "planner", display_name: "Planner" } });
+    const created = await client.callTool({ name: "create_space", arguments: { actor: "planner", name: "Test", key: "TST" } });
+    expect(created.isError).toBeFalsy();
+    const log = await client.callTool({ name: "get_activity", arguments: { space: "TST", limit: 1 } });
+    const entry = JSON.parse((log.content as { text: string }[])[0]!.text).entries[0];
+    expect(entry).toMatchObject({ actor: "planner", via: "tester" });
+
+    const missing = await client.callTool({ name: "get_task", arguments: { task: "NOPE-1" } });
+    expect(missing.isError).toBe(true);
+    expect(JSON.parse((missing.content as { text: string }[])[0]!.text)).toMatchObject({ error: "NOT_FOUND" });
+  });
+});

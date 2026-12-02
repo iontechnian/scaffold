@@ -13,7 +13,7 @@ Platform gets everything a second tool would otherwise copy.
 | `tasker-core/src/db/migrate.ts` and `connection.ts` | `platform-core/src/db/migrate.ts` (composing every module's migrations) and `connection.ts` (done in PLAT-3) |
 | `Root` (in `container.ts`) and `ActorScope` | `platform-core` (`ActorScope` in PLAT-2, `Root` in PLAT-3) |
 | The scope handling in `TaskerService` (`open`, `as`, `actingAs`, `authenticate`) | `Scaffold` in `platform-core` (done in PLAT-3). `TaskerService` stays as a thin facade for the tests |
-| `tasker-mcp/src/context.ts` (`run()`, persona resolution, error mapping, `serialize`, annotation presets) | `platform-mcp` |
+| `tasker-mcp/src/context.ts` (`run()`, persona resolution, error mapping, `serialize`, annotation presets) | `platform-mcp` (done in PLAT-6) |
 | `scaffold-server/src/index.ts` (config, auth middleware, `/mcp`, static files) | stays in the server package (renamed from `tasker-server` in PLAT-8), which now composes modules |
 
 Tasker keeps spaces, statuses, lists, tasks and everything task-shaped, including Evidence.
@@ -135,7 +135,7 @@ Platform keeps a **link registry**. Each module registers a `LinkResolver` for i
 
 `describe` is batched, one call per list of links, because evidence, attachments and diagrams show many links at once.
 
-Built in PLAT-5 (decisions.md D26), in `platform-core/src/links/`:
+Built in PLAT-5 (decisions.md D27), in `platform-core/src/links/`:
 
 - A module lists its resolvers in `links` on its `ScaffoldModule`. A `LinkResolver` has `schemes`, `parse(uri)` (returns the parts from `splitLink`: scheme, target, fragment; throws `VALIDATION` with the expected form as hint) and `describe(db, links)`, called once per scheme with every link of that scheme in the batch, returning a `LinkTarget` (`kind`, `title`, `stable`, `readable`) for each link whose object exists. Tasker's are `TaskLinkResolver` (`task://REF` or `task://tsk_...`) and `SpaceLinkResolver` (`space://KEY` or `space://spc_...`), one query each.
 - `Scaffold.open` builds one `LinkRegistry` per open from every module's resolvers. A scheme claimed twice, or one of the unchecked schemes claimed by a module, is a `CONFLICT` before the database is opened. It is served as `svc.services.links` (the key `links` is the platform's) and passed to each module's `createServices` as `platform.links`, so a module's services take it as a constructor dependency.
@@ -159,6 +159,13 @@ The rule that every mutation writes an activity entry with a human-readable summ
 Tool names stay unprefixed and specific: `create_doc`, `get_doc`, `request_upload`, `add_evidence`, `edit_diagram`. The tool count grows to around 35, which is fine for one server. Every tool keeps going through `run()` so `actor` personas keep working.
 
 stdio (`tasker-mcp/src/index.ts`) and HTTP (`/mcp`) both use `createMcpServer`, as today.
+
+Built in PLAT-6 (decisions.md D26):
+
+- `createMcpServer(scaffold, modules, info?)` takes any `McpHandle<S>` (`services` plus `actingAs`), so a `Scaffold` and tasker-core's `TaskerService` both fit. It registers every module's tools, then every module's resources, then every module's prompts, each in module order; a tool name used twice makes the MCP SDK throw. It refuses a module name given twice, and a module list without `tasker` (the preamble names Tasker's tools; D23). Empty sections are left out of the instructions. `info` is the name and version clients see (default `scaffold` 0.1.0).
+- `McpModule<S>` is `{ name, instructions, tools, resources?, prompts? }`, the lists holding `(ctx: McpContext<S>) => void` registrations. tasker-mcp exports `taskerMcp` (`module.ts`); its `context.ts` binds `McpContext` to Tasker's `Services`, so its tool files didn't change.
+- The preamble is two paragraphs of the old text, moved unchanged: *Identity* (actor personas, register_agent) and the one on get_activity's cursor and error hints. Every other paragraph is Tasker's section, in its old order. The composed text therefore has the same paragraphs, word for word, with those two first; `tasker-mcp/test/server.test.ts` checks this against a frozen copy of the text from before the split. No sentence about links yet: it arrives with the link registry (PLAT-5).
+- tasker-mcp's `createMcpServer(svc)` stays as a wrapper (`taskerMcp` alone, still named `scaffold-tasker` 0.2.0), used by its stdio entry point and by the server's `/mcp` until PLAT-7 composes modules there. The `register_agent` and `get_activity` tools stay in tasker-mcp for now, although they call platform services.
 
 ## 8. Server and web app
 
