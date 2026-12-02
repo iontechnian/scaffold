@@ -3,7 +3,8 @@
 // server runs (in Docker: `docker compose exec tasker scaffold-admin ...`).
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { TaskerError, TaskerService, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/tasker-core";
+import { ScaffoldError, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/platform-core";
+import { openServer } from "./modules.js";
 
 const USAGE = `scaffold-admin: manage access to a scaffold-tasker server
 
@@ -46,7 +47,7 @@ if (values.help || !group) {
   process.exit(0);
 }
 
-const svc = await TaskerService.open({ actor: { id: readEnv("ADMIN")?.trim() || "admin", kind: "human", display_name: "Admin" } });
+const svc = await openServer({ actor: { id: readEnv("ADMIN")?.trim() || "admin", kind: "human", display_name: "Admin" } });
 const deprecated = legacyEnvNotice();
 // stderr, so piped output (e.g. a token) stays clean.
 if (deprecated) console.error(deprecated);
@@ -66,7 +67,7 @@ const preview = (s: string) => {
 };
 
 async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) throw new TaskerError("VALIDATION", "No playbook text given.", "Pass --file process.md, or pipe the text on stdin.");
+  if (process.stdin.isTTY) throw new ScaffoldError("VALIDATION", "No playbook text given.", "Pass --file process.md, or pipe the text on stdin.");
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString("utf8");
@@ -105,7 +106,7 @@ try {
     process.exitCode = 2;
   }
 } catch (err) {
-  if (err instanceof TaskerError) console.error(`${err.code}: ${err.message}${err.hint ? `\n  ${err.hint}` : ""}`);
+  if (err instanceof ScaffoldError) console.error(`${err.code}: ${err.message}${err.hint ? `\n  ${err.hint}` : ""}`);
   else console.error(err);
   process.exitCode = 1;
 } finally {

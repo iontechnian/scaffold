@@ -1,0 +1,56 @@
+import type { MarkedExtension, Tokens } from "marked";
+import { LINK_SCHEMES, linkHref } from "./links";
+
+const escapeAttr = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+// `.`, `+` and `-` as one-character classes: `\-` is a syntax error under START's `u` flag.
+const schemes = LINK_SCHEMES.map((s) => s.replace(/[.+-]/g, "[$&]")).join("|");
+// A bare link in text, e.g. task://TASKER-12, space://WEB or doc://arch/overview. The target may
+// contain `/` and ends before trailing punctuation, so "see task://WEB-1." links WEB-1. A link doesn't
+// start inside a word ("subtask://", "foo_task://"): START skips those when marked looks for where
+// the next link may begin, and the tokenizer checks the text before it, which START doesn't always see.
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const BARE = new RegExp(`^(?:${schemes})://[A-Za-z0-9_](?:[A-Za-z0-9_./-]*[A-Za-z0-9_/])?(?:#[A-Za-z0-9_.=-]+)?`, "i");
+const START = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${schemes})://`, "iu");
+
+/**
+ * An anchor the app opens itself (see `Markdown`'s click handler); `data-link` keeps the URI.
+ * The tooltip is the author's link title when there is one, else the URI.
+ */
+function anchor(uri: string, href: string, inner: string, title?: string | null): string {
+  return `<a href="${escapeAttr(href)}" data-link="${escapeAttr(uri)}" title="${escapeAttr(title || uri)}">${inner}</a>`;
+}
+
+/**
+ * Turns links to the app's objects into links that open in the app: bare URIs in text
+ * (`task://WEB-12`), autolinks (`<task://WEB-12>`) and markdown links (`[the API task](task://WEB-12)`).
+ * Schemes come from the table in `links.ts`; unknown ones, and URIs in code, stay as written.
+ */
+export const markdownLinks: MarkedExtension = {
+  extensions: LINK_SCHEMES.length
+    ? [
+        {
+          name: "appLink",
+          level: "inline",
+          start: (src) => src.match(START)?.index,
+          tokenizer(src, tokens) {
+            if (this.lexer.state.inLink) return undefined;
+            // marked hands START the source from its second character, so the character before the
+            // match may be the end of the text already lexed: "xtask://WEB-1" stays text.
+            const before = tokens.at(-1)?.raw.slice(-1);
+            if (before && WORD_CHAR.test(before)) return undefined;
+            const m = BARE.exec(src);
+            if (!m || !linkHref(m[0])) return undefined;
+            return { type: "appLink", raw: m[0], uri: m[0] };
+          },
+          renderer: (token) => anchor(token.uri as string, linkHref(token.uri as string) ?? "#", escapeAttr(token.uri as string)),
+        },
+      ]
+    : [],
+  renderer: {
+    link(token: Tokens.Link) {
+      const href = linkHref(token.href);
+      return href ? anchor(token.href, href, this.parser.parseInline(token.tokens), token.title) : false;
+    },
+  },
+};

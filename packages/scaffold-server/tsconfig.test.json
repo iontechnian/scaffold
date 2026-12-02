@@ -1,0 +1,11 @@
+{
+  // Typechecks the tests against the server's real types (`npm run typecheck`, run by CI).
+  // The build's tsconfig.json covers only src; rootDir is the repo root because the tests import
+  // tasker-core's shared test-database helper.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../.."
+  },
+  "include": ["src", "test"]
+}

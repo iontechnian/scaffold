@@ -27,7 +27,8 @@ export function readRoute(): Route {
   };
 }
 
-export function writeRoute(r: Route, replace = false) {
+/** The URL hash for a route, e.g. for a link's href. */
+export function routeHash(r: Route): string {
   const p = new URLSearchParams();
   p.set("view", r.view);
   if (r.space) p.set("space", r.space);
@@ -36,6 +37,11 @@ export function writeRoute(r: Route, replace = false) {
   if (r.saved) p.set("sv", r.saved);
   writeFilters(p, r.filters);
   if (r.task) p.set("task", r.task);
-  if (replace) history.replaceState(null, "", `#/${p}`);
-  else location.hash = `/${p}`;
+  return `#/${p}`;
+}
+
+export function writeRoute(r: Route, replace = false) {
+  const hash = routeHash(r);
+  if (replace) history.replaceState(null, "", hash);
+  else location.hash = hash.slice(1);
 }

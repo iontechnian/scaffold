@@ -11,10 +11,17 @@ export type { TaskerHandle };
 export const INSTRUCTIONS = composeInstructions([taskerMcp]);
 
 /**
+ * The name and version MCP clients know the server by. The stdio entry point uses it, and the HTTP
+ * server's /mcp keeps it although it composes every loaded module, so clients see no change (decisions.md D30).
+ */
+export const TASKER_SERVER_INFO = { name: "scaffold-tasker", version: "0.2.0" };
+
+/**
  * Builds the scaffold-tasker MCP server bound to one connection identity (`svc`, a `TaskerService`
  * or a `Scaffold` with Tasker loaded): platform-mcp's `createMcpServer` with Tasker as its only
- * module, under the name clients know. The stdio entry point and the HTTP server (/mcp) both use it.
+ * module, under `TASKER_SERVER_INFO`. Only the stdio entry point uses it; the HTTP server's /mcp
+ * composes every loaded module itself (scaffold-server's `modules.ts`).
  */
 export function createMcpServer(svc: TaskerHandle): McpServer {
-  return composeMcpServer(svc, [taskerMcp], { name: "scaffold-tasker", version: "0.2.0" });
+  return composeMcpServer(svc, [taskerMcp], TASKER_SERVER_INFO);
 }

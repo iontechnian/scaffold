@@ -35,6 +35,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run build
+      # Also typechecks what the build doesn't (scaffold-server's tests).
+      - name: Typecheck
+        run: npm run typecheck
       - name: Test (SQLite)
         run: npm test
       - name: Test (Postgres)
