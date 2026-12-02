@@ -13,14 +13,11 @@ import type { TaskCreateHook, TaskUpdateHook } from "./task-extensions.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf, type TaskRow } from "./task-row.js";
-import { toTaskCompact } from "./task-compact.js";
-import type { TaskCompact, TaskDetail, TaskSummary } from "./task.dto.js";
+import { toTaskCompact, type Shaped } from "./task-compact.js";
+import type { TaskDetail, TaskSummary } from "./task.dto.js";
 import type { TaskRepository } from "./task.repository.js";
 import type { CreateTasksInput, NewTaskInput, TaskResponseDetail, UpdateTaskInput } from "./task.shapes.js";
 import type { TasksTable } from "./task.table.js";
-
-/** The full form by default (HTTP, tests, other services); compact when asked (the MCP tools' default). */
-type Shaped<D extends TaskResponseDetail, Full> = D extends "compact" ? TaskCompact : Full;
 
 export class TaskWriteService {
   constructor(
@@ -216,7 +213,8 @@ export class TaskWriteService {
       const removeA = new Set((input.remove_assignees ?? []).map((a) => this.scope.ref(a)));
       nextAssignees = [...new Set(nextAssignees)].filter((a) => !removeA.has(a));
       if (!sameSet(currentAssignees, nextAssignees)) {
-        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).where("actor_id", "not in", nextAssignees.length ? nextAssignees : ["\u0000"]).execute();
+        // No "not in" when nobody is left: an empty list isn't valid SQL, and a NUL sentinel is rejected by Postgres.
+        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).$if(nextAssignees.length > 0, (q) => q.where("actor_id", "not in", nextAssignees)).execute();
         for (const a of nextAssignees.filter((a) => !currentAssignees.includes(a))) {
           await this.actors.ensure(trx, a);
           await trx.insertInto("task_assignees").values({ task_id: row.id, actor_id: a, assigned_at: this.clock.now() }).execute();
@@ -263,11 +261,7 @@ export class TaskWriteService {
       // With no changes and no comment there is nothing to do; the caller still gets the current state.
       return row.id;
     });
-    if (input.detail === "compact") {
-      const row = (await this.tasks.query(this.db).where("t.id", "=", id).executeTakeFirstOrThrow()) as TaskRow;
-      const [summary] = await this.hydrator.hydrate(this.db, [row]);
-      return toTaskCompact(summary!, row.version) as Shaped<D, TaskDetail>;
-    }
+    if (input.detail === "compact") return (await this.query.getCompact(id)) as Shaped<D, TaskDetail>;
     return (await this.query.getTask(id)) as Shaped<D, TaskDetail>;
   }
 }

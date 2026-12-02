@@ -34,7 +34,7 @@ export interface TaskSummaryBase {
  */
 export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart {}
 
-/** What update_task and create_tasks return to agents by default (detail: "compact"). */
+/** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact"). */
 export interface TaskCompact {
   ref: string;
   id: string;
@@ -45,6 +45,11 @@ export interface TaskCompact {
   parent_ref: string | null;
   updated_at: string;
   version: number;
+}
+
+/** What claim_task returns to agents by default: the compact form plus the description, which an agent starting the task needs. */
+export interface TaskClaimCompact extends TaskCompact {
+  description: string | null;
 }
 
 export interface TaskLink {

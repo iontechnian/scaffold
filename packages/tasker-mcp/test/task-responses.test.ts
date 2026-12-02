@@ -60,8 +60,37 @@ describe("compact responses over MCP", () => {
     expect(JSON.stringify(bad.content)).toContain("last:N");
   });
 
+  it("claim_task, release_task and set_dependency answer compactly by default; claim_task keeps the description", async () => {
+    await call("create_tasks", { space: "WEB", tasks: [{ title: "A", description: "Do A." }, { title: "B" }] });
+    await call("add_comment", { task: "WEB-1", body: "Earlier note" });
+    const { claimed } = await call("claim_task", { task: "WEB-1" });
+    expect(claimed).toEqual({
+      ref: "WEB-1", id: expect.any(String), title: "A", status: "In Progress", status_category: "in_progress",
+      assignees: ["tester"], updated_at: expect.any(String), version: 2, description: "Do A.",
+    });
+    const released = await call("release_task", { task: "WEB-1", status: "review" });
+    expect(Object.keys(released).sort()).toEqual(["assignees", "id", "ref", "status", "status_category", "title", "updated_at", "version"]);
+    expect(released.status_category).toBe("review");
+    const dep = await call("set_dependency", { task: "WEB-2", depends_on: "WEB-1" });
+    expect(Object.keys(dep).sort()).toEqual(["assignees", "id", "ref", "status", "status_category", "title", "updated_at", "version"]);
+    expect(dep.ref).toBe("WEB-2");
+  });
+
+  it('claim_task, release_task and set_dependency with detail: "full" return the whole task', async () => {
+    await call("create_tasks", { space: "WEB", tasks: [{ title: "A" }, { title: "B" }] });
+    await call("add_comment", { task: "WEB-1", body: "Earlier note" });
+    const { claimed } = await call("claim_task", { task: "WEB-1", detail: "full" });
+    expect(claimed.comments.map((c: { body: string }) => c.body)).toEqual(["Earlier note"]);
+    expect(claimed.recent_activity.length).toBeGreaterThan(0);
+    expect(await call("release_task", { task: "WEB-1", detail: "full" })).toEqual(await call("get_task", { task: "WEB-1" }));
+    const dep = await call("set_dependency", { task: "WEB-2", depends_on: "WEB-1", detail: "full" });
+    expect(dep.depends_on.map((d: { ref: string }) => d.ref)).toEqual(["WEB-1"]);
+  });
+
   it("rejects an unknown detail value", async () => {
-    const bad = await client.callTool({ name: "update_task", arguments: { task: "WEB-1", detail: "tiny" } });
-    expect(bad.isError).toBe(true);
+    for (const name of ["update_task", "claim_task", "release_task"]) {
+      const bad = await client.callTool({ name, arguments: { task: "WEB-1", detail: "tiny" } });
+      expect(bad.isError).toBe(true);
+    }
   });
 });

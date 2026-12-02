@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { taskRef } from "@scaffold/platform-core";
+import { taskResponseDetails } from "./task.shapes.js";
 
 export const claimTaskShape = {
   task: taskRef.optional().describe("Specific task to claim. Omit to claim the best ready task matching the filters."),
@@ -15,6 +16,17 @@ export const releaseTaskShape = {
   status: z.string().optional().describe("Optionally move it, e.g. \"review\" for a hand-off or \"todo\" to give it back."),
   comment: z.string().optional().describe("Hand-off note for whoever picks it up next."),
   unassign: z.boolean().optional().describe("Also remove yourself from the assignees."),
+};
+
+/**
+ * claim_task's version of `taskResponseShape`: its compact form keeps the description, since an
+ * agent claiming a task needs it to start. Agent-facing only, like `taskResponseShape`.
+ */
+export const claimResponseShape = {
+  detail: z
+    .enum(taskResponseDetails)
+    .default("compact")
+    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at, version and the description (null fields are omitted). "full": the whole task as get_task returns it, with comments and recent activity. Call get_task when you need the comments (e.g. review feedback) without claiming again.'),
 };
 
 export type ClaimTaskInput = z.infer<z.ZodObject<typeof claimTaskShape>>;

@@ -2,8 +2,10 @@ import { type Clock, invalid, type ActivityLogger, type ActorScope } from "@scaf
 import type { Db } from "../../shared/db.js";
 import type { TaskQueryService } from "../task/task-query.service.js";
 import { refOf } from "../task/task-row.js";
+import type { Shaped } from "../task/task-compact.js";
 import type { TaskDetail } from "../task/task.dto.js";
 import type { TaskRepository } from "../task/task.repository.js";
+import type { TaskResponseDetail } from "../task/task.shapes.js";
 import type { SetDependencyInput } from "./dependency.shapes.js";
 
 export class DependencyService {
@@ -16,7 +18,7 @@ export class DependencyService {
     private readonly clock: Clock,
   ) {}
 
-  async setDependency(input: SetDependencyInput): Promise<TaskDetail> {
+  async setDependency<D extends TaskResponseDetail = "full">(input: SetDependencyInput & { detail?: D }): Promise<Shaped<D, TaskDetail>> {
     const id = await this.db.transaction().execute(async (trx) => {
       const task = await this.tasks.resolveRow(trx, input.task);
       const dep = await this.tasks.resolveRow(trx, input.depends_on);
@@ -37,7 +39,8 @@ export class DependencyService {
       await this.activity.log(trx, { task_id: task.id, space_id: task.space_id, action: "dependency_added", summary: `${this.scope.who} made ${refOf(task)} depend on ${refOf(dep)}` });
       return task.id;
     });
-    return this.query.getTask({ task: id, comment_limit: 0, activity_limit: 0 });
+    if (input.detail === "compact") return (await this.query.getCompact(id)) as Shaped<D, TaskDetail>;
+    return (await this.query.getTask({ task: id, comment_limit: 0, activity_limit: 0 })) as Shaped<D, TaskDetail>;
   }
 
   /** Does `from` depend (directly or indirectly) on `target`? */

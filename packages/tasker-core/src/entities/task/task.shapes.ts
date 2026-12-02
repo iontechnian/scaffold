@@ -97,7 +97,7 @@ export const taskResponseShape = {
   detail: z
     .enum(taskResponseDetails)
     .default("compact")
-    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at and version (null fields are omitted, so a top-level task has no parent_ref). "full": the whole task as get_task returns it (summaries for create_tasks). Ask for "full" only if you need the result right away; get_task reads it later.'),
+    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at and version (null fields are omitted, so a top-level task has no parent_ref). "full": the whole task (the tool description says what that includes). Ask for "full" only if you need more than these fields right away; get_task reads the task later.'),
 };
 
 export const updateTaskShape = {
