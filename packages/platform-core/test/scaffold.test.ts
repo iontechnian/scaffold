@@ -2,7 +2,7 @@
 // collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
 import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
-import { migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { composeMigrations, migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
@@ -50,12 +50,28 @@ describe("Scaffold.open", () => {
     expect((err as ScaffoldError).message).toContain('"actors" is used by both platform and module "people"');
   });
 
-  it("throws if a migration name or a module is repeated", async () => {
+  it("throws if a module's migration carries another module's prefix, or a module is repeated", async () => {
     const copy: ScaffoldModule<{ copy: number }> = { name: "copy", migrations: { "notes/0001_notes": notes.migrations["notes/0001_notes"]! }, createServices: () => ({ copy: 1 }) };
     const err = await Scaffold.open({ ...base, modules: [notes, copy] }).catch((e: unknown) => e);
-    expect((err as ScaffoldError).message).toBe('Migration "notes/0001_notes" is defined by both notes and copy.');
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).code).toBe("VALIDATION");
+    expect((err as ScaffoldError).message).toBe('Migration "notes/0001_notes" of copy has the prefix "notes/", which belongs to another source.');
     expect((err as ScaffoldError).hint).toContain('"copy/0001_notes"');
     await expect(Scaffold.open({ ...base, modules: [notes, notes] })).rejects.toThrow('Module "notes" is loaded twice.');
+  });
+
+  it("wraps a failing migration in a ScaffoldError with a recovery hint", async () => {
+    const broken: ScaffoldModule<{ broken: number }> = {
+      name: "broken",
+      migrations: { "broken/0001_bad": { up: (db) => db.schema.alterTable("missing_table").addColumn("x", "text").execute() } },
+      createServices: () => ({ broken: 1 }),
+    };
+    const err = await Scaffold.open({ ...base, modules: [broken] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).code).toBe("CONFLICT");
+    expect((err as ScaffoldError).message).toMatch(/^Database migration failed at broken\/0001_bad \(broken migrations\): .*missing_table/);
+    expect((err as ScaffoldError).hint).toContain("start again");
+    expect((err as ScaffoldError).details).toMatchObject({ pass: "broken", migration: "broken/0001_bad" });
   });
 
   it("reserves the module name platform", async () => {
@@ -113,5 +129,51 @@ describe("migrationPasses", () => {
       ["tasker", ["tasker/0009_y"]],
       ["alpha", ["alpha/0001_z"]],
     ]);
+  });
+});
+
+describe("migration names", () => {
+  const up = async () => {};
+  const errorOf = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return e as ScaffoldError;
+    }
+    throw new Error("expected a throw");
+  };
+
+  it("accepts prefixed names from their own source and Tasker's historical names from tasker", () => {
+    expect(Object.keys(composeMigrations([
+      { name: "tasker", migrations: { "0001_initial": { up }, "0008_custom_fields": { up }, "tasker/0009_x": { up } } },
+      { name: "docs", migrations: { "docs/0001_docs": { up } } },
+    ]))).toEqual(["0001_initial", "0008_custom_fields", "tasker/0009_x", "docs/0001_docs"]);
+  });
+
+  it("rejects an unprefixed name from any other source, or one outside the historical set", () => {
+    const fromDocs = errorOf(() => migrationPasses([{ name: "docs", migrations: { "0001_docs": { up } } }]));
+    expect(fromDocs).toBeInstanceOf(ScaffoldError);
+    expect(fromDocs.code).toBe("VALIDATION");
+    expect(fromDocs.message).toBe('Migration "0001_docs" of docs has no "docs/" prefix.');
+    expect(fromDocs.hint).toContain('"docs/0001_docs"');
+    const newTasker = errorOf(() => migrationPasses([{ name: "tasker", migrations: { "0009_evidence": { up } } }]));
+    expect(newTasker.hint).toContain('"tasker/0009_evidence"');
+    const historicalElsewhere = errorOf(() => migrationPasses([{ name: "platform", migrations: { "0001_initial": { up } } }]));
+    expect(historicalElsewhere.message).toBe('Migration "0001_initial" of platform has no "platform/" prefix.');
+  });
+
+  it("rejects a prefix that isn't the source's name", () => {
+    const err = errorOf(() => migrationPasses([{ name: "diagram", migrations: { "docs/0002_shapes": { up } } }]));
+    expect(err.code).toBe("VALIDATION");
+    expect(err.hint).toContain('"diagram/0002_shapes"');
+  });
+
+  it("rejects the same name from two sources of the same name", () => {
+    const err = errorOf(() => composeMigrations([
+      { name: "notes", migrations: { "notes/0001_notes": { up } } },
+      { name: "notes", migrations: { "notes/0001_notes": { up } } },
+    ]));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toBe('Migration "notes/0001_notes" is defined by both notes and notes.');
   });
 });

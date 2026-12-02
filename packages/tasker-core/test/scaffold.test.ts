@@ -1,16 +1,13 @@
 // PLAT-3: Tasker runs as a module through platform-core's Scaffold. `allModules` is every module
 // the suite has; it lives here until the server composes modules (PLAT-7), since tasker-core is the
 // only package that sees them all today.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { sql, type Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase, migrateToLatest as migrateSources, resolveDatabaseUrl, Scaffold, type ScaffoldModule } from "@scaffold/platform-core";
 import { migrateToLatest, taskerModule, TaskerService } from "../src/index.js";
 import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
-import { freshDatabase, testDialect } from "./db.js";
+import { sharedTestDatabase } from "./db.js";
 
 const allModules = [taskerModule] as const;
 const actor = { id: "elly", kind: "human" as const };
@@ -20,16 +17,10 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-/** A database URL that two connections can share: a temp SQLite file, or a fresh Postgres schema. */
 async function sharedDatabase(): Promise<string> {
-  if (testDialect === "postgres") {
-    const fresh = await freshDatabase();
-    cleanups.push(fresh.drop);
-    return fresh.url;
-  }
-  const dir = mkdtempSync(join(tmpdir(), "scaffold-plat3-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  return `sqlite:${join(dir, "fixture.db")}`;
+  const shared = await sharedTestDatabase();
+  cleanups.push(shared.drop);
+  return shared.url;
 }
 
 /**
@@ -153,18 +144,18 @@ describe("composed migrations", () => {
         },
       },
       {
-        name: "legacy",
+        name: "tasker",
         migrations: {
-          "0001_base": {
+          "0001_initial": {
             up: async (d) => {
-              order.push("0001_base");
+              order.push("0001_initial");
               await d.schema.createTable("base_rows").addColumn("id", "text", (c) => c.primaryKey()).execute();
             },
           },
         },
       },
     ]);
-    expect(order).toEqual(["0001_base", "platform/0001_label", "aardvark/0001_rows"]);
+    expect(order).toEqual(["0001_initial", "platform/0001_label", "aardvark/0001_rows"]);
     expect(await db.selectFrom("base_rows").selectAll().execute()).toEqual([{ id: "r1", label: "needs platform/0001_label" }]);
   });
 

@@ -1,5 +1,5 @@
 import type { Kysely } from "kysely";
-import { Migrator, type Migration, type MigrationProvider } from "kysely/migration";
+import { Migrator, type Migration, type MigrationProvider, type MigrationResultSet } from "kysely/migration";
 import { ScaffoldError } from "../shared/errors.js";
 import { tableExists } from "./table-exists.js";
 
@@ -14,22 +14,40 @@ const MIGRATION_TABLE = "tasker_migrations";
 const noop: Migration = { up: async () => {} };
 
 /**
- * The union of every source's migrations, keyed by the name the database records. Names must be
- * unique across sources: new ones are prefixed by their module (`tasker/0009_...`, `docs/0001_...`),
- * and Tasker's historical `0001_initial` to `0008_custom_fields` keep their unprefixed names
- * (docs/suite/platform.md §4, decisions.md D7). Key order is not run order; see `migrateToLatest`.
+ * Tasker's migrations from before the suite, which keep their unprefixed names because the
+ * database records them (decisions.md D7). They are the only unprefixed names allowed.
+ */
+const HISTORICAL_SOURCE = "tasker";
+const HISTORICAL_NAMES: ReadonlySet<string> = new Set([
+  "0001_initial",
+  "0002_agent_identities",
+  "0003_api_tokens",
+  "0004_playbooks",
+  "0005_status_descriptions",
+  "0006_saved_views",
+  "0007_checklists",
+  "0008_custom_fields",
+]);
+
+/**
+ * The union of every source's migrations, keyed by the name the database records. Every name is
+ * prefixed by its source (`tasker/0009_...`, `docs/0001_...`, `platform/0001_...`), except Tasker's
+ * historical `0001_initial` to `0008_custom_fields` (docs/suite/platform.md §4, decisions.md D7).
+ * A wrong prefix, or an unprefixed name from anywhere else, would silently land in the wrong pass,
+ * so it throws. Key order is not run order; see `migrateToLatest`.
  */
 export function composeMigrations(sources: readonly MigrationSource[]): Record<string, Migration> {
   const all: Record<string, Migration> = {};
   const owner = new Map<string, string>();
   for (const source of sources) {
     for (const [name, migration] of Object.entries(source.migrations)) {
+      checkName(source.name, name);
       const taken = owner.get(name);
       if (taken !== undefined) {
         throw new ScaffoldError(
           "CONFLICT",
           `Migration "${name}" is defined by both ${taken} and ${source.name}.`,
-          `Prefix new migrations with their module's name, e.g. "${source.name}/${name.replace(/^[^/]*\//, "")}".`,
+          "Each source must have a distinct name; its migrations are prefixed with it.",
         );
       }
       owner.set(name, source.name);
@@ -39,11 +57,31 @@ export function composeMigrations(sources: readonly MigrationSource[]): Record<s
   return all;
 }
 
+function checkName(source: string, name: string): void {
+  const slash = name.indexOf("/");
+  if (slash === -1) {
+    if (source === HISTORICAL_SOURCE && HISTORICAL_NAMES.has(name)) return;
+    throw new ScaffoldError(
+      "VALIDATION",
+      `Migration "${name}" of ${source} has no "${source}/" prefix.`,
+      `Name it "${source}/${name}". Only Tasker's historical 0001_initial to 0008_custom_fields are unprefixed.`,
+    );
+  }
+  const prefix = name.slice(0, slash);
+  if (prefix !== source) {
+    throw new ScaffoldError(
+      "VALIDATION",
+      `Migration "${name}" of ${source} has the prefix "${prefix}/", which belongs to another source.`,
+      `Prefix it with its own module's name: "${source}/${name.slice(slash + 1)}".`,
+    );
+  }
+}
+
 /**
- * The passes `migrateToLatest` runs, in order (decisions.md D25): first every unprefixed
- * (historical) name, which is Tasker's `0001_initial` to `0008_custom_fields` and creates the
- * platform's tables (D23); then each source's prefixed migrations in the order given, which is the
- * platform's and then every module's in load order. Within a pass Kysely runs names alphabetically.
+ * The passes `migrateToLatest` runs, in order (decisions.md D25): first Tasker's historical
+ * (unprefixed) migrations, which create the platform's tables (D23); then each source's prefixed
+ * migrations in the order given, which is the platform's and then every module's in load order.
+ * Within a pass Kysely runs names alphabetically. Throws on a misnamed or repeated migration.
  */
 export function migrationPasses(sources: readonly MigrationSource[]): MigrationSource[] {
   composeMigrations(sources);
@@ -70,35 +108,65 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * what a process loading fewer modules than the database has seen (the stdio MCP server next to the
  * full HTTP server) would hit. So every pass also lists each already-applied name it doesn't own as
  * a no-op: applied names are never run again, and only the pass's own migrations can be pending.
- * The applied names are read once before the first pass, outside Kysely's lock; two processes with
- * different module sets migrating the same database at the same instant can still trip the check,
- * and the second one then succeeds on its next start (D25).
+ *
+ * Several processes may migrate one database at once (D25). Each pass runs under the Migrator's
+ * lock (Postgres: an advisory lock; SQLite: `LockingSqliteDialect`), but the applied names are read
+ * just before it, outside the lock, so another process can record more names in between (later
+ * passes of the same modules, or another module set's). When Kysely then reports a
+ * "previously executed migration ... is missing", the pass reads the names again and retries, as
+ * long as the new read finds names it didn't have; the set only grows, so this ends.
  */
 export async function migrateToLatest(db: Kysely<any>, sources: readonly MigrationSource[]): Promise<void> {
-  const applied = new Set(await appliedMigrationNames(db));
   for (const pass of migrationPasses(sources)) {
-    const known: Record<string, Migration> = {};
-    for (const name of applied) if (!(name in pass.migrations)) known[name] = noop;
-    const all = { ...known, ...pass.migrations };
-    const provider: MigrationProvider = {
-      async getMigrations() {
-        return all;
-      },
-    };
-    const migrator = new Migrator({
-      db,
-      provider,
-      migrationTableName: MIGRATION_TABLE,
-      migrationLockTableName: "tasker_migrations_lock",
-      allowUnorderedMigrations: true,
-    });
-    const { error, results } = await migrator.migrateToLatest();
-    const failed = results?.find((r) => r.status === "Error");
-    if (error || failed) {
-      throw new Error(`Database migration failed${failed ? ` at ${failed.migrationName}` : ""}: ${String(error)}`);
+    let applied = new Set(await appliedMigrationNames(db));
+    for (;;) {
+      const { error, results } = await runPass(db, pass, applied);
+      const failed = results?.find((r) => r.status === "Error");
+      if (!error && !failed) break;
+      if (!failed && isMissingMigration(error)) {
+        const again = new Set(await appliedMigrationNames(db));
+        if ([...again].some((name) => !applied.has(name))) {
+          applied = again;
+          continue;
+        }
+      }
+      throw migrationFailed(pass.name, failed?.migrationName, error);
     }
-    for (const r of results ?? []) applied.add(r.migrationName);
   }
+}
+
+function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<string>): Promise<MigrationResultSet> {
+  const known: Record<string, Migration> = {};
+  for (const name of applied) if (!(name in pass.migrations)) known[name] = noop;
+  const all = { ...known, ...pass.migrations };
+  const provider: MigrationProvider = {
+    async getMigrations() {
+      return all;
+    },
+  };
+  const migrator = new Migrator({
+    db,
+    provider,
+    migrationTableName: MIGRATION_TABLE,
+    migrationLockTableName: "tasker_migrations_lock",
+    allowUnorderedMigrations: true,
+  });
+  return migrator.migrateToLatest();
+}
+
+/** Kysely's message when the table records a name the provider doesn't list (kysely `migrator.js`). */
+function isMissingMigration(error: unknown): boolean {
+  return error instanceof Error && error.message.startsWith("corrupted migrations: previously executed migration ");
+}
+
+function migrationFailed(pass: string, migration: string | undefined, error: unknown): ScaffoldError {
+  const cause = error instanceof Error ? error.message : String(error);
+  return new ScaffoldError(
+    "CONFLICT",
+    `Database migration failed${migration ? ` at ${migration}` : ""} (${pass} migrations): ${cause}`,
+    "Migrations already recorded stay applied and are not run again, so fix the cause and start again; if another process was migrating the same database, starting again is enough. If the error names a missing table or column, check that every module that has migrated this database is loaded and up to date.",
+    { pass, migration, cause },
+  );
 }
 
 async function appliedMigrationNames(db: Kysely<any>): Promise<string[]> {
