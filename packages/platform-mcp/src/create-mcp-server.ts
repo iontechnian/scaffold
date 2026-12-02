@@ -5,12 +5,7 @@ import type { McpContext } from "./mcp-context.js";
 import type { McpHandle } from "./mcp-handle.js";
 import type { McpModule } from "./mcp-module.js";
 import { createRun } from "./run.js";
-
-/** What clients see as the server's name and version. */
-export interface McpServerInfo {
-  name: string;
-  version: string;
-}
+import { SCAFFOLD_SERVER_INFO, type McpServerInfo } from "./server-info.js";
 
 /**
  * Builds one MCP server from every module, bound to one connection identity (`scaffold`).
@@ -19,11 +14,12 @@ export interface McpServerInfo {
  * resources, then prompts; the instructions are the platform preamble followed by each module's
  * section. Throws a `ScaffoldError` when a module name is given twice or no `tasker` module is given
  * (the preamble names its tools, D23); a tool name used by two modules makes the MCP SDK throw here.
+ * `info` defaults to `SCAFFOLD_SERVER_INFO`, the one name every entry point serves under (D40).
  */
 export function createMcpServer<S extends object>(
   scaffold: McpHandle<S>,
   modules: readonly McpModule<NoInfer<S>>[],
-  info: McpServerInfo = { name: "scaffold", version: "0.1.0" },
+  info: McpServerInfo = SCAFFOLD_SERVER_INFO,
 ): McpServer {
   checkModules(modules);
   const server = new McpServer(info, { instructions: composeInstructions(modules) });

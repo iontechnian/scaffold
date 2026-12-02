@@ -4,7 +4,7 @@
  * agent reads top to bottom, so it's edited as a whole. When an entity needs a sentence here, add
  * it in the paragraph where it belongs; what holds for every tool goes in the preamble instead.
  */
-export const TASKER_INSTRUCTIONS = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
+export const TASKER_INSTRUCTIONS = `Tasker is the shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
 Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
 Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.

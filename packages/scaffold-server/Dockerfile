@@ -1,5 +1,5 @@
 # scaffold server: web UI + REST API + MCP over HTTP, in one image.
-# Build from the repo root:  docker build -f packages/scaffold-server/Dockerfile -t scaffold-tasker .
+# Build from the repo root:  docker build -f packages/scaffold-server/Dockerfile -t scaffold .
 ARG NODE_VERSION=24
 
 # ---- build: compile all workspaces ------------------------------------------------------------

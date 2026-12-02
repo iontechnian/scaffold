@@ -14,7 +14,7 @@ export class AuthRequired extends ApiError {}
 
 // Access token for servers running with SCAFFOLD_AUTH=token (e.g. the Docker image).
 // Wrapped in try/catch: storage can be unavailable (private mode, blocked site data).
-const TOKEN_KEY = "scaffold-tasker.token";
+const TOKEN_KEY = "scaffold.token";
 export const session = {
   get(): string | null {
     try {

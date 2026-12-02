@@ -24,7 +24,7 @@ export const docsMcp: McpModule<Services> = {
 
 /**
  * Docs for a stdio MCP server, which runs on the agent's machine: `docsMcp` plus `upload_file`,
- * which reads files by path (docs.md §4). The HTTP server's /mcp uses `docsMcp`. The stdio entry
- * point serves only Tasker's tools until DOCS-11 composes every module there.
+ * which reads files by path (docs.md §4). The HTTP server's /mcp uses `docsMcp`; scaffold-server's
+ * stdio entry point (`mcp-stdio.ts`) serves this one in its place (`mcpStdio` in its `modules.ts`).
  */
 export const docsMcpStdio: McpModule<Services> = { ...docsMcp, tools: [...docsMcp.tools, registerUploadFileTool] };

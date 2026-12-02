@@ -1,11 +1,13 @@
-// End-to-end smoke test: spawns the built MCP server over stdio and drives it like an agent would.
+// End-to-end smoke test: spawns the built `scaffold` MCP server over stdio (scaffold-server's
+// mcp-stdio.js, every module) and drives it like an agent would, then checks what only the HTTP
+// server does and the SCAFFOLD_MCP_MODULES filter on both.
 // Usage: SCAFFOLD_DATABASE_URL=sqlite:/tmp/x.db node packages/tasker-mcp/scripts/smoke.mjs
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { fileURLToPath } from "node:url";
 import { readEnv } from "@scaffold/tasker-core";
 
-const server = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const server = fileURLToPath(new URL("../../scaffold-server/dist/mcp-stdio.js", import.meta.url));
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [server],
@@ -98,150 +100,194 @@ try {
 }
 execFileSync(process.execPath, [admin, "playbook", "reset", "review", "--space", "SMK"]);
 
-await client.close();
-
-// Docs (DOCS-1): the stdio server above carries Tasker's tools only, so Docs is driven through the
-// built HTTP server, which composes every module, on the same database: its /mcp and its REST API.
-const { spawn } = await import("node:child_process");
-const { createServer } = await import("node:net");
-const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-const port = await new Promise((done) => {
-  const probe = createServer().listen(0, "127.0.0.1", () => {
-    const { port } = probe.address();
-    probe.close(() => done(port));
-  });
-});
-const base = `http://127.0.0.1:${port}`;
-// Unlike the Tasker steps above, which print what they see, every Docs check fails the script.
+// Docs on the same stdio connection (DOCS-11: one server serves every module). Unlike the Tasker
+// steps above, which print what they see, every check from here on fails the script.
 const check = (ok, what) => {
   console.log(`${what}: ${ok}`);
   if (!ok) throw new Error(`smoke check failed: ${what}`);
 };
-const http = spawn(process.execPath, [fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url))], {
-  env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "none", SCAFFOLD_USER: "smoke-human" },
-  stdio: ["ignore", "ignore", "inherit"],
-});
-try {
-  for (let i = 0; ; i++) {
-    const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
-    if (ok) break;
-    if (i > 100) throw new Error("the HTTP server didn't become healthy");
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const docs = new Client({ name: "smoke-docs", version: "0.0.0" });
-  await docs.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
-  const docTools = (await docs.listTools()).tools.map((t) => t.name);
-  check(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "attach", "detach"].every((n) => docTools.includes(n)) && docTools.includes("get_overview"), "\n/mcp has docs and tasker tools");
-  // Fails on an error result unless `expectError` names the error code it should be.
-  const callDocs = async (name, args = {}, expectError) => {
-    const res = await docs.callTool({ name, arguments: args });
-    const data = JSON.parse(res.content[0].text);
-    console.log(`\n▶ /mcp ${name} ${JSON.stringify(args)}${res.isError ? "  [error]" : ""}\n${JSON.stringify(data).slice(0, 400)}`);
-    if (expectError) check(!!res.isError && data.error === expectError && !!data.hint, `${name} fails with ${expectError} and a hint`);
-    else check(!res.isError, `${name} succeeds`);
-    return data;
-  };
-  const created = await callDocs("create_collection", { key: "smk", name: "Smoke docs", description: "Pages written by the smoke test.", space: "SMK" });
-  check(created.key === "smk" && created.uri === "doc://smk/" && created.space === "space://SMK", "collection created with its uri and space link");
-  await callDocs("create_collection", { key: "smk", name: "Duplicate" }, "CONFLICT");
-  const listed = await callDocs("list_docs");
-  check(listed.collections.find((c) => c.key === "smk")?.space === "space://SMK", "list_docs shows the collection linked to its space");
-  const history = await callDocs("get_activity", { subject: "doc://smk/" });
-  check(history.entries.map((e) => `${e.action} ${e.subject}`).join(",") === "collection_created doc://smk/", "collection activity under doc://smk/");
-  const page = await callDocs("create_doc", { collection: "smk", title: "Smoke overview", content: "# Smoke" });
-  check(page.uri === "doc://smk/smoke-overview" && page.version === 1, "page created with a slug from its title");
-  await callDocs("create_doc", { collection: "smk", title: "Child", parent: "smoke-overview" });
-  const tree = await callDocs("list_docs", { collection: "smk" });
-  check(tree.docs[0]?.slug === "smoke-overview" && tree.docs[0].children[0]?.slug === "child", "list_docs shows the page tree");
-  const edited = await callDocs("update_doc", { doc: page.uri, append: "More.", expected_version: 1 });
-  check(edited.version === 2 && edited.content === "# Smoke\n\nMore.", "update_doc appends with a version check");
-  await callDocs("update_doc", { doc: page.uri, content: "Lost", expected_version: 1 }, "CONFLICT");
-  await callDocs("update_doc", { doc: page.uri, parent: "child" }, "VALIDATION");
-  const read = await callDocs("get_doc", { doc: page.stable_uri });
-  check(read.content === edited.content, "get_doc reads the page by its stable link");
-  const resource = await docs.readResource({ uri: page.uri });
-  check(JSON.parse(resource.contents[0].text).version === 2, "the page is readable as a doc:// resource");
-  const pageHistory = await callDocs("get_activity", { subject: "doc://smk/" });
-  check(pageHistory.entries.map((e) => e.action).join(",") === "collection_created,doc_created,doc_created,doc_updated", "page activity under the collection's prefix");
-  // DOCS-5: search, outline, one section read and replaced.
-  const runbook = await callDocs("create_doc", { collection: "smk", title: "Runbook", content: "# Runbook\n\n```sh\n# not a heading\n```\n\n## Rollback\n\nRevert it.\n\n## Rollback\n\nAgain.\n" });
-  check(runbook.outline.map((o) => o.slug).join(",") === "runbook,rollback,rollback-2", "get_doc outlines a page, skipping code fences and numbering repeated headings");
-  const found = await callDocs("search_docs", { query: "revert", collection: "smk" });
-  check(found.results.length === 1 && found.results[0].section?.uri === "doc://smk/runbook#rollback", "search_docs finds the page and the section the match is in");
-  const section = await callDocs("get_doc", { doc: found.results[0].section.uri });
-  check(section.section?.content === "## Rollback\n\nRevert it.\n\n", "get_doc reads one section by its #link");
-  const replaced = await callDocs("update_doc", { doc: runbook.uri, section: "rollback-2", section_content: "## Rollback\n\nOnce more.", expected_version: 1 });
-  check(replaced.version === 2 && replaced.content.endsWith("## Rollback\n\nOnce more.\n"), "update_doc replaces one section");
-  await callDocs("get_doc", { doc: runbook.uri, section: "nope" }, "NOT_FOUND");
+// Fails on an error result unless `expectError` names the error code it should be.
+const callOn = (mcp, label) => async (name, args = {}, expectError) => {
+  const res = await mcp.callTool({ name, arguments: args });
+  const data = JSON.parse(res.content[0].text);
+  console.log(`\n▶ ${label}${name} ${JSON.stringify(args)}${res.isError ? "  [error]" : ""}\n${JSON.stringify(data).slice(0, 400)}`);
+  if (expectError) check(!!res.isError && data.error === expectError && !!data.hint, `${name} fails with ${expectError} and a hint`);
+  else check(!res.isError, `${name} succeeds`);
+  return data;
+};
+const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "request_upload", "attach", "detach"];
+const toolNames = tools.tools.map((t) => t.name);
+check(client.getServerVersion()?.name === "scaffold", "\nthe stdio server is named scaffold");
+check([...DOCS_TOOLS, "upload_file", "get_overview"].every((n) => toolNames.includes(n)), "stdio lists Tasker's and Docs' tools, with upload_file");
+const callDocs = callOn(client, "");
 
-  // Assets (DOCS-4): a text file inline, placed in the tree as a file doc, and served with ranges.
-  const asset = await callDocs("create_asset", { text: "ok 1 - smoke\n", filename: "smoke.log" });
-  check(/^asset:\/\/ast_/.test(asset.uri) && asset.media_type === "text/plain" && asset.status === "ready", "create_asset stores a text file");
-  await callDocs("create_asset", { text: "x", filename: "shot.png" }, "VALIDATION");
-  const fileDoc = await callDocs("create_doc", { collection: "smk", title: "Smoke log", asset: asset.uri });
-  check(fileDoc.kind === "file" && fileDoc.asset?.uri === asset.uri, "create_doc places the asset in the tree as a file doc");
-  // Uploads (DOCS-6): request_upload's curl command, run as an agent would, in the file's directory.
-  {
-    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
-    const { execSync } = await import("node:child_process");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = mkdtempSync(join(tmpdir(), "smoke-upload-"));
-    try {
-      writeFileSync(join(dir, "smoke shot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
-      const { uploads } = await callDocs("request_upload", { files: [{ filename: "smoke shot.png" }] });
-      check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");
-      let out;
-      if (process.platform === "win32") {
-        // The command is for a POSIX shell (Git Bash or WSL on Windows); send the same PUT with fetch instead.
-        console.log("(win32: the curl command is for a POSIX shell; sending the PUT with fetch)");
-        const { readFileSync } = await import("node:fs");
-        out = await (await fetch(uploads[0].upload_url, { method: "PUT", body: readFileSync(join(dir, "smoke shot.png")) })).json();
-      } else {
-        out = JSON.parse(execSync(uploads[0].command, { cwd: dir, encoding: "utf8", shell: "/bin/sh" }));
-      }
-      check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the upload command stores the file");
-      const shot = await fetch(`${base}${out.content_url}`);
-      check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
-      const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });
-      check(again.status === 409, "an upload URL works once");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
+const created = await callDocs("create_collection", { key: "smk", name: "Smoke docs", description: "Pages written by the smoke test.", space: "SMK" });
+check(created.key === "smk" && created.uri === "doc://smk/" && created.space === "space://SMK", "collection created with its uri and space link");
+await callDocs("create_collection", { key: "smk", name: "Duplicate" }, "CONFLICT");
+const listed = await callDocs("list_docs");
+check(listed.collections.find((c) => c.key === "smk")?.space === "space://SMK", "list_docs shows the collection linked to its space");
+const history = await callDocs("get_activity", { subject: "doc://smk/" });
+check(history.entries.map((e) => `${e.action} ${e.subject}`).join(",") === "collection_created doc://smk/", "collection activity under doc://smk/");
+const page = await callDocs("create_doc", { collection: "smk", title: "Smoke overview", content: "# Smoke" });
+check(page.uri === "doc://smk/smoke-overview" && page.version === 1, "page created with a slug from its title");
+await callDocs("create_doc", { collection: "smk", title: "Child", parent: "smoke-overview" });
+const tree = await callDocs("list_docs", { collection: "smk" });
+check(tree.docs[0]?.slug === "smoke-overview" && tree.docs[0].children[0]?.slug === "child", "list_docs shows the page tree");
+const edited = await callDocs("update_doc", { doc: page.uri, append: "More.", expected_version: 1 });
+check(edited.version === 2 && edited.content === "# Smoke\n\nMore.", "update_doc appends with a version check");
+await callDocs("update_doc", { doc: page.uri, content: "Lost", expected_version: 1 }, "CONFLICT");
+await callDocs("update_doc", { doc: page.uri, parent: "child" }, "VALIDATION");
+const readPage = await callDocs("get_doc", { doc: page.stable_uri });
+check(readPage.content === edited.content, "get_doc reads the page by its stable link");
+const pageResource = await client.readResource({ uri: page.uri });
+check(JSON.parse(pageResource.contents[0].text).version === 2, "the page is readable as a doc:// resource");
+const pageHistory = await callDocs("get_activity", { subject: "doc://smk/" });
+check(pageHistory.entries.map((e) => e.action).join(",") === "collection_created,doc_created,doc_created,doc_updated", "page activity under the collection's prefix");
+// DOCS-5: search, outline, one section read and replaced.
+const runbook = await callDocs("create_doc", { collection: "smk", title: "Runbook", content: "# Runbook\n\n```sh\n# not a heading\n```\n\n## Rollback\n\nRevert it.\n\n## Rollback\n\nAgain.\n" });
+check(runbook.outline.map((o) => o.slug).join(",") === "runbook,rollback,rollback-2", "get_doc outlines a page, skipping code fences and numbering repeated headings");
+const found = await callDocs("search_docs", { query: "revert", collection: "smk" });
+check(found.results.length === 1 && found.results[0].section?.uri === "doc://smk/runbook#rollback", "search_docs finds the page and the section the match is in");
+const section = await callDocs("get_doc", { doc: found.results[0].section.uri });
+check(section.section?.content === "## Rollback\n\nRevert it.\n\n", "get_doc reads one section by its #link");
+const replaced = await callDocs("update_doc", { doc: runbook.uri, section: "rollback-2", section_content: "## Rollback\n\nOnce more.", expected_version: 1 });
+check(replaced.version === 2 && replaced.content.endsWith("## Rollback\n\nOnce more.\n"), "update_doc replaces one section");
+await callDocs("get_doc", { doc: runbook.uri, section: "nope" }, "NOT_FOUND");
+
+// Assets (DOCS-4): a text file inline, placed in the tree as a file doc.
+const asset = await callDocs("create_asset", { text: "ok 1 - smoke\n", filename: "smoke.log" });
+check(/^asset:\/\/ast_/.test(asset.uri) && asset.media_type === "text/plain" && asset.status === "ready", "create_asset stores a text file");
+await callDocs("create_asset", { text: "x", filename: "shot.png" }, "VALIDATION");
+const fileDoc = await callDocs("create_doc", { collection: "smk", title: "Smoke log", asset: asset.uri });
+check(fileDoc.kind === "file" && fileDoc.asset?.uri === asset.uri, "create_doc places the asset in the tree as a file doc");
+
+const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const { join } = await import("node:path");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const scratch = mkdtempSync(join(tmpdir(), "smoke-upload-"));
+writeFileSync(join(scratch, "smoke shot.png"), PNG);
+
+// upload_file (DOCS-6), stdio only: the server reads the file from this machine by its path.
+const stored = await callDocs("upload_file", { path: join(scratch, "smoke shot.png") });
+check(stored.status === "ready" && stored.width === 1 && stored.size_bytes === PNG.length, "upload_file stores a local file");
+
+// Attachments (DOCS-7): a page and a file on a task, shown on get_task through the composition.
+await callDocs("attach", { subject: "SMK-1", target: page.uri, note: "schema notes" });
+await callDocs("attach", { subject: "task://SMK-1", target: asset.uri });
+await callDocs("attach", { subject: "SMK-1", target: asset.uri }, "CONFLICT");
+await callDocs("attach", { subject: "SMK-99", target: asset.uri }, "NOT_FOUND");
+const attachedTask = await callDocs("get_task", { task: "SMK-1" });
+check(attachedTask.attachments?.map((a) => a.uri).join(",") === `${page.uri},${asset.uri}` && attachedTask.attachment_count === 2, "get_task lists the task's attachments");
+check(attachedTask.recent_activity.some((e) => e.action === "attached" && e.subject === asset.uri), "the attach entries are in the task's history");
+await callDocs("detach", { subject: "SMK-1", target: asset.uri });
+check((await callDocs("get_task", { task: "SMK-1" })).attachments.length === 1, "detach removes the attachment");
+
+await client.close();
+
+// The HTTP server on the same database, for what only it does: /mcp for agents on other machines,
+// request_upload's one-time URLs and the REST API the web UI reads. Started after the stdio server
+// has exited, and stopped before the next one starts, so one process at a time opens the SQLite file.
+const { spawn, execSync } = await import("node:child_process");
+const { createServer } = await import("node:net");
+const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+const httpEntry = fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url));
+
+/** Starts the HTTP server on a free port with `env` added, runs `body(base)`, and stops it. */
+async function withHttpServer(env, body) {
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const http = spawn(process.execPath, [httpEntry], {
+    env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "none", SCAFFOLD_USER: "smoke-human", ...env },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  try {
+    for (let i = 0; ; i++) {
+      const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
+      if (ok) break;
+      if (i > 100) throw new Error("the HTTP server didn't become healthy");
+      await new Promise((r) => setTimeout(r, 100));
     }
+    await body(base);
+  } finally {
+    const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));
+    http.kill();
+    await exited;
   }
-  // Attachments (DOCS-7): a page and a file on a task, shown on get_task through the composition.
-  await callDocs("attach", { subject: "SMK-1", target: page.uri, note: "schema notes" });
-  await callDocs("attach", { subject: "task://SMK-1", target: asset.uri });
-  await callDocs("attach", { subject: "SMK-1", target: asset.uri }, "CONFLICT");
-  await callDocs("attach", { subject: "SMK-99", target: asset.uri }, "NOT_FOUND");
-  const attachedTask = await callDocs("get_task", { task: "SMK-1" });
-  check(attachedTask.attachments?.map((a) => a.uri).join(",") === `${page.uri},${asset.uri}` && attachedTask.attachment_count === 2, "get_task lists the task's attachments");
-  check(attachedTask.recent_activity.some((e) => e.action === "attached" && e.subject === asset.uri), "the attach entries are in the task's history");
-  await callDocs("detach", { subject: "SMK-1", target: asset.uri });
-  check((await callDocs("get_task", { task: "SMK-1" })).attachments.length === 1, "detach removes the attachment");
-  await docs.close();
-  const content = await fetch(`${base}${asset.content_url}`, { headers: { Range: "bytes=3-" } });
-  check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);
-  const res = await fetch(`${base}/api/collections`);
-  const rest = await res.json();
-  check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
-  const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`);
-  check(docsRes.ok && (await docsRes.json()).version === 2, "GET /api/collections/smk/docs/smoke-overview reads the page");
-  const searchRes = await fetch(`${base}/api/docs/search?q=once+more`);
-  check(searchRes.ok && (await searchRes.json()).results[0]?.uri === "doc://smk/runbook", "GET /api/docs/search finds the page");
-  const sectionRes = await fetch(`${base}/api/collections/smk/docs/runbook?section=rollback-2`);
-  check(sectionRes.ok && (await sectionRes.json()).section?.slug === "rollback-2", "GET ...?section= reads one section");
-} finally {
-  // Wait for the server to exit before the stdio server reopens the same SQLite file.
-  const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));
-  http.kill();
-  await exited;
 }
 
-// The stdio server (Tasker only) still opens a database that Docs has migrated.
-const again = new Client({ name: "smoke-again", version: "0.0.0" });
-await again.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env }, stderr: "inherit" }));
-const overview = JSON.parse((await again.callTool({ name: "get_overview", arguments: {} })).content[0].text);
-if (!Array.isArray(overview.spaces)) throw new Error("smoke check failed: the tasker-only stdio server reopens the docs-migrated database");
-console.log("\ntasker-only stdio server reopens the docs-migrated database: true");
-await again.close();
+async function connectHttp(base) {
+  const mcp = new Client({ name: "smoke-http", version: "0.0.0" });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  return mcp;
+}
+
+try {
+  await withHttpServer({}, async (base) => {
+    const remote = await connectHttp(base);
+    const remoteTools = (await remote.listTools()).tools.map((t) => t.name);
+    check(remote.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold too");
+    check([...DOCS_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs and tasker tools, without stdio's upload_file");
+    const callHttp = callOn(remote, "/mcp ");
+    // Uploads (DOCS-6): request_upload's curl command, run as an agent would, in the file's directory.
+    const { uploads } = await callHttp("request_upload", { files: [{ filename: "smoke shot.png" }] });
+    check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");
+    let out;
+    if (process.platform === "win32") {
+      // The command is for a POSIX shell (Git Bash or WSL on Windows); send the same PUT with fetch instead.
+      console.log("(win32: the curl command is for a POSIX shell; sending the PUT with fetch)");
+      out = await (await fetch(uploads[0].upload_url, { method: "PUT", body: readFileSync(join(scratch, "smoke shot.png")) })).json();
+    } else {
+      out = JSON.parse(execSync(uploads[0].command, { cwd: scratch, encoding: "utf8", shell: "/bin/sh" }));
+    }
+    check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the upload command stores the file");
+    const shot = await fetch(`${base}${out.content_url}`);
+    check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
+    const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });
+    check(again.status === 409, "an upload URL works once");
+    await remote.close();
+
+    const localFile = await fetch(`${base}${stored.content_url}`);
+    check(localFile.ok && (await localFile.arrayBuffer()).byteLength === PNG.length, "the file upload_file stored over stdio is served over HTTP");
+    const content = await fetch(`${base}${asset.content_url}`, { headers: { Range: "bytes=3-" } });
+    check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);
+    const res = await fetch(`${base}/api/collections`);
+    const rest = await res.json();
+    check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
+    const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`);
+    check(docsRes.ok && (await docsRes.json()).version === 2, "GET /api/collections/smk/docs/smoke-overview reads the page");
+    const searchRes = await fetch(`${base}/api/docs/search?q=once+more`);
+    check(searchRes.ok && (await searchRes.json()).results[0]?.uri === "doc://smk/runbook", "GET /api/docs/search finds the page");
+    const sectionRes = await fetch(`${base}/api/collections/smk/docs/runbook?section=rollback-2`);
+    check(sectionRes.ok && (await sectionRes.json()).section?.slug === "rollback-2", "GET ...?section= reads one section");
+  });
+
+  // The module filter (DOCS-11): SCAFFOLD_MCP_MODULES=tasker hides Docs' tools on /mcp ...
+  await withHttpServer({ SCAFFOLD_MCP_MODULES: "tasker" }, async (base) => {
+    const remote = await connectHttp(base);
+    const names = (await remote.listTools()).tools.map((t) => t.name);
+    check(names.includes("get_overview") && !names.some((n) => DOCS_TOOLS.includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' tools on /mcp");
+    await remote.close();
+  });
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+// ... and on stdio, where every module stays loaded: get_task still shows the task's attachment.
+const filtered = new Client({ name: "smoke-filtered", version: "0.0.0" });
+await filtered.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker" }, stderr: "inherit" }));
+const filteredNames = (await filtered.listTools()).tools.map((t) => t.name);
+check(filteredNames.includes("get_overview") && !filteredNames.some((n) => [...DOCS_TOOLS, "upload_file"].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' tools on stdio");
+const filteredTask = JSON.parse((await filtered.callTool({ name: "get_task", arguments: { task: "SMK-1" } })).content[0].text);
+check(filteredTask.attachments?.length === 1, "with Docs still loaded, get_task shows the task's attachment");
+await filtered.close();
+
+// An unknown module name stops the stdio server at startup, naming the valid modules.
+const { spawnSync } = await import("node:child_process");
+const bad = spawnSync(process.execPath, [server], { env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker,dcos" }, encoding: "utf8", input: "" });
+check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");
