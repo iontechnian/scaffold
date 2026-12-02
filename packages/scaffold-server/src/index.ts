@@ -10,6 +10,7 @@ import { Hono, type Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { ZodError } from "zod";
 import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
+import { startupDataDir } from "./data-dir.js";
 import type { Env } from "./env.js";
 import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
@@ -30,6 +31,8 @@ if (AUTH !== "none" && AUTH !== "token") {
   console.error(`Invalid ${envName("AUTH")} "${AUTH}". Use "token" or "none".`);
   process.exit(1);
 }
+
+const DATA_DIR = startupDataDir();
 
 const userId = (readEnv("USER") ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
 // In token mode this base handle only authenticates; every request runs as the token's actor.
@@ -125,7 +128,7 @@ const tokens = AUTH === "token" ? await svc.services.tokens.countTokens() : 0;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
   console.log(`scaffold-tasker web UI: ${base}   MCP endpoint: ${base}/mcp`);
-  console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}`);
+  console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR ?? "in memory"}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
   const deprecated = legacyEnvNotice();

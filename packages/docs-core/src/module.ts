@@ -1,6 +1,7 @@
 import type { ScaffoldModule } from "@scaffold/platform-core";
-import { createDocsServices, type DocsServices, type Root } from "./container.js";
+import { createDocsServices, type DocsServices } from "./container.js";
 import { migrations } from "./db/migrations/index.js";
+import { docsRoot } from "./docs-root.js";
 import { DocLinkResolver } from "./entities/doc/doc.links.js";
 import type { DocsNeeds } from "./needs.js";
 
@@ -15,5 +16,5 @@ export const docsModule: ScaffoldModule<DocsServices, DocsNeeds> = {
   name: "docs",
   migrations,
   links: [new DocLinkResolver()],
-  createServices: (root, scope, needs, platform) => createDocsServices(root as Root, scope, platform, needs),
+  createServices: (root, scope, needs, platform) => createDocsServices(docsRoot(root), scope, platform, needs),
 };

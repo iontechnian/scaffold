@@ -1,3 +1,4 @@
+import type { DatabaseConfig } from "../db/connection.js";
 import type { PlatformDB } from "../db/schema.js";
 import type { Clock } from "../shared/clock.js";
 import type { Db } from "../shared/db.js";
@@ -12,6 +13,12 @@ export interface Root<D extends PlatformDB = PlatformDB> {
   db: Db<D>;
   /** Human-readable database location (password masked), shown in get_overview. */
   location: string;
+  /**
+   * The database it was opened from (the resolved URL). A module that keeps files next to a SQLite
+   * database reads it here (Docs' data dir, docs/suite/docs.md §3); it holds the password of a
+   * Postgres URL, so never show it: `location` is the displayable form.
+   */
+  database: DatabaseConfig;
   clock: Clock;
   ids: IdGenerator;
 }

@@ -86,16 +86,16 @@ export class Scaffold<S extends object = PlatformServices> {
     // Building one scope against a database that never connects checks the service keys, the
     // activity subjects and the link schemes before anything is opened, so a bad module set leaves no new SQLite file
     // behind. Services do no I/O in their constructors, so this is cheap.
+    const config = resolveDatabaseUrl(opts.databaseUrl);
     const offline = new Kysely<any>({ dialect: new OfflineDialect() });
-    const probe: Root<any> = { db: offline, location: "(not opened)", clock: systemClock, ids: defaultIdGenerator };
+    const probe: Root<any> = { db: offline, location: "(not opened)", database: config, clock: systemClock, ids: defaultIdGenerator };
     const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules) };
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
 
-    const config = resolveDatabaseUrl(opts.databaseUrl);
     refuseNewDatabaseWithoutPlatformTables(config, passes);
     const db = await createDatabase<any>(config);
     try {
-      const root: Root<any> = { db, location: describeDatabase(config), clock: systemClock, ids: defaultIdGenerator };
+      const root: Root<any> = { db, location: describeDatabase(config), database: config, clock: systemClock, ids: defaultIdGenerator };
       const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules), links: new LinkRegistry(db, opts.modules) };
       const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
       await migrateToLatest(db, sources);

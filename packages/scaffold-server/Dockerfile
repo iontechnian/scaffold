@@ -25,6 +25,8 @@ RUN npm run build \
 FROM node:${NODE_VERSION}-bookworm-slim
 # Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
 # TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
+# Docs' files (the data dir) default to the SQLite file's directory, /data, so they share its volume; a custom
+# SQLite path takes them along. With Postgres, set SCAFFOLD_DATA_DIR (compose.postgres.yaml sets /data).
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
