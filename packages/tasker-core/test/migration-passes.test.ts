@@ -1,5 +1,5 @@
 // How one pass of the composed migrator behaves (decisions.md D25, D29): what a migration may do
-// inside its pass, that a failing pass leaves nothing behind, that a pass with nothing pending
+// inside its pass, that a failing pass (or a failing commit) leaves nothing behind, that a pass with nothing pending
 // takes no lock, and that the concurrency retry rests on a fresh read of the applied names. Runs on
 // SQLite (a file, so a second connection can share it) and on Postgres (one schema per test).
 import { sql, type Kysely, type KyselyPlugin } from "kysely";
@@ -144,6 +144,38 @@ describe("a failing pass (D29)", () => {
     await migrateToLatest(await connect(url), [...taskerOnly, fixed]);
     expect(await applied(db)).toEqual([...baseNames, "notes/0001_notes", "notes/0002_broken"].sort());
     expect(await hasTable(db, "notes")).toBe(true);
+  });
+});
+
+describe("a pass whose commit fails (D29)", () => {
+  it("fails, keeps nothing of the pass, and leaves the connection usable", async () => {
+    const url = await database();
+    const db = await connect(url);
+    await migrateToLatest(db, taskerOnly);
+    // A deferred foreign key is only checked at COMMIT, so every migration succeeds and the commit
+    // fails. On SQLite that commit is the lock's release, and the failed COMMIT leaves the
+    // transaction open; the pass's names must not then be read back as applied and the pass skipped.
+    const dangling: MigrationSource = {
+      name: "notes",
+      migrations: {
+        "notes/0001_dangling": {
+          up: async (d) => {
+            await sql`create table note_parents (id text primary key)`.execute(d);
+            await sql`create table note_children (id text, parent_id text references note_parents (id) deferrable initially deferred)`.execute(d);
+            await sql`insert into note_children (id, parent_id) values ('c', 'missing')`.execute(d);
+          },
+        },
+      },
+    };
+    const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toMatch(/foreign key/i);
+    expect(await applied(db)).toEqual(baseNames.sort());
+    expect(await hasTable(db, "note_children")).toBe(false);
+    await db.transaction().execute(async (trx) => {
+      await sql`select 1`.execute(trx); // nothing left open on the connection
+    });
+    expect(await applied(await connect(url))).toEqual(baseNames.sort());
   });
 });
 

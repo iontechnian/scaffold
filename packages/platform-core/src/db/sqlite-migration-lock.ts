@@ -100,12 +100,43 @@ class LockingSqliteAdapter extends SqliteAdapter {
    * back, and SQLite may have rolled it back itself (after SQLITE_FULL or an I/O error); a `commit`
    * then fails with "no transaction is active", and since Kysely releases the lock in a `finally`,
    * that error would replace the one that caused it. So it commits only while a transaction is open.
+   *
+   * A `commit` that fails (SQLITE_BUSY, a deferred foreign key violation) leaves the transaction
+   * open, with the pass's migrations recorded but not committed. The connection would then read
+   * them as applied, and the next transaction on it would fail. So it rolls back and rethrows.
    */
   override async releaseMigrationLock(db: Kysely<any>): Promise<void> {
     if (!this.lock.held) return;
     this.lock.held = false;
-    if (this.inTransaction()) await sql`commit`.execute(db);
+    if (!this.inTransaction()) return;
+    try {
+      await sql`commit`.execute(db);
+    } catch (err) {
+      if (this.inTransaction()) {
+        try {
+          await sql`rollback`.execute(db);
+        } catch {
+          // the commit's error is the one to report; `migrateToLatest` checks the handle anyway
+        }
+      }
+      throw err;
+    }
   }
+
+  /** Whether the better-sqlite3 handle is inside a transaction. */
+  isInTransaction(): boolean {
+    return this.inTransaction();
+  }
+}
+
+/**
+ * Whether `db` is a `LockingSqliteDialect` handle that is still inside a transaction, as after a
+ * failed `commit` whose rollback failed too. What it reads would include uncommitted rows, so
+ * `migrateToLatest` doesn't decide on a retry from it. Always false on other dialects.
+ */
+export function inOpenSqliteTransaction(db: Kysely<any>): boolean {
+  const adapter = db.getExecutor().adapter;
+  return adapter instanceof LockingSqliteAdapter && adapter.isInTransaction();
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { Kysely } from "kysely";
 import { Migrator, type Migration, type MigrationProvider, type MigrationResultSet } from "kysely/migration";
 import { ScaffoldError } from "../shared/errors.js";
+import { inOpenSqliteTransaction } from "./sqlite-migration-lock.js";
 import { tableExists } from "./table-exists.js";
 
 /** A named set of migrations: the platform's own, or one module's. */
@@ -120,7 +121,9 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * another module set's), and Kysely then refuses the pass because the table records a name the
  * pass didn't list. So when a pass fails without a failed migration, it reads the names again and
  * retries, as long as the new read finds names it didn't have; the set only grows, so this ends.
- * That decision rests on the fresh read, not on Kysely's error text.
+ * That decision rests on the fresh read, not on Kysely's error text. It never retries while the
+ * SQLite handle is still inside a transaction (a failed commit whose rollback failed too), since
+ * the read would then count the pass's own uncommitted names.
  *
  * A pass whose migrations are all applied is skipped without a Migrator, so a start with nothing
  * to do takes no lock (on SQLite the lock is the database's write lock). The read that decides
@@ -138,7 +141,7 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
       const { error, results } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
       if (!error && !failed) break;
-      if (!failed) {
+      if (!failed && !inOpenSqliteTransaction(db)) {
         const again = new Set(await appliedMigrationNames(db));
         if ([...again].some((name) => !applied.has(name))) {
           checkApplied(again, known, loaded);
