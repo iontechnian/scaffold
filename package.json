@@ -8,6 +8,7 @@
   },
   "workspaces": [
     "packages/platform-core",
+    "packages/platform-mcp",
     "packages/tasker-core",
     "packages/tasker-mcp",
     "packages/scaffold-server",

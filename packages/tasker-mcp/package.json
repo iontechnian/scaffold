@@ -12,17 +12,21 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "tsx src/index.ts"
+    "dev": "tsx src/index.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@scaffold/platform-mcp": "0.1.0",
     "@scaffold/tasker-core": "0.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@scaffold/platform-core": "0.1.0",
     "@types/node": "^26.6.6",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
   },
   "main": "./dist/server.js",
   "types": "./dist/server.d.ts",

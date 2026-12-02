@@ -1,0 +1,12 @@
+/**
+ * @scaffold/platform-mcp: the MCP layer every tool's mcp package builds on (docs/suite/platform.md §7).
+ * One export line per unit.
+ */
+export type { McpHandle } from "./mcp-handle.js";
+export { serialize } from "./serialize.js";
+export { read, write } from "./annotations.js";
+export { createRun, type Run } from "./run.js";
+export type { McpContext } from "./mcp-context.js";
+export type { McpModule, McpRegistration } from "./mcp-module.js";
+export { PREAMBLE, composeInstructions } from "./instructions.js";
+export { createMcpServer, type McpServerInfo } from "./create-mcp-server.js";
