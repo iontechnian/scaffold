@@ -1,6 +1,6 @@
 // The module contract with fake modules (no Tasker): migrations are composed, services merged,
 // collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -133,10 +133,28 @@ describe("Scaffold.open", () => {
       const emptyErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${empty}`, modules: [notes] }).catch((e: unknown) => e);
       expect((emptyErr as ScaffoldError).message).toContain(`Cannot create the new database "${empty}"`);
       expect(statSync(empty).size).toBe(0);
+      // A path whose stat throws (Node returns undefined for ENOENT/ENOTDIR but throws ELOOP and
+      // EACCES) keeps the ScaffoldError too. POSIX only: symlinks and chmod 000 need it, and root ignores modes.
+      if (process.platform !== "win32") {
+        symlinkSync(join(dir, "loop-b"), join(dir, "loop-a"));
+        symlinkSync(join(dir, "loop-a"), join(dir, "loop-b"));
+        const unreachable = [join(dir, "loop-a")];
+        if (process.getuid?.() !== 0) {
+          mkdirSync(join(dir, "locked"), { mode: 0o000 });
+          unreachable.push(join(dir, "locked", "x.db"));
+        }
+        for (const path of unreachable) {
+          const statErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${path}`, modules: [notes] }).catch((e: unknown) => e);
+          expect(statErr).toBeInstanceOf(ScaffoldError);
+          expect((statErr as ScaffoldError).message).toContain(`Cannot create the new database "${path}"`);
+          expect((statErr as ScaffoldError).hint).toContain("Load taskerModule");
+        }
+      }
       // A module set that creates the tables makes the file; after that, a subset may open it.
       await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [platformTables] })).close();
       await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes] })).close();
     } finally {
+      if (existsSync(join(dir, "locked"))) chmodSync(join(dir, "locked"), 0o700);
       rmSync(dir, { recursive: true, force: true });
     }
   });

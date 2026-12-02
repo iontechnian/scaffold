@@ -14,11 +14,24 @@ import { ScaffoldError } from "../shared/errors.js";
 export function refuseNewDatabaseWithoutPlatformTables(config: DatabaseConfig, passes: readonly MigrationSource[]): void {
   if (config.driver !== "sqlite" || config.path === ":memory:") return;
   if (Object.keys(passes[0]?.migrations ?? {}).length > 0) return;
-  // An empty file (0 bytes, e.g. left by a failed open or `touch`) holds nothing Tasker migrated: new too.
-  if ((statSync(config.path, { throwIfNoEntry: false })?.size ?? 0) > 0) return;
+  if (fileSize(config.path) > 0) return;
   throw new ScaffoldError(
     "VALIDATION",
     `Cannot create the new database "${config.path}": the platform's migrations alter its tables (actors, api_tokens, activity), and no loaded module creates them.`,
     "Load taskerModule, whose historical migrations create the platform's tables (decisions.md D23), or open a database Tasker has already migrated.",
   );
+}
+
+/**
+ * The file's size, 0 when there is none to read: missing, unreachable (`statSync` returns undefined
+ * for ENOENT and ENOTDIR but throws EACCES, ELOOP and the like even with `throwIfNoEntry: false`)
+ * or empty (0 bytes, e.g. left by a failed open or `touch`, so it holds nothing Tasker migrated).
+ * All of these count as new, so the refusal above keeps its ScaffoldError and hint.
+ */
+function fileSize(path: string): number {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  } catch {
+    return 0;
+  }
 }
