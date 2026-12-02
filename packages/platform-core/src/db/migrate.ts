@@ -114,11 +114,17 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * the database, so `checkApplied` throws instead of running an old build on a schema it doesn't know.
  *
  * Several processes may migrate one database at once (D25). Each pass runs under the Migrator's
- * lock (Postgres: an advisory lock; SQLite: `LockingSqliteDialect`), but the applied names are read
- * just before it, outside the lock, so another process can record more names in between (later
- * passes of the same modules, or another module set's). When Kysely then reports a
- * "previously executed migration ... is missing", the pass reads the names again and retries, as
- * long as the new read finds names it didn't have; the set only grows, so this ends.
+ * lock (Postgres: an advisory lock; SQLite: `LockingSqliteDialect`), in one transaction that a
+ * failing migration rolls back (D29). The applied names are read just before it, outside the lock,
+ * so another process can record more names in between (later passes of the same modules, or
+ * another module set's), and Kysely then refuses the pass because the table records a name the
+ * pass didn't list. So when a pass fails without a failed migration, it reads the names again and
+ * retries, as long as the new read finds names it didn't have; the set only grows, so this ends.
+ * That decision rests on the fresh read, not on Kysely's error text.
+ *
+ * A pass whose migrations are all applied is skipped without a Migrator, so a start with nothing
+ * to do takes no lock (on SQLite the lock is the database's write lock). The read that decides
+ * this can only be stale towards fewer names, so a pass skipped on it really has nothing pending.
  */
 export async function migrateToLatest(db: Kysely<any>, sources: readonly MigrationSource[]): Promise<void> {
   const passes = migrationPasses(sources);
@@ -128,10 +134,11 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
     let applied = new Set(await appliedMigrationNames(db));
     checkApplied(applied, known, loaded);
     for (;;) {
+      if (Object.keys(pass.migrations).every((name) => applied.has(name))) break;
       const { error, results } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
       if (!error && !failed) break;
-      if (!failed && isMissingMigration(error)) {
+      if (!failed) {
         const again = new Set(await appliedMigrationNames(db));
         if ([...again].some((name) => !applied.has(name))) {
           checkApplied(again, known, loaded);
@@ -191,17 +198,12 @@ function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<st
   return migrator.migrateToLatest();
 }
 
-/** Kysely's message when the table records a name the provider doesn't list (kysely `migrator.js`). */
-function isMissingMigration(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith("corrupted migrations: previously executed migration ");
-}
-
 function migrationFailed(pass: string, migration: string | undefined, error: unknown): ScaffoldError {
   const cause = error instanceof Error ? error.message : String(error);
   return new ScaffoldError(
     "CONFLICT",
     `Database migration failed${migration ? ` at ${migration}` : ""} (${pass} migrations): ${cause}`,
-    "Migrations already recorded stay applied and are not run again, so fix the cause and start again; if another process was migrating the same database, starting again is enough. If the error names a missing table or column, check that every module that has migrated this database is loaded and up to date.",
+    "Nothing of the failing pass was kept; migrations recorded before it stay applied and are not run again. Fix the cause and start again; if another process was migrating the same database, starting again is enough. If the error names a missing table or column, check that every module that has migrated this database is loaded and up to date.",
     { pass, migration, cause },
   );
 }
