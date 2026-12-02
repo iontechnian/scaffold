@@ -1,6 +1,10 @@
 // decisions.md D25: several processes (the HTTP server, stdio MCP servers, the admin CLI) may start
-// together on one database and all migrate it. Each test opens two connections to one database (a
-// SQLite file in a temp dir, or one Postgres schema) and migrates through both at once.
+// together on one database and all migrate it. Each test migrates one database (a SQLite file in a
+// temp dir, or one Postgres schema) twice at once: in two child processes where both sides run
+// freely, or in this process with one side held at a chosen point while the other migrates.
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { SelectQueryNode, type Kysely, type KyselyPlugin } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl, Scaffold, type MigrationSource } from "@scaffold/platform-core";
@@ -37,6 +41,24 @@ async function connect(url: string, plugin?: KyselyPlugin): Promise<Kysely<any>>
   return plugin ? db.withPlugin(plugin) : db;
 }
 
+const run = promisify(execFile);
+const child = fileURLToPath(new URL("./migrate-child.ts", import.meta.url));
+const packageDir = fileURLToPath(new URL("..", import.meta.url)); // where `--import tsx` resolves
+
+/**
+ * Runs `migrate-child.ts` in a separate process. Two connections in this process would share one
+ * event loop, and better-sqlite3 waits for a busy database synchronously, so one side's wait could
+ * stall the side holding the lock; separate processes are also how the suite really runs.
+ */
+async function inChild(url: string, ...args: string[]): Promise<void> {
+  try {
+    await run(process.execPath, ["--import", "tsx", child, url, ...args], { cwd: packageDir, env: process.env, timeout: 60_000 });
+  } catch (err) {
+    const { stderr } = err as { stderr?: string };
+    throw new Error(`migrate-child ${args.join(" ")} failed: ${stderr || String(err)}`);
+  }
+}
+
 async function applied(db: Kysely<any>): Promise<string[]> {
   return (await db.selectFrom("tasker_migrations").select("name").execute()).map((r) => r.name as string).sort();
 }
@@ -70,14 +92,13 @@ function holdAfterFirstAppliedRead(until: Promise<unknown>): { plugin: KyselyPlu
 }
 
 describe("concurrent migrations (D25)", () => {
-  it("two connections with the same modules migrate a new database at once, repeatedly", async () => {
-    for (let round = 0; round < 6; round++) {
+  it("two processes with the same modules migrate a new database at once, repeatedly", async () => {
+    for (let round = 0; round < 4; round++) {
       const url = await database();
-      const [a, b] = [await connect(url), await connect(url)];
-      await Promise.all([migrateToLatest(a, full), migrateToLatest(b, full)]);
-      expect(await applied(a)).toEqual(allNames);
+      await Promise.all([inChild(url, "migrate", "notes", "pins"), inChild(url, "migrate", "notes", "pins")]);
+      expect(await applied(await connect(url))).toEqual(allNames);
     }
-  }, 30_000); // about half a second a round on Postgres
+  }, 60_000); // each child process starts tsx, about a second
 
   it("succeeds when the other connection runs later passes between this one's read and its pass", async () => {
     const url = await database();
@@ -105,14 +126,12 @@ describe("concurrent migrations (D25)", () => {
     expect(await applied(await connect(url))).toEqual(allNames);
   });
 
-  it("opens two Scaffolds on one new database at once", async () => {
+  it("two processes open Scaffolds on one new database at once", async () => {
     const url = await database();
-    const opened = await Promise.all([
-      Scaffold.open({ modules: [taskerModule], databaseUrl: url, actor: { id: "elly", kind: "human" } }),
-      Scaffold.open({ modules: [taskerModule], databaseUrl: url, actor: { id: "builder", kind: "agent" } }),
-    ]);
-    for (const s of opened) cleanups.push(() => s.close());
-    expect(await applied(opened[0].db)).toEqual(Object.keys(taskerMigrations).sort());
-    await opened[1].services.spaces.createSpace({ name: "Website", key: "WEB" });
-  });
+    await Promise.all([inChild(url, "open", "builder"), inChild(url, "open", "reviewer")]);
+    const scaffold = await Scaffold.open({ modules: [taskerModule], databaseUrl: url, actor: { id: "elly", kind: "human" } });
+    cleanups.push(() => scaffold.close());
+    expect(await applied(scaffold.db)).toEqual(Object.keys(taskerMigrations).sort());
+    expect((await scaffold.services.actors.listActors()).map((a) => a.id).sort()).toEqual(["builder", "elly", "reviewer"]);
+  }, 30_000);
 });

@@ -5,6 +5,7 @@ import { Kysely, PostgresDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
 import { envName, readEnv } from "../shared/env.js";
 import type { PlatformDB } from "./schema.js";
+import { retryWhileBusy } from "./sqlite-busy.js";
 import { LockingSqliteDialect } from "./sqlite-migration-lock.js";
 
 /**
@@ -44,8 +45,11 @@ export async function createDatabase<D extends PlatformDB = PlatformDB>(config: 
     if (config.path !== ":memory:") mkdirSync(dirname(config.path), { recursive: true });
     const sqlite = new Database(config.path);
     // WAL + busy timeout let several MCP servers and the web server share one file safely.
-    sqlite.pragma("journal_mode = WAL");
     sqlite.pragma("busy_timeout = 5000");
+    // Switching a new file to WAL needs an exclusive lock. When two processes open the same new file
+    // at once (D25), SQLite answers one of them SQLITE_BUSY straight away, without the busy timeout,
+    // since both waiting could deadlock; so retry for as long as that timeout would have waited.
+    await retryWhileBusy(() => sqlite.pragma("journal_mode = WAL"), 5000);
     sqlite.pragma("foreign_keys = ON");
     return new Kysely<D>({ dialect: new LockingSqliteDialect({ database: sqlite }) });
   }
