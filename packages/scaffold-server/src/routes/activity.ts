@@ -8,6 +8,7 @@ export function registerActivityRoutes(app: App) {
         task: q.task || undefined,
         space: q.space || undefined,
         actor: q.actor || undefined,
+        subject: q.subject || undefined,
         since: q.since || undefined,
         limit: q.limit ? Number(q.limit) : undefined,
       }),

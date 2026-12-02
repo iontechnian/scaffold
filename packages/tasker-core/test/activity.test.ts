@@ -1,3 +1,4 @@
+import { ActivityLogger, ActorScope, defaultIdGenerator, systemClock } from "@scaffold/platform-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TaskerError, TaskerService } from "../src/index.js";
 import { freshDatabase } from "./db.js";
@@ -67,5 +68,67 @@ describe("activity subjects", () => {
     const s = await errorOf(human.getActivity({ space: "NOPE" }));
     expect(s.code).toBe("NOT_FOUND");
     expect(s.hint).toContain("WEB");
+  });
+});
+
+// PLAT-4 (platform.md §6): every entry can name the URI it is about, and get_activity filters by it.
+describe("activity subjects as URIs", () => {
+  /** Logs entries the way another module would: with an explicit subject and no task or space. */
+  async function logAbout(...subjects: string[]) {
+    const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator);
+    for (const subject of subjects) await logger.log(human.db, { subject, action: "edited", summary: `elly edited ${subject}` });
+  }
+  const subjectsOf = async (subject: string) => (await human.getActivity({ subject, limit: 500 })).entries.map((e) => e.subject);
+
+  it("gives Tasker's new entries their task or space by id, and none to entries about neither", async () => {
+    const { entries } = await human.getActivity({ limit: 500 });
+    const task = await human.getTask({ task: "WEB-2" });
+    const web = entries.find((e) => e.action === "space_created" && e.space === "WEB")!;
+    expect(web.subject).toMatch(/^space:\/\/spc_/);
+    expect(entries.find((e) => e.action === "created" && e.task_ref === "WEB-2")!.subject).toBe(`task://${task.id}`);
+    expect(entries.find((e) => e.action === "agent_registered")!.subject).toBeNull();
+    // Everything else in the DTO is as before.
+    expect(Object.keys(web).sort()).toEqual(["action", "actor", "changes", "created_at", "id", "space", "subject", "summary", "task_ref", "via"]);
+  });
+
+  it("filters by an exact subject, and the result matches the task filter", async () => {
+    const task = await human.getTask({ task: "WEB-2" });
+    await human.addComment({ task: "WEB-2", body: "Looks good" });
+    const bySubject = await human.getActivity({ subject: `task://${task.id}` });
+    const byTask = await human.getActivity({ task: "WEB-2" });
+    expect(bySubject.entries.map((e) => e.id)).toEqual(byTask.entries.map((e) => e.id));
+    expect(bySubject.entries.map((e) => e.action)).toEqual(["created", "commented"]);
+  });
+
+  it("filters by a prefix ending in /, matching only URIs under it", async () => {
+    await logAbout("doc://arch/overview", "doc://arch/api", "doc://archive/old", "doc://arch", "doc://other/x");
+    expect(await subjectsOf("doc://arch/")).toEqual(["doc://arch/overview", "doc://arch/api"]);
+    expect(await subjectsOf("doc://")).toEqual(["doc://arch/overview", "doc://arch/api", "doc://archive/old", "doc://arch", "doc://other/x"]);
+    expect(await subjectsOf("doc://arch")).toEqual(["doc://arch"]);
+    expect(await subjectsOf("doc://arch/overview")).toEqual(["doc://arch/overview"]);
+    expect((await subjectsOf("task://")).length).toBe(3);
+    expect((await subjectsOf("space://")).length).toBe(2);
+  });
+
+  it("treats like wildcards and the escape character literally, and matches case-sensitively on both dialects", async () => {
+    await logAbout("doc://a_b/1", "doc://axb/2", "doc://50%/3", "doc://500/4", "doc://x!y/5", "doc://ARCH/6", "doc://arch/7");
+    expect(await subjectsOf("doc://a_b/")).toEqual(["doc://a_b/1"]);
+    expect(await subjectsOf("doc://50%/")).toEqual(["doc://50%/3"]);
+    expect(await subjectsOf("doc://x!y/")).toEqual(["doc://x!y/5"]);
+    expect(await subjectsOf("doc://a_b/1")).toEqual(["doc://a_b/1"]);
+    expect(await subjectsOf("doc://arch/")).toEqual(["doc://arch/7"]);
+    expect(await subjectsOf("doc://ARCH/6")).toEqual(["doc://ARCH/6"]);
+    expect(await subjectsOf("doc://arch/7")).toEqual(["doc://arch/7"]);
+  });
+
+  it("combines the subject filter with the others and keeps cursors working", async () => {
+    await logAbout("doc://arch/a");
+    const first = await human.getActivity({ subject: "doc://arch/" });
+    expect(first.entries.map((e) => e.subject)).toEqual(["doc://arch/a"]);
+    await logAbout("doc://arch/b", "doc://other/c");
+    const next = await human.getActivity({ subject: "doc://arch/", since: first.cursor! });
+    expect(next.entries.map((e) => e.subject)).toEqual(["doc://arch/b"]);
+    expect((await human.getActivity({ subject: "doc://arch/", actor: "reviewer" })).entries).toEqual([]);
+    expect((await human.getActivity({ subject: "task://", space: "OPS" })).entries.map((e) => e.task_ref)).toEqual(["OPS-1"]);
   });
 });
