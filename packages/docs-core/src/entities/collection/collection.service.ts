@@ -7,6 +7,7 @@ import {
   invalid,
   type LinkRegistry,
   ScaffoldError,
+  splitLink,
 } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { COLLECTION_KEY, collectionUri } from "./collection-key.js";
@@ -108,13 +109,14 @@ export class CollectionService {
       }
       if (!Object.keys(changes).length) return col.id;
       await trx.updateTable("collections").set({ ...patch, updated_at: this.clock.now() }).where("id", "=", col.id).execute();
-      const what =
-        changes.archived && Object.keys(changes).length === 1
-          ? `${input.archived ? "archived" : "unarchived"} collection ${col.key}`
-          : `updated collection ${col.key}: ${describeChanges(changes)}`;
+      // Archiving alone is its own action; with anything else it is an update whose changes include `archived`.
+      const archivedOnly = changes.archived !== undefined && Object.keys(changes).length === 1;
+      const what = archivedOnly
+        ? `${input.archived ? "archived" : "unarchived"} collection ${col.key}`
+        : `updated collection ${col.key}: ${describeChanges(changes)}`;
       await this.activity.log(trx, {
         subject: collectionUri(col.key),
-        action: changes.archived ? (input.archived ? "collection_archived" : "collection_unarchived") : "collection_updated",
+        action: archivedOnly ? (input.archived ? "collection_archived" : "collection_unarchived") : "collection_updated",
         summary: `${this.scope.who} ${what}`,
         changes,
       });
@@ -130,7 +132,8 @@ export class CollectionService {
   private async stableSpace(db: Db, ref: string): Promise<string> {
     const r = ref.trim();
     const uri = r.includes("://") ? r : `space://${r}`;
-    if (!uri.startsWith("space://")) {
+    // splitLink lowercases the scheme, as the registry does, so "SPACE://WEB" is a space link too.
+    if (splitLink(uri).scheme !== "space") {
       throw invalid(`A collection belongs to a space, not to "${r}".`, 'Pass the space\'s key ("WEB") or its link ("space://WEB"); get_overview lists the spaces.');
     }
     return (await this.links.normalize([uri], "stable", db)).get(uri)!;

@@ -71,16 +71,22 @@ describe("collections", () => {
     await svc.services.collections.updateCollection({ collection: "arch", archived: true });
     await svc.services.collections.updateCollection({ collection: "arch", archived: false });
     await svc.services.collections.updateCollection({ collection: "arch", name: "System architecture" }); // no change, no entry
+    await svc.services.collections.updateCollection({ collection: "arch", description: "Overviews.", archived: true }); // an update that also archives
+    await svc.services.collections.updateCollection({ collection: "arch", archived: false });
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
     expect(entries.map((e) => [e.action, e.subject])).toEqual([
       ["collection_created", "doc://arch/"],
       ["collection_updated", "doc://arch/"],
       ["collection_archived", "doc://arch/"],
       ["collection_unarchived", "doc://arch/"],
+      ["collection_updated", "doc://arch/"],
+      ["collection_unarchived", "doc://arch/"],
     ]);
+    expect(entries[4]!.summary).toMatch(/updated collection arch: .*archived/);
+    expect(entries[4]!.changes).toMatchObject({ archived: [false, true] });
     expect(entries[0]!.summary).toContain("created collection arch (Architecture)");
     expect(entries[1]!.changes).toMatchObject({ name: ["Architecture", "System architecture"] });
-    expect((await svc.services.activity.getActivity({ subject: "doc://" })).entries).toHaveLength(4);
+    expect((await svc.services.activity.getActivity({ subject: "doc://" })).entries).toHaveLength(6);
   });
 
   it("hides archived collections unless asked, and keeps the key", async () => {
@@ -107,11 +113,14 @@ describe("collections", () => {
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://web/" });
     expect(entries.at(-1)!.changes).toMatchObject({ space: ["space://WEB", "space://MOB"] });
     expect((await svc.services.collections.updateCollection({ collection: "web", space: null })).space).toBeNull();
+    expect((await svc.services.collections.updateCollection({ collection: "web", space: "SPACE://WEB" })).space).toBe("space://WEB");
+    await svc.services.collections.updateCollection({ collection: "web", space: null });
 
     await rejects(svc.services.collections.createCollection({ key: "x1", name: "X", space: "NOPE" }), "NOT_FOUND");
     await rejects(svc.services.collections.createCollection({ key: "x2", name: "X", space: "task://WEB-1" }), "VALIDATION");
     await rejects(svc.services.collections.createCollection({ key: "x3", name: "X", space: "space://bad key" }), "VALIDATION");
     expect((await svc.services.collections.listCollections()).map((c) => c.key)).toEqual(["web", "web2"]);
+    await rejects(svc.services.collections.createCollection({ key: "x4", name: "X", space: "TASK://WEB-1" }), "VALIDATION");
   });
 
   it("opens next to Tasker without colliding, and Tasker alone still opens the database afterwards", async () => {
