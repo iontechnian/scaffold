@@ -1,13 +1,18 @@
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import type { ReadableStream } from "node:stream/web";
 import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { BlobStore, ByteRange } from "../../blob/blob-store.js";
 import type { Db } from "../../shared/db.js";
 import { formatBytes, MAX_INLINE_TEXT_BYTES, maxUploadBytes } from "./asset-limits.js";
+import { assetFilename } from "./asset-filename.js";
 import { assetUri } from "./asset-uri.js";
 import { toAssetDto } from "./asset-view.js";
 import type { AssetDTO } from "./asset.dto.js";
-import type { AssetRepository } from "./asset.repository.js";
+import type { AssetRepository, StoredContent } from "./asset.repository.js";
 import type { CreateAssetFromStreamInput, CreateAssetInput } from "./asset.shapes.js";
+import type { UploadFileInput } from "../upload/upload.shapes.js";
 import type { AssetsTable } from "./asset.table.js";
 import { imageSize } from "./image-size.js";
 import { checkMediaType, isTextMediaType, type MediaType, mediaTypeFor, TEXT_MEDIA_TYPES } from "./media-type.js";
@@ -45,7 +50,7 @@ export class AssetService {
 
   /** A small text file sent inline (`create_asset`): at most 256 KB of UTF-8, in a text media type. */
   async createFromText(input: CreateAssetInput): Promise<AssetDTO> {
-    const filename = this.filename(input.filename);
+    const filename = assetFilename(input.filename);
     const type = mediaTypeFor(input.media_type, filename);
     if (!isTextMediaType(type)) {
       throw invalid(
@@ -75,7 +80,7 @@ export class AssetService {
    * Used by uploads (DOCS-6) and anything else that has the bytes.
    */
   async createFromStream(input: CreateAssetFromStreamInput, body: AsyncIterable<Uint8Array>): Promise<AssetDTO> {
-    const filename = this.filename(input.filename);
+    const filename = assetFilename(input.filename);
     return this.store({ ...input, filename, media_type: mediaTypeFor(input.media_type, filename) }, body);
   }
 
@@ -98,6 +103,9 @@ export class AssetService {
   }
 
   private ready(row: AssetsTable): ReadyAsset {
+    if (row.status === "failed") {
+      throw new ScaffoldError("CONFLICT", `Asset ${row.id} (${row.filename}) has no content: its upload expired before the file was sent.`, "Call request_upload again for the file and run the new command within 15 minutes; this asset stays empty.");
+    }
     if (row.status !== "ready" || row.sha256 === null || row.size_bytes === null) {
       throw new ScaffoldError("CONFLICT", `Asset ${row.id} (${row.filename}) has no content yet: its upload hasn't finished.`, "Finish the upload (run its upload command), then read it again.");
     }
@@ -106,55 +114,72 @@ export class AssetService {
 
   private async store(input: { filename: string; media_type: MediaType; title?: string }, source: AsyncIterable<Uint8Array>): Promise<AssetDTO> {
     const title = input.title?.trim() || null;
-    const isText = isTextMediaType(input.media_type);
-    const content = await spool(source, maxUploadBytes(), { checkText: isText });
+    // The blob goes in first: a failure after it leaves an unreferenced blob (collected later),
+    // never a ready asset without its bytes.
+    const content = await this.receive(input.media_type, source, maxUploadBytes());
+    const row: AssetsTable = {
+      id: this.ids.newId("ast"),
+      ...content,
+      media_type: input.media_type,
+      filename: input.filename,
+      title,
+      duration_ms: null,
+      status: "ready",
+      created_by: this.scope.actor.id,
+      created_at: this.clock.now(),
+    };
+    await this.db.transaction().execute(async (trx) => {
+      await this.assets.insert(trx, row);
+      await this.activity.log(trx, {
+        subject: assetUri(row.id),
+        action: "asset_created",
+        summary: `${this.scope.who} added ${row.filename} (${row.media_type}, ${formatBytes(content.size_bytes)})`,
+      });
+    });
+    return toAssetDto(row);
+  }
+
+  /**
+   * Reads a file's bytes once (spooled, up to `maxBytes`), checks them against `type` (the first
+   * bytes, and for text the whole stream), reads image dimensions and puts them in the blob store.
+   * Writes no row: the caller records the result, as a new asset or a pending one's upload.
+   */
+  async receive(type: MediaType, source: AsyncIterable<Uint8Array>, maxBytes: number): Promise<StoredContent> {
+    const isText = isTextMediaType(type);
+    const content = await spool(source, maxBytes, { checkText: isText });
     try {
-      checkMediaType(input.media_type, content.head);
+      checkMediaType(type, content.head);
       if (isText && !content.text) {
         throw invalid(
-          `The content was declared as ${input.media_type} but isn't text throughout: past its start it has NUL bytes or invalid UTF-8.`,
+          `The content was declared as ${type} but isn't text throughout: past its start it has NUL bytes or invalid UTF-8.`,
           "Send text as UTF-8 without NUL bytes, or check that you sent the right file; a binary file needs its own media type.",
-          { declared: input.media_type, detected: "binary" },
+          { declared: type, detected: "binary" },
         );
       }
-      const size = imageSize(input.media_type, content.head);
-      // The blob goes in first: a failure after it leaves an unreferenced blob (collected later),
-      // never a ready asset without its bytes.
+      const size = imageSize(type, content.head);
       await this.blobs.put(content.sha256, content.body());
-      const row: AssetsTable = {
-        id: this.ids.newId("ast"),
-        sha256: content.sha256,
-        size_bytes: content.size,
-        media_type: input.media_type,
-        filename: input.filename,
-        title,
-        width: size?.width ?? null,
-        height: size?.height ?? null,
-        duration_ms: null,
-        status: "ready",
-        created_by: this.scope.actor.id,
-        created_at: this.clock.now(),
-      };
-      await this.db.transaction().execute(async (trx) => {
-        await trx.insertInto("assets").values(row).execute();
-        await this.activity.log(trx, {
-          subject: assetUri(row.id),
-          action: "asset_created",
-          summary: `${this.scope.who} added ${row.filename} (${row.media_type}, ${formatBytes(content.size)})`,
-        });
-      });
-      return toAssetDto(row);
+      return { sha256: content.sha256, size_bytes: content.size, width: size?.width ?? null, height: size?.height ?? null };
     } finally {
       await content.dispose();
     }
   }
 
-  /** The name as given, without any directory part; VALIDATION when nothing usable is left. */
-  private filename(raw: string): string {
-    const name = raw.trim().split(/[\\/]/).pop()!.trim();
-    if (!name || name === "." || name === ".." || /[\u0000-\u001f\u007f]/.test(name) || name.length > 255) {
-      throw invalid(`"${raw}" isn't a usable filename.`, 'Pass the file\'s name without control characters, at most 255 characters, e.g. "screenshot.png".');
+  /**
+   * A file on the machine the server runs on (`upload_file`, stdio only, docs.md §4): `path` is
+   * absolute or relative to the server's working directory. Stored like any stream; the filename is
+   * the path's last part and gives the media type unless `media_type` is passed.
+   */
+  async createFromFile(input: UploadFileInput): Promise<AssetDTO> {
+    const path = resolve(input.path.trim());
+    const info = await stat(path).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT" || err.code === "ENOTDIR") throw notFound(`File "${path}"`, "Pass the path of an existing file, absolute or relative to the directory the MCP server was started in.");
+      throw invalid(`Can't read "${path}": ${err.message}`, "Check the file's permissions, or pass another path.");
+    });
+    if (!info.isFile()) throw invalid(`"${path}" isn't a regular file.`, "Pass the path of a file, not a directory or device.");
+    const max = maxUploadBytes();
+    if (info.size > max) {
+      throw invalid(`The file is ${formatBytes(info.size)}, larger than ${formatBytes(max)}, the most the server stores.`, "Send a smaller file (compress or trim it), or ask the server's admin to raise SCAFFOLD_MAX_UPLOAD_MB.");
     }
-    return name;
+    return this.createFromStream({ filename: basename(path), media_type: input.media_type, title: input.title }, createReadStream(path));
   }
 }

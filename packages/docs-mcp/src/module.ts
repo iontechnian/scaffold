@@ -5,6 +5,8 @@ import { registerDocResource } from "./resources/doc.js";
 import { registerAssetTools } from "./tools/assets.js";
 import { registerCollectionTools } from "./tools/collections.js";
 import { registerDocTools } from "./tools/docs.js";
+import { registerUploadFileTool } from "./tools/upload-file.js";
+import { registerUploadTools } from "./tools/uploads.js";
 
 /**
  * Docs as an MCP module (docs/suite/platform.md §7), composed by platform-mcp's
@@ -14,6 +16,13 @@ import { registerDocTools } from "./tools/docs.js";
 export const docsMcp: McpModule<Services> = {
   name: "docs",
   instructions: DOCS_INSTRUCTIONS,
-  tools: [registerDocTools, registerCollectionTools, registerAssetTools],
+  tools: [registerDocTools, registerCollectionTools, registerAssetTools, registerUploadTools],
   resources: [registerDocResource],
 };
+
+/**
+ * Docs for a stdio MCP server, which runs on the agent's machine: `docsMcp` plus `upload_file`,
+ * which reads files by path (docs.md §4). The HTTP server's /mcp uses `docsMcp`. The stdio entry
+ * point serves only Tasker's tools until DOCS-11 composes every module there.
+ */
+export const docsMcpStdio: McpModule<Services> = { ...docsMcp, tools: [...docsMcp.tools, registerUploadFileTool] };

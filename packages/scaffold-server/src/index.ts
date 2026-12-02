@@ -53,7 +53,19 @@ app.get("/healthz", (c) => c.json({ ok: true, auth: AUTH }));
 /** Unauthenticated MCP agents in `none` mode identify themselves with an X-Tasker-Actor header. */
 const anonymousAgents = new Map<string, ServerScaffold>();
 
+/**
+ * The one /api request that skips authentication: the PUT to a one-time upload URL
+ * (`/api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4 and §6), made by curl without a token;
+ * the URL's secret is its credential, checked by the upload service. Only that method and path, so
+ * every other route under /api/uploads (and every GET of an upload path) still needs a token.
+ */
+const isUploadPut = (c: Context<Env>) => c.req.method === "PUT" && /^\/api\/uploads\/upl_[0-9a-z]+$/.test(c.req.path);
+
 const authenticate = createMiddleware<Env>(async (c, next) => {
+  if (isUploadPut(c)) {
+    c.set("svc", svc); // the base handle; the upload is attributed to whoever requested it
+    return next();
+  }
   if (AUTH === "none") {
     if (c.req.path === "/mcp") {
       const id = c.req.header("x-tasker-actor")?.trim() || "agent";

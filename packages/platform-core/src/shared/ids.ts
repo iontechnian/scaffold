@@ -44,6 +44,7 @@ export type IdPrefix =
   | "chk" // checklist item
   | "fld" // custom field
   | "col" // docs collection
+  | "upl" // upload (a one-time upload URL for an asset)
   | "ast" // asset (a stored file)
   | "doc"; // doc (a page or file in a collection)
 
