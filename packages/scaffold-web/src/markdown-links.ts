@@ -9,9 +9,12 @@ const schemes = LINK_SCHEMES.map((s) => s.replace(/[.+-]/g, "\\$&")).join("|");
 const BARE = new RegExp(`^(?:${schemes})://[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?(?:#[A-Za-z0-9_.=-]+)?`, "i");
 const START = new RegExp(`(?<![A-Za-z0-9_])(?:${schemes})://`, "i");
 
-/** An anchor the app opens itself (see `Markdown`'s click handler); `data-link` keeps the URI. */
-function anchor(uri: string, href: string, inner: string): string {
-  return `<a href="${escapeAttr(href)}" data-link="${escapeAttr(uri)}" title="${escapeAttr(uri)}">${inner}</a>`;
+/**
+ * An anchor the app opens itself (see `Markdown`'s click handler); `data-link` keeps the URI.
+ * The tooltip is the author's link title when there is one, else the URI.
+ */
+function anchor(uri: string, href: string, inner: string, title?: string | null): string {
+  return `<a href="${escapeAttr(href)}" data-link="${escapeAttr(uri)}" title="${escapeAttr(title || uri)}">${inner}</a>`;
 }
 
 /**
@@ -39,7 +42,7 @@ export const markdownLinks: MarkedExtension = {
   renderer: {
     link(token: Tokens.Link) {
       const href = linkHref(token.href);
-      return href ? anchor(token.href, href, this.parser.parseInline(token.tokens)) : false;
+      return href ? anchor(token.href, href, this.parser.parseInline(token.tokens), token.title) : false;
     },
   },
 };

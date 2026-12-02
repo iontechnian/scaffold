@@ -6,21 +6,22 @@ import { readRoute, routeHash, writeRoute, type Route } from "./route";
  * URI scheme, given the link's target (and fragment, if any), returning the route to go to, or null
  * when this form of the link has no screen. Each module adds its schemes here, one line each
  * (`doc://` opens the doc, `asset://` the asset's content URL). Schemes not listed render as text.
+ * A Map, not an object literal, so schemes like `valueOf://` or `__proto__://` don't find built-ins.
  */
-const LINK_ROUTES: Record<string, (target: string, fragment: string | null) => Partial<Route> | null> = {
+const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) => Partial<Route> | null>([
   // The drawer opens over whatever is on screen. tsk_ ids work too: the drawer loads either form.
-  task: (ref) => ({ task: ref }),
+  ["task", (ref) => ({ task: ref })],
   // The board. Only the readable form (space://KEY): the app routes spaces by key, not spc_ id.
-  space: (key) => (/^spc_/i.test(key) ? null : { view: "space", space: key.toUpperCase(), list: undefined, task: undefined, saved: undefined, filters: defaultFilters() }),
-};
+  ["space", (key) => (/^spc_/i.test(key) ? null : { view: "space", space: key.toUpperCase(), list: undefined, task: undefined, saved: undefined, filters: defaultFilters() })],
+]);
 
 /** The schemes the app can open, for finding links in text. */
-export const LINK_SCHEMES = Object.keys(LINK_ROUTES);
+export const LINK_SCHEMES = [...LINK_ROUTES.keys()];
 
 /** The route a link opens, applied to the current one, or null when the app has no screen for it. */
 export function linkRoute(uri: string): Route | null {
   const m = /^([a-z][a-z0-9+.-]*):\/\/([^#\s]+)(?:#(\S*))?$/i.exec(uri.trim());
-  const open = m && LINK_ROUTES[m[1]!.toLowerCase()];
+  const open = m && LINK_ROUTES.get(m[1]!.toLowerCase());
   const patch = open ? open(m[2]!, m[3] ?? null) : null;
   return patch ? { ...readRoute(), ...patch } : null;
 }
