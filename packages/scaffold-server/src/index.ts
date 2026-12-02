@@ -7,9 +7,9 @@ import { serve } from "@hono/node-server";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { Hono, type Context } from "hono";
-import { createMiddleware } from "hono/factory";
 import { ZodError } from "zod";
 import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
+import { createAuthenticate } from "./auth.js";
 import { startupDataDir } from "./data-dir.js";
 import type { Env } from "./env.js";
 import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "./modules.js";
@@ -50,47 +50,9 @@ app.onError((err, c) => {
 
 app.get("/healthz", (c) => c.json({ ok: true, auth: AUTH }));
 
-/** Unauthenticated MCP agents in `none` mode identify themselves with an X-Tasker-Actor header. */
-const anonymousAgents = new Map<string, ServerScaffold>();
-
-/**
- * The one /api request that skips authentication: the PUT to a one-time upload URL
- * (`/api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4 and §6), made by curl without a token;
- * the URL's secret is its credential, checked by the upload service. Only that method and path, so
- * every other route under /api/uploads (and every GET of an upload path) still needs a token.
- */
-const isUploadPut = (c: Context<Env>) => c.req.method === "PUT" && /^\/api\/uploads\/upl_[0-9a-z]+$/.test(c.req.path);
-
-const authenticate = createMiddleware<Env>(async (c, next) => {
-  if (isUploadPut(c)) {
-    c.set("svc", svc); // the base handle; the upload is attributed to whoever requested it
-    return next();
-  }
-  if (AUTH === "none") {
-    if (c.req.path === "/mcp") {
-      const id = c.req.header("x-tasker-actor")?.trim() || "agent";
-      let agent = anonymousAgents.get(id);
-      if (!agent) anonymousAgents.set(id, (agent = await svc.as({ id, kind: "agent" })));
-      c.set("svc", agent);
-    } else c.set("svc", svc);
-    return next();
-  }
-  const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
-  const caller = match ? await svc.authenticate(match[1]!) : null;
-  if (!caller) {
-    return c.json(
-      {
-        error: "UNAUTHORIZED",
-        message: match ? "Invalid or revoked access token." : "Missing access token.",
-        hint: "Send `Authorization: Bearer <token>`. An admin issues tokens with: scaffold-admin token create <user>",
-      },
-      401,
-      { "WWW-Authenticate": 'Bearer realm="scaffold-tasker"' },
-    );
-  }
-  c.set("svc", caller);
-  return next();
-});
+// Bearer tokens (or none), with one narrow exception: the token-less PUT to a one-time upload URL
+// (`PUT /api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4); see auth.ts.
+const authenticate = createAuthenticate(svc, AUTH);
 app.use("/api/*", authenticate);
 app.use("/mcp", authenticate);
 

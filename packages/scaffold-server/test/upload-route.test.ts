@@ -12,6 +12,7 @@ import { createMcpServer } from "@scaffold/platform-mcp";
 import { ScaffoldError } from "@scaffold/platform-core";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAuthenticate } from "../src/auth.js";
 import type { Env } from "../src/env.js";
 import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
@@ -79,7 +80,7 @@ describe("uploads over HTTP", () => {
     const { uploads } = JSON.parse((res.content as { text: string }[])[0]!.text);
     expect(uploads).toHaveLength(2);
     expect(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`)).toBe(true);
-    expect(uploads[0].command).toContain(`"${uploads[0].upload_url}"`);
+    expect(uploads[0].command).toContain(`'${uploads[0].upload_url}'`);
 
     const pending = await fetch(`${base}/api/assets/${uploads[0].uri.slice("asset://".length)}`);
     expect(((await pending.json()) as any).status).toBe("pending");
@@ -112,5 +113,40 @@ describe("uploads over HTTP", () => {
     const put = await fetch(uploads[0].upload_url, { method: "PUT", body: "# Notes\n" });
     expect(((await put.json()) as any).media_type).toBe("text/markdown");
     expect(await (await fetch(`${base}/api/assets/${uploads[0].uri.slice(8)}/content`)).text()).toBe("# Notes\n");
+  });
+});
+
+describe("the auth middleware in token mode", () => {
+  it("lets only the PUT to an upload URL through without a token", async () => {
+    const app = new Hono<Env>();
+    app.onError((err, c) => c.json(err instanceof ScaffoldError ? err.toJSON() : { error: String(err) }, err instanceof ScaffoldError && err.code === "NOT_FOUND" ? 404 : 400));
+    const authenticate = createAuthenticate(svc, "token");
+    app.use("/api/*", authenticate);
+    registerApiRoutes(app);
+    const { token } = await svc.services.tokens.createToken({ actor: "elly", kind: "human" });
+    const auth = { Authorization: `Bearer ${token}` };
+
+    const asked = await app.request("/api/uploads", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ files: [{ filename: "n.txt" }] }) });
+    expect(asked.status).toBe(201);
+    const url = new URL(((await asked.json()) as any).uploads[0].upload_url);
+    const path = url.pathname + url.search;
+
+    // Everything else under /api/uploads needs a token.
+    expect((await app.request("/api/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await app.request(path)).status).toBe(401);
+    expect((await app.request("/api/uploads", { method: "PUT", body: "x" })).status).toBe(401);
+    expect((await app.request(`${url.pathname}/${url.search}`, { method: "PUT", body: "x" })).status).toBe(401);
+    expect((await app.request(`${url.pathname}/x${url.search}`, { method: "PUT", body: "x" })).status).toBe(401);
+    expect((await app.request("/api/assets", { method: "PUT", body: "x" })).status).toBe(401);
+
+    // The upload PUT itself needs none, and is logged as the requester.
+    const put = await app.request(path, { method: "PUT", body: "hello\n" });
+    expect(put.status).toBe(200);
+    const asset = (await put.json()) as any;
+    expect(asset).toMatchObject({ status: "ready", created_by: "elly" });
+    const { entries } = await svc.services.activity.getActivity({ subject: asset.uri });
+    expect(entries.map((e) => [e.action, e.actor])).toEqual([["asset_created", "elly"], ["asset_uploaded", "elly"]]);
+    // A wrong secret reaches the service and is refused there.
+    expect((await app.request(`${url.pathname}?t=wrong`, { method: "PUT", body: "x" })).status).toBe(404);
   });
 });
