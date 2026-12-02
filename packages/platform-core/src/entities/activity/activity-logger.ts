@@ -7,10 +7,19 @@ import type { ActorScope } from "../actor/actor-scope.js";
 export interface ActivityEntry {
   task_id?: string;
   space_id?: string;
+  /** The URI of what the entry is about (docs/suite/platform.md §5), e.g. `doc://arch/overview`. */
+  subject?: string;
   action: string;
   summary: string;
   changes?: Record<string, [unknown, unknown]>;
 }
+
+/**
+ * Gives an entry logged without `subject` its default one. A module that labels its entries in
+ * another way (Tasker: by `task_id` and `space_id`) passes one to its `ActivityLogger`, so its many
+ * call sites don't each build the URI.
+ */
+export type ActivityDefaultSubject = (entry: ActivityEntry) => string | null;
 
 /** Writes the activity log. Every mutation goes through this, attributed to the scope's actor. */
 export class ActivityLogger {
@@ -18,6 +27,7 @@ export class ActivityLogger {
     private readonly scope: ActorScope,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly defaultSubject: ActivityDefaultSubject = () => null,
   ) {}
 
   /**
@@ -32,6 +42,7 @@ export class ActivityLogger {
         id: this.ids.newId("act"),
         task_id: entry.task_id ?? null,
         space_id: entry.space_id ?? null,
+        subject: entry.subject ?? this.defaultSubject(entry),
         actor_id: this.scope.actor.id,
         via: this.scope.via,
         action: entry.action,
