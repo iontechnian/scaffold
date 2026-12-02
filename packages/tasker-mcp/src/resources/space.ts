@@ -1,6 +1,6 @@
 import { ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { one, readJson } from "@scaffold/platform-mcp";
 import type { McpContext } from "../context.js";
-import { one, readJson } from "./read-json.js";
 
 /** space://KEY: the space plus its open top-level tasks. */
 export function registerSpaceResource({ server, svc }: McpContext) {
