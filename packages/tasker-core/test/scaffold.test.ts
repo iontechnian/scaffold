@@ -10,6 +10,8 @@ import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
 import { sharedTestDatabase } from "./db.js";
 
 const allModules = [taskerModule] as const;
+/** What migrating with Tasker leaves recorded: its historical migrations plus the platform's. */
+const currentMigrations = [...Object.keys(releaseMigrations), ...Object.keys(platformMigrations)];
 const actor = { id: "elly", kind: "human" as const };
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -73,7 +75,7 @@ async function open(url: string) {
 describe("Scaffold with every module", () => {
   it("migrates an empty database and serves the platform's and Tasker's services", async () => {
     const scaffold = await open(await sharedDatabase());
-    expect(await appliedMigrations(scaffold)).toEqual(Object.keys(releaseMigrations).sort());
+    expect(await appliedMigrations(scaffold)).toEqual([...currentMigrations].sort());
     expect(Object.keys(scaffold.services)).toEqual(expect.arrayContaining(["actors", "tokens", "activity", "tasks", "taskWrites", "spaces"]));
 
     await scaffold.services.spaces.createSpace({ name: "Website", key: "WEB" });
@@ -87,7 +89,7 @@ describe("Scaffold with every module", () => {
     const url = await sharedDatabase();
     await releaseFixture(url);
     const scaffold = await open(url);
-    expect(await appliedMigrations(scaffold)).toEqual(Object.keys(releaseMigrations).sort());
+    expect(await appliedMigrations(scaffold)).toEqual([...currentMigrations].sort());
 
     const task = await scaffold.services.tasks.getTask({ task: "OLD-1" });
     expect(task.title).toBe("Written by the release");
@@ -95,6 +97,8 @@ describe("Scaffold with every module", () => {
     expect(created[0]!.ref).toBe("OLD-2");
     const { entries } = await scaffold.services.activity.getActivity({ space: "OLD" });
     expect(entries.map((e) => e.task_ref)).toEqual(["OLD-1", "OLD-2"]);
+    // platform/0001_activity_subject (PLAT-4): the release's row keeps no subject; new rows get one.
+    expect(entries.map((e) => e.subject)).toEqual([null, `task://${created[0]!.id}`]);
 
     const again = await open(url);
     expect(await again.services.tasks.getTask({ task: "OLD-2" })).toMatchObject({ title: "Written after PLAT-3" });
@@ -170,7 +174,7 @@ describe("composed migrations", () => {
     await both.close();
 
     const taskerOnly = await open(url);
-    expect(await appliedMigrations(taskerOnly)).toEqual([...Object.keys(releaseMigrations), "notes/0001_notes"].sort());
+    expect(await appliedMigrations(taskerOnly)).toEqual([...currentMigrations, "notes/0001_notes"].sort());
     await taskerOnly.services.spaces.createSpace({ name: "Website", key: "WEB" });
 
     const facade = await TaskerService.open({ databaseUrl: url, actor });
@@ -238,7 +242,7 @@ describe("older build, newer database", () => {
   it("still starts with a subset of modules when a module it doesn't load is newer", async () => {
     const url = await migratedByNewerBuild({ notes: { "notes/0001_notes": noop, "notes/0002_newer": noop } });
     const scaffold = await open(url);
-    expect(await appliedMigrations(scaffold)).toEqual([...Object.keys(releaseMigrations), "notes/0001_notes", "notes/0002_newer"].sort());
+    expect(await appliedMigrations(scaffold)).toEqual([...currentMigrations, "notes/0001_notes", "notes/0002_newer"].sort());
     await scaffold.services.spaces.createSpace({ name: "Website", key: "WEB" });
   });
 });

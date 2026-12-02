@@ -11,6 +11,31 @@ const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
 const base = { databaseUrl: "sqlite::memory:", actor, register: false } as const;
 
+// Stands in for Tasker, whose historical 0001_initial creates the platform's tables (D23); the
+// platform's own migrations (platform/0001_activity_subject) alter them. It only creates `activity`,
+// so register: false still applies.
+const platformTables: ScaffoldModule<{}> = {
+  name: "tasker",
+  migrations: {
+    "0001_initial": {
+      up: (db) =>
+        db.schema
+          .createTable("activity")
+          .addColumn("id", "text", (c) => c.primaryKey())
+          .addColumn("task_id", "text")
+          .addColumn("space_id", "text")
+          .addColumn("actor_id", "text", (c) => c.notNull())
+          .addColumn("via", "text")
+          .addColumn("action", "text", (c) => c.notNull())
+          .addColumn("summary", "text", (c) => c.notNull())
+          .addColumn("changes", "text")
+          .addColumn("created_at", "text", (c) => c.notNull())
+          .execute(),
+    },
+  },
+  createServices: () => ({}),
+};
+
 const notes: ScaffoldModule<{ notes: { tables: () => Promise<string[]> } }> = {
   name: "notes",
   migrations: {
@@ -31,12 +56,12 @@ const pins: ScaffoldModule<{ pins: { scopeWho: string } }> = {
 
 describe("Scaffold.open", () => {
   it("runs every module's migrations in one table and merges their services with the platform's", async () => {
-    const scaffold = await Scaffold.open({ ...base, modules: [notes, pins] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, notes, pins] });
     try {
       expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "notes", "pins", "tokens"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
-      expect(rows.map((r) => r.name)).toEqual(["notes/0001_notes", "pins/0001_pins"]);
+      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject"]);
       expect(scaffold.services.pins.scopeWho).toBe("elly");
     } finally {
       await scaffold.close();
@@ -85,7 +110,7 @@ describe("Scaffold.open", () => {
       migrations: { "broken/0001_bad": { up: (db) => db.schema.alterTable("missing_table").addColumn("x", "text").execute() } },
       createServices: () => ({ broken: 1 }),
     };
-    const err = await Scaffold.open({ ...base, modules: [broken] }).catch((e: unknown) => e);
+    const err = await Scaffold.open({ ...base, modules: [platformTables, broken] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).code).toBe("CONFLICT");
     expect((err as ScaffoldError).message).toMatch(/^Database migration failed at broken\/0001_bad \(broken migrations\): .*missing_table/);
@@ -98,8 +123,17 @@ describe("Scaffold.open", () => {
     await expect(Scaffold.open({ ...base, modules: [platform] })).rejects.toThrow('The module name "platform" is reserved.');
   });
 
-  it("explains how to recover when the actor can't be recorded because no module creates the platform's tables", async () => {
-    const err = await Scaffold.open({ ...base, register: true, modules: [notes] }).catch((e: unknown) => e);
+  it("refuses, before connecting, a module set in which no module creates the platform's tables", async () => {
+    for (const register of [true, false]) {
+      const err = await Scaffold.open({ ...base, register, modules: [notes] }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ScaffoldError);
+      expect((err as ScaffoldError).code).toBe("VALIDATION");
+      expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+    }
+  });
+
+  it("explains how to recover when the actor can't be recorded because no module creates the actors table", async () => {
+    const err = await Scaffold.open({ ...base, register: true, modules: [platformTables, notes] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).hint).toContain("register: false");
   });
@@ -113,10 +147,10 @@ describe("Scaffold.open", () => {
       migrations: {},
       createServices: (_root, scope, needs) => ({ greeting: needs.greet(scope.who) }),
     };
-    const scaffold = await Scaffold.open({ ...base, modules: [withNeeds(greeter, { greet: (who) => `hello ${who}` })] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, withNeeds(greeter, { greet: (who) => `hello ${who}` })] });
     try {
       expect(scaffold.services.greeting).toBe("hello elly");
-      const other = await Scaffold.open({ ...base, modules: [withNeeds(greeter, { greet: (who) => `hi ${who}` })], actor: { id: "bob" } });
+      const other = await Scaffold.open({ ...base, modules: [platformTables, withNeeds(greeter, { greet: (who) => `hi ${who}` })], actor: { id: "bob" } });
       expect(other.services.greeting).toBe("hi bob");
       await other.close();
     } finally {
@@ -125,7 +159,7 @@ describe("Scaffold.open", () => {
   });
 
   it("refuses activity filters by task or space when no module labels activity", async () => {
-    const scaffold = await Scaffold.open({ ...base, modules: [] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables] });
     try {
       await expect(scaffold.services.activity.getActivity({ task: "WEB-1" })).rejects.toThrow("needs the tasker module");
     } finally {
