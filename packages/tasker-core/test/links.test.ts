@@ -63,7 +63,7 @@ describe("task:// and space:// links", () => {
     expect(links.parse("task://WEB-1")).toMatchObject({ scheme: "task", target: "WEB-1" });
     expect(links.parse(`task://${taskId}`)).toMatchObject({ target: taskId });
     expect(links.parse("space://web")).toMatchObject({ scheme: "space", target: "web" });
-    for (const bad of ["task://WEB", "task://WEB-1#x", "task://-1", "space://WEB-1", "space://a_b"]) {
+    for (const bad of ["task://WEB", "task://WEB-1#x", "task://WEB-1#", "task://-1", "space://WEB-1", "space://a_b"]) {
       let err: ScaffoldError | undefined;
       try {
         links.parse(bad);
@@ -102,6 +102,23 @@ describe("task:// and space:// links", () => {
     const none = new QueryCounter();
     await links.describe(["file://README.md", "https://example.com"], scaffold.db.withPlugin(none));
     expect(none.count).toBe(0);
+  });
+
+  it("finds a ref written with leading zeros, and gives its readable form without them", async () => {
+    const out = await links.describe(["task://WEB-01", "task://web-002"]);
+    expect(out.get("task://WEB-01")).toMatchObject({ exists: true, title: "First", stable: `task://${taskId}`, readable: "task://WEB-1" });
+    expect(out.get("task://web-002")).toMatchObject({ exists: true, title: "Second", readable: "task://WEB-2" });
+    expect((await links.normalize(["task://WEB-01"], "stable")).get("task://WEB-01")).toBe(`task://${taskId}`);
+  });
+
+  it("reports a ref number beyond the integer column as missing without failing the batch", async () => {
+    const huge = ["task://WEB-2147483648", "task://WEB-99999999999", "task://WEB-123456789012345678901234567890"];
+    const out = await links.describe(["task://WEB-1", ...huge]);
+    expect(out.get("task://WEB-1")).toMatchObject({ exists: true, title: "First" });
+    for (const uri of huge) expect(out.get(uri), uri).toMatchObject({ exists: false, stable: null });
+    // Only out-of-range refs: the query still runs (on ids/refs = none) and finds nothing.
+    expect((await links.describe(["task://WEB-99999999999"])).get("task://WEB-99999999999")?.exists).toBe(false);
+    expect((await links.normalize(huge, "readable")).get(huge[1]!)).toBe(huge[1]);
   });
 
   it("round-trips readable to stable to readable", async () => {
