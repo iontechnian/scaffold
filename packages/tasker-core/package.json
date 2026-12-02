@@ -1,7 +1,7 @@
 {
   "name": "@scaffold/tasker-core",
   "version": "0.1.0",
-  "description": "Domain model, storage and service layer for scaffold-tasker.",
+  "description": "Domain model, storage and service layer for Tasker.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

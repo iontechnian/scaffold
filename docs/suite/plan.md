@@ -1,6 +1,6 @@
 # Plan
 
-One task per step below, in scaffold-tasker: the **PLAT**, **DOCS** and **DIAG** spaces, and the *Evidence* list in **TASKER**. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves them to To Do. Dependencies are recorded on the tasks (`depends_on`, across spaces too), so a task only shows as ready once what it needs is done.
+One task per step below, in Tasker: the **PLAT**, **DOCS** and **DIAG** spaces, and the *Evidence* list in **TASKER**. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves them to To Do. Dependencies are recorded on the tasks (`depends_on`, across spaces too), so a task only shows as ready once what it needs is done.
 
 ## Phases
 

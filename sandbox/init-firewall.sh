@@ -2,7 +2,7 @@
 # Outbound allowlist for the sandbox. Everything not listed is rejected:
 #   - loopback (includes Docker's embedded DNS at 127.0.0.11)
 #   - the compose Postgres service
-#   - the host's scaffold-tasker server, on its one port
+#   - the host's scaffold server, on its one port
 #   - GitHub (address ranges from api.github.com/meta) and the domains below, on ports 80/443/22
 # Only the filter table's OUTPUT chain is touched, so Docker's DNS NAT rules stay intact.
 # Settings are read from /etc/sandbox/firewall.env, written by entrypoint.sh at start, so re-running
