@@ -38,6 +38,10 @@ const RETRY_MS = 20;
 export class LockingSqliteDialect extends SqliteDialect {
   readonly #config: SqliteDialectConfig;
   readonly #database: TransactionAwareDatabase;
+  /**
+   * Shared by everything that uses the Kysely instance: while it is held, any transaction on the
+   * handle joins the migration pass. So nothing else may use the handle during `migrateToLatest`.
+   */
   readonly #lock: MigrationLockState = { held: false };
 
   /** Takes the better-sqlite3 handle itself, whose `inTransaction` the lock reads. */
@@ -116,7 +120,7 @@ class LockingSqliteAdapter extends SqliteAdapter {
         try {
           await sql`rollback`.execute(db);
         } catch {
-          // the commit's error is the one to report; `migrateToLatest` checks the handle anyway
+          // the commit's error is the one to report; `migrateToLatest` rolls back once more if still open
         }
       }
       throw err;
@@ -141,8 +145,10 @@ export function inOpenSqliteTransaction(db: Kysely<any>): boolean {
 
 /**
  * Kysely's SQLite driver, except that while the migration lock is held, a transaction is the
- * lock's: begin and commit do nothing (the lock's release commits), and rollback rolls back the
- * lock's transaction if SQLite hasn't already.
+ * lock's: begin and commit do nothing (the lock's release commits). Rollback, with or without the
+ * lock, rolls back only if SQLite hasn't already: after SQLITE_FULL or an I/O error SQLite ends the
+ * transaction itself, and a `rollback` would then fail with "no transaction is active" and replace
+ * the error that caused it.
  */
 class LockingSqliteDriver extends SqliteDriver {
   constructor(
@@ -162,6 +168,6 @@ class LockingSqliteDriver extends SqliteDriver {
   }
 
   override async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
-    if (!this.lock.held || this.inTransaction()) await super.rollbackTransaction(connection);
+    if (this.inTransaction()) await super.rollbackTransaction(connection);
   }
 }

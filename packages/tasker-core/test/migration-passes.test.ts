@@ -147,6 +147,33 @@ describe("a failing pass (D29)", () => {
   });
 });
 
+/** Every migration succeeds, and the commit fails: a deferred foreign key is only checked at COMMIT. */
+const dangling: MigrationSource = {
+  name: "notes",
+  migrations: {
+    "notes/0001_dangling": {
+      up: async (d) => {
+        await sql`create table note_parents (id text primary key)`.execute(d);
+        await sql`create table note_children (id text, parent_id text references note_parents (id) deferrable initially deferred)`.execute(d);
+        await sql`insert into note_children (id, parent_id) values ('c', 'missing')`.execute(d);
+      },
+    },
+  },
+};
+
+/** A plugin that calls `check` with each query's JSON before it runs; `check` may throw to fail it. */
+function onQuery(check: (node: string) => void): KyselyPlugin {
+  return {
+    transformQuery({ node }) {
+      check(JSON.stringify(node));
+      return node;
+    },
+    async transformResult({ result }) {
+      return result;
+    },
+  };
+}
+
 describe("a pass whose commit fails (D29)", () => {
   it("fails, keeps nothing of the pass, and leaves the connection usable", async () => {
     const url = await database();
@@ -155,18 +182,6 @@ describe("a pass whose commit fails (D29)", () => {
     // A deferred foreign key is only checked at COMMIT, so every migration succeeds and the commit
     // fails. On SQLite that commit is the lock's release, and the failed COMMIT leaves the
     // transaction open; the pass's names must not then be read back as applied and the pass skipped.
-    const dangling: MigrationSource = {
-      name: "notes",
-      migrations: {
-        "notes/0001_dangling": {
-          up: async (d) => {
-            await sql`create table note_parents (id text primary key)`.execute(d);
-            await sql`create table note_children (id text, parent_id text references note_parents (id) deferrable initially deferred)`.execute(d);
-            await sql`insert into note_children (id, parent_id) values ('c', 'missing')`.execute(d);
-          },
-        },
-      },
-    };
     const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toMatch(/foreign key/i);
@@ -176,6 +191,28 @@ describe("a pass whose commit fails (D29)", () => {
       await sql`select 1`.execute(trx); // nothing left open on the connection
     });
     expect(await applied(await connect(url))).toEqual(baseNames.sort());
+  });
+
+  it.runIf(testDialect === "sqlite")("on SQLite, rolls back once more when the rollback after the failed commit fails too", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), taskerOnly);
+    // The lock's release rolls back after the failed COMMIT; failing that first rollback leaves the
+    // handle inside the pass's transaction when the pass's error reaches migrateToLatest.
+    let rollbacks = 0;
+    const db = await connect(
+      url,
+      onQuery((node) => {
+        if (node.includes('"rollback"') && rollbacks++ === 0) throw new Error("rollback failed (simulated)");
+      }),
+    );
+    const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
+    expect(rollbacks).toBe(2);
+    expect(err.message).toMatch(/foreign key/i);
+    expect(err.details).not.toHaveProperty("handle_open");
+    expect(await applied(db)).toEqual(baseNames.sort());
+    await db.transaction().execute(async (trx) => {
+      await sql`select 1`.execute(trx); // nothing left open on the connection
+    });
   });
 });
 
@@ -237,6 +274,28 @@ describe("the concurrency retry", () => {
     const err = await failure(migrateToLatest(b, [...taskerOnly, notes]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toContain("connection reset (simulated)");
+    expect(await applied(await connect(url))).toEqual(baseNames.sort());
+  });
+
+  it("surfaces the pass's error, not the fresh read's, when that read fails too", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), taskerOnly);
+    // The pass fails; then the read of the applied names after it fails as well, as on a lost connection.
+    let passFailed = false;
+    const b = await connect(
+      url,
+      onQuery((node) => {
+        if (passFailed && node.includes('"tasker_migrations"')) throw new Error("read failed (simulated)");
+        if (node.includes('"tasker_migrations_lock"')) {
+          passFailed = true;
+          throw new Error("connection reset (simulated)");
+        }
+      }),
+    );
+    const err = await failure(migrateToLatest(b, [...taskerOnly, notes]));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toContain("connection reset (simulated)");
+    expect(err.message).not.toContain("read failed");
     expect(await applied(await connect(url))).toEqual(baseNames.sort());
   });
 });

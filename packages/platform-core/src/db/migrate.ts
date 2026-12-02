@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { Migrator, type Migration, type MigrationProvider, type MigrationResultSet } from "kysely/migration";
 import { ScaffoldError } from "../shared/errors.js";
 import { inOpenSqliteTransaction } from "./sqlite-migration-lock.js";
@@ -121,13 +121,20 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * another module set's), and Kysely then refuses the pass because the table records a name the
  * pass didn't list. So when a pass fails without a failed migration, it reads the names again and
  * retries, as long as the new read finds names it didn't have; the set only grows, so this ends.
- * That decision rests on the fresh read, not on Kysely's error text. It never retries while the
- * SQLite handle is still inside a transaction (a failed commit whose rollback failed too), since
- * the read would then count the pass's own uncommitted names.
+ * That decision rests on the fresh read, not on Kysely's error text. If that read fails too, the
+ * pass's own error is reported, not the read's. It never retries while the SQLite handle is still
+ * inside a transaction (a failed commit whose rollback failed too), since the read would then count
+ * the pass's own uncommitted names: it rolls back once more first, and if that fails as well, the
+ * error says the handle must be closed.
  *
  * A pass whose migrations are all applied is skipped without a Migrator, so a start with nothing
  * to do takes no lock (on SQLite the lock is the database's write lock). The read that decides
  * this can only be stale towards fewer names, so a pass skipped on it really has nothing pending.
+ *
+ * Nothing else may use `db` while this runs. On SQLite the migration lock is the connection's own
+ * transaction, and while it is held every transaction on the handle is mapped onto it, so another
+ * caller's work would join the pass (and its rollback). `Scaffold.open` migrates before it hands the
+ * handle to anything else.
  */
 export async function migrateToLatest(db: Kysely<any>, sources: readonly MigrationSource[]): Promise<void> {
   const passes = migrationPasses(sources);
@@ -141,8 +148,10 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
       const { error, results } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
       if (!error && !failed) break;
-      if (!failed && !inOpenSqliteTransaction(db)) {
-        const again = new Set(await appliedMigrationNames(db));
+      if (!(await closeOpenSqliteTransaction(db))) throw migrationFailed(pass.name, failed?.migrationName, error, true);
+      if (!failed) {
+        const again = await reread(db);
+        if (again === undefined) throw migrationFailed(pass.name, undefined, error);
         if ([...again].some((name) => !applied.has(name))) {
           checkApplied(again, known, loaded);
           applied = again;
@@ -225,14 +234,46 @@ function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<st
   return migrator.migrateToLatest();
 }
 
-function migrationFailed(pass: string, migration: string | undefined, error: unknown): ScaffoldError {
+function migrationFailed(pass: string, migration: string | undefined, error: unknown, handleOpen = false): ScaffoldError {
   const cause = error instanceof Error ? error.message : String(error);
+  if (handleOpen) {
+    return new ScaffoldError(
+      "CONFLICT",
+      `Database migration failed${migration ? ` at ${migration}` : ""} (${pass} migrations), and the SQLite handle could not roll the pass back: ${cause}`,
+      "The handle is still inside the pass's transaction; close it (db.destroy()) without using it, which discards the pass. Migrations recorded before the pass stay applied. Fix the cause and start again with a new handle.",
+      { pass, migration, cause, handle_open: true },
+    );
+  }
   return new ScaffoldError(
     "CONFLICT",
     `Database migration failed${migration ? ` at ${migration}` : ""} (${pass} migrations): ${cause}`,
     "Nothing of the failing pass was kept; migrations recorded before it stay applied and are not run again. Fix the cause and start again; if another process was migrating the same database, starting again is enough. If the error names a missing table or column, check that every module that has migrated this database is loaded and up to date.",
     { pass, migration, cause },
   );
+}
+
+/**
+ * After a failed pass: if the SQLite handle is still inside a transaction (a failed commit whose
+ * rollback failed too), rolls back once more. Returns whether the handle is now outside one; always
+ * true on other dialects.
+ */
+async function closeOpenSqliteTransaction(db: Kysely<any>): Promise<boolean> {
+  if (!inOpenSqliteTransaction(db)) return true;
+  try {
+    await sql`rollback`.execute(db);
+  } catch {
+    // reported by the caller as a handle that must be closed
+  }
+  return !inOpenSqliteTransaction(db);
+}
+
+/** The applied names read again after a failed pass, or undefined if that read fails too. */
+async function reread(db: Kysely<any>): Promise<Set<string> | undefined> {
+  try {
+    return new Set(await appliedMigrationNames(db));
+  } catch {
+    return undefined;
+  }
 }
 
 async function appliedMigrationNames(db: Kysely<any>): Promise<string[]> {

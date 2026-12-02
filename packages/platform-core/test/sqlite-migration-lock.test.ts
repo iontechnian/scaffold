@@ -42,4 +42,22 @@ describe("LockingSqliteDialect", () => {
       await db.destroy();
     }
   });
+
+  it("lets an app transaction's own error surface when SQLite has already ended the transaction", async () => {
+    const db = await createDatabase<any>({ driver: "sqlite", path: ":memory:" });
+    try {
+      // As after SQLITE_FULL or an I/O error outside a migration: SQLite has rolled back by itself,
+      // so Kysely's rollback must not replace the error with "no transaction is active".
+      const failing = db.transaction().execute(async (trx) => {
+        await sql`rollback`.execute(trx);
+        throw new Error("disk full (simulated)");
+      });
+      await expect(failing).rejects.toThrow("disk full (simulated)");
+      await db.transaction().execute(async (trx) => {
+        await sql`select 1`.execute(trx);
+      });
+    } finally {
+      await db.destroy();
+    }
+  });
 });
