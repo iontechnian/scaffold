@@ -1,9 +1,10 @@
 /**
- * The server instructions agents read when they connect. Kept as one document on purpose: it is a
- * single piece of prose an agent reads top to bottom, so it's edited as a whole. When an entity
- * needs a sentence here, add it in the paragraph where it belongs.
+ * Tasker's section of the server instructions, read after platform-mcp's preamble (identity and
+ * personas, activity, errors). Kept as one document on purpose: it is a single piece of prose an
+ * agent reads top to bottom, so it's edited as a whole. When an entity needs a sentence here, add
+ * it in the paragraph where it belongs; what holds for every tool goes in the preamble instead.
  */
-export const INSTRUCTIONS = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
+export const TASKER_INSTRUCTIONS = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
 Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
 Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
@@ -17,10 +18,6 @@ Recommended workflow:
 4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
 5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
 
-Identity: every tool accepts an optional "actor". If you are a specialised agent (planner, reviewer, ...), pass your persona id on EVERY call so your comments, claims and changes are attributed to you; the human sees your display name. Personas must be registered once with register_agent (get_overview lists known agents). Without "actor" you act as this connection's default identity.
-
 Team conventions: when a team has customised its process, get_overview shows it as "process" (instance-wide, and per space) and get_task shows the task's review conventions as "process". Follow them; they override generic habits. The plan_goal and review_task prompts include them too.
 
-Resources: every task is also readable as task://REF (same content as get_task) and every space as space://KEY, so clients can attach them as context.
-
-Use get_activity with the returned cursor to catch up on what others changed since you last looked. Errors include a "hint" explaining how to fix the call.`;
+Resources: every task is also readable as task://REF (same content as get_task) and every space as space://KEY, so clients can attach them as context.`;
