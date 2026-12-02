@@ -100,7 +100,9 @@ describe("get_task trimming", () => {
 
   it("rejects malformed comments values in the shape", () => {
     const shape = z.object(getTaskShape);
-    for (const comments of ["none", "all", "last:3"]) expect(shape.safeParse({ task: "WEB-1", comments }).success).toBe(true);
-    for (const comments of ["some", "last:", "last:-1", "first:2", "ALL"]) expect(shape.safeParse({ task: "WEB-1", comments }).success).toBe(false);
+    for (const comments of ["none", "all", "last:3", "last:500"]) expect(shape.safeParse({ task: "WEB-1", comments }).success).toBe(true);
+    for (const comments of ["some", "last:", "last:-1", "first:2", "ALL", "last:501", "last:9999"]) {
+      expect(shape.safeParse({ task: "WEB-1", comments }).success).toBe(false);
+    }
   });
 });

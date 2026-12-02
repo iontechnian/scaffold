@@ -78,9 +78,10 @@ export const getTaskShape = {
   activity_limit: z.number().int().min(0).max(500).optional().describe("Most recent activity entries to include (default 20)."),
   comments: z
     .string()
-    .regex(/^(none|all|last:\d{1,4})$/, 'Use "none", "all" or "last:N", e.g. "last:5".')
+    .regex(/^(none|all|last:\d{1,3})$/, 'Use "none", "all" or "last:N" with N from 0 to 500, e.g. "last:5".')
+    .refine((v) => !v.startsWith("last:") || Number(v.slice("last:".length)) <= 500, 'N in "last:N" is at most 500 (like comment_limit); use "all" for every comment.')
     .optional()
-    .describe('Which comments to include: "none", "all", or "last:N" for the N most recent. Overrides comment_limit. Default: the last 50. Pass "none" when you only need the task\'s fields.'),
+    .describe('Which comments to include: "none", "all", or "last:N" for the N most recent (N at most 500). Overrides comment_limit. Default: the last 50. Pass "none" when you only need the task\'s fields.'),
   activity: z.boolean().optional().describe("false leaves out recent_activity (overrides activity_limit). Default true."),
 };
 
