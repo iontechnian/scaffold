@@ -1,7 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import { Migrator, type Migration, type MigrationProvider, type MigrationResultSet } from "kysely/migration";
 import { ScaffoldError } from "../shared/errors.js";
-import { inOpenSqliteTransaction } from "./sqlite-migration-lock.js";
+import { inOpenSqliteTransaction, sqlitePassRolledBack } from "./sqlite-migration-lock.js";
 import { tableExists } from "./table-exists.js";
 
 /** A named set of migrations: the platform's own, or one module's. */
@@ -122,9 +122,11 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * pass didn't list. So when a pass fails without a failed migration, it reads the names again and
  * retries, as long as the new read finds names it didn't have; the set only grows, so this ends.
  * That decision rests on the fresh read, not on Kysely's error text. If that read fails too, the
- * pass's own error is reported, not the read's, with a hint that the pass's outcome is unknown (it
- * may have been committed before the error); the next start reads what was applied and runs only
- * what is pending. It never retries while the SQLite handle is still inside a transaction (a failed
+ * pass's own error is reported, not the read's. Its hint says the outcome is unknown only when it
+ * is: some migration of the pass ran to completion, and the pass wasn't seen to be rolled back (on
+ * SQLite the lock's release records that), so it may have been committed before the error, as when
+ * a connection drops around the commit; the next start reads what was applied and runs only what is
+ * pending. A pass none of whose migrations finished had nothing to commit. It never retries while the SQLite handle is still inside a transaction (a failed
  * pass or commit whose rollbacks failed too), since the read would then count
  * the pass's own uncommitted names: it rolls back once more first, and if that fails as well, the
  * error says the handle must be closed.
@@ -147,13 +149,16 @@ export async function migrateToLatest(db: Kysely<any>, sources: readonly Migrati
     checkApplied(applied, known, loaded);
     for (;;) {
       if (Object.keys(pass.migrations).every((name) => applied.has(name))) break;
-      const { error, results } = await runPass(db, pass, applied);
+      const { error, results, migrationsRun } = await runPass(db, pass, applied);
       const failed = results?.find((r) => r.status === "Error");
       if (!error && !failed) break;
       if (!(await closeOpenSqliteTransaction(db))) throw migrationFailed(pass.name, failed?.migrationName, error, "handle_open");
       if (!failed) {
         const again = await reread(db);
-        if (again === undefined) throw migrationFailed(pass.name, undefined, error, "unknown");
+        if (again === undefined) {
+          const rolledBack = migrationsRun === 0 || sqlitePassRolledBack(db);
+          throw migrationFailed(pass.name, undefined, error, rolledBack ? "rolled_back" : "unknown");
+        }
         if ([...again].some((name) => !applied.has(name))) {
           checkApplied(again, known, loaded);
           applied = again;
@@ -217,10 +222,29 @@ function checkApplied(applied: ReadonlySet<string>, known: ReadonlySet<string>, 
   );
 }
 
-function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<string>): Promise<MigrationResultSet> {
+/**
+ * Runs one pass. `migrationsRun` counts the pass's own migrations whose `up` finished: while it is 0,
+ * the pass's transaction holds nothing of the pass, so a failure can't have committed any of it.
+ */
+async function runPass(
+  db: Kysely<any>,
+  pass: MigrationSource,
+  applied: ReadonlySet<string>,
+): Promise<MigrationResultSet & { migrationsRun: number }> {
   const known: Record<string, Migration> = {};
   for (const name of applied) if (!(name in pass.migrations)) known[name] = noop;
-  const all = { ...known, ...pass.migrations };
+  let migrationsRun = 0;
+  const counted: Record<string, Migration> = {};
+  for (const [name, migration] of Object.entries(pass.migrations)) {
+    counted[name] = {
+      ...migration,
+      async up(trx) {
+        await migration.up(trx);
+        migrationsRun++;
+      },
+    };
+  }
+  const all = { ...known, ...counted };
   const provider: MigrationProvider = {
     async getMigrations() {
       return all;
@@ -233,14 +257,16 @@ function runPass(db: Kysely<any>, pass: MigrationSource, applied: ReadonlySet<st
     migrationLockTableName: "tasker_migrations_lock",
     allowUnorderedMigrations: true,
   });
-  return migrator.migrateToLatest();
+  const result = await migrator.migrateToLatest();
+  return { ...result, migrationsRun };
 }
 
 /**
  * What is known about a failed pass: `rolled_back` (nothing of it was kept), `handle_open` (the
  * SQLite handle couldn't roll it back and is still inside its transaction), or `unknown` (it failed
- * without a failed migration and the applied names couldn't be read back, so it may have been
- * committed before the error, as when a connection drops around the commit).
+ * without a failed migration after some of its migrations had run, wasn't seen to be rolled back,
+ * and the applied names couldn't be read back, so it may have been committed before the error, as
+ * when a connection drops around the commit).
  */
 type PassOutcome = "rolled_back" | "handle_open" | "unknown";
 
