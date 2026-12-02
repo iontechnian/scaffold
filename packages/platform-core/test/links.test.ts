@@ -2,7 +2,7 @@
 // scheme conflicts, batching per scheme, missing objects and both forms. Tasker's own resolvers are
 // tested against real data in tasker-core/test/links.test.ts.
 import { describe, expect, it } from "vitest";
-import { LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, type ScaffoldModule } from "../src/index.js";
+import { ActivityLogger, ActorScope, defaultIdGenerator, LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, systemClock, type ScaffoldModule } from "../src/index.js";
 import { platformTables } from "./platform-tables.js";
 
 const actor = { id: "elly", kind: "human" as const };
@@ -139,5 +139,26 @@ describe("the registry in Scaffold.open", () => {
     await expect(Scaffold.open({ ...base, modules: [twice] })).rejects.toMatchObject({ code: "CONFLICT", message: 'Module "twice" claims the link scheme "note" twice.' });
     const bad = module("bad", [{ ...noteResolver({}), schemes: ["Note://"] }]);
     await expect(Scaffold.open({ ...base, modules: [bad] })).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+});
+
+describe("the registry in get_activity's subject filter", () => {
+  it("normalizes an exact subject to its stable form, and matches schemes no module resolves as given", async () => {
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, module("notes", [noteResolver({ n1: "First" })])] });
+    try {
+      const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator);
+      for (const subject of ["note://id-n1", "task://tsk_1", "file://README.md"]) await logger.log(scaffold.db, { subject, action: "edited", summary: `edited ${subject}` });
+      const subjectsOf = async (subject: string) => (await scaffold.services.activity.getActivity({ subject })).entries.map((e) => e.subject);
+      expect(await subjectsOf("note://n1")).toEqual(["note://id-n1"]);
+      expect(await subjectsOf("note://id-n1")).toEqual(["note://id-n1"]);
+      // No module here owns task://, so it is matched as given instead of refused.
+      expect(await subjectsOf("task://tsk_1")).toEqual(["task://tsk_1"]);
+      expect(await subjectsOf("task://WEB-1")).toEqual([]);
+      expect(await subjectsOf("file://README.md")).toEqual(["file://README.md"]);
+      await expect(scaffold.services.activity.getActivity({ subject: "note://n9" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(scaffold.services.activity.getActivity({ subject: "note://n1#top" })).rejects.toMatchObject({ code: "VALIDATION", hint: 'Drop the "#top" part: filter by "note://n1".' });
+    } finally {
+      await scaffold.close();
+    }
   });
 });

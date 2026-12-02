@@ -195,6 +195,11 @@ describe("composed migrations", () => {
     cleanups.push(() => notesOnly.close());
     expect(await appliedMigrations(notesOnly)).toEqual([...currentMigrations, "notes/0001_notes"].sort());
     expect((await notesOnly.services.activity.getActivity({ subject: "space://" })).entries).toHaveLength(1);
+    // Without Tasker no resolver owns task:// or space://, so exact subjects match as given rather than refusing.
+    const [space] = (await notesOnly.services.activity.getActivity({ subject: "space://" })).entries;
+    expect((await notesOnly.services.activity.getActivity({ subject: space!.subject! })).entries).toHaveLength(1);
+    expect((await notesOnly.services.activity.getActivity({ subject: "space://WEB" })).entries).toEqual([]);
+    expect((await notesOnly.services.activity.getActivity({ subject: "task://tsk_unknown" })).entries).toEqual([]);
   });
 });
 

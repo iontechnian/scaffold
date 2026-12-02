@@ -144,6 +144,36 @@ describe("activity subjects as URIs", () => {
     expect((await human.getActivity({ subject: "task://WEB-2/" })).entries).toEqual([]);
   });
 
+  it("matches a stable URI whose object is gone as given, but NOT_FOUND when nothing is stored under it either", async () => {
+    // Entries about an object that no longer exists keep its stable URI; the filter still finds them.
+    await logAbout("task://tsk_gone", "space://spc_gone");
+    expect(await subjectsOf("task://tsk_gone")).toEqual(["task://tsk_gone"]);
+    expect(await subjectsOf("space://spc_gone")).toEqual(["space://spc_gone"]);
+    const err = (await human.getActivity({ subject: "task://tsk_never" }).catch((e: unknown) => e)) as TaskerError;
+    expect(err.code).toBe("NOT_FOUND");
+    expect(err.message).toBe('"task://tsk_never" not found: no such object, and no activity is recorded under that URI.');
+    expect(err.hint).toContain("query_tasks");
+  });
+
+  it("refuses a subject with a fragment, since activity is recorded per object", async () => {
+    for (const [subject, whole] of [
+      ["task://WEB-2#c1", "task://WEB-2"],
+      ["doc://arch/overview#intro", "doc://arch/overview"],
+      ["task://WEB-2#", "task://WEB-2"],
+    ]) {
+      const err = (await human.getActivity({ subject }).catch((e: unknown) => e)) as TaskerError;
+      expect(err.code, subject).toBe("VALIDATION");
+      expect(err.message, subject).toContain("fragment");
+      expect(err.hint, subject).toContain(`filter by "${whole}"`);
+    }
+  });
+
+  it("refuses a malformed task or space link with the resolver's hint", async () => {
+    const err = (await human.getActivity({ subject: "task://WEB_2" }).catch((e: unknown) => e)) as TaskerError;
+    expect(err.code).toBe("VALIDATION");
+    expect(err.hint).toContain("task://REF");
+  });
+
   it("refuses a subject whose scheme isn't lowercase, since it could never match", async () => {
     expect(z.object(getActivityShape).safeParse({ subject: "doc://arch/" }).success).toBe(true);
     expect(z.object(getActivityShape).safeParse({ subject: "DOC://arch/" }).success).toBe(false);
