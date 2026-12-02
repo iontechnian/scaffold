@@ -3,8 +3,8 @@ import { normalizeDate } from "../../shared/dates.js";
 import { invalid, ScaffoldError } from "../../shared/errors.js";
 import { parseJson } from "../../shared/json.js";
 import type { LinkRegistry } from "../../links/link-registry.js";
-import { splitLink } from "../../links/parsed-link.js";
 import type { ActorScope } from "../actor/actor-scope.js";
+import { splitSubject } from "./activity-subject.js";
 import { subjectMatches } from "./activity-subject-filter.js";
 import type { ActivitySubjectResolver } from "./activity-subject-resolver.js";
 import type { ActivityDTO } from "./activity.dto.js";
@@ -54,27 +54,23 @@ export class ActivityService {
   }
 
   /**
-   * The URI an exact subject is stored under (decisions.md D28). Entries are logged with each
-   * object's stable form, so the link registry normalizes the subject to it (`task://WEB-2` becomes
-   * `task://tsk_...`, `space://WEB` becomes `space://spc_...`). As given: prefixes (ending in `/`),
-   * schemes no loaded module resolves (`doc://` without Docs, `task://` without Tasker) and
-   * unchecked ones, and a stable form that entries are stored under although its object no longer
-   * exists. An object that is missing and has no entries is NOT_FOUND; a fragment is refused, since
-   * activity is recorded per object.
+   * The URI a subject filter is matched against (decisions.md D28). Entries are logged with each
+   * object's stable form, so the link registry normalizes an exact subject to it (`task://WEB-2`
+   * becomes `task://tsk_...`, `space://WEB` becomes `space://spc_...`). As given: schemes no loaded
+   * module resolves (`doc://` without Docs, `task://` without Tasker) and unchecked ones, a bare
+   * scheme prefix (`task://`), and a stable form that entries are stored under although its object
+   * no longer exists. An object that is missing and has no entries is NOT_FOUND. Every subject, a
+   * prefix included, is checked first: a fragment or an uppercase scheme is refused (VALIDATION).
    */
   private async storedSubject(subject: string): Promise<string> {
-    if (subject.endsWith("/")) return subject;
-    const link = splitLink(subject);
-    if (link.fragment !== null) {
-      const whole = subject.slice(0, subject.indexOf("#"));
-      throw invalid(`Activity is recorded per object, so the fragment in "${subject}" can never match.`, `Drop the "#${link.fragment}" part: filter by "${whole}".`);
-    }
-    if (!this.links.schemes().includes(link.scheme)) return subject;
+    const link = splitSubject(subject, "filter");
+    if (!link || !this.links.schemes().includes(link.scheme)) return subject;
+    if (subject.endsWith("/")) return this.storedPrefix(subject);
     try {
       return (await this.links.normalize([subject], "stable")).get(subject) ?? subject;
     } catch (e) {
       if (!(e instanceof ScaffoldError) || e.code !== "NOT_FOUND") throw e;
-      const stored = await this.db.selectFrom("activity").select("id").where("subject", "=", subject).limit(1).executeTakeFirst();
+      const stored = await this.db.selectFrom("activity").select("id").where(subjectMatches("subject", subject)).limit(1).executeTakeFirst();
       if (stored) return subject;
       throw new ScaffoldError(
         "NOT_FOUND",
@@ -82,5 +78,27 @@ export class ActivityService {
         'Check the reference (e.g. with query_tasks or get_overview), or pass a prefix ending in "/" such as "task://" to list every entry of that kind.',
       );
     }
+  }
+
+  /**
+   * A prefix is matched as written, but entries are stored under stable forms, so a prefix built
+   * from an object's readable form (`task://WEB-2/`, a collection by its name) would silently match
+   * nothing: refused, with the forms that do match. A prefix that isn't one object's URI plus "/"
+   * (the resolver rejects it, or nothing is there) is left as given.
+   */
+  private async storedPrefix(prefix: string): Promise<string> {
+    const object = prefix.replace(/\/+$/, "");
+    let stable: string | null;
+    try {
+      stable = (await this.links.describe([object])).get(object)?.stable ?? null;
+    } catch (e) {
+      if (e instanceof ScaffoldError) return prefix;
+      throw e;
+    }
+    if (stable === null || stable === object) return prefix;
+    throw invalid(
+      `Entries are stored under each object's stable URI, and a prefix matches as written, so "${prefix}" can never match.`,
+      `Filter by "${object}" for that object's own entries (refs are resolved there), or by the stable prefix "${stable}/".`,
+    );
   }
 }

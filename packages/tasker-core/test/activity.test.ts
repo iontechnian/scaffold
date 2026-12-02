@@ -74,10 +74,10 @@ describe("activity subjects", () => {
 
 // PLAT-4 (platform.md §6): every entry can name the URI it is about, and get_activity filters by it.
 describe("activity subjects as URIs", () => {
+  const logger = () => new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, human.services.links);
   /** Logs entries the way another module would: with an explicit subject and no task or space. */
   async function logAbout(...subjects: string[]) {
-    const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator);
-    for (const subject of subjects) await logger.log(human.db, { subject, action: "edited", summary: `elly edited ${subject}` });
+    for (const subject of subjects) await logger().log(human.db, { subject, action: "edited", summary: `elly edited ${subject}` });
   }
   const subjectsOf = async (subject: string) => (await human.getActivity({ subject, limit: 500 })).entries.map((e) => e.subject);
 
@@ -140,8 +140,61 @@ describe("activity subjects as URIs", () => {
       expect(err.code).toBe("NOT_FOUND");
       expect(err.hint).toBeTruthy();
     }
-    // A prefix is matched as written: no task id starts with a ref.
-    expect((await human.getActivity({ subject: "task://WEB-2/" })).entries).toEqual([]);
+  });
+
+  it("refuses a prefix built from a readable form, which could never match, and names the forms that do", async () => {
+    const task = await human.getTask({ task: "WEB-2" });
+    const err = await errorOf(human.getActivity({ subject: "task://WEB-2/" }));
+    expect(err.code).toBe("VALIDATION");
+    expect(err.message).toContain('"task://WEB-2/" can never match');
+    expect(err.hint).toBe(`Filter by "task://WEB-2" for that object's own entries (refs are resolved there), or by the stable prefix "task://${task.id}/".`);
+    expect((await errorOf(human.getActivity({ subject: "space://WEB/" }))).code).toBe("VALIDATION");
+    // Already stable, unresolvable or not one object plus "/": matched as written.
+    expect((await human.getActivity({ subject: `task://${task.id}/` })).entries).toEqual([]);
+    expect((await human.getActivity({ subject: "task://WEB-999/" })).entries).toEqual([]);
+    expect((await human.getActivity({ subject: "task://WEB-2/x/" })).entries).toEqual([]);
+  });
+
+  it("checks a prefix for a fragment and its scheme's case before treating it as a prefix", async () => {
+    const fragment = await errorOf(human.getActivity({ subject: "doc://x#a/" }));
+    expect(fragment.code).toBe("VALIDATION");
+    expect(fragment.hint).toBe('Drop the "#a/" part: filter by "doc://x/".');
+    // The shape refuses an uppercase scheme; the service does too, for callers that skip the shape.
+    const upper = await errorOf(human.services.activity.getActivity({ subject: "DOC://arch/" }));
+    expect(upper.code).toBe("VALIDATION");
+    expect(upper.hint).toBe('Write the scheme in lowercase: "doc://arch/".');
+  });
+
+  it("stores an explicit subject in its stable form, so the filter finds it", async () => {
+    const task = await human.getTask({ task: "WEB-2" });
+    await logAbout("task://WEB-2", "space://OPS", "https://example.com/x", "doc://arch/a");
+    const subjects = (await human.getActivity({ limit: 4 })).entries.map((e) => e.subject);
+    expect(subjects[0]).toBe(`task://${task.id}`);
+    expect(subjects[1]).toMatch(/^space:\/\/spc_/);
+    expect(subjects.slice(2)).toEqual(["https://example.com/x", "doc://arch/a"]);
+    expect((await human.getActivity({ subject: "task://WEB-2" })).entries.at(-1)!.summary).toBe("elly edited task://WEB-2");
+  });
+
+  it("stores a link to a missing object as given, and refuses subjects the filter could never find", async () => {
+    await logAbout("task://WEB-999");
+    expect(await subjectsOf("task://WEB-999")).toEqual(["task://WEB-999"]);
+    for (const [subject, hint] of [
+      ["doc://arch/overview#intro", 'Drop the "#intro" part: log the entry under "doc://arch/overview".'],
+      ["Doc://arch/overview", 'Write the scheme in lowercase: "doc://arch/overview".'],
+      ["task://WEB_2", "task://REF"],
+      ["task://", "scheme://target"],
+    ]) {
+      const err = await errorOf(logAbout(subject!));
+      expect(err.code, subject).toBe("VALIDATION");
+      expect(err.hint, subject).toContain(hint);
+    }
+  });
+
+  it("matches the NOT_FOUND fallback case-sensitively, like the filter itself", async () => {
+    // A missing object's ref is stored as given (above); another spelling of it doesn't find it.
+    await logAbout("task://WEB-999");
+    expect((await errorOf(human.getActivity({ subject: "task://web-999" }))).code).toBe("NOT_FOUND");
+    expect(await subjectsOf("task://WEB-999")).toEqual(["task://WEB-999"]);
   });
 
   it("matches a stable URI whose object is gone as given, but NOT_FOUND when nothing is stored under it either", async () => {

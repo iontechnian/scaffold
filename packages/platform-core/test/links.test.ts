@@ -146,8 +146,9 @@ describe("the registry in get_activity's subject filter", () => {
   it("normalizes an exact subject to its stable form, and matches schemes no module resolves as given", async () => {
     const scaffold = await Scaffold.open({ ...base, modules: [platformTables, module("notes", [noteResolver({ n1: "First" })])] });
     try {
-      const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator);
-      for (const subject of ["note://id-n1", "task://tsk_1", "file://README.md"]) await logger.log(scaffold.db, { subject, action: "edited", summary: `edited ${subject}` });
+      const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, scaffold.services.links);
+      // The logger stores note://n1 in its stable form, like the filter looks it up.
+      for (const subject of ["note://n1", "task://tsk_1", "file://README.md"]) await logger.log(scaffold.db, { subject, action: "edited", summary: `edited ${subject}` });
       const subjectsOf = async (subject: string) => (await scaffold.services.activity.getActivity({ subject })).entries.map((e) => e.subject);
       expect(await subjectsOf("note://n1")).toEqual(["note://id-n1"]);
       expect(await subjectsOf("note://id-n1")).toEqual(["note://id-n1"]);

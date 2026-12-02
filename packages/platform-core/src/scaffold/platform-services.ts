@@ -19,7 +19,7 @@ import type { Root } from "./root.js";
 export function createPlatformServices(root: Root<any>, scope: ActorScope, subjects: ActivitySubjectResolver, links: LinkRegistry) {
   const db = asPlatformDb(root.db);
   const { clock, ids } = root;
-  const activity = new ActivityLogger(scope, clock, ids);
+  const activity = new ActivityLogger(scope, clock, ids, links);
   return {
     actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock),
     tokens: new TokenService(db, scope, activity, clock, ids),

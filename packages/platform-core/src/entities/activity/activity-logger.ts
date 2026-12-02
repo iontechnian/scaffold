@@ -2,12 +2,19 @@ import type { PlatformDB } from "../../db/schema.js";
 import type { Clock } from "../../shared/clock.js";
 import { asPlatformDb, type Db } from "../../shared/db.js";
 import type { IdGenerator } from "../../shared/ids.js";
+import type { LinkRegistry } from "../../links/link-registry.js";
 import type { ActorScope } from "../actor/actor-scope.js";
+import { splitSubject } from "./activity-subject.js";
 
 export interface ActivityEntry {
   task_id?: string;
   space_id?: string;
-  /** The URI of what the entry is about (docs/suite/platform.md §5), e.g. `doc://arch/overview`. */
+  /**
+   * The URI of what the entry is about (docs/suite/platform.md §5), e.g. `doc://arch/overview`.
+   * Checked and normalized before it is stored, so the `get_activity` subject filter finds it: a
+   * fragment or an uppercase scheme is refused, and a link to an existing object of a loaded
+   * module's scheme is stored in its stable form (`task://WEB-2` as `task://tsk_...`).
+   */
   subject?: string;
   action: string;
   summary: string;
@@ -27,6 +34,7 @@ export class ActivityLogger {
     private readonly scope: ActorScope,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly links: LinkRegistry,
     private readonly defaultSubject: ActivityDefaultSubject = () => null,
   ) {}
 
@@ -36,13 +44,14 @@ export class ActivityLogger {
    * as they are (docs/suite/platform.md §2).
    */
   async log<D extends PlatformDB>(db: Db<D>, entry: ActivityEntry) {
+    const subject = entry.subject === undefined ? this.defaultSubject(entry) : await this.storedSubject(db, entry.subject);
     await asPlatformDb(db)
       .insertInto("activity")
       .values({
         id: this.ids.newId("act"),
         task_id: entry.task_id ?? null,
         space_id: entry.space_id ?? null,
-        subject: entry.subject ?? this.defaultSubject(entry),
+        subject,
         actor_id: this.scope.actor.id,
         via: this.scope.via,
         action: entry.action,
@@ -51,5 +60,18 @@ export class ActivityLogger {
         created_at: this.clock.now(),
       })
       .execute();
+  }
+
+  /**
+   * An explicit subject as it is stored (decisions.md D28). A scheme no loaded module resolves, an
+   * unchecked one (`file://`, `https://`) and a link to an object that doesn't exist (an entry about
+   * a deletion, logged after it) are stored as given; a malformed link of a module's scheme throws
+   * that resolver's VALIDATION error. Default subjects are the module's own stable forms and skip this.
+   */
+  private async storedSubject<D extends PlatformDB>(db: Db<D>, subject: string): Promise<string> {
+    const link = splitSubject(subject, "log")!;
+    if (!this.links.schemes().includes(link.scheme)) return subject;
+    const described = (await this.links.describe([subject], db)).get(subject);
+    return described?.exists ? described.stable! : subject;
   }
 }
