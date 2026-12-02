@@ -1,0 +1,208 @@
+// How one pass of the composed migrator behaves (decisions.md D25, D29): what a migration may do
+// inside its pass, that a failing pass leaves nothing behind, that a pass with nothing pending
+// takes no lock, and that the concurrency retry rests on a fresh read of the applied names. Runs on
+// SQLite (a file, so a second connection can share it) and on Postgres (one schema per test).
+import { sql, type Kysely, type KyselyPlugin } from "kysely";
+import { afterEach, describe, expect, it } from "vitest";
+import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl, ScaffoldError, type MigrationSource } from "@scaffold/platform-core";
+import { migrations as taskerMigrations } from "../src/db/migrations/index.js";
+import { sharedTestDatabase, testDialect } from "./db.js";
+
+type Migration = MigrationSource["migrations"][string];
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+const table = (name: string): Migration => ({
+  up: (d) => d.schema.createTable(name).addColumn("id", "text", (c) => c.primaryKey()).execute(),
+});
+const taskerOnly: MigrationSource[] = [
+  { name: "platform", migrations: platformMigrations },
+  { name: "tasker", migrations: taskerMigrations },
+];
+const notes: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes") } };
+const pins: MigrationSource = { name: "pins", migrations: { "pins/0001_pins": table("pins") } };
+
+async function database(): Promise<string> {
+  const shared = await sharedTestDatabase();
+  cleanups.push(shared.drop);
+  return shared.url;
+}
+
+async function connect(url: string, plugin?: KyselyPlugin): Promise<Kysely<any>> {
+  const db = await createDatabase<any>(resolveDatabaseUrl(url));
+  cleanups.push(() => db.destroy());
+  return plugin ? db.withPlugin(plugin) : db;
+}
+
+async function applied(db: Kysely<any>): Promise<string[]> {
+  return (await db.selectFrom("tasker_migrations").select("name").execute()).map((r) => r.name as string).sort();
+}
+
+async function hasTable(db: Kysely<any>, name: string): Promise<boolean> {
+  return (await db.introspection.getTables()).some((t) => t.name === name);
+}
+
+/** Calls `onQuery` with the result of every query that mentions Kysely's lock table, before returning it. */
+function onLockTableQuery(onQuery: () => Promise<void> | void): KyselyPlugin {
+  const touching = new WeakSet<object>();
+  return {
+    transformQuery({ node, queryId }) {
+      if (JSON.stringify(node).includes('"tasker_migrations_lock"')) touching.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (touching.has(queryId)) await onQuery();
+      return result;
+    },
+  };
+}
+
+async function failure(promise: Promise<unknown>): Promise<ScaffoldError> {
+  const err = await promise.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(ScaffoldError);
+  return err as ScaffoldError;
+}
+
+describe("a migration inside its pass (D29)", () => {
+  it("can't open a transaction of its own; the pass fails and is rolled back", async () => {
+    const db = await connect(await database());
+    await migrateToLatest(db, taskerOnly);
+    const nested: MigrationSource = {
+      name: "notes",
+      migrations: {
+        "notes/0001_notes": table("notes"),
+        "notes/0002_nested": { up: (d) => d.transaction().execute(async () => {}) },
+      },
+    };
+    const err = await failure(migrateToLatest(db, [...taskerOnly, nested]));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toContain("notes/0002_nested");
+    expect(await hasTable(db, "notes")).toBe(false);
+    expect(await applied(db)).toEqual(Object.keys(taskerMigrations).sort());
+  });
+
+  it.runIf(testDialect === "sqlite")("on SQLite, can't turn foreign keys off, so dropping a referenced table cascades", async () => {
+    const db = await connect(await database());
+    let foreignKeys: unknown;
+    const rebuild: MigrationSource = {
+      name: "fk",
+      migrations: {
+        "fk/0001_tables": {
+          async up(d) {
+            await table("parent").up(d);
+            await d.schema
+              .createTable("child")
+              .addColumn("id", "text", (c) => c.primaryKey())
+              .addColumn("parent_id", "text", (c) => c.references("parent.id").onDelete("cascade"))
+              .execute();
+            await d.insertInto("parent").values({ id: "p1" }).execute();
+            await d.insertInto("child").values({ id: "c1", parent_id: "p1" }).execute();
+          },
+        },
+        "fk/0002_rebuild": {
+          async up(d) {
+            await sql`pragma foreign_keys = off`.execute(d);
+            foreignKeys = (await sql<{ foreign_keys: number }>`pragma foreign_keys`.execute(d)).rows[0]?.foreign_keys;
+            await d.schema.dropTable("parent").execute();
+          },
+        },
+      },
+    };
+    await migrateToLatest(db, [...taskerOnly, rebuild]);
+    expect(foreignKeys).toBe(1); // the pragma was ignored inside the pass's transaction
+    expect(await db.selectFrom("child").selectAll().execute()).toEqual([]); // and the drop cascaded
+  });
+});
+
+describe("a failing pass (D29)", () => {
+  it("keeps nothing of that pass, keeps earlier passes, and runs in full once fixed", async () => {
+    const url = await database();
+    const db = await connect(url);
+    const broken: MigrationSource = {
+      name: "notes",
+      migrations: {
+        "notes/0001_notes": table("notes"),
+        "notes/0002_broken": { up: () => Promise.reject(new Error("boom")) },
+      },
+    };
+    const err = await failure(migrateToLatest(db, [...taskerOnly, broken]));
+    expect(err.message).toContain("notes/0002_broken");
+    expect(err.message).toContain("boom");
+    expect(await hasTable(db, "notes")).toBe(false);
+    expect(await applied(db)).toEqual(Object.keys(taskerMigrations).sort()); // the historical pass stays
+
+    // The lock was released: another connection can migrate, and the fixed pass runs from its start.
+    const fixed: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes"), "notes/0002_broken": table("more_notes") } };
+    await migrateToLatest(await connect(url), [...taskerOnly, fixed]);
+    expect(await applied(db)).toEqual([...Object.keys(taskerMigrations), "notes/0001_notes", "notes/0002_broken"].sort());
+    expect(await hasTable(db, "notes")).toBe(true);
+  });
+});
+
+describe("a pass with nothing pending", () => {
+  it("runs no Migrator, so it takes no lock", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), [...taskerOnly, notes]);
+    let lockTableQueries = 0;
+    await migrateToLatest(await connect(url, onLockTableQuery(() => void lockTableQueries++)), [...taskerOnly, notes]);
+    expect(lockTableQueries).toBe(0);
+  });
+
+  it.runIf(testDialect === "sqlite")("on SQLite, starts while another connection holds the write lock", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), [...taskerOnly, notes]);
+    const writer = await connect(url);
+    await writer.connection().execute(async (c) => {
+      await sql`begin immediate`.execute(c);
+      try {
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("waited for the write lock")), 3000));
+        await Promise.race([migrateToLatest(await connect(url), [...taskerOnly, notes]), timeout]);
+      } finally {
+        await sql`rollback`.execute(c);
+      }
+    });
+  });
+});
+
+describe("the concurrency retry", () => {
+  it("rests on a fresh read of the applied names, not on Kysely's error text", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), taskerOnly);
+    // B has read the applied names for its notes pass. Before it takes the lock, A migrates notes and
+    // pins, and B's pass then fails with an error that is not Kysely's "missing migration" text.
+    let interrupted = false;
+    const b = await connect(
+      url,
+      onLockTableQuery(async () => {
+        if (interrupted) return;
+        interrupted = true;
+        await migrateToLatest(await connect(url), [...taskerOnly, notes, pins]);
+        throw new Error("connection reset (simulated)");
+      }),
+    );
+    await migrateToLatest(b, [...taskerOnly, notes, pins]);
+    expect(interrupted).toBe(true);
+    expect(await applied(b)).toEqual([...Object.keys(taskerMigrations), "notes/0001_notes", "pins/0001_pins"].sort());
+  });
+
+  it("surfaces the error when the fresh read finds nothing new", async () => {
+    const url = await database();
+    await migrateToLatest(await connect(url), taskerOnly);
+    const b = await connect(
+      url,
+      onLockTableQuery(() => {
+        throw new Error("connection reset (simulated)");
+      }),
+    );
+    const err = await failure(migrateToLatest(b, [...taskerOnly, notes]));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toContain("connection reset (simulated)");
+    expect(await applied(await connect(url))).toEqual(Object.keys(taskerMigrations).sort());
+  });
+});

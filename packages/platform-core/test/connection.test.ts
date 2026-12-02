@@ -1,6 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { legacyEnvNotice, resetLegacyEnvUsage } from "../src/index.js";
-import { resolveDatabaseUrl } from "../src/db/connection.js";
+import { createDatabase, resolveDatabaseUrl } from "../src/db/connection.js";
 
 beforeEach(() => resetLegacyEnvUsage());
 
@@ -19,6 +23,22 @@ describe("resolveDatabaseUrl", () => {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
+    }
+  });
+});
+
+describe("createDatabase", () => {
+  it("closes the SQLite handle when the file can't be opened as a database", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-connection-"));
+    const close = vi.spyOn(Database.prototype, "close");
+    try {
+      const path = join(dir, "not-a-database.db");
+      writeFileSync(path, "this is not a SQLite file, and it is long enough to have a header...".repeat(4));
+      await expect(createDatabase({ driver: "sqlite", path })).rejects.toMatchObject({ code: "SQLITE_NOTADB" });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      close.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
