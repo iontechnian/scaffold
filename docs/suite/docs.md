@@ -17,7 +17,9 @@ packages/docs-core/src/
     upload/       upload.table.ts, upload.dto.ts, upload.shapes.ts, upload.service.ts, index.ts
     attachment/   attachment.table.ts, .dto.ts, .shapes.ts, .service.ts,
                   attachment.extensions.ts (TaskDetailEnricher: attachments on get_task), index.ts
-  blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts
+  blob/           blob-store.ts (interface), fs.blob-store.ts, memory.blob-store.ts, data-dir.ts (SCAFFOLD_DATA_DIR),
+                  blob-hash.ts (hash and range checks), unconfigured.blob-store.ts (fails every call: no data dir)
+  docs-root.ts    DocsRoot: the platform's root plus the blob store, created once per opened database
   links/          doc.links.ts, asset.links.ts (LinkResolvers for doc:// and asset://)
   db/migrations/  docs/0001_collections, docs/0002_docs, docs/0003_assets, docs/0004_uploads, docs/0005_attachments
   container.ts    createDocsServices(root, scope, needs)
@@ -61,9 +63,11 @@ interface BlobStore {
 ```
 
 - **Files never go in the database.** The database holds metadata and the hash; this keeps SQL dialect-neutral and the database small.
-- `FsBlobStore` stores `<SCAFFOLD_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to the directory next to the SQLite file (`~/.scaffold/tasker/`), and the Docker image gets a volume for it. A Postgres deployment sets `SCAFFOLD_DATA_DIR` explicitly.
-- Writes go to a temporary file, are hashed while streaming, and are renamed into place only if the hash matches. A partial upload never becomes visible.
-- `MemoryBlobStore` is for tests. An S3-compatible store is a later implementation of the same interface (idea, not planned).
+- `FsBlobStore` stores `<SCAFFOLD_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to the directory next to the SQLite file (`~/.scaffold/tasker/`; `/data`, the image's volume, in Docker, and a custom SQLite path takes the files along). A Postgres deployment sets `SCAFFOLD_DATA_DIR` explicitly (`compose.postgres.yaml`: `/data`): the server refuses to start without it, naming the variable (decisions.md D34). `~` and `~/...` are expanded to the home directory; `~name` is refused.
+- Writes go to a temporary file (`blobs/tmp/`, one per put), are hashed while streaming (every byte of every chunk written), flushed, and renamed into place only if the hash matches; the directory entries the put changed are then flushed too (not on Windows, which can't fsync a directory), so a blob whose `put` resolved survives a crash; a mismatch is a `VALIDATION` error naming both hashes. A partial upload never becomes visible, and concurrent puts of the same hash are safe (identical content, so the last rename changes nothing). A put of a hash already stored still reads and checks the body.
+- `get`'s range is HTTP's: `start` and `end` are byte offsets, `end` inclusive and clamped to the last byte; a `start` past the end gives an empty stream (the HTTP layer answers 416 from the asset's size).
+- The store is one of Docs' root dependencies (`DocsRoot.blobs`, `docs-root.ts`), created once per opened database and shared by every scope. An in-memory SQLite database without `SCAFFOLD_DATA_DIR` gets a `MemoryBlobStore` (its files vanish with it, like its rows). Processes other than the server (`scaffold-admin`, the test suite on Postgres) open the docs module without the variable; only a file operation then fails, with the same error.
+- `MemoryBlobStore` is for tests. Both stores pass one contract suite (`docs-core/test/blob-store.contract.ts`). An S3-compatible store is a later implementation of the same interface (idea, not planned).
 - Garbage collection of blobs no asset references is a later admin command, not automatic.
 
 ## 4. Agent uploads

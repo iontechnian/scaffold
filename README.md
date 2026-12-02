@@ -131,7 +131,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
   Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
 - **Admin:** `scaffold-admin token list`, `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
-**Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`.
+**Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`. Either way, files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too.
 
 **Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Any token holder can act as any registered agent persona (their own identity is still recorded as `via`), and can read and edit everything; there are no per-space permissions yet.
 
@@ -147,6 +147,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 | `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
 | `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
 | `SCAFFOLD_ADMIN` | `admin` | Actor that `scaffold-admin` actions are logged as |
+| `SCAFFOLD_DATA_DIR` | the SQLite file's directory (`/data` in Docker) | Where Docs keeps uploaded files (`<dir>/blobs/`). Required with a Postgres database (`compose.postgres.yaml` sets `/data`): the server won't start without it. In Docker, keep it on a volume (a custom SQLite path's directory or `/data`). Back it up with the database |
 | `SCAFFOLD_WEB_DIST` | `packages/scaffold-web/dist` | Where the server finds the built web UI |
 | `SCAFFOLD_TEST_DATABASE_URL` | none (in-memory SQLite) | Run the unit suite against Postgres |
 
