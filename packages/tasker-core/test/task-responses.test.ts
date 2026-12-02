@@ -155,3 +155,10 @@ describe("claim_task / release_task / set_dependency response detail", () => {
     expect(await human.setDependency({ task: "WEB-2", depends_on: "WEB-1", remove: true, detail: "full" })).toMatchObject({ depends_on: [] });
   });
 });
+
+describe("removing the last assignee", () => {
+  it("works on every dialect (Postgres rejected the old NUL sentinel)", async () => {
+    await human.createTasks({ tasks: [{ title: "A", assignees: ["me"] }] });
+    expect((await human.updateTask({ task: "WEB-1", remove_assignees: ["me"], detail: "compact" })).assignees).toEqual([]);
+  });
+});

@@ -213,7 +213,8 @@ export class TaskWriteService {
       const removeA = new Set((input.remove_assignees ?? []).map((a) => this.scope.ref(a)));
       nextAssignees = [...new Set(nextAssignees)].filter((a) => !removeA.has(a));
       if (!sameSet(currentAssignees, nextAssignees)) {
-        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).where("actor_id", "not in", nextAssignees.length ? nextAssignees : ["\u0000"]).execute();
+        // No "not in" when nobody is left: an empty list isn't valid SQL, and a NUL sentinel is rejected by Postgres.
+        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).$if(nextAssignees.length > 0, (q) => q.where("actor_id", "not in", nextAssignees)).execute();
         for (const a of nextAssignees.filter((a) => !currentAssignees.includes(a))) {
           await this.actors.ensure(trx, a);
           await trx.insertInto("task_assignees").values({ task_id: row.id, actor_id: a, assigned_at: this.clock.now() }).execute();
