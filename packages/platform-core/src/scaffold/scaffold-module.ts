@@ -11,7 +11,7 @@ import type { Root } from "./root.js";
  * calls each `createServices` and merges the results into `scaffold.services`.
  *
  * - `S` is the module's services object; its keys must not collide with another module's or the
- *   platform's (`actors`, `tokens`, `activity`), or `open` throws.
+ *   platform's (`actors`, `tokens`, `activity`, `links`), or `open` throws.
  * - `Needs` is what the module needs from other modules: ports and extension points it declares
  *   itself (D5). The composition (the server) supplies them with `withNeeds(module, needs)`. A module
  *   whose needs are all optional can be passed bare; one with required needs can't (a type error).
@@ -21,7 +21,7 @@ export interface ScaffoldModule<S extends object, Needs extends object = {}> {
   name: string;
   /** Keyed by the name the database records; new ones are `<name>/NNNN_...` (platform.md §4). */
   migrations: Record<string, Migration>;
-  /** The URI schemes it owns (platform.md §5; the registry arrives with PLAT-5). */
+  /** Resolvers for the URI schemes it owns (platform.md §5); `Scaffold.open` builds the link registry from them. */
   links?: readonly LinkResolver[];
   /**
    * Labels activity entries with the task and space they are about and resolves `get_activity`'s
