@@ -60,7 +60,7 @@ export class DocSearchService {
       .orderBy(sql`case when ${inTitle} then 0 else 1 end`)
       .orderBy("docs.updated_at", "desc")
       .orderBy("docs.id")
-      .limit(SCANNED)
+      .limit(SCANNED + 1)
       .execute();
 
     // A doc under an archived parent is hidden with its subtree, as in list_docs.
@@ -70,6 +70,7 @@ export class DocSearchService {
       .map((r) => ({ ...r, archived: r.archived_at !== null || (!col && r.collection_archived_at !== null) || (r.parent_id !== null && hiddenBy(r.parent_id)) }))
       .filter((r) => input.include_archived || !r.archived);
     const page = visible.slice(0, limit);
+    const more = visible.length > limit || rows.length > SCANNED;
 
     const markdown = page.filter((r) => r.kind === "markdown").map((r) => r.id);
     const contents = markdown.length ? await this.db.selectFrom("docs").select(["id", "content"]).where("id", "in", markdown).execute() : [];
@@ -102,7 +103,7 @@ export class DocSearchService {
         ...(r.archived ? { archived: true } : {}),
       };
     });
-    return { query: input.query, results, more: visible.length > limit || rows.length === SCANNED };
+    return { query: input.query, results, more };
   }
 
   /** Whether a doc or one of its ancestors is archived, for docs in these collections (one query). */

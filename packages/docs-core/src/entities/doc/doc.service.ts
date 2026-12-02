@@ -4,6 +4,8 @@ import { collectionUri } from "../collection/collection-key.js";
 import type { CollectionRepository } from "../collection/collection.repository.js";
 import type { CollectionsTable } from "../collection/collection.table.js";
 import type { DocKind, DocKindRegistry, DocView } from "./doc-kind.js";
+import { sectionSlugOf } from "../markdown/sections.js";
+import { DOC_LINK_FORMS } from "./doc-link.js";
 import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
@@ -49,16 +51,20 @@ export class DocService {
    */
   async getDoc(ref: string, collection?: string, view: DocView = {}): Promise<DocDTO> {
     const hash = ref.indexOf("#");
-    if (hash >= 0) {
-      const fragment = ref.slice(hash + 1);
-      if (view.section !== undefined && view.section.trim().toLowerCase() !== fragment.trim().toLowerCase()) {
+    const fragment = hash < 0 ? null : ref.slice(hash + 1);
+    if (fragment !== null && fragment.trim() === "") throw invalid(`"${ref}" is not a doc link.`, DOC_LINK_FORMS);
+    const { doc, collection: col } = await this.resolve(this.db, hash < 0 ? ref : ref.slice(0, hash), collection);
+    const kind = this.kinds.of(doc);
+    // A fragment names a section only in a kind that has sections; on others (a diagram's
+    // `#node=...`) it points inside the doc, which is read whole.
+    if (fragment !== null && kind.replaceSection) {
+      if (view.section !== undefined && sectionSlugOf(view.section) !== sectionSlugOf(fragment)) {
         throw invalid(`"${ref}" names section "${fragment}", but \`section\` is "${view.section}".`, "Name the section once: in the link's #fragment or in `section`.");
       }
-      [ref, view] = [ref.slice(0, hash), { ...view, section: fragment }];
+      view = { ...view, section: fragment };
     }
     if (view.section !== undefined && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
-    const { doc, collection: col } = await this.resolve(this.db, ref, collection);
-    if (view.section !== undefined) this.sectioned(this.kinds.of(doc));
+    if (view.section !== undefined) this.sectioned(kind);
     return this.toDto(this.db, col, doc, view);
   }
 
@@ -196,7 +202,8 @@ export class DocService {
 
   /** The kind's section replacement; VALIDATION for kinds whose content has no sections. */
   private sectioned(kind: DocKind): NonNullable<DocKind["replaceSection"]> {
-    if (kind.replaceSection) return kind.replaceSection;
+    // Called through the kind, so a class-based kind from another module keeps its `this`.
+    if (kind.replaceSection) return (content, section, replacement) => kind.replaceSection!(content, section, replacement);
     throw invalid(`Docs of kind "${kind.name}" have no sections.`, "Leave out `section`: read the doc whole with get_doc, and replace its content with `content`.");
   }
 

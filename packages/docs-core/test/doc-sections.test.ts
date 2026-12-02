@@ -1,10 +1,10 @@
 // DOCS-5: reading docs by outline and section, editing one section, and search_docs, on in-memory
 // SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
-import { Scaffold, ScaffoldError } from "@scaffold/platform-core";
+import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { sql } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
-import { docsModule, type DocDTO, type OutlineEntry, type SectionDTO } from "../src/index.js";
+import { docsModule, markdownKind, type DocDTO, type DocKind, type DocView, type OutlineEntry, type SectionDTO } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -12,10 +12,10 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function open() {
+async function open(module: typeof docsModule | ReturnType<typeof withNeeds> = docsModule) {
   const db = await freshDatabase();
   cleanups.push(db.drop);
-  const svc = await Scaffold.open({ modules: [taskerModule, docsModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
+  const svc = await Scaffold.open({ modules: [taskerModule, module as typeof docsModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
   cleanups.push(() => svc.close());
   await svc.services.collections.createCollection({ key: "arch", name: "Architecture" });
   return svc;
@@ -223,5 +223,80 @@ describe("search_docs", () => {
     ]);
     // Naming an archived collection searches it; only archived docs in it still need include_archived.
     expect((await svc.services.docSearch.searchDocs({ query: "deploy", collection: "ops" })).results.map((r) => r.uri)).toEqual([runbook.uri]);
+  });
+
+  it("reports more only when more docs matched than it returned", async () => {
+    const svc = await open();
+    const parent = await svc.services.docs.createDoc({ collection: "arch", title: "Archive" });
+    await svc.services.docs.updateDoc({ doc: parent.uri, archived: true });
+    const visible = await svc.services.docs.createDoc({ collection: "arch", title: "Needle visible" });
+    // 999 more matches under the archived parent: 1000 matching rows, the scan's size, with one shown.
+    const col = await svc.db.selectFrom("collections" as never).select("id" as never).executeTakeFirstOrThrow();
+    const ts = new Date().toISOString();
+    const rows = Array.from({ length: 999 }, (_, i) => ({
+      id: `doc_needle${i}`, collection_id: (col as { id: string }).id, parent_id: parent.id, position: i, slug: `needle-${i}`, kind: "markdown",
+      title: `Needle ${i}`, content: "", asset_id: null, version: 1, created_by: "elly", updated_by: "elly", created_at: ts, updated_at: ts, archived_at: null,
+    }));
+    for (let i = 0; i < rows.length; i += 100) await svc.db.insertInto("docs" as never).values(rows.slice(i, i + 100) as never).execute();
+    const res = await svc.services.docSearch.searchDocs({ query: "needle" });
+    expect(res.results.map((r) => r.uri)).toEqual([visible.uri]);
+    expect(res.more).toBe(false);
+    expect((await svc.services.docSearch.searchDocs({ query: "needle", include_archived: true, limit: 50 })).more).toBe(true);
+  });
+});
+
+describe("sections and kinds from other modules", () => {
+  /** A class-based kind with sections, whose methods use `this`, as another module might write one. */
+  class NotesKind implements DocKind {
+    readonly name = "notes";
+    readonly viewer = "markdown";
+    readonly description = "Notes.";
+    readonly appendable = true;
+    readonly creatable = true as const;
+    private readonly inner = markdownKind;
+    content(content: string | undefined) {
+      return this.inner.content(content);
+    }
+    read(row: Parameters<DocKind["read"]>[0], view?: DocView) {
+      return this.inner.read(row, view);
+    }
+    replaceSection(content: string, section: string, replacement: string) {
+      return this.inner.replaceSection!(content, section, replacement);
+    }
+  }
+  /** A kind without sections whose links carry fragments, like a diagram's `#node=api`. */
+  const boardKind: DocKind = {
+    name: "board",
+    viewer: "board",
+    description: "A board.",
+    appendable: false,
+    creatable: true,
+    content: (c) => c ?? "{}",
+    read: (row) => ({ content: row.content }),
+  };
+
+  it("calls a class-based kind's replaceSection with its this", async () => {
+    const svc = await open(withNeeds(docsModule, { kinds: [new NotesKind(), boardKind] }));
+    const page = await svc.services.docs.createDoc({ collection: "arch", title: "N", kind: "notes", content: "# A\na\n# B\nb\n" });
+    const edited = await svc.services.docs.updateDoc({ doc: page.uri, section: "b", section_content: "# B\nnew" });
+    expect(edited.content).toBe("# A\na\n# B\nnew\n");
+  });
+
+  it("reads a fragment as a section only on kinds with sections", async () => {
+    const svc = await open(withNeeds(docsModule, { kinds: [boardKind] }));
+    const board = await svc.services.docs.createDoc({ collection: "arch", title: "Board", kind: "board", content: '{"nodes":[]}' });
+    const read = await svc.services.docs.getDoc(`${board.uri}#node=api`);
+    expect(read).toMatchObject({ id: board.id, content: '{"nodes":[]}' });
+    expect(read.section).toBeUndefined();
+    // An explicit `section` on such a kind is still refused.
+    await rejects(svc.services.docs.getDoc(board.uri, undefined, { section: "x" }), "VALIDATION");
+  });
+
+  it("refuses an empty fragment, and compares a fragment and section as slugs", async () => {
+    const svc = await open();
+    const page = await svc.services.docs.createDoc({ collection: "arch", title: "Page", content: "# Tail\nt\n" });
+    const empty = await rejects(svc.services.docs.getDoc(`${page.uri}#`), "VALIDATION");
+    expect(empty.hint).toContain("doc://KEY/SLUG");
+    expect(((await svc.services.docs.getDoc(`${page.uri}#Tail`, undefined, { section: "#tail" })).section as SectionDTO).slug).toBe("tail");
   });
 });
