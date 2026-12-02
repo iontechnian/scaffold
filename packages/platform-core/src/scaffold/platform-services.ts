@@ -23,7 +23,7 @@ export function createPlatformServices(root: Root<any>, scope: ActorScope, subje
   return {
     actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock),
     tokens: new TokenService(db, scope, activity, clock, ids),
-    activity: new ActivityService(db, scope, subjects),
+    activity: new ActivityService(db, scope, subjects, links),
     links,
   };
 }

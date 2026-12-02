@@ -27,7 +27,8 @@ const taskerOnly: MigrationSource[] = [
 const notes: MigrationSource = { name: "notes", migrations: { "notes/0001_notes": table("notes") } };
 const pins: MigrationSource = { name: "pins", migrations: { "pins/0001_pins": table("pins") } };
 const full = [...taskerOnly, notes, pins];
-const allNames = [...Object.keys(taskerMigrations), "notes/0001_notes", "pins/0001_pins"].sort();
+const taskerOnlyNames = [...Object.keys(taskerMigrations), ...Object.keys(platformMigrations)].sort();
+const allNames = [...taskerOnlyNames, "notes/0001_notes", "pins/0001_pins"].sort();
 
 async function database(): Promise<string> {
   const shared = await sharedTestDatabase();
@@ -131,7 +132,7 @@ describe("concurrent migrations (D25)", () => {
     await Promise.all([inChild(url, "open", "builder"), inChild(url, "open", "reviewer")]);
     const scaffold = await Scaffold.open({ modules: [taskerModule], databaseUrl: url, actor: { id: "elly", kind: "human" } });
     cleanups.push(() => scaffold.close());
-    expect(await applied(scaffold.db)).toEqual(Object.keys(taskerMigrations).sort());
+    expect(await applied(scaffold.db)).toEqual(taskerOnlyNames);
     expect((await scaffold.services.actors.listActors()).map((a) => a.id).sort()).toEqual(["builder", "elly", "reviewer"]);
   }, 30_000);
 });

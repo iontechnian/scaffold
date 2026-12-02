@@ -3,9 +3,10 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "kysely";
 import { describe, expect, it } from "vitest";
-import { composeMigrations, migrationPasses, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { DummyDriver, Kysely, MysqlAdapter, sql, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
+import { composeMigrations, createDatabase, migrateToLatest, migrationPasses, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
+import { platformTables } from "./platform-tables.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
@@ -31,12 +32,12 @@ const pins: ScaffoldModule<{ pins: { scopeWho: string } }> = {
 
 describe("Scaffold.open", () => {
   it("runs every module's migrations in one table and merges their services with the platform's", async () => {
-    const scaffold = await Scaffold.open({ ...base, modules: [notes, pins] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, notes, pins] });
     try {
       expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "tokens"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
-      expect(rows.map((r) => r.name)).toEqual(["notes/0001_notes", "pins/0001_pins"]);
+      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject"]);
       expect(scaffold.services.pins.scopeWho).toBe("elly");
     } finally {
       await scaffold.close();
@@ -85,7 +86,7 @@ describe("Scaffold.open", () => {
       migrations: { "broken/0001_bad": { up: (db) => db.schema.alterTable("missing_table").addColumn("x", "text").execute() } },
       createServices: () => ({ broken: 1 }),
     };
-    const err = await Scaffold.open({ ...base, modules: [broken] }).catch((e: unknown) => e);
+    const err = await Scaffold.open({ ...base, modules: [platformTables, broken] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).code).toBe("CONFLICT");
     expect((err as ScaffoldError).message).toMatch(/^Database migration failed at broken\/0001_bad \(broken migrations\): .*missing_table/);
@@ -98,8 +99,30 @@ describe("Scaffold.open", () => {
     await expect(Scaffold.open({ ...base, modules: [platform] })).rejects.toThrow('The module name "platform" is reserved.');
   });
 
-  it("explains how to recover when the actor can't be recorded because no module creates the platform's tables", async () => {
-    const err = await Scaffold.open({ ...base, register: true, modules: [notes] }).catch((e: unknown) => e);
+  it("refuses a module set that doesn't create the platform's tables on a database that lacks them", async () => {
+    for (const register of [true, false]) {
+      const err = await Scaffold.open({ ...base, register, modules: [notes] }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ScaffoldError);
+      expect((err as ScaffoldError).code).toBe("VALIDATION");
+      expect((err as ScaffoldError).message).toContain("no loaded module creates them");
+      expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+    }
+  });
+
+  it("gives a direct migrateToLatest the same refusal as Scaffold.open", async () => {
+    const db = await createDatabase<any>(resolveDatabaseUrl("sqlite::memory:"));
+    try {
+      const err = await migrateToLatest(db, [{ name: "platform", migrations: platformMigrations }, notes]).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ScaffoldError);
+      expect((err as ScaffoldError).code).toBe("VALIDATION");
+      expect((err as ScaffoldError).hint).toContain("Load taskerModule");
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it("explains how to recover when the actor can't be recorded because no module creates the actors table", async () => {
+    const err = await Scaffold.open({ ...base, register: true, modules: [platformTables, notes] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).hint).toContain("register: false");
   });
@@ -113,10 +136,10 @@ describe("Scaffold.open", () => {
       migrations: {},
       createServices: (_root, scope, needs) => ({ greeting: needs.greet(scope.who) }),
     };
-    const scaffold = await Scaffold.open({ ...base, modules: [withNeeds(greeter, { greet: (who) => `hello ${who}` })] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, withNeeds(greeter, { greet: (who) => `hello ${who}` })] });
     try {
       expect(scaffold.services.greeting).toBe("hello elly");
-      const other = await Scaffold.open({ ...base, modules: [withNeeds(greeter, { greet: (who) => `hi ${who}` })], actor: { id: "bob" } });
+      const other = await Scaffold.open({ ...base, modules: [platformTables, withNeeds(greeter, { greet: (who) => `hi ${who}` })], actor: { id: "bob" } });
       expect(other.services.greeting).toBe("hi bob");
       await other.close();
     } finally {
@@ -125,7 +148,7 @@ describe("Scaffold.open", () => {
   });
 
   it("refuses activity filters by task or space when no module labels activity", async () => {
-    const scaffold = await Scaffold.open({ ...base, modules: [] });
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables] });
     try {
       await expect(scaffold.services.activity.getActivity({ task: "WEB-1" })).rejects.toThrow("needs the tasker module");
     } finally {
@@ -194,5 +217,23 @@ describe("migration names", () => {
     ]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toBe('Migration "notes/0001_notes" is defined by both notes and notes.');
+  });
+});
+
+describe("platform/0001_activity_subject", () => {
+  it("refuses a dialect it has no index definition for, instead of falling back to SQLite's", async () => {
+    const db = new Kysely<any>({
+      dialect: {
+        createAdapter: () => new MysqlAdapter(),
+        createDriver: () => new DummyDriver(),
+        createIntrospector: (k) => new MysqlIntrospector(k),
+        createQueryCompiler: () => new MysqlQueryCompiler(),
+      },
+    });
+    const err = await platformMigrations["platform/0001_activity_subject"]!.up(db).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect((err as ScaffoldError).code).toBe("VALIDATION");
+    expect((err as ScaffoldError).message).toContain("MysqlAdapter");
+    await db.destroy();
   });
 });
