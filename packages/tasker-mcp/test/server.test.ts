@@ -112,6 +112,11 @@ describe("tasker-mcp composed by platform-mcp", () => {
     const log = await client.callTool({ name: "get_activity", arguments: { space: "TST", limit: 1 } });
     const entry = JSON.parse((log.content as { text: string }[])[0]!.text).entries[0];
     expect(entry).toMatchObject({ actor: "planner", via: "tester" });
+    // `actor` picks the persona to act as, so the actor filter is `by_actor`; both work in one call.
+    const actionsBy = async (args: Record<string, unknown>) =>
+      JSON.parse((((await client.callTool({ name: "get_activity", arguments: args })).content) as { text: string }[])[0]!.text).entries.map((e: { actor: string }) => e.actor);
+    expect(await actionsBy({ by_actor: "planner" })).toEqual(["planner"]);
+    expect(await actionsBy({ by_actor: "tester", actor: "planner" })).toEqual(["tester"]);
 
     const missing = await client.callTool({ name: "get_task", arguments: { task: "NOPE-1" } });
     expect(missing.isError).toBe(true);
