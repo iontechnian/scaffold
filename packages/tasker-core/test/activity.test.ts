@@ -1,6 +1,7 @@
 import { ActivityLogger, ActorScope, defaultIdGenerator, systemClock } from "@scaffold/platform-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { TaskerError, TaskerService } from "../src/index.js";
+import { z } from "zod";
+import { getActivityShape, TaskerError, TaskerService } from "../src/index.js";
 import { freshDatabase } from "./db.js";
 
 // get_activity's task/space filters and labels go through Tasker's ActivitySubjectResolver
@@ -119,6 +120,34 @@ describe("activity subjects as URIs", () => {
     expect(await subjectsOf("doc://arch/")).toEqual(["doc://arch/7"]);
     expect(await subjectsOf("doc://ARCH/6")).toEqual(["doc://ARCH/6"]);
     expect(await subjectsOf("doc://arch/7")).toEqual(["doc://arch/7"]);
+  });
+
+  it("resolves exact task:// and space:// subjects given by ref, key or id to the stored id form", async () => {
+    const task = await human.getTask({ task: "WEB-2" });
+    const byTask = (await human.getActivity({ task: "WEB-2" })).entries.map((e) => e.id);
+    expect((await human.getActivity({ subject: "task://WEB-2" })).entries.map((e) => e.id)).toEqual(byTask);
+    expect((await human.getActivity({ subject: "task://web-2" })).entries.map((e) => e.id)).toEqual(byTask);
+    expect((await human.getActivity({ subject: `task://${task.id}` })).entries.map((e) => e.id)).toEqual(byTask);
+    const space = (await human.getActivity({ subject: "space://WEB" })).entries;
+    expect(space.map((e) => e.action)).toEqual(["space_created"]);
+    expect(space[0]!.subject).toMatch(/^space:\/\/spc_/);
+  });
+
+  it("answers NOT_FOUND with a hint for an unknown task or space ref, and leaves prefixes as given", async () => {
+    for (const subject of ["task://WEB-999", "space://NOPE"]) {
+      const err = (await human.getActivity({ subject }).catch((e: unknown) => e)) as TaskerError;
+      expect(err).toBeInstanceOf(TaskerError);
+      expect(err.code).toBe("NOT_FOUND");
+      expect(err.hint).toBeTruthy();
+    }
+    // A prefix is matched as written: no task id starts with a ref.
+    expect((await human.getActivity({ subject: "task://WEB-2/" })).entries).toEqual([]);
+  });
+
+  it("refuses a subject whose scheme isn't lowercase, since it could never match", async () => {
+    expect(z.object(getActivityShape).safeParse({ subject: "doc://arch/" }).success).toBe(true);
+    expect(z.object(getActivityShape).safeParse({ subject: "DOC://arch/" }).success).toBe(false);
+    expect(z.object(getActivityShape).safeParse({ subject: "Task://WEB-2" }).success).toBe(false);
   });
 
   it("combines the subject filter with the others and keeps cursors working", async () => {
