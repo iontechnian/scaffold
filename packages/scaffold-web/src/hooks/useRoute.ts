@@ -11,6 +11,11 @@ export function useRoute() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const navigate = useCallback((patch: Partial<Route>) => writeRoute({ ...readRoute(), ...patch }), []);
+  /** Corrects the current route in place (no new history entry), e.g. a task opened by id shown by its ref. */
+  const replaceRoute = useCallback((patch: Partial<Route>) => {
+    writeRoute({ ...readRoute(), ...patch }, true);
+    setRouteState(readRoute());
+  }, []);
   /** Filter edits replace the history entry instead of adding one per keystroke or click. */
   const setFilters = useCallback((patch: Partial<UiFilters>) => {
     const r = readRoute();
@@ -19,5 +24,5 @@ export function useRoute() {
   }, []);
   /** Sidebar navigation starts from a clean board. */
   const navigateClean = useCallback((patch: Partial<Route>) => navigate({ saved: undefined, filters: defaultFilters(), ...patch }), [navigate]);
-  return { route, navigate, setFilters, navigateClean };
+  return { route, navigate, replaceRoute, setFilters, navigateClean };
 }

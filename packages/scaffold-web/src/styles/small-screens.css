@@ -3,6 +3,7 @@
   .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .sidebar { flex-direction: row; flex-wrap: wrap; padding: 8px 16px; border-right: 0; border-bottom: 1px solid var(--border); max-height: 40vh; }
   .sidebar .nav-heading, .sidebar-foot, .brand-sub { display: none; }
+  .sections { border-bottom: 0; padding: 0; margin: 0; }
   .nav { flex-direction: row; flex-wrap: wrap; }
   .nav-item { width: auto; }
   .nav-item.list { padding-left: 8px; }

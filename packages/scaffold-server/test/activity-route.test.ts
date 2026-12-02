@@ -1,16 +1,16 @@
 // GET /api/activity validates its query against getActivityShape, like the get_activity tool.
-import { TaskerService } from "@scaffold/tasker-core";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { Env } from "../src/env.js";
+import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerActivityRoutes } from "../src/routes/activity.js";
 
-let svc: TaskerService;
+let svc: ServerScaffold;
 let app: Hono<Env>;
 
 beforeEach(async () => {
-  svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
+  svc = await openServer({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
   await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
   app = new Hono<Env>();
   app.use(async (c, next) => {

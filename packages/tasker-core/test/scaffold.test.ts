@@ -1,6 +1,6 @@
-// PLAT-3: Tasker runs as a module through platform-core's Scaffold. `allModules` is every module
-// the suite has; it lives here until the server composes modules (PLAT-7), since tasker-core is the
-// only package that sees them all today.
+// PLAT-3: Tasker runs as a module through platform-core's Scaffold. `allModules` mirrors the
+// server's composition (scaffold-server/src/modules.ts, which has its own test since PLAT-7); these
+// tests stay here because they need Tasker's internal migration registry (decisions.md D30).
 import { sql, type Kysely } from "kysely";
 import { Migrator } from "kysely/migration";
 import { afterEach, describe, expect, it } from "vitest";

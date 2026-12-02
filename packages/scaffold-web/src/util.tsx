@@ -1,5 +1,8 @@
 import { marked } from "marked";
+import type { MouseEvent } from "react";
 import type { Priority, StatusCategory } from "./api";
+import { followLink } from "./links";
+import { markdownLinks } from "./markdown-links";
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -14,10 +17,19 @@ marked.use({
     },
   },
 });
+// task://, space:// and the other schemes in links.ts become links that open in the app.
+marked.use(markdownLinks);
+
+/** A plain click on an app link navigates from the current route; modified clicks keep the browser's behaviour (new tab). */
+function onLinkClick(e: MouseEvent<HTMLDivElement>) {
+  const a = (e.target as Element).closest?.("a[data-link]");
+  if (!a || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (followLink(a.getAttribute("data-link")!)) e.preventDefault();
+}
 
 export function Markdown({ text, className }: { text: string; className?: string }) {
   const html = marked.parse(text, { async: false }) as string;
-  return <div className={`md ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 export function timeAgo(iso: string): string {

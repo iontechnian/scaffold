@@ -1,0 +1,94 @@
+import { Marked } from "marked";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LINK_SCHEMES, linkHref, linkRoute } from "../src/links";
+import { markdownLinks } from "../src/markdown-links";
+
+// linkRoute applies a link to the current route, which it reads from the URL hash.
+beforeEach(() => {
+  vi.stubGlobal("location", { hash: "" });
+});
+
+const render = (md: string) => new Marked(markdownLinks).parse(md, { async: false }) as string;
+
+// Names an object literal would resolve through its prototype. Schemes are lowercased before the
+// lookup, so `constructor` (in any case) is the one that reached a built-in through the old object.
+const BUILT_INS = ["constructor", "CONSTRUCTOR", "valueOf", "toString", "hasOwnProperty", "__proto__", "isPrototypeOf", "toLocaleString"];
+
+describe("link schemes", () => {
+  it("lists only the schemes the app registers", () => {
+    expect(LINK_SCHEMES).toEqual(["task", "space"]);
+  });
+
+  it("opens task and space links in the app", () => {
+    expect(linkRoute("task://WEB-12")?.task).toBe("WEB-12");
+    expect(linkRoute("space://web")).toMatchObject({ view: "space", space: "WEB" });
+    expect(linkRoute("space://spc_123")).toBeNull();
+    expect(linkRoute("doc://x")).toBeNull();
+  });
+
+  it.each(BUILT_INS)("treats %s:// as an unknown scheme", (scheme) => {
+    expect(linkRoute(`${scheme}://y`)).toBeNull();
+    expect(linkHref(`${scheme}://y`)).toBeNull();
+  });
+
+  it.each(BUILT_INS)("renders a markdown link to %s:// as an ordinary link, without throwing", (scheme) => {
+    const html = render(`see [x](${scheme}://y) and ${scheme}://y`);
+    expect(html).not.toContain("data-link");
+    expect(html).toContain(`href="${scheme}://y"`);
+  });
+});
+
+describe("markdown links", () => {
+  it("keeps the author's link title and falls back to the URI", () => {
+    expect(render(`[the API](task://WEB-12 "API work")`)).toContain(`data-link="task://WEB-12" title="API work"`);
+    expect(render(`[the API](task://WEB-12)`)).toContain(`data-link="task://WEB-12" title="task://WEB-12"`);
+  });
+});
+
+// Review round 2 (PR #29): word boundaries, `/` in targets, readable refs, hrefs from the link alone.
+const links = (html: string) => [...html.matchAll(/data-link="([^"]*)"/g)].map((m) => m[1]);
+
+describe("bare links in text", () => {
+  it.each(["xtask://WEB-1", "foo_task://WEB-1", "étask://WEB-1", "subtask://WEB-1", "9space://WEB"])("doesn't link %s mid-word", (md) => {
+    expect(links(render(`see ${md} now`))).toEqual([]);
+    expect(links(render(md))).toEqual([]);
+  });
+
+  it("links at a boundary: start of text, after spaces, punctuation and markup", () => {
+    expect(links(render("task://WEB-1"))).toEqual(["task://WEB-1"]);
+    expect(links(render("see task://WEB-1."))).toEqual(["task://WEB-1"]);
+    expect(links(render("(task://WEB-1) and space://web, then **task://WEB-2**"))).toEqual(["task://WEB-1", "space://web", "task://WEB-2"]);
+  });
+
+  it("keeps URIs in code as text", () => {
+    expect(links(render("`task://WEB-1`"))).toEqual([]);
+  });
+
+  it("reads `/` as part of the target, so a path isn't cut at its first segment", () => {
+    // Neither shipped scheme has paths, so task://WEB-1/x opens nothing and stays text as a whole,
+    // rather than linking task://WEB-1 and leaving "/x" behind.
+    expect(render("a task://WEB-1/x b")).not.toContain("data-link");
+    expect(render("a task://WEB-1/x b")).toContain("task://WEB-1/x");
+  });
+});
+
+describe("link targets", () => {
+  it("uppercases readable task refs and keeps tsk_ ids, which the drawer replaces once loaded", () => {
+    expect(linkRoute("task://web-12")?.task).toBe("WEB-12");
+    expect(linkRoute("task://tsk_1m8r5tbpj0002z42m18")?.task).toBe("tsk_1m8r5tbpj0002z42m18");
+  });
+
+  it("has no screen for malformed targets", () => {
+    for (const uri of ["task://WEB", "task://WEB-1/x", "task://-1", "space://WEB/x", "space://we-b"]) expect(linkRoute(uri)).toBeNull();
+  });
+});
+
+describe("link hrefs", () => {
+  it("are built from the link alone, not the view and filters on screen", () => {
+    vi.stubGlobal("location", { hash: "#/view=mine&tag=x&q=stale&mode=list&sv=vw_1" });
+    expect(linkRoute("task://WEB-1")).toMatchObject({ view: "mine", mode: "list", saved: "vw_1" });
+    expect(linkHref("task://web-1")).toBe("#/view=all&task=WEB-1");
+    expect(linkHref("space://web")).toBe("#/view=space&space=WEB");
+    expect(render("task://WEB-1")).toContain(`href="#/view=all&amp;task=WEB-1"`);
+  });
+});
