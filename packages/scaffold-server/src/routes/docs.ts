@@ -1,9 +1,11 @@
 import type { App } from "../env.js";
 import { registerCollectionRoutes } from "./collections.js";
 import { registerDocRoutes } from "./doc.js";
+import { registerDocSearchRoutes } from "./doc-search.js";
 
 /** Docs' /api routes, one line per entity. Routes are thin: they validate input and call `c.get("svc")`. */
 export function registerDocsRoutes(app: App) {
   registerCollectionRoutes(app);
+  registerDocSearchRoutes(app); // before registerDocRoutes, whose /api/docs/:id would take "search"
   registerDocRoutes(app);
 }
