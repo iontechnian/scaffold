@@ -131,4 +131,3 @@ export type CreateTasksInput = z.infer<z.ZodObject<typeof createTasksShape>>;
 export type QueryTasksInput = z.infer<z.ZodObject<typeof queryTasksShape>>;
 export type GetTaskInput = z.infer<z.ZodObject<typeof getTaskShape>>;
 export type UpdateTaskInput = z.infer<z.ZodObject<typeof updateTaskShape>>;
-export type TaskResponseInput = { detail?: TaskResponseDetail };
