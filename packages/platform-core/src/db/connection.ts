@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { Kysely, PostgresDialect, SqliteDialect, sql } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
 import { envName, readEnv } from "../shared/env.js";
 import type { PlatformDB } from "./schema.js";
+import { LockingSqliteDialect } from "./sqlite-migration-lock.js";
 
 /**
  * Storage is selected by a single URL so swapping backends is a config change only:
@@ -46,7 +47,7 @@ export async function createDatabase<D extends PlatformDB = PlatformDB>(config: 
     sqlite.pragma("journal_mode = WAL");
     sqlite.pragma("busy_timeout = 5000");
     sqlite.pragma("foreign_keys = ON");
-    return new Kysely<D>({ dialect: new SqliteDialect({ database: sqlite }) });
+    return new Kysely<D>({ dialect: new LockingSqliteDialect({ database: sqlite }) });
   }
 
   let pg: any;
