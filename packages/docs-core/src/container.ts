@@ -3,6 +3,7 @@ import type { DocsDB } from "./db/schema.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
+import { DocSearchService } from "./entities/doc/doc-search.service.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
 import { DocService } from "./entities/doc/doc.service.js";
 import { fileKind } from "./entities/doc/file.kind.js";
@@ -34,10 +35,12 @@ export function createDocsServices(root: Root, scope: ActorScope, platform: Plat
   // Services.
   const collections = new CollectionService(db, scope, collectionRepo, links, activity, clock, ids);
   const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids);
+  const docSearch = new DocSearchService(db, collectionRepo);
 
   return {
     collections,
     docs,
+    docSearch,
   };
 }
 
