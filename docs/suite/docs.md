@@ -98,10 +98,10 @@ Agents read docs much more than they write them, and pages can be long, so readi
 | Tool | Does |
 | --- | --- |
 | `list_docs` | Collections with descriptions, or one collection's tree: titles, slugs, kinds, child counts. No content. |
-| `search_docs` | Case-insensitive search over titles and markdown content (`lower(...) like`, dialect-neutral). Returns the doc, the matching section's heading and a short snippet. |
-| `get_doc` | One doc. For markdown: by default the outline (headings with their section slugs and sizes) plus the content if under about 8 KB; `section` returns one section by heading slug; `full: true` returns everything. For files: metadata and the content URL. For diagrams: see diagram.md. |
+| `search_docs` | Case-insensitive search over titles and markdown content (`lower(...) like`, dialect-neutral; every word must match), optionally in one collection, archived docs left out unless asked. Returns the doc, the matching section (with a `#section` link `get_doc` reads) and a short snippet (decisions.md D36). |
+| `get_doc` | One doc. For markdown: by default the outline (headings with their section slugs and sizes) plus the content if at most 8,000 characters; `section` (or a link's `#section`) returns one section by heading slug, subsections included; `full: true` returns everything (decisions.md D36). For files: metadata and the content URL. For diagrams: see diagram.md. |
 | `create_doc` | A markdown page (or a file doc around an existing asset) in a collection, optionally under a parent. |
-| `update_doc` | Title, slug, parent, position, archive; content by `content` (replace), `append`, or `section` + `section_content` (replace one section). Takes `expected_version`. |
+| `update_doc` | Title, slug, parent, position, archive; content by `content` (replace), `append`, or `section` + `section_content` (replace one section, heading included, as `get_doc` returned it). Takes `expected_version`. |
 | `create_collection` | Key, name, description. |
 | `request_upload`, `upload_file`, `create_asset` | See §4. |
 | `attach` / `detach` | See §7. |
