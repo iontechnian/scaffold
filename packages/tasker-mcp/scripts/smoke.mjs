@@ -191,8 +191,16 @@ try {
       writeFileSync(join(dir, "smoke shot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"));
       const { uploads } = await callDocs("request_upload", { files: [{ filename: "smoke shot.png" }] });
       check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");
-      const out = JSON.parse(execSync(uploads[0].command, { cwd: dir, encoding: "utf8" }));
-      check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the curl command uploads the file");
+      let out;
+      if (process.platform === "win32") {
+        // The command is for a POSIX shell (Git Bash or WSL on Windows); send the same PUT with fetch instead.
+        console.log("(win32: the curl command is for a POSIX shell; sending the PUT with fetch)");
+        const { readFileSync } = await import("node:fs");
+        out = await (await fetch(uploads[0].upload_url, { method: "PUT", body: readFileSync(join(dir, "smoke shot.png")) })).json();
+      } else {
+        out = JSON.parse(execSync(uploads[0].command, { cwd: dir, encoding: "utf8", shell: "/bin/sh" }));
+      }
+      check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the upload command stores the file");
       const shot = await fetch(`${base}${out.content_url}`);
       check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
       const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });

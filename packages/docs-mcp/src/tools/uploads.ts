@@ -12,7 +12,7 @@ export function registerUploadTools({ server, run }: McpContext) {
     {
       title: "Get upload URLs for files",
       description:
-        "Upload files (screenshots, video, PDF, logs) without sending their bytes through this conversation: pass up to 20 files at once and get, for each, its asset link (asset://ast_..., usable in pages and evidence right away) and a ready-to-run curl command that PUTs the file to a one-time URL (no token needed; it expires in 15 minutes and works once). Run each command in the directory that holds the file, or change the path after @. The server checks each file's type against its media_type; until its command has run, the asset is pending and shows as uploading. A failed PUT can be retried with the same command until it expires.",
+        "Upload files (screenshots, video, PDF, logs) without sending their bytes through this conversation: pass up to 20 files at once and get, for each, its asset link (asset://ast_..., usable in pages and evidence right away) and a ready-to-run curl command that PUTs the file to a one-time URL (no token needed; it expires in 15 minutes and works once). Run each command in a POSIX shell (bash, sh, zsh; on Windows, Git Bash or WSL, not cmd or PowerShell; or use upload_file when it is listed) in the directory that holds the file, or change the path after @. The server checks each file's type against its media_type; until its command has run, the asset is pending and shows as uploading. A failed PUT can be retried with the same command until it expires.",
       inputSchema: { ...requestUploadShape, ...actingAsShape },
       annotations: write,
     },
