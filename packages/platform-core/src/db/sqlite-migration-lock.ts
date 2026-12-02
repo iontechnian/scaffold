@@ -1,5 +1,16 @@
 import { retryWhileBusy } from "./sqlite-busy.js";
-import { SqliteAdapter, SqliteDialect, sql, type DialectAdapter, type Kysely, type SqliteDatabase, type SqliteDialectConfig } from "kysely";
+import {
+  SqliteAdapter,
+  SqliteDialect,
+  SqliteDriver,
+  sql,
+  type DatabaseConnection,
+  type DialectAdapter,
+  type Driver,
+  type Kysely,
+  type SqliteDatabase,
+  type SqliteDialectConfig,
+} from "kysely";
 
 /** How long a migration waits for another connection's migration to finish (Postgres waits an hour). */
 const LOCK_WAIT_MS = 10 * 60 * 1000;
@@ -10,9 +21,14 @@ const RETRY_MS = 20;
  * But several processes (the HTTP server, stdio MCP servers, the admin CLI) open the same file, and
  * two of them migrating at once would both run `0001_initial`. This dialect makes the migration lock
  * a `begin immediate` transaction, SQLite's database-wide write lock, held from before the Migrator
- * reads the applied names until its last migration is recorded (decisions.md D25). Everything the
- * Migrator runs under the lock is inside that transaction, so it is committed as one unit when the
- * lock is released (as before, a failing migration's earlier statements are kept).
+ * reads the applied names until its last migration is recorded (decisions.md D25).
+ *
+ * That transaction is also the pass's transaction, so a pass is atomic as on Postgres (D29): the
+ * adapter reports transactional DDL, so Kysely wraps the pass in `db.transaction()`, and while the
+ * lock is held the driver makes that transaction's begin and commit no-ops and its rollback roll
+ * back the lock's transaction. A failing migration therefore leaves nothing of its pass behind, and
+ * releasing the lock commits a pass that succeeded. A migration receives that Kysely transaction, so
+ * it can't open one of its own, and `PRAGMA foreign_keys = OFF` has no effect inside it (D29).
  *
  * The write lock is held for the whole pass, so while one process migrates, other processes' writes
  * wait for it and fail with SQLITE_BUSY after their `busy_timeout` (5s, see `createDatabase`); reads
@@ -20,28 +36,47 @@ const RETRY_MS = 20;
  * long data rewrites (decisions.md D25).
  */
 export class LockingSqliteDialect extends SqliteDialect {
+  readonly #config: SqliteDialectConfig;
   readonly #database: TransactionAwareDatabase;
+  readonly #lock: MigrationLockState = { held: false };
 
-  /** Takes the better-sqlite3 handle itself, whose `inTransaction` the lock's release reads. */
+  /** Takes the better-sqlite3 handle itself, whose `inTransaction` the lock reads. */
   constructor(config: SqliteDialectConfig & { database: TransactionAwareDatabase }) {
     super(config);
+    this.#config = config;
     this.#database = config.database;
   }
 
   override createAdapter(): DialectAdapter {
     const database = this.#database;
-    return new LockingSqliteAdapter(() => database.inTransaction);
+    return new LockingSqliteAdapter(this.#lock, () => database.inTransaction);
+  }
+
+  override createDriver(): Driver {
+    const database = this.#database;
+    return new LockingSqliteDriver(this.#config, this.#lock, () => database.inTransaction);
   }
 }
 
 /** A better-sqlite3 `Database`, as far as the lock needs it. */
 type TransactionAwareDatabase = SqliteDatabase & { readonly inTransaction: boolean };
 
-class LockingSqliteAdapter extends SqliteAdapter {
-  #locked = false;
+/** What the adapter and the driver share: whether the connection holds the migration lock. */
+interface MigrationLockState {
+  held: boolean;
+}
 
-  constructor(private readonly inTransaction: () => boolean) {
+class LockingSqliteAdapter extends SqliteAdapter {
+  constructor(
+    private readonly lock: MigrationLockState,
+    private readonly inTransaction: () => boolean,
+  ) {
     super();
+  }
+
+  /** Makes Kysely run each pass in a transaction, which the driver maps onto the lock's. */
+  override get supportsTransactionalDdl(): boolean {
+    return true;
   }
 
   /**
@@ -54,23 +89,48 @@ class LockingSqliteAdapter extends SqliteAdapter {
     await sql`pragma busy_timeout = 0`.execute(db);
     try {
       await retryWhileBusy(() => sql`begin immediate`.execute(db), LOCK_WAIT_MS, RETRY_MS);
-      this.#locked = true;
+      this.lock.held = true;
     } finally {
       await sql.raw(`pragma busy_timeout = ${timeout}`).execute(db);
     }
   }
 
   /**
-   * Commits what the pass ran. SQLite may already have rolled the transaction back itself (after
-   * SQLITE_FULL or an I/O error); a `commit` then fails with "no transaction is active", and since
-   * Kysely releases the lock in a `finally`, that error would replace the one that caused it. So it
-   * commits only while a transaction is open (`autocommit` is off), and otherwise leaves the
-   * migration's own error to surface.
+   * Commits a pass that succeeded. After a failure the driver has already rolled the transaction
+   * back, and SQLite may have rolled it back itself (after SQLITE_FULL or an I/O error); a `commit`
+   * then fails with "no transaction is active", and since Kysely releases the lock in a `finally`,
+   * that error would replace the one that caused it. So it commits only while a transaction is open.
    */
   override async releaseMigrationLock(db: Kysely<any>): Promise<void> {
-    if (!this.#locked) return;
-    this.#locked = false;
+    if (!this.lock.held) return;
+    this.lock.held = false;
     if (this.inTransaction()) await sql`commit`.execute(db);
   }
 }
 
+/**
+ * Kysely's SQLite driver, except that while the migration lock is held, a transaction is the
+ * lock's: begin and commit do nothing (the lock's release commits), and rollback rolls back the
+ * lock's transaction if SQLite hasn't already.
+ */
+class LockingSqliteDriver extends SqliteDriver {
+  constructor(
+    config: SqliteDialectConfig,
+    private readonly lock: MigrationLockState,
+    private readonly inTransaction: () => boolean,
+  ) {
+    super(config);
+  }
+
+  override async beginTransaction(connection: DatabaseConnection): Promise<void> {
+    if (!this.lock.held) await super.beginTransaction(connection);
+  }
+
+  override async commitTransaction(connection: DatabaseConnection): Promise<void> {
+    if (!this.lock.held) await super.commitTransaction(connection);
+  }
+
+  override async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
+    if (!this.lock.held || this.inTransaction()) await super.rollbackTransaction(connection);
+  }
+}
