@@ -97,18 +97,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
             modified={saved.viewModified}
             onSave={() => setViewDialog({ kind: "save" })}
             onUpdate={saved.updateActiveView}
-            onClear={() => {
-              setSearch("");
-              navigate({ saved: undefined, filters: defaultFilters() });
-            }}
+            onClear={() => { setSearch(""); navigate({ saved: undefined, filters: defaultFilters() }); }}
           />
         )}
 
-        {error && (
-          <div className="banner error" onClick={() => setError(null)}>
-            {error}
-          </div>
-        )}
+        {error && <div className="banner error" onClick={() => setError(null)}>{error}</div>}
 
         {route.view === "space" && space && <QuickAdd onAdd={quickAdd} placeholder={`Add a task to ${list?.name ?? space.name}…`} />}
 
