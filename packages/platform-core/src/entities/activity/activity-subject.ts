@@ -20,13 +20,15 @@ export function splitSubject(subject: string, use: "log" | "filter"): ParsedLink
     throw invalid(`The scheme of the activity subject "${subject}" isn't lowercase, so it could never match.`, `Write the scheme in lowercase: "${fixed}".`);
   }
   if (link.fragment !== null) {
+    // A trailing "/" (a filter prefix) is kept, so the hint names exactly what is dropped.
     const hash = subject.indexOf("#");
-    let whole = subject.slice(0, hash);
-    if (subject.endsWith("/") && !whole.endsWith("/")) whole += "/";
+    const keepSlash = subject.endsWith("/") && !subject.slice(0, hash).endsWith("/");
+    const dropped = subject.slice(hash, keepSlash ? -1 : undefined);
+    const whole = subject.slice(0, hash) + (keepSlash ? "/" : "");
     const doing = use === "filter" ? "filter by" : "log the entry under";
     throw invalid(
       `Activity is recorded per object, so the fragment in "${subject}" can never match.`,
-      `Drop the "#${subject.slice(hash + 1)}" part: ${doing} "${whole}".`,
+      `Drop the "${dropped}" part: ${doing} "${whole}".`,
     );
   }
   return link;

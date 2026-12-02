@@ -83,7 +83,8 @@ export class ActivityService {
   /**
    * A prefix is matched as written, but entries are stored under stable forms, so a prefix built
    * from an object's readable form (`task://WEB-2/`, a collection by its name) would silently match
-   * nothing: refused, with the forms that do match. A prefix that isn't one object's URI plus "/"
+   * nothing: refused, with the filters that do match (the exact URI, which is normalized, or the bare
+   * scheme; nothing is stored below an object's stable URI unless its module logs paths there). A prefix that isn't one object's URI plus "/"
    * (the resolver rejects it, or nothing is there) is left as given.
    */
   private async storedPrefix(prefix: string): Promise<string> {
@@ -98,7 +99,7 @@ export class ActivityService {
     if (stable === null || stable === object) return prefix;
     throw invalid(
       `Entries are stored under each object's stable URI, and a prefix matches as written, so "${prefix}" can never match.`,
-      `Filter by "${object}" for that object's own entries (refs are resolved there), or by the stable prefix "${stable}/".`,
+      `Filter by "${object}" for that object's own entries (refs are resolved there), or by "${prefix.slice(0, prefix.indexOf("://") + 3)}" (with another filter, such as space, to narrow it) for every entry of that kind.`,
     );
   }
 }

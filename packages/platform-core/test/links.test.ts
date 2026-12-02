@@ -148,7 +148,7 @@ describe("the registry in get_activity's subject filter", () => {
     try {
       const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, scaffold.services.links);
       // The logger stores note://n1 in its stable form, like the filter looks it up.
-      for (const subject of ["note://n1", "task://tsk_1", "file://README.md"]) await logger.log(scaffold.db, { subject, action: "edited", summary: `edited ${subject}` });
+      for (const subject of ["note://n1", "task://tsk_1", "file://README.md"]) await scaffold.db.transaction().execute((trx) => logger.log(trx, { subject, action: "edited", summary: `edited ${subject}` }));
       const subjectsOf = async (subject: string) => (await scaffold.services.activity.getActivity({ subject })).entries.map((e) => e.subject);
       expect(await subjectsOf("note://n1")).toEqual(["note://id-n1"]);
       expect(await subjectsOf("note://id-n1")).toEqual(["note://id-n1"]);
@@ -158,6 +158,52 @@ describe("the registry in get_activity's subject filter", () => {
       expect(await subjectsOf("file://README.md")).toEqual(["file://README.md"]);
       await expect(scaffold.services.activity.getActivity({ subject: "note://n9" })).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(scaffold.services.activity.getActivity({ subject: "note://n1#top" })).rejects.toMatchObject({ code: "VALIDATION", hint: 'Drop the "#top" part: filter by "note://n1".' });
+    } finally {
+      await scaffold.close();
+    }
+  });
+
+  it("keeps a deleted object's history under its stable URI, and refuses the readable form after the deletion", async () => {
+    const notes: Record<string, string> = { n1: "First" };
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, module("notes", [noteResolver(notes)])] });
+    try {
+      const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, scaffold.services.links);
+      const log = (subject: string | null | undefined) => scaffold.db.transaction().execute((trx) => logger.log(trx, { subject, action: "edited", summary: `edited ${subject}` }));
+      await log("note://n1");
+      delete notes.n1;
+      // Logged after the deletion: the stable form joins the earlier entries, the readable form is refused.
+      await log("note://id-n1");
+      await expect(log("note://n1")).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("stable URI") });
+      // A stable form with nothing stored under it is refused too: nothing tells it from a typo.
+      await expect(log("note://id-n2")).rejects.toMatchObject({ code: "NOT_FOUND" });
+      const { entries } = await scaffold.services.activity.getActivity({ subject: "note://" });
+      expect(entries.map((e) => e.subject)).toEqual(["note://id-n1", "note://id-n1"]);
+    } finally {
+      await scaffold.close();
+    }
+  });
+
+  it("treats a null subject as absent, and refuses an explicit one outside a transaction or rolls the transaction back", async () => {
+    const scaffold = await Scaffold.open({ ...base, modules: [platformTables, module("notes", [noteResolver({ n1: "First" })])] });
+    try {
+      const logger = new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, scaffold.services.links, () => "note://default");
+      // Untyped callers may pass null; it means "no subject", like undefined, and works on the root handle.
+      await logger.log(scaffold.db, { subject: null, action: "edited", summary: "null subject" });
+      await logger.log(scaffold.db, { action: "edited", summary: "no subject" });
+      // An explicit subject can be refused, so it must be logged on the mutation's transaction.
+      await expect(logger.log(scaffold.db, { subject: "note://n1", action: "edited", summary: "root" })).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("trx") });
+      // A refusal inside the transaction rolls back what the mutation wrote before it.
+      await expect(
+        scaffold.db.transaction().execute(async (trx) => {
+          await logger.log(trx, { subject: "note://n1", action: "edited", summary: "mutation" });
+          await logger.log(trx, { subject: "note://n1#top", action: "edited", summary: "refused" });
+        }),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      const { entries } = await scaffold.services.activity.getActivity({});
+      expect(entries.map((e) => [e.subject, e.summary])).toEqual([
+        ["note://default", "null subject"],
+        ["note://default", "no subject"],
+      ]);
     } finally {
       await scaffold.close();
     }

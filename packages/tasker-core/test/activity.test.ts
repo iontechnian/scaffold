@@ -75,9 +75,16 @@ describe("activity subjects", () => {
 // PLAT-4 (platform.md §6): every entry can name the URI it is about, and get_activity filters by it.
 describe("activity subjects as URIs", () => {
   const logger = () => new ActivityLogger(new ActorScope({ id: "elly", kind: "human", display_name: null }), systemClock, defaultIdGenerator, human.services.links);
-  /** Logs entries the way another module would: with an explicit subject and no task or space. */
+  /** Logs entries the way another module would: with an explicit subject and no task or space, inside its transaction. */
   async function logAbout(...subjects: string[]) {
-    for (const subject of subjects) await logger().log(human.db, { subject, action: "edited", summary: `elly edited ${subject}` });
+    for (const subject of subjects) await human.db.transaction().execute((trx) => logger().log(trx, { subject, action: "edited", summary: `elly edited ${subject}` }));
+  }
+  /** Stores an entry under a subject as given, bypassing the logger's checks (rows written before them, or by hand). */
+  async function storeRaw(subject: string) {
+    await human.db
+      .insertInto("activity")
+      .values({ id: defaultIdGenerator.newId("act"), task_id: null, space_id: null, subject, actor_id: "elly", via: null, action: "edited", summary: `stored ${subject}`, changes: null, created_at: new Date().toISOString() })
+      .execute();
   }
   const subjectsOf = async (subject: string) => (await human.getActivity({ subject, limit: 500 })).entries.map((e) => e.subject);
 
@@ -147,7 +154,7 @@ describe("activity subjects as URIs", () => {
     const err = await errorOf(human.getActivity({ subject: "task://WEB-2/" }));
     expect(err.code).toBe("VALIDATION");
     expect(err.message).toContain('"task://WEB-2/" can never match');
-    expect(err.hint).toBe(`Filter by "task://WEB-2" for that object's own entries (refs are resolved there), or by the stable prefix "task://${task.id}/".`);
+    expect(err.hint).toBe('Filter by "task://WEB-2" for that object\'s own entries (refs are resolved there), or by "task://" (with another filter, such as space, to narrow it) for every entry of that kind.');
     expect((await errorOf(human.getActivity({ subject: "space://WEB/" }))).code).toBe("VALIDATION");
     // Already stable, unresolvable or not one object plus "/": matched as written.
     expect((await human.getActivity({ subject: `task://${task.id}/` })).entries).toEqual([]);
@@ -158,7 +165,7 @@ describe("activity subjects as URIs", () => {
   it("checks a prefix for a fragment and its scheme's case before treating it as a prefix", async () => {
     const fragment = await errorOf(human.getActivity({ subject: "doc://x#a/" }));
     expect(fragment.code).toBe("VALIDATION");
-    expect(fragment.hint).toBe('Drop the "#a/" part: filter by "doc://x/".');
+    expect(fragment.hint).toBe('Drop the "#a" part: filter by "doc://x/".');
     // The shape refuses an uppercase scheme; the service does too, for callers that skip the shape.
     const upper = await errorOf(human.services.activity.getActivity({ subject: "DOC://arch/" }));
     expect(upper.code).toBe("VALIDATION");
@@ -175,9 +182,10 @@ describe("activity subjects as URIs", () => {
     expect((await human.getActivity({ subject: "task://WEB-2" })).entries.at(-1)!.summary).toBe("elly edited task://WEB-2");
   });
 
-  it("stores a link to a missing object as given, and refuses subjects the filter could never find", async () => {
-    await logAbout("task://WEB-999");
-    expect(await subjectsOf("task://WEB-999")).toEqual(["task://WEB-999"]);
+  it("refuses a link to a missing object, and subjects the filter could never find", async () => {
+    const missing = await errorOf(logAbout("task://WEB-999"));
+    expect(missing.code).toBe("NOT_FOUND");
+    expect(missing.hint).toContain("stable URI");
     for (const [subject, hint] of [
       ["doc://arch/overview#intro", 'Drop the "#intro" part: log the entry under "doc://arch/overview".'],
       ["Doc://arch/overview", 'Write the scheme in lowercase: "doc://arch/overview".'],
@@ -191,17 +199,21 @@ describe("activity subjects as URIs", () => {
   });
 
   it("matches the NOT_FOUND fallback case-sensitively, like the filter itself", async () => {
-    // A missing object's ref is stored as given (above); another spelling of it doesn't find it.
-    await logAbout("task://WEB-999");
+    // A missing object's ref stored as given (by hand: the logger refuses it); another spelling doesn't find it.
+    await storeRaw("task://WEB-999");
     expect((await errorOf(human.getActivity({ subject: "task://web-999" }))).code).toBe("NOT_FOUND");
     expect(await subjectsOf("task://WEB-999")).toEqual(["task://WEB-999"]);
   });
 
   it("matches a stable URI whose object is gone as given, but NOT_FOUND when nothing is stored under it either", async () => {
-    // Entries about an object that no longer exists keep its stable URI; the filter still finds them.
-    await logAbout("task://tsk_gone", "space://spc_gone");
+    // Entries about an object that no longer exists keep its stable URI; the filter still finds them,
+    // and the logger adds to them (an entry about the deletion, logged after it).
+    await storeRaw("task://tsk_gone");
+    await storeRaw("space://spc_gone");
+    await logAbout("space://spc_gone");
+    expect((await errorOf(logAbout("task://tsk_never"))).code).toBe("NOT_FOUND");
     expect(await subjectsOf("task://tsk_gone")).toEqual(["task://tsk_gone"]);
-    expect(await subjectsOf("space://spc_gone")).toEqual(["space://spc_gone"]);
+    expect(await subjectsOf("space://spc_gone")).toEqual(["space://spc_gone", "space://spc_gone"]);
     const err = (await human.getActivity({ subject: "task://tsk_never" }).catch((e: unknown) => e)) as TaskerError;
     expect(err.code).toBe("NOT_FOUND");
     expect(err.message).toBe('"task://tsk_never" not found: no such object, and no activity is recorded under that URI.');

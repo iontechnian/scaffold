@@ -1,6 +1,6 @@
 // The module contract with fake modules (no Tasker): migrations are composed, services merged,
 // collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -65,6 +65,12 @@ describe("Scaffold.open", () => {
       const b: ScaffoldModule<{ b: number }> = { name: "b", migrations: {}, createServices: () => ({ b: 1 }), ...subjects };
       await expect(Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [a, b] })).rejects.toThrow("both provide activity subjects");
       expect(existsSync(join(dir, "sub"))).toBe(false);
+      // An existing 0-byte file is new too: refused before it is opened, and left untouched.
+      const empty = join(dir, "empty.db");
+      writeFileSync(empty, "");
+      const emptyErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${empty}`, modules: [notes] }).catch((e: unknown) => e);
+      expect((emptyErr as ScaffoldError).message).toContain(`Cannot create the new database "${empty}"`);
+      expect(statSync(empty).size).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -121,6 +127,12 @@ describe("Scaffold.open", () => {
         expect((err as ScaffoldError).hint).toContain("Load taskerModule");
       }
       expect(existsSync(join(dir, "sub"))).toBe(false);
+      // An existing 0-byte file is new too: refused before it is opened, and left untouched.
+      const empty = join(dir, "empty.db");
+      writeFileSync(empty, "");
+      const emptyErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${empty}`, modules: [notes] }).catch((e: unknown) => e);
+      expect((emptyErr as ScaffoldError).message).toContain(`Cannot create the new database "${empty}"`);
+      expect(statSync(empty).size).toBe(0);
       // A module set that creates the tables makes the file; after that, a subset may open it.
       await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [platformTables] })).close();
       await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes] })).close();
