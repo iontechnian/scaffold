@@ -20,7 +20,7 @@ import { Icon } from "./util";
 
 /** The signed-in app: sidebar, top bar, filter bar, board/list/activity/settings, drawer and dialogs. */
 export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
-  const { route, navigate, setFilters, navigateClean } = useRoute();
+  const { route, navigate, replaceRoute, setFilters, navigateClean } = useRoute();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useSearch(route.filters.text, (text) => setFilters({ text }));
@@ -130,7 +130,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       </main>
 
       {route.task && overview && (
-        <TaskDrawer key={route.task} taskRef={route.task} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onChanged={refresh} />
+        <TaskDrawer key={route.task} taskRef={route.task} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={(ref) => replaceRoute({ task: ref })} onChanged={refresh} />
       )}
 
       <WorkspaceDialogs

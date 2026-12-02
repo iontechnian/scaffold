@@ -18,10 +18,12 @@ interface Props {
   tick: number;
   onClose: () => void;
   onOpen: (ref: string) => void;
+  /** Called when the task was opened by another form than its ref (a task://tsk_... link), to show the ref instead. */
+  onResolved: (ref: string) => void;
   onChanged: () => void;
 }
 
-export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onChanged }: Props) {
+export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolved, onChanged }: Props) {
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,6 +36,10 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onChanged
       (e) => setError(e.message),
     );
   }, [taskRef, tick]);
+
+  useEffect(() => {
+    if (task && task.ref !== taskRef) onResolved(task.ref);
+  }, [task, taskRef, onResolved]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !(e.target instanceof HTMLTextAreaElement) && onClose();
