@@ -76,6 +76,28 @@ export const getTaskShape = {
   task: taskRef,
   comment_limit: z.number().int().min(0).max(500).optional().describe("Most recent comments to include (default 50)."),
   activity_limit: z.number().int().min(0).max(500).optional().describe("Most recent activity entries to include (default 20)."),
+  comments: z
+    .string()
+    .regex(/^(none|all|last:\d{1,3})$/, 'Use "none", "all" or "last:N" with N from 0 to 500, e.g. "last:5".')
+    .refine((v) => !v.startsWith("last:") || Number(v.slice("last:".length)) <= 500, 'N in "last:N" is at most 500 (like comment_limit); use "all" for every comment.')
+    .optional()
+    .describe('Which comments to include: "none", "all", or "last:N" for the N most recent (N at most 500). Overrides comment_limit. Default: the last 50. Pass "none" when you only need the task\'s fields.'),
+  activity: z.boolean().optional().describe("false leaves out recent_activity (overrides activity_limit). Default true."),
+};
+
+export const taskResponseDetails = ["compact", "full"] as const;
+export type TaskResponseDetail = (typeof taskResponseDetails)[number];
+
+/**
+ * How much of the task a write tool returns. Agent-facing only (spread into the MCP tools'
+ * schemas, not into the HTTP bodies), so the compact default applies to agents while HTTP callers,
+ * which never pass `detail`, keep getting the full DTO from the services.
+ */
+export const taskResponseShape = {
+  detail: z
+    .enum(taskResponseDetails)
+    .default("compact")
+    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at and version (null fields are omitted, so a top-level task has no parent_ref). "full": the whole task as get_task returns it (summaries for create_tasks). Ask for "full" only if you need the result right away; get_task reads it later.'),
 };
 
 export const updateTaskShape = {

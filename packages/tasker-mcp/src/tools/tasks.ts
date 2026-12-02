@@ -1,4 +1,4 @@
-import { actingAsShape, createTasksShape, getTaskShape, queryTasksShape, updateTaskShape } from "@scaffold/tasker-core";
+import { actingAsShape, createTasksShape, getTaskShape, queryTasksShape, taskResponseShape, updateTaskShape } from "@scaffold/tasker-core";
 import { read, write, type McpContext } from "../context.js";
 
 export function registerTaskTools({ server, run }: McpContext) {
@@ -19,7 +19,7 @@ export function registerTaskTools({ server, run }: McpContext) {
     {
       title: "Get task details",
       description:
-        "Full context for one task: description, metadata, parent, subtasks, dependencies (depends_on / blocking), comments and recent activity. Read this before starting work on a task.",
+        "Full context for one task: description, metadata, parent, subtasks, dependencies (depends_on / blocking), comments and recent activity. Read this before starting work on a task. To re-check a task you already know, trim it with comments (\"none\" or \"last:N\") and activity: false.",
       inputSchema: { ...getTaskShape, ...actingAsShape },
       annotations: read,
     },
@@ -31,8 +31,8 @@ export function registerTaskTools({ server, run }: McpContext) {
     {
       title: "Create tasks",
       description:
-        "Create one or more tasks, each optionally with nested subtasks and dependencies on existing tasks. Use this to break a goal into a plan. Returns the created tasks with their refs.",
-      inputSchema: { ...createTasksShape, ...actingAsShape },
+        "Create one or more tasks, each optionally with nested subtasks and dependencies on existing tasks. Use this to break a goal into a plan. Returns the created tasks (subtasks included, with parent_ref) in compact form; pass detail: \"full\" for full summaries.",
+      inputSchema: { ...createTasksShape, ...taskResponseShape, ...actingAsShape },
       annotations: write,
     },
     run((s, a) => s.services.taskWrites.createTasks(a)),
@@ -43,8 +43,8 @@ export function registerTaskTools({ server, run }: McpContext) {
     {
       title: "Update a task",
       description:
-        "Change any task field: status, title, description (replace or append), priority, assignees/tags (replace, add or remove), dates, list, parent, metadata (merged), archive. Optionally attach a comment explaining the change. Pass expected_version to avoid overwriting someone else's concurrent edit.",
-      inputSchema: { ...updateTaskShape, ...actingAsShape },
+        "Change any task field: status, title, description (replace or append), priority, assignees/tags (replace, add or remove), dates, list, parent, metadata (merged), archive. Optionally attach a comment explaining the change. Pass expected_version to avoid overwriting someone else's concurrent edit. Returns the task in compact form (ref, status, assignees, version, ...); pass detail: \"full\" for the whole task.",
+      inputSchema: { ...updateTaskShape, ...taskResponseShape, ...actingAsShape },
       annotations: { ...write, idempotentHint: true },
     },
     run((s, a) => s.services.taskWrites.updateTask(a)),

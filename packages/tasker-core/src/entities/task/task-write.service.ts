@@ -13,10 +13,14 @@ import type { TaskCreateHook, TaskUpdateHook } from "./task-extensions.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf, type TaskRow } from "./task-row.js";
-import type { TaskDetail, TaskSummary } from "./task.dto.js";
+import { toTaskCompact } from "./task-compact.js";
+import type { TaskCompact, TaskDetail, TaskSummary } from "./task.dto.js";
 import type { TaskRepository } from "./task.repository.js";
-import type { CreateTasksInput, NewTaskInput, UpdateTaskInput } from "./task.shapes.js";
+import type { CreateTasksInput, NewTaskInput, TaskResponseDetail, UpdateTaskInput } from "./task.shapes.js";
 import type { TasksTable } from "./task.table.js";
+
+/** The full form by default (HTTP, tests, other services); compact when asked (the MCP tools' default). */
+type Shaped<D extends TaskResponseDetail, Full> = D extends "compact" ? TaskCompact : Full;
 
 export class TaskWriteService {
   constructor(
@@ -37,7 +41,9 @@ export class TaskWriteService {
     private readonly ids: IdGenerator,
   ) {}
 
-  async createTasks(input: CreateTasksInput): Promise<{ created: TaskSummary[] }> {
+  async createTasks<D extends TaskResponseDetail = "full">(
+    input: CreateTasksInput & { detail?: D },
+  ): Promise<{ created: Shaped<D, TaskSummary>[] }> {
     const ids = await this.db.transaction().execute(async (trx) => {
       const parent = input.parent ? await this.tasks.resolveRow(trx, input.parent) : null;
       let space: SpacesTable;
@@ -110,10 +116,15 @@ export class TaskWriteService {
     });
 
     const rows = (await this.tasks.query(this.db).where("t.id", "in", ids).orderBy("t.number").execute()) as TaskRow[];
-    return { created: await this.hydrator.hydrate(this.db, rows) };
+    const created = await this.hydrator.hydrate(this.db, rows);
+    if (input.detail === "compact") {
+      const versions = new Map(rows.map((r) => [r.id, r.version]));
+      return { created: created.map((s) => toTaskCompact(s, versions.get(s.id)!)) as Shaped<D, TaskSummary>[] };
+    }
+    return { created: created as Shaped<D, TaskSummary>[] };
   }
 
-  async updateTask(input: UpdateTaskInput): Promise<TaskDetail> {
+  async updateTask<D extends TaskResponseDetail = "full">(input: UpdateTaskInput & { detail?: D }): Promise<Shaped<D, TaskDetail>> {
     const id = await this.db.transaction().execute(async (trx) => {
       const row = await this.tasks.resolveRow(trx, input.task);
       const ref = refOf(row);
@@ -252,6 +263,11 @@ export class TaskWriteService {
       // With no changes and no comment there is nothing to do; the caller still gets the current state.
       return row.id;
     });
-    return this.query.getTask(id);
+    if (input.detail === "compact") {
+      const row = (await this.tasks.query(this.db).where("t.id", "=", id).executeTakeFirstOrThrow()) as TaskRow;
+      const [summary] = await this.hydrator.hydrate(this.db, [row]);
+      return toTaskCompact(summary!, row.version) as Shaped<D, TaskDetail>;
+    }
+    return (await this.query.getTask(id)) as Shaped<D, TaskDetail>;
   }
 }
