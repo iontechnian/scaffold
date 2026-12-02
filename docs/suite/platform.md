@@ -74,7 +74,7 @@ A module is how a tool plugs into the platform. It is a plain object, with no cl
 interface ScaffoldModule<S extends object, Needs extends object = {}> {
   name: string;                                // "tasker", "docs", "diagram"
   migrations: Record<string, Migration>;       // see §4
-  links?: readonly LinkResolver[];             // the URI schemes it owns, see §5 (PLAT-5 fills in the resolver)
+  links?: readonly LinkResolver[];             // resolvers for the URI schemes it owns, see §5
   activitySubjects?: (root: Root<any>) => ActivitySubjectResolver;   // Tasker only, until PLAT-4
   createServices: (root: Root<any>, scope: ActorScope, needs: Needs, platform: PlatformServices) => S;
 }
@@ -135,6 +135,13 @@ Platform keeps a **link registry**. Each module registers a `LinkResolver` for i
 
 `describe` is batched, one call per list of links, because evidence, attachments and diagrams show many links at once.
 
+Built in PLAT-5 (decisions.md D26), in `platform-core/src/links/`:
+
+- A module lists its resolvers in `links` on its `ScaffoldModule`. A `LinkResolver` has `schemes`, `parse(uri)` (returns the parts from `splitLink`: scheme, target, fragment; throws `VALIDATION` with the expected form as hint) and `describe(db, links)`, called once per scheme with every link of that scheme in the batch, returning a `LinkTarget` (`kind`, `title`, `stable`, `readable`) for each link whose object exists. Tasker's are `TaskLinkResolver` (`task://REF` or `task://tsk_...`) and `SpaceLinkResolver` (`space://KEY` or `space://spc_...`), one query each.
+- `Scaffold.open` builds one `LinkRegistry` per open from every module's resolvers. A scheme claimed twice, or one of the unchecked schemes claimed by a module, is a `CONFLICT` before the database is opened. It is served as `svc.services.links` (the key `links` is the platform's) and passed to each module's `createServices` as `platform.links`, so a module's services take it as a constructor dependency.
+- `links.parse(uri)` checks the shape and the scheme; an unknown scheme fails with a hint listing the known ones. `links.describe(uris, db?)` returns a `LinkDescription` per URI (`uri`, `scheme`, `checked`, `exists`, `kind`, `title`, `stable`, `readable`), parsing every link before reading anything. `links.normalize(uris, "stable" | "readable", db?)` maps each URI to one form. Pass `trx` as `db` inside a transaction; otherwise the root handle is used.
+- Store the **stable** form (`task://tsk_...`, `space://spc_...`), which survives what the readable form doesn't; show the **readable** one (`task://TASKER-12`), which is what agents type. Normalizing a link to a missing object fails with `NOT_FOUND` for `stable` and returns the link as given for `readable`, so a dangling stored link still displays. `file://` and `https://` links are their own stable and readable form, with `checked: false` and `exists: null`.
+
 The web app maps each scheme to a route in one table: `task://` opens the task drawer, `doc://` opens the doc, `asset://` the asset's content URL.
 
 ## 6. Activity for things that aren't tasks
@@ -162,5 +169,5 @@ The web app gains top-level sections (Tasks, Docs) in its sidebar. New screens f
 ## 9. Testing
 
 - Each module's tests run against in-memory SQLite and, after storage changes, Postgres (`compose.test.yaml`), as today.
-- A platform test opens `Scaffold` with all modules and checks that migrations apply both on an empty database and on a database created by the current release (a fixture), that service keys don't collide, and that links resolve across modules. Since PLAT-3: `platform-core/test/scaffold.test.ts` checks the contract with fake modules (composed migrations, merged services, collisions, `withNeeds`), and `tasker-core/test/scaffold.test.ts` opens every module (its `allModules` list; it moves to the server when the server composes modules, PLAT-7) on an empty database and on a fixture built in the test by running Tasker's migrations the way the release did and inserting rows (D24), on both dialects. Links are added with PLAT-5.
+- A platform test opens `Scaffold` with all modules and checks that migrations apply both on an empty database and on a database created by the current release (a fixture), that service keys don't collide, and that links resolve across modules. Since PLAT-3: `platform-core/test/scaffold.test.ts` checks the contract with fake modules (composed migrations, merged services, collisions, `withNeeds`), and `tasker-core/test/scaffold.test.ts` opens every module (its `allModules` list; it moves to the server when the server composes modules, PLAT-7) on an empty database and on a fixture built in the test by running Tasker's migrations the way the release did and inserting rows (D24), on both dialects. Since PLAT-5: `platform-core/test/links.test.ts` checks the registry with fake resolvers, and `tasker-core/test/links.test.ts` resolves `task://` and `space://` links through a fake module that only sees `platform.links`, counting queries (one per scheme per `describe`), on both dialects.
 - The MCP smoke test (`packages/tasker-mcp/scripts/smoke.mjs`) keeps working unchanged after the split, as proof nothing regressed, and grows a section per tool.
