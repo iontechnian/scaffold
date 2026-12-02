@@ -42,7 +42,7 @@ export class LockingSqliteDialect extends SqliteDialect {
    * Shared by everything that uses the Kysely instance: while it is held, any transaction on the
    * handle joins the migration pass. So nothing else may use the handle during `migrateToLatest`.
    */
-  readonly #lock: MigrationLockState = { held: false };
+  readonly #lock: MigrationLockState = { held: false, failed: false };
 
   /** Takes the better-sqlite3 handle itself, whose `inTransaction` the lock reads. */
   constructor(config: SqliteDialectConfig & { database: TransactionAwareDatabase }) {
@@ -68,6 +68,8 @@ type TransactionAwareDatabase = SqliteDatabase & { readonly inTransaction: boole
 /** What the adapter and the driver share: whether the connection holds the migration lock. */
 interface MigrationLockState {
   held: boolean;
+  /** Set when the pass's transaction was rolled back (or tried to be) while the lock was held. */
+  failed: boolean;
 }
 
 class LockingSqliteAdapter extends SqliteAdapter {
@@ -94,6 +96,7 @@ class LockingSqliteAdapter extends SqliteAdapter {
     try {
       await retryWhileBusy(() => sql`begin immediate`.execute(db), LOCK_WAIT_MS, RETRY_MS);
       this.lock.held = true;
+      this.lock.failed = false;
     } finally {
       await sql.raw(`pragma busy_timeout = ${timeout}`).execute(db);
     }
@@ -105,16 +108,34 @@ class LockingSqliteAdapter extends SqliteAdapter {
    * then fails with "no transaction is active", and since Kysely releases the lock in a `finally`,
    * that error would replace the one that caused it. So it commits only while a transaction is open.
    *
-   * A `commit` that fails (SQLITE_BUSY, a deferred foreign key violation) leaves the transaction
-   * open, with the pass's migrations recorded but not committed. The connection would then read
-   * them as applied, and the next transaction on it would fail. So it rolls back and rethrows.
+   * If the driver's rollback of a failed pass failed, the transaction is still open here, holding the
+   * failed pass; it must not be committed. So after a failure this only rolls back, and keeps quiet if
+   * that fails too: the migration's error is the one Kysely is reporting, and `migrateToLatest` sees
+   * the handle still inside a transaction (`inOpenSqliteTransaction`) and deals with it.
+   *
+   * A `commit` that fails with SQLITE_BUSY (a reader in rollback-journal mode holding a shared lock)
+   * leaves the transaction open and can be retried, so it is retried for up to `LOCK_WAIT_MS`, polling
+   * with `busy_timeout` 0 for the reason `acquireMigrationLock` gives; the pass has fully run. Any
+   * other failure (a deferred foreign key violation), or BUSY past that wait, also leaves the
+   * transaction open, with the pass's migrations recorded but not committed. The connection would then
+   * read them as applied, and the next transaction on it would fail. So it rolls back and rethrows.
    */
   override async releaseMigrationLock(db: Kysely<any>): Promise<void> {
     if (!this.lock.held) return;
+    const failed = this.lock.failed;
     this.lock.held = false;
+    this.lock.failed = false;
     if (!this.inTransaction()) return;
+    if (failed) {
+      try {
+        await sql`rollback`.execute(db);
+      } catch {
+        // the migration's error is the one to report; `migrateToLatest` rolls back once more if still open
+      }
+      return;
+    }
     try {
-      await sql`commit`.execute(db);
+      await this.commit(db);
     } catch (err) {
       if (this.inTransaction()) {
         try {
@@ -127,6 +148,18 @@ class LockingSqliteAdapter extends SqliteAdapter {
     }
   }
 
+  /** `commit`, retried while SQLite answers SQLITE_BUSY, without blocking the event loop. */
+  private async commit(db: Kysely<any>): Promise<void> {
+    const { rows } = await sql<{ timeout: number }>`pragma busy_timeout`.execute(db);
+    const timeout = Number(rows[0]?.timeout ?? 0);
+    await sql`pragma busy_timeout = 0`.execute(db);
+    try {
+      await retryWhileBusy(() => sql`commit`.execute(db), LOCK_WAIT_MS, RETRY_MS);
+    } finally {
+      await sql.raw(`pragma busy_timeout = ${timeout}`).execute(db);
+    }
+  }
+
   /** Whether the better-sqlite3 handle is inside a transaction. */
   isInTransaction(): boolean {
     return this.inTransaction();
@@ -135,7 +168,7 @@ class LockingSqliteAdapter extends SqliteAdapter {
 
 /**
  * Whether `db` is a `LockingSqliteDialect` handle that is still inside a transaction, as after a
- * failed `commit` whose rollback failed too. What it reads would include uncommitted rows, so
+ * failed pass or a failed `commit` whose rollbacks failed too. What it reads would include uncommitted rows, so
  * `migrateToLatest` doesn't decide on a retry from it. Always false on other dialects.
  */
 export function inOpenSqliteTransaction(db: Kysely<any>): boolean {
@@ -148,7 +181,8 @@ export function inOpenSqliteTransaction(db: Kysely<any>): boolean {
  * lock's: begin and commit do nothing (the lock's release commits). Rollback, with or without the
  * lock, rolls back only if SQLite hasn't already: after SQLITE_FULL or an I/O error SQLite ends the
  * transaction itself, and a `rollback` would then fail with "no transaction is active" and replace
- * the error that caused it.
+ * the error that caused it. While the lock is held, it marks the pass failed, so the release rolls
+ * back rather than commits.
  */
 class LockingSqliteDriver extends SqliteDriver {
   constructor(
@@ -167,7 +201,19 @@ class LockingSqliteDriver extends SqliteDriver {
     if (!this.lock.held) await super.commitTransaction(connection);
   }
 
+  /**
+   * While the lock is held, a rollback that fails is swallowed: Kysely would otherwise throw the
+   * rollback's error in place of the failed migration's. `releaseMigrationLock` then sees the pass
+   * marked failed and the transaction still open, and rolls back again instead of committing.
+   */
   override async rollbackTransaction(connection: DatabaseConnection): Promise<void> {
-    if (this.inTransaction()) await super.rollbackTransaction(connection);
+    if (!this.inTransaction()) return;
+    if (!this.lock.held) return super.rollbackTransaction(connection);
+    this.lock.failed = true;
+    try {
+      await super.rollbackTransaction(connection);
+    } catch {
+      // left to releaseMigrationLock, so the migration's error is the one reported
+    }
   }
 }
