@@ -78,7 +78,15 @@ export class EvidenceService {
         .execute();
       await this.evidence.replaceSections(trx, id, sections);
       if (replaced) {
-        await trx.updateTable("evidence").set({ status: "superseded", updated_at: ts, version: replaced.version + 1 }).where("id", "=", replaced.id).execute();
+        // Conditional, like update and withdraw: a concurrent withdraw or supersede of the same record wins.
+        const superseded = await trx
+          .updateTable("evidence")
+          .set({ status: "superseded", updated_at: ts, version: replaced.version + 1 })
+          .where("id", "=", replaced.id)
+          .where("status", "=", "current")
+          .where("version", "=", replaced.version)
+          .executeTakeFirst();
+        if (Number(superseded.numUpdatedRows) !== 1) throw this.conflict(replaced);
       }
       await this.touch(trx, task, ts);
       const what = describeSections(sections.map((s) => ({ kind: s.kind, ...s.body })));
@@ -123,8 +131,10 @@ export class EvidenceService {
       }
       let sections: Awaited<ReturnType<EvidenceService["prepareSections"]>> | undefined;
       if (input.sections) {
-        sections = await this.prepareSections(trx, input.sections);
         const before = (await this.evidence.sections(trx, [row.id])).get(row.id)!;
+        // Asset refs the record already holds aren't re-checked (one may have expired since), only new ones.
+        const kept = new Set(assetLinksOf(before.map((b) => ({ kind: b.kind, ...JSON.parse(b.body) }))));
+        sections = await this.prepareSections(trx, input.sections, kept);
         const same = before.length === sections.length && before.every((b, i) => b.kind === sections![i]!.kind && b.title === sections![i]!.title && b.body === JSON.stringify(sections![i]!.body));
         if (same) sections = undefined;
         else changes.sections = [describeSections(before.map((b) => ({ kind: b.kind, ...JSON.parse(b.body) }))), describeSections(sections.map((s) => ({ kind: s.kind, ...s.body })))];
@@ -190,26 +200,27 @@ export class EvidenceService {
   /**
    * Checks every asset and link the sections reference and returns them as stored: asset refs must
    * exist (pending is fine, failed isn't), images and before/after take images or videos only, and
-   * link urls are stored in their stable form.
+   * link urls are stored in their stable form. Links in `kept` (already on the record being edited)
+   * may since have gone missing or expired; only their media type is still checked, when known.
    */
-  private async prepareSections(trx: Db, sections: readonly EvidenceSectionInput[]) {
+  private async prepareSections(trx: Db, sections: readonly EvidenceSectionInput[], kept: ReadonlySet<string> = new Set()) {
     const assetLinks = assetLinksOf(sections);
     if (assetLinks.length) {
       if (!this.assets) {
         throw invalid("This server doesn't load Docs, so evidence can't reference assets.", "Use note, link or test_run sections (without output_asset), or run the server with the docs module.");
       }
       const found = await this.assets.describe(asPlatformDb(trx), assetLinks);
-      const missing = assetLinks.filter((l) => !found.get(l));
+      const missing = assetLinks.filter((l) => !found.get(l) && !kept.has(l));
       if (missing.length) throw notFound(`Asset${missing.length > 1 ? "s" : ""} ${missing.join(", ")}`, "Use the uri request_upload, upload_file or create_asset returned (asset://ast_...).");
-      const failed = assetLinks.filter((l) => found.get(l)!.status === "failed");
+      const failed = assetLinks.filter((l) => found.get(l)?.status === "failed" && !kept.has(l));
       if (failed.length) {
         throw invalid(`The upload of ${failed.join(", ")} expired unused, so the asset has no content.`, "Call request_upload again for that file, run its command, and use the new asset link.");
       }
       for (const s of sections) {
         const visual = s.kind === "before_after" ? [...s.before, ...s.after] : s.kind === "images" ? s.images : [];
         for (const r of visual) {
-          const info = found.get(assetLinkOf(r.asset))!;
-          if (!/^(image|video)\//.test(info.media_type)) {
+          const info = found.get(assetLinkOf(r.asset));
+          if (info && !/^(image|video)\//.test(info.media_type)) {
             throw invalid(`${info.uri} is ${info.media_type}, but ${s.kind} sections show images and videos.`, "Put logs and other files in a test_run's output_asset or a link section, or reference an image or video here.");
           }
         }

@@ -54,8 +54,8 @@ Kinds live in `evidence-section-kind.ts`, one schema per kind, so adding a kind 
 
 ## 4. Agent tools
 
-- `add_evidence` takes the task, a title, an optional summary, and the sections in one call. Asset refs must be `asset://` URIs that exist (checked through `AssetPort.describe`); `pending` assets are allowed, so the agent can call `request_upload` for all its screenshots, run the curl commands, and add the evidence in any order. Optional `supersedes` names an earlier record.
-- `update_evidence` changes title, summary or sections (all of them, when given), with `expected_version`, by the record's author while the task is open; `withdraw_evidence` marks a current record withdrawn with a reason (its author or a human).
+- `add_evidence` takes the task, a title, an optional summary, and the sections in one call. Asset refs must be `asset://` URIs that exist (checked through `AssetPort.describe`); `pending` assets are allowed, so the agent can call `request_upload` for all its screenshots, run the curl commands, and add the evidence in any order. Optional `supersedes` names an earlier record, which must still be current when the new one is stored (a concurrent withdraw or supersede of it fails the add with CONFLICT).
+- `update_evidence` changes title, summary or sections (all of them, when given), with `expected_version`, by the record's author while the task is open. Only asset refs the record doesn't already hold are checked again, so an upload of the record's that has since expired doesn't block an edit; `withdraw_evidence` marks a current record withdrawn with a reason (its author or a human).
 - `get_task` returns `evidence`: current records in full, and `evidence_history`: superseded and withdrawn ones as one line each. `query_tasks` summaries carry `evidence_count` (current records, only when there are any).
 - HTTP: `GET` and `POST /api/tasks/:ref/evidence` (every record in full; add), `PATCH /api/evidence/:id`, `POST /api/evidence/:id/withdraw`.
 - Every change writes an activity entry ("Added evidence 'Login form validation': 2 before/after, 1 test run (passed)").

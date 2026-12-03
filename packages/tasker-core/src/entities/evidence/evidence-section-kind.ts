@@ -31,7 +31,7 @@ const assetList = (what: string) => z.array(assetRefShape).min(1).max(MAX_ASSETS
 const sectionTitle = z.string().max(200).optional().describe("Optional heading for the section.");
 
 export const beforeAfterSection = z.object({
-  kind: z.literal("before_after"),
+  kind: z.literal("before_after").describe("Before/after screenshots or videos of the same views."),
   title: sectionTitle,
   before: assetList("Screenshots or videos of how it was before the change (images or videos)."),
   after: assetList("The same views after the change."),
@@ -39,14 +39,14 @@ export const beforeAfterSection = z.object({
 });
 
 export const imagesSection = z.object({
-  kind: z.literal("images"),
+  kind: z.literal("images").describe("Screenshots or videos."),
   title: sectionTitle,
   images: assetList("Screenshots or videos (images or videos)."),
   caption,
 });
 
 export const testRunSection = z.object({
-  kind: z.literal("test_run"),
+  kind: z.literal("test_run").describe("A command that was run and its result."),
   title: sectionTitle,
   command: z.string().min(1).max(2000).describe('The command that was run, e.g. "npm test".'),
   passed: z.boolean().describe("Whether the run passed."),
@@ -61,13 +61,13 @@ export const testRunSection = z.object({
 });
 
 export const noteSection = z.object({
-  kind: z.literal("note"),
+  kind: z.literal("note").describe("Markdown notes for the reviewer."),
   title: sectionTitle,
   markdown: z.string().min(1).max(20000).describe("Markdown: what was checked and how, caveats, anything a reviewer should know."),
 });
 
 export const linkSection = z.object({
-  kind: z.literal("link"),
+  kind: z.literal("link").describe("A link to a PR, task, doc, file or asset."),
   title: sectionTitle,
   url: z
     .string()

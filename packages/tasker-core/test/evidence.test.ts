@@ -1,7 +1,17 @@
 // TASKER-37: evidence records on tasks, with a fake AssetPort standing in for Docs.
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { afterEach, describe, expect, it } from "vitest";
-import { type AssetPort, type EvidenceAssetInfo, TaskerError, taskerModule, TEST_OUTPUT_LIMIT_BYTES } from "../src/index.js";
+import { z } from "zod";
+import {
+  addEvidenceShape,
+  type AssetPort,
+  type EvidenceAssetInfo,
+  TaskerError,
+  taskerModule,
+  TEST_OUTPUT_LIMIT_BYTES,
+  updateEvidenceShape,
+  withdrawEvidenceShape,
+} from "../src/index.js";
 import { freshDatabase } from "./db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -25,9 +35,12 @@ const asset = (id: string, over: Partial<EvidenceAssetInfo> = {}): EvidenceAsset
 /** Answers from a fixed table; anything not in it doesn't exist. */
 class FakeAssets implements AssetPort {
   calls: string[][] = [];
+  /** Runs inside the caller's transaction before answering, e.g. to simulate a concurrent write. */
+  onDescribe?: (db: any) => Promise<void>;
   constructor(public readonly table: Map<string, EvidenceAssetInfo>) {}
-  async describe(_db: unknown, uris: readonly string[]) {
+  async describe(db: unknown, uris: readonly string[]) {
     this.calls.push([...uris]);
+    await this.onDescribe?.(db);
     return new Map(uris.map((u) => [u, this.table.get(u) ?? null]));
   }
 }
@@ -183,6 +196,56 @@ describe("evidence", () => {
       [first.id, "superseded", second.id],
       [second.id, "current", null],
     ]);
+  });
+
+  it("doesn't supersede a record that changed after it was read (a concurrent withdraw wins)", async () => {
+    const port = assets();
+    const svc = await open(port);
+    const first = await svc.services.evidence.addEvidence(proof);
+    // Between addEvidence's read of `first` and its supersede, someone withdraws it (inside the same
+    // transaction here, which is what a concurrent commit looks like to the conditional update).
+    port.onDescribe = async (db) => {
+      port.onDescribe = undefined;
+      await db.updateTable("evidence").set({ status: "withdrawn", withdrawn_reason: "wrong branch", withdrawn_by: "elly", version: 2 }).where("id", "=", first.id).execute();
+    };
+    const err = await error(svc.services.evidence.addEvidence({ ...proof, title: "Round 2", supersedes: first.id }));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.hint).toContain("get_task");
+
+    // The whole add rolled back: no second record, and nothing overwrote the original.
+    const all = await svc.services.evidence.listEvidence({ task: "WEB-1" });
+    expect(all.map((e) => [e.id, e.status, e.version])).toEqual([[first.id, "current", 1]]);
+  });
+
+  it("rejects titles and reasons that are only whitespace, and trims the rest", () => {
+    const add = z.object(addEvidenceShape);
+    const sections = [{ kind: "note", markdown: "x" }];
+    expect(add.safeParse({ task: "WEB-1", title: "   ", sections }).success).toBe(false);
+    expect(add.parse({ task: "WEB-1", title: "  Proof  ", sections }).title).toBe("Proof");
+    expect(z.object(updateEvidenceShape).safeParse({ evidence: "evd_1", title: "\t \n" }).success).toBe(false);
+    expect(z.object(withdrawEvidenceShape).safeParse({ evidence: "evd_1", reason: "  " }).success).toBe(false);
+    expect(z.object(withdrawEvidenceShape).parse({ evidence: "evd_1", reason: " stale " }).reason).toBe("stale");
+  });
+
+  it("update_evidence re-checks only asset refs the record doesn't already hold", async () => {
+    const port = assets();
+    const svc = await open(port);
+    const ev = await svc.services.evidence.addEvidence(proof);
+    // The record's pending upload expires afterwards.
+    port.table.set("asset://ast_after", asset("ast_after", { status: "failed" }));
+
+    // Resending the same sections with a new title still works...
+    const renamed = await svc.services.evidence.updateEvidence({ evidence: ev.id, title: "Renamed", sections: proof.sections });
+    expect(renamed).toMatchObject({ title: "Renamed", version: 2 });
+    // ...and so does keeping that asset while adding a section.
+    const grown = await svc.services.evidence.updateEvidence({ evidence: ev.id, sections: [...proof.sections, { kind: "note", markdown: "More." }] });
+    expect(grown.sections).toHaveLength(proof.sections.length + 1);
+    // A new reference to an expired or unknown asset is still refused.
+    const added = (asset: string) => svc.services.evidence.updateEvidence({ evidence: ev.id, sections: [...proof.sections, { kind: "images", images: [{ asset }] }] });
+    expect((await error(added("ast_gone"))).code).toBe("VALIDATION");
+    expect((await error(added("ast_nope"))).code).toBe("NOT_FOUND");
+    // A kept asset still has to suit the section it's in.
+    expect((await error(added("ast_log"))).code).toBe("VALIDATION");
   });
 
   it("updates by the author with expected_version, while the task is open", async () => {

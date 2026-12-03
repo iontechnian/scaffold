@@ -7,7 +7,7 @@ const sections = z.array(sectionInput).min(1).max(MAX_SECTIONS);
 
 export const addEvidenceShape = {
   task: taskRef,
-  title: z.string().min(1).max(200).describe('What this record proves, e.g. "Login form validation". One record per thing being proven.'),
+  title: z.string().trim().min(1).max(200).describe('What this record proves, e.g. "Login form validation". One record per thing being proven.'),
   summary: z.string().max(2000).optional().describe("One or two sentences (markdown) on what was shown."),
   sections: sections.describe("The proof, in the order a reviewer should read it."),
   supersedes: evidenceId
@@ -17,7 +17,7 @@ export const addEvidenceShape = {
 
 export const updateEvidenceShape = {
   evidence: evidenceId,
-  title: z.string().min(1).max(200).optional().describe("A new title."),
+  title: z.string().trim().min(1).max(200).optional().describe("A new title."),
   summary: z.string().max(2000).nullable().optional().describe("A new summary; null clears it."),
   sections: sections.optional().describe("Replaces every section of the record, in this order."),
   expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the record changed since you read this version."),
@@ -25,7 +25,7 @@ export const updateEvidenceShape = {
 
 export const withdrawEvidenceShape = {
   evidence: evidenceId,
-  reason: z.string().min(1).max(1000).describe("Why the record no longer holds, e.g. \"Screenshots were of the wrong branch\"."),
+  reason: z.string().trim().min(1).max(1000).describe("Why the record no longer holds, e.g. \"Screenshots were of the wrong branch\"."),
 };
 
 export const listEvidenceShape = {
