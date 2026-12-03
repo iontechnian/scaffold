@@ -1,0 +1,73 @@
+import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid } from "@scaffold/platform-core";
+import type { Db } from "../../shared/db.js";
+import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
+import type { SpaceRepository } from "../space/space.repository.js";
+import type { ProcessSettingsDTO } from "./process-setting.dto.js";
+import type { ProcessSettingRepository } from "./process-setting.repository.js";
+import type { GetProcessSettingsInput, SetProcessSettingInput } from "./process-setting.shapes.js";
+import { PROCESS_SETTING_NAMES, PROCESS_SETTINGS, type ProcessSettingName } from "./process-settings.js";
+
+const label = (name: ProcessSettingName) => name.replace(/_/g, " ");
+
+/**
+ * Process settings (decisions.md D46): switches on a team's process, instance-wide or per space,
+ * resolved like playbooks. Anyone reads them; only humans change them, because a setting such as
+ * `evidence_required_for_review` exists to hold agents to a rule.
+ */
+export class ProcessSettingService {
+  constructor(
+    private readonly db: Db,
+    private readonly scope: ActorScope,
+    private readonly spaces: SpaceRepository,
+    private readonly settings: ProcessSettingRepository,
+    private readonly activity: ActivityLogger,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  /** Every setting as it applies to a space (or the instance), with where each value comes from. */
+  async getProcessSettings(input: GetProcessSettingsInput = {}): Promise<ProcessSettingsDTO> {
+    const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
+    const settings = [];
+    for (const name of PROCESS_SETTING_NAMES) {
+      const e = await this.settings.effective(this.db, name, sp?.id);
+      settings.push({ name, value: e.value, source: e.source, description: PROCESS_SETTINGS[name].description, updated_by: e.row?.updated_by ?? null, updated_at: e.row?.updated_at ?? null });
+    }
+    return { space: sp?.key ?? null, settings };
+  }
+
+  /** Sets one setting for a space or the instance; null removes that level's value. Humans only. */
+  async setProcessSetting(input: SetProcessSettingInput): Promise<ProcessSettingsDTO> {
+    const name = input.name as ProcessSettingName;
+    if (!PROCESS_SETTING_NAMES.includes(name)) throw invalid(`Unknown process setting "${input.name}".`, `Valid settings: ${PROCESS_SETTING_NAMES.join(", ")}.`);
+    if (this.scope.actor.kind !== "human") {
+      throw invalid(`Only humans can change process settings; ${this.scope.actor.id} is an agent.`, "Ask a human to change it in Space settings (web) or with scaffold-admin process set.");
+    }
+    const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
+    const scope = sp?.id ?? INSTANCE_SCOPE;
+    const where = sp ? sp.key : "the whole instance";
+    await this.db.transaction().execute(async (trx) => {
+      const before = await this.settings.effective(trx, name, sp?.id);
+      const existing = await trx.selectFrom("process_settings").select(["id", "value"]).where("name", "=", name).where("scope", "=", scope).executeTakeFirst();
+      if (input.value === null) {
+        if (!existing) return;
+        await trx.deleteFrom("process_settings").where("id", "=", existing.id).execute();
+      } else if (existing) {
+        if (JSON.parse(existing.value) === input.value) return;
+        await trx.updateTable("process_settings").set({ value: JSON.stringify(input.value), updated_by: this.scope.actor.id, updated_at: this.clock.now() }).where("id", "=", existing.id).execute();
+      } else {
+        await trx
+          .insertInto("process_settings")
+          .values({ id: this.ids.newId("prs"), name, scope, value: JSON.stringify(input.value), updated_by: this.scope.actor.id, updated_at: this.clock.now() })
+          .execute();
+      }
+      const after = await this.settings.effective(trx, name, sp?.id);
+      const summary =
+        input.value === null
+          ? `${this.scope.who} removed ${where}'s "${label(name)}" setting (now ${after.value ? "on" : "off"}, from the ${after.source === "instance" ? "instance" : "default"})`
+          : `${this.scope.who} turned "${label(name)}" ${input.value ? "on" : "off"} for ${where}`;
+      await this.activity.log(trx, { space_id: sp?.id, action: "process_setting_updated", summary, changes: { [name]: [before.value, after.value] } });
+    });
+    return this.getProcessSettings({ space: sp?.key });
+  }
+}
