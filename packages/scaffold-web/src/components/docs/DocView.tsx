@@ -3,6 +3,8 @@ import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
 import { timeAgo } from "../../util";
 import { AssetView } from "./AssetView";
+import { DocEditor } from "./editor/DocEditor";
+import { draftFor, isDirty } from "./editor/drafts";
 import { MarkdownPage } from "./MarkdownPage";
 
 interface Props {
@@ -13,13 +15,17 @@ interface Props {
   onAuthRequired: () => void;
 }
 
-/** One doc: a markdown page rendered, a file doc in the asset viewer; reloaded on every live tick. */
+/**
+ * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer; reloaded on
+ * every live tick. A page left with unsaved edits opens in the editor again.
+ */
 export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   const [doc, setDoc] = useState<DocPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = route.doc!;
   /** The last doc read and the tick it was read at. */
   const loaded = useRef<{ doc: DocPage; tick: number } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
 
   useEffect(() => {
     // A doc opened by id is shown under its collection and slug (replaceRoute below); that route
@@ -33,6 +39,8 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         loaded.current = { doc: d, tick };
         setDoc(d);
         setError(null);
+        const draft = draftFor(d.id);
+        if (draft && isDirty(draft)) setEditing(d.id);
         if (route.collection !== d.collection || ref !== d.slug) replaceRoute({ collection: d.collection, doc: d.slug });
       },
       (e) => live && (e instanceof AuthRequired ? onAuthRequired() : setError(e.hint ? `${e.message} ${e.hint}` : String(e.message ?? e))),
@@ -45,10 +53,37 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   if (error) return <div className="banner error">{error}</div>;
   if (!doc || (doc.slug !== ref && doc.id !== ref)) return <div className="muted doc-loading">Loading…</div>;
 
+  if (editing === doc.id && doc.viewer === "markdown") {
+    const saved = (d: DocPage) => {
+      loaded.current = { doc: d, tick };
+      setDoc(d);
+      setEditing(null);
+    };
+    return (
+      <article className="doc-view editing">
+        <DocEditor
+          key={doc.id}
+          initial={draftFor(doc.id) ?? { title: doc.title, content: doc.content ?? "", base: doc }}
+          latest={doc}
+          onSaved={saved}
+          onClose={() => setEditing(null)}
+          onAuthRequired={onAuthRequired}
+        />
+      </article>
+    );
+  }
+
   return (
     <article className="doc-view">
       <header className="doc-head">
-        <h1>{doc.title}</h1>
+        <div className="doc-title-row">
+          <h1>{doc.title}</h1>
+          {doc.viewer === "markdown" && (
+            <button className="btn" onClick={() => setEditing(doc.id)}>
+              Edit
+            </button>
+          )}
+        </div>
         <div className="doc-meta muted small">
           <code title="Link to this page: paste it in a task, comment or page">{doc.uri}</code>
           <span>
