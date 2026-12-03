@@ -12,7 +12,7 @@ import { ROLES, toRole, type Role } from "../actor/role.js";
 import { requireAdmin } from "../../shared/permissions.js";
 import { hashToken } from "./token-hash.js";
 import type { AccessTokenDTO } from "./token.dto.js";
-import type { CreateTokenInput } from "./token.input.js";
+import type { CreateAgentTokenInput, CreateTokenInput } from "./token.input.js";
 
 /** An authenticated bearer token: who it acts as and what it may do. */
 export interface TokenIdentity {
@@ -22,7 +22,8 @@ export interface TokenIdentity {
 
 /**
  * Access tokens (network deployments). Creating, listing and revoking them is admin-only
- * (decisions.md D48); today only the admin CLI calls them, and they are not exposed over HTTP or MCP.
+ * (decisions.md D48), except that a human may create an agent token for themselves
+ * (`createAgentToken`); today only the admin CLI calls them, and they are not exposed over HTTP or MCP.
  */
 export class TokenService {
   constructor(
@@ -33,18 +34,53 @@ export class TokenService {
     private readonly ids: IdGenerator,
   ) {}
 
-  /** Issue a bearer token that authenticates as `actor`. The secret is returned once; only its hash is stored. */
+  /**
+   * Issue a bearer token that authenticates as `actor` (admin-only; `scaffold-admin token create`).
+   * The secret is returned once; only its hash is stored. With `owner`, the token is an agent's that
+   * works for that human, sharing its personas (decisions.md D48 (5)).
+   */
   async createToken(input: CreateTokenInput): Promise<AccessTokenDTO & { token: string }> {
     requireAdmin(this.scope, "Issuing an access token", "scaffold-admin token create");
+    return this.issue(input, false);
+  }
+
+  /**
+   * Issue an agent token that works for the calling human, e.g. Bob's Claude Code (decisions.md D48 (5)).
+   * Any human may call it for themselves (the web UI's token management, TASKER-7, is meant to use it).
+   * The agent must be new, or already one of the caller's; an `admin` token needs an admin caller.
+   */
+  async createAgentToken(input: CreateAgentTokenInput): Promise<AccessTokenDTO & { token: string }> {
+    const me = this.scope.actor;
+    if (this.scope.via || me.kind !== "human") {
+      throw new ScaffoldError(
+        "FORBIDDEN",
+        `Only a human can create an agent token for themselves; ${this.scope.via ?? me.id} is ${this.scope.via ? `acting as ${me.id}` : `a ${me.kind}`}.`,
+        "Create it signed in with your own (human) token, or ask an admin: `scaffold-admin token create <agent> --agent --for <you>`.",
+      );
+    }
+    if (input.role === "admin") requireAdmin(this.scope, "Issuing an admin access token", "scaffold-admin token create --role admin");
+    return this.issue({ actor: input.agent, kind: "agent", display_name: input.display_name, label: input.label, role: input.role, owner: me.id }, true);
+  }
+
+  /** Create the token (and its actor if missing); `ownAgentOnly` accepts an existing actor only if it is already the owner's agent. */
+  private async issue(input: CreateTokenInput, ownAgentOnly: boolean): Promise<AccessTokenDTO & { token: string }> {
     const actorId = normalizeActorId(input.actor);
     const kind = input.kind ?? "human";
     const role = input.role ?? "member";
     if (!ROLES.includes(role)) throw invalid(`Unknown role "${role}".`, `Valid roles: ${ROLES.join(", ")}.`);
+    const forHuman = input.owner === undefined ? undefined : normalizeActorId(input.owner);
+    if (forHuman !== undefined && kind !== "agent") {
+      throw invalid(`Only an agent token can work for a human; "${actorId}" would be a ${kind}.`, "Issue it as an agent's token (--agent, kind \"agent\"), or leave out the human (--for).");
+    }
+    if (forHuman === actorId) throw invalid(`"${actorId}" can't work for itself.`, "Pass the human's id (--for) and a different id for the agent, e.g. bob and bob-claude.");
     const secret = `scf_${randomBytes(32).toString("base64url")}`;
     const id = this.ids.newId("tok");
     const ts = this.clock.now();
-    await this.db.transaction().execute(async (trx) => {
+    const owner = await this.db.transaction().execute(async (trx) => {
       const existing = await trx.selectFrom("actors").selectAll().where("id", "=", actorId).executeTakeFirst();
+      if (ownAgentOnly && existing && !(existing.kind === "agent" && existing.owner_id === forHuman)) {
+        throw new ScaffoldError("FORBIDDEN", `"${actorId}" already exists and isn't one of your agents.`, `Choose another id for your agent, e.g. ${forHuman}-claude, or ask an admin.`);
+      }
       if (existing && existing.kind !== kind && existing.last_seen_at !== null) {
         throw new ScaffoldError(
           "CONFLICT",
@@ -52,25 +88,43 @@ export class TokenService {
           `Pass kind "${existing.kind}" to issue a token for it, or choose another id.`,
         );
       }
+      const current = existing?.kind === "agent" ? existing.owner_id : null;
+      if (forHuman !== undefined) await this.checkOwner(trx, actorId, forHuman, current);
+      const owner = kind === "agent" ? (forHuman ?? current) : null;
       if (existing) {
         await trx
           .updateTable("actors")
-          .set({ kind, display_name: input.display_name ?? existing.display_name })
+          .set({ kind, display_name: input.display_name ?? existing.display_name, owner_id: owner })
           .where("id", "=", actorId)
           .execute();
       } else {
         await trx
           .insertInto("actors")
-          .values({ id: actorId, kind, display_name: input.display_name ?? null, description: null, created_at: ts, last_seen_at: null })
+          .values({ id: actorId, kind, display_name: input.display_name ?? null, description: null, created_at: ts, last_seen_at: null, owner_id: owner })
           .execute();
       }
       await trx
         .insertInto("api_tokens")
         .values({ id, actor_id: actorId, label: input.label ?? null, token_hash: hashToken(secret), created_at: ts, last_used_at: null, revoked_at: null, role })
         .execute();
-      await this.activity.log(trx, { action: "token_created", summary: `${this.scope.who} issued ${role === "admin" ? "an admin" : "a member"} access token for ${input.display_name || actorId}${input.label ? ` (${input.label})` : ""}` });
+      await this.activity.log(trx, {
+        action: "token_created",
+        summary: `${this.scope.who} issued ${role === "admin" ? "an admin" : "a member"} access token for ${input.display_name || actorId}${input.label ? ` (${input.label})` : ""}${owner ? `, an agent working for ${owner}` : ""}`,
+        ...(owner !== current && kind === "agent" ? { changes: { owner: [current, owner] } } : {}),
+      });
+      return owner;
     });
-    return { id, actor: actorId, actor_kind: kind, role, label: input.label ?? null, created_at: ts, last_used_at: null, revoked_at: null, token: secret };
+    return { id, actor: actorId, actor_kind: kind, role, owner, label: input.label ?? null, created_at: ts, last_used_at: null, revoked_at: null, token: secret };
+  }
+
+  /** The human an agent token works for must be a known human, and an agent that already works for someone keeps them. */
+  private async checkOwner(trx: Db, agent: string, human: string, current: string | null) {
+    const row = await trx.selectFrom("actors").select("kind").where("id", "=", human).executeTakeFirst();
+    if (!row) throw notFound(`Human "${human}"`, "Issue them a token first (scaffold-admin token create <id>), or check the id with scaffold-admin actors.");
+    if (row.kind !== "human") throw invalid(`"${human}" is a ${row.kind}; an agent token can only work for a human.`, "Pass a human's id (--for); scaffold-admin actors lists them.");
+    if (current && current !== human) {
+      throw new ScaffoldError("CONFLICT", `Agent "${agent}" already works for ${current}.`, `Choose another id for ${human}'s agent (e.g. ${human}-claude), or leave out the human (--for) to issue another token for ${current}'s agent.`);
+    }
   }
 
   async listTokens(opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {
@@ -78,11 +132,11 @@ export class TokenService {
     let q = this.db
       .selectFrom("api_tokens as t")
       .innerJoin("actors as a", "a.id", "t.actor_id")
-      .select(["t.id", "t.actor_id", "a.kind", "t.role", "t.label", "t.created_at", "t.last_used_at", "t.revoked_at"])
+      .select(["t.id", "t.actor_id", "a.kind", "a.owner_id", "t.role", "t.label", "t.created_at", "t.last_used_at", "t.revoked_at"])
       .orderBy("t.created_at");
     if (!opts.includeRevoked) q = q.where("t.revoked_at", "is", null);
     const rows = await q.execute();
-    return rows.map((r) => ({ id: r.id, actor: r.actor_id, actor_kind: r.kind as ActorKind, role: toRole(r.role), label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at }));
+    return rows.map((r) => ({ id: r.id, actor: r.actor_id, actor_kind: r.kind as ActorKind, role: toRole(r.role), owner: r.kind === "agent" ? r.owner_id : null, label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at }));
   }
 
   /** Revoke one token by id, or every token of an actor. Returns how many were revoked. */

@@ -3,6 +3,7 @@ import type { PlatformDB } from "../../db/schema.js";
 import { asPlatformDb, type Db } from "../../shared/db.js";
 import type { ActorKind } from "./actor-kind.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";
+import { principal } from "./actor-principal.js";
 
 export class ActorRepository {
   constructor(private readonly clock: Clock) {}
@@ -45,6 +46,12 @@ export class ActorRepository {
         .where("id", "=", actor.id)
         .execute();
     }
+  }
+
+  /** The human an actor works for: its row's `principal` (decisions.md D48 (5)). */
+  async principalOf(db: Db, id: string): Promise<string> {
+    const row = await db.selectFrom("actors").select(["kind", "owner_id"]).where("id", "=", id).executeTakeFirst();
+    return principal(id, row);
   }
 
   async list(db: Db): Promise<ActorDTO[]> {
