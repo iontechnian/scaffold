@@ -61,7 +61,7 @@ function toActor(a: ActorInput): Actor {
 /**
  * The suite's entry point (docs/suite/platform.md §3): opens the database, runs the platform's and
  * every module's migrations, and binds a scope to the actor making the calls. `services` holds the
- * platform's services (`actors`, `tokens`, `activity`, `links`) and each module's, merged under their own
+ * platform's services (`actors`, `tokens`, `tokenAccess`, `activity`, `links`) and each module's, merged under their own
  * keys. `as`, `actingAs` and `authenticate` return a handle for another actor on the same database.
  */
 export class Scaffold<S extends object = PlatformServices> {

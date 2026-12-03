@@ -34,7 +34,7 @@ describe("Scaffold.open", () => {
   it("runs every module's migrations in one table and merges their services with the platform's", async () => {
     const scaffold = await Scaffold.open({ ...base, modules: [platformTables, notes, pins] });
     try {
-      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "tokens"]);
+      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "tokenAccess", "tokens"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
       expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject", "platform/0002_roles", "platform/0003_unlink_token_agents"]);

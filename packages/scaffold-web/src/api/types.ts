@@ -3,11 +3,14 @@ import type { EditChecklistInput, TaskerService } from "@scaffold/tasker-core";
 
 /** DTO types the UI uses, re-exported from tasker-core so components import them from one place. */
 export type {
+  AccessTokenDTO,
   ActivityDTO,
+  ActorKind,
   AddEvidenceInput,
   ChecklistItemDTO,
   CommentDTO,
   CommentKind,
+  CreateAgentTokenInput,
   EvidenceAssetDTO,
   EvidenceDTO,
   EvidenceLineDTO,
@@ -16,11 +19,13 @@ export type {
   FieldType,
   FieldValue,
   FolderDTO,
+  IssueTokenInput,
   ListDTO,
   Priority,
   ProcessSettingDTO,
   ProcessSettingsDTO,
   QueryTasksInput,
+  Role,
   SpaceDTO,
   StatusCategory,
   StatusDTO,

@@ -8,6 +8,7 @@ import { Sidebar } from "./components/Sidebar";
 import { folderActions } from "./components/sidebar/folder-actions";
 import { TasksNav } from "./components/sidebar/TasksNav";
 import { TaskDrawer } from "./components/TaskDrawer";
+import { TokensPage } from "./components/tokens/TokensPage";
 import { TaskContent } from "./components/workspace/TaskContent";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
@@ -22,7 +23,7 @@ import { useSearch } from "./hooks/useSearch";
 import { useTasks } from "./hooks/useTasks";
 import { allLists } from "./space-lists";
 
-/** The signed-in app: sidebar, then Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
+/** The signed-in app: sidebar, then Access tokens, Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
 export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
   const { route, navigate, replaceRoute, setFilters, navigateClean } = useRoute();
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -86,7 +87,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         )}
       </Sidebar>
       <main className="main">
-        {route.view === "docs" ? (
+        {route.view === "tokens" ? (
+          <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+        ) : route.view === "docs" ? (
           <>
             {banner}
             <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} />

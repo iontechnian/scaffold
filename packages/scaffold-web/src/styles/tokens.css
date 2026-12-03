@@ -1,0 +1,27 @@
+/* ---------- access tokens (TASKER-7) ---------- */
+.token-form { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; max-width: 720px; }
+.token-form .field { flex: 1 1 180px; min-width: 0; }
+.token-form .field input { width: 100%; }
+.token-form-actions { flex: 0 0 auto; padding-bottom: 1px; }
+.tokens-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.tokens-head h2 { margin: 0; }
+.tokens-filters { display: flex; gap: 14px; }
+.token-rows { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.token-row { display: flex; align-items: center; gap: 12px 16px; padding: 10px 12px; flex-wrap: wrap; }
+.token-row + .token-row { border-top: 1px solid var(--border); }
+.token-row.revoked .token-who, .token-row.revoked .token-dates { opacity: 0.55; }
+.token-who { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; }
+.token-names { display: flex; flex-direction: column; min-width: 0; }
+.token-actor { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.token-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--panel-2); color: var(--text-3); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.token-badge.role-admin { background: var(--accent-soft); color: var(--accent-text); }
+.token-badge.revoked { background: var(--danger-soft); color: var(--danger); height: 22px; }
+.token-dates { display: flex; flex-direction: column; gap: 2px; flex: 0 1 150px; }
+.token-actions { display: flex; gap: 6px; margin-left: auto; }
+.token-secret { width: min(620px, 100%); }
+.secret-row { display: flex; align-items: center; gap: 8px; }
+.secret { flex: 1; min-width: 0; font: 12.5px var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; user-select: all; }
+.snippet-head, .snippet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.snippet-head span { font-size: 13px; font-weight: 600; }
+.snippet { margin: 0; font: 12px/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; user-select: all; }
+.sidebar-foot .whoami-actions { display: flex; gap: 4px; flex: none; }

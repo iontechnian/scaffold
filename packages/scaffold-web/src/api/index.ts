@@ -16,6 +16,7 @@ import { processSettingApi } from "./process-settings";
 import { spaceApi } from "./spaces";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
+import { tokenApi } from "./tokens";
 import { uploadApi } from "./uploads";
 import { viewApi } from "./views";
 
@@ -45,4 +46,5 @@ export const api = {
   ...docSearchApi,
   ...evidenceApi,
   ...processSettingApi,
+  ...tokenApi,
 };

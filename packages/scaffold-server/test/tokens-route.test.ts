@@ -78,7 +78,7 @@ const mcpClient = async (app: Hono<Env>, token: string) => {
   const client = new Client({ name: "tokens-route-test", version: "0.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://scaffold.test/mcp"), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    fetch: (url, init) => app.request(String(url), init as RequestInit),
+    fetch: async (url, init) => app.request(String(url), init as RequestInit),
   });
   await client.connect(transport);
   return client;
