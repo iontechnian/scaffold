@@ -40,7 +40,7 @@ export function TokenRow({ token: t, me, busy, onRevoke }: Props) {
         ) : confirming ? (
           <>
             <button className="btn small primary danger" disabled={busy} onClick={() => onRevoke(t.id)}>
-              Revoke{t.actor === me ? " (signs out its users)" : ""}
+              Revoke{t.actor === me ? " (may sign you out)" : ""}
             </button>
             <button className="btn small" onClick={() => setConfirming(false)}>
               Cancel

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, AuthRequired, type AccessTokenDTO, type Overview } from "../../api";
 import type { CreatedToken } from "../../api/tokens";
 import { AgentTokenForm } from "./AgentTokenForm";
@@ -29,8 +29,17 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
   const canManage = !!you && you.kind === "human" && !you.via;
 
   const fail = (e: unknown) => (e instanceof AuthRequired ? onAuthRequired() : setError(message(e)));
-  const load = () => (canManage ? api.tokens({ all: all && isAdmin, revoked }).then(setTokens, fail) : undefined);
-  useEffect(() => void load(), [all, revoked, tick, canManage]);
+  // Only the latest request's answer is shown, so a slow reply for an old filter can't overwrite a newer one.
+  const latest = useRef(0);
+  const load = () => {
+    if (!canManage) return;
+    const n = ++latest.current;
+    void api.tokens({ all: all && isAdmin, revoked }).then(
+      (ts) => n === latest.current && setTokens(ts),
+      (e) => n === latest.current && fail(e),
+    );
+  };
+  useEffect(load, [all, revoked, tick, canManage]);
 
   /** Runs one change, shows its error, reloads the list; true when it worked. */
   const run = async (fn: () => Promise<unknown>) => {
@@ -44,7 +53,7 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
       return false;
     } finally {
       setBusy(false);
-      void load();
+      load();
     }
   };
   const create = (fn: () => Promise<CreatedToken>) => run(async () => setCreated(await fn()));
