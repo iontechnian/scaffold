@@ -9,6 +9,7 @@ import { Attachments } from "./task-drawer/Attachments";
 import { ChipEditor } from "./task-drawer/ChipEditor";
 import { EditableMarkdown } from "./task-drawer/EditableMarkdown";
 import { EditableTitle } from "./task-drawer/EditableTitle";
+import { EvidenceList } from "./task-drawer/evidence/EvidenceList";
 import { LinkList } from "./task-drawer/LinkList";
 import { Prop } from "./task-drawer/Prop";
 import { Section } from "./task-drawer/Section";
@@ -219,6 +220,8 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
                 <pre className="metadata">{JSON.stringify(task.metadata, null, 2)}</pre>
               </Section>
             )}
+
+            <EvidenceList task={task} actors={kinds} onChanged={onChanged} />
 
             <TaskConversation task={task} actors={kinds} onChanged={onChanged} />
           </div>

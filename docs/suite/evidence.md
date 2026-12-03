@@ -24,8 +24,13 @@ packages/tasker-core/src/db/migrations/0009_evidence.ts   registered as "tasker/
 packages/tasker-mcp/src/tools/evidence.ts
 packages/scaffold-server/src/routes/evidence.ts
 packages/scaffold-web/src/api/evidence.ts
-packages/scaffold-web/src/components/task-drawer/evidence/   EvidenceList, EvidenceCard, BeforeAfter, TestRun, ImageGrid, Lightbox (TASKER-39)
-packages/scaffold-web/src/styles/evidence.css                                                                      (TASKER-39)
+packages/scaffold-web/src/components/task-drawer/evidence/   EvidenceList, EvidenceCard, EvidenceSection, BeforeAfter, CompareSlider,
+                                                             ImageGrid, EvidenceAsset, TestRun, LinkSection, Lightbox, EvidenceHistory,
+                                                             WithdrawForm, EvidenceForm, SectionEditor, AssetListEditor (TASKER-39)
+packages/scaffold-web/src/task-evidence/                     outside React: evidence-assets.ts (what an asset shows as, the slider rule,
+                                                             a record's images for the lightbox), evidence-draft.ts (the add form's
+                                                             state and add_evidence input), test-output.ts (TASKER-39)
+packages/scaffold-web/src/styles/evidence.css                (TASKER-39)
 ```
 
 The `AssetPort` reaches Tasker through `TaskerNeeds.assets`: the server's `modules.ts` passes docs-core's `DocsAssetPort` with `withNeeds`, as it does Docs' attachment enrichers (decisions.md D38, D44).
@@ -73,6 +78,8 @@ The gate is a `TaskUpdateHook` in `evidence.extensions.ts`, so `task-write.servi
 In the task drawer, an **Evidence** section above the conversation: one card per current record (title, summary, sections in order), superseded records collapsed below. A before/after section shows the two sides next to each other with labels; one image each gets a drag slider. Clicking an image opens a lightbox that can step through every image in the record. A `test_run` shows its badge and summary, with the output in a collapsed, scrollable, monospaced block. Assets still uploading show a placeholder.
 
 Humans can add evidence too (a simple form: title, then sections), but the main author is expected to be an agent.
+
+Built in TASKER-39; decisions.md D45 records the choices.
 
 ## 7. Testing
 
