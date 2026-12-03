@@ -4,5 +4,6 @@ export * from "./actor-id.js";
 export * from "./actor.dto.js";
 export * from "./actor.shapes.js";
 export * from "./actor-scope.js";
+export * from "./actor-principal.js";
 export * from "./actor.repository.js";
 export * from "./actor.service.js";

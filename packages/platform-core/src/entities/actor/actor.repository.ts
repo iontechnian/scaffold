@@ -3,9 +3,19 @@ import type { PlatformDB } from "../../db/schema.js";
 import { asPlatformDb, type Db } from "../../shared/db.js";
 import type { ActorKind } from "./actor-kind.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";
+import { principal } from "./actor-principal.js";
 
 export class ActorRepository {
-  constructor(private readonly clock: Clock) {}
+  /** `sharedPersonas`: every module's shared personas, which never have an owner (decisions.md D48). */
+  constructor(
+    private readonly clock: Clock,
+    private readonly sharedPersonas: ReadonlySet<string> = new Set(),
+  ) {}
+
+  /** A module's shared persona: nobody owns it, whatever an older row recorded. */
+  isShared(id: string): boolean {
+    return this.sharedPersonas.has(id);
+  }
 
   /**
    * Make sure an actor row exists (unknown ids become humans that have never been seen). Takes any
@@ -45,6 +55,38 @@ export class ActorRepository {
         .where("id", "=", actor.id)
         .execute();
     }
+  }
+
+  /**
+   * The human an actor works for: its owners followed to the end (`principal`, decisions.md D48 (5)),
+   * shared personas counting as unowned.
+   */
+  principalOf(db: Db, id: string): Promise<string> {
+    return principal(id, (x) => db.selectFrom("actors").select(["kind", "owner_id"]).where("id", "=", x).executeTakeFirst(), this.sharedPersonas);
+  }
+
+  /** The human `id` works for when that is someone else and really a human, else null (`works_for`). */
+  async worksFor(db: Db, id: string): Promise<string | null> {
+    const human = await this.principalOf(db, id);
+    if (human === id) return null;
+    const row = await db.selectFrom("actors").select("kind").where("id", "=", human).executeTakeFirst();
+    return row?.kind === "human" ? human : null;
+  }
+
+  /** Whether an access token (revoked or not) was ever issued for `id`. */
+  async holdsToken(db: Db, id: string): Promise<boolean> {
+    return (await db.selectFrom("api_tokens").select("id").where("actor_id", "=", id).executeTakeFirst()) !== undefined;
+  }
+
+  /**
+   * Who an agent persona belongs to for the persona checks (decisions.md D48): nobody for a shared
+   * persona; its owner when it has one; itself when it holds an access token and has no owner (e.g.
+   * `ci-bot`), so only that agent and admins may act as or re-register it; nobody otherwise.
+   */
+  async ownerOf(db: Db, row: { id: string; owner_id: string | null }): Promise<string | null> {
+    if (this.isShared(row.id)) return null;
+    if (row.owner_id) return row.owner_id;
+    return (await this.holdsToken(db, row.id)) ? row.id : null;
   }
 
   async list(db: Db): Promise<ActorDTO[]> {
