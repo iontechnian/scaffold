@@ -250,6 +250,33 @@ try {
     check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
     const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });
     check(again.status === 409, "an upload URL works once");
+
+    // Evidence (TASKER-37): screenshots requested, recorded while still pending, then uploaded.
+    const {
+      created: [evTask],
+    } = await callHttp("create_tasks", { space: "SMK", tasks: [{ title: "Show the login form" }] });
+    const shots = (await callHttp("request_upload", { files: [{ filename: "smoke shot.png" }, { filename: "smoke shot.png", title: "after" }] })).uploads;
+    const evidence = await callHttp("add_evidence", {
+      task: evTask.ref,
+      title: "Login form renders",
+      sections: [
+        { kind: "before_after", before: [{ asset: shots[0].uri }], after: [{ asset: shots[1].uri, caption: "with the form" }] },
+        { kind: "test_run", command: "npm test", passed: true, summary: "3 passed", output: "ok 1\nok 2\nok 3\n" },
+        { kind: "note", markdown: "Checked by the smoke test." },
+        { kind: "link", url: `task://${evTask.ref}` },
+      ],
+    });
+    check(evidence.sections[0].after[0].status === "pending", "add_evidence takes pending uploads");
+    await callHttp("add_evidence", { task: evTask.ref, title: "x", sections: [{ kind: "images", images: [{ asset: asset.uri }] }] }, "VALIDATION");
+    for (const shot of shots) {
+      if (process.platform === "win32") await fetch(shot.upload_url, { method: "PUT", body: readFileSync(join(scratch, "smoke shot.png")) });
+      else execSync(shot.command, { cwd: scratch, encoding: "utf8", shell: "/bin/sh" });
+    }
+    const withEvidence = await callHttp("get_task", { task: evTask.ref });
+    const shown = withEvidence.evidence?.[0];
+    check(shown?.id === evidence.id && withEvidence.evidence_count === 1, "get_task shows the evidence");
+    check(shown.sections[0].before[0].status === "ready" && shown.sections[0].after[0].status === "ready", "the evidence's screenshots are ready once uploaded");
+    check(withEvidence.recent_activity.some((e) => e.action === "evidence_added" && e.summary.includes("1 before/after, 1 test run (passed), 1 note, 1 link")), "add_evidence is in the task's history");
     await remote.close();
 
     const localFile = await fetch(`${base}${stored.content_url}`);
