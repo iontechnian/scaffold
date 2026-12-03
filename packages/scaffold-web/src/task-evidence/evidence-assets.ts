@@ -26,9 +26,6 @@ export const PLACEHOLDER_TEXT: Record<Exclude<EvidenceAssetState, "image" | "vid
   unknown: "File not available",
 };
 
-/** The asset's id from its `asset://ast_...` link. */
-export const assetIdOf = (a: EvidenceAssetDTO) => /^asset:\/\/(ast_[0-9a-z]+)$/.exec(a.asset)?.[1] ?? null;
-
 /** A name for the asset: its caption, else its title or filename, else its link. */
 export const assetLabel = (a: EvidenceAssetDTO) => a.caption ?? a.title ?? a.filename ?? a.asset;
 
@@ -44,6 +41,11 @@ export function canCompare(before: EvidenceAssetDTO[], after: EvidenceAssetDTO[]
 
 /** One image the lightbox can show, labelled with where it sits in the record. */
 export interface LightboxItem {
+  /**
+   * Which image this is, kept across rereads: the section, the side and the asset's link. The lightbox
+   * remembers this, not a position, since an upload finishing adds an image before the one shown.
+   */
+  key: string;
   asset: EvidenceAssetDTO;
   /** e.g. "Before", "After", or the section's title. */
   label: string | null;
@@ -56,17 +58,17 @@ export interface LightboxItem {
  */
 export function recordImages(record: Pick<EvidenceDTO, "sections">): LightboxItem[] {
   const items: LightboxItem[] = [];
-  const add = (list: EvidenceAssetDTO[], label: string | null) => {
-    for (const asset of list) if (assetState(asset) === "image") items.push({ asset, label });
+  const add = (section: string, side: string, list: EvidenceAssetDTO[], label: string | null) => {
+    for (const asset of list) if (assetState(asset) === "image") items.push({ key: `${section}/${side}/${asset.asset}`, asset, label });
   };
   for (const s of record.sections) {
     if (s.kind === "before_after") {
-      add(s.before, s.title ? `${s.title} · Before` : "Before");
-      add(s.after, s.title ? `${s.title} · After` : "After");
-    } else if (s.kind === "images") add(s.images, s.title);
+      add(s.id, "before", s.before, s.title ? `${s.title} · Before` : "Before");
+      add(s.id, "after", s.after, s.title ? `${s.title} · After` : "After");
+    } else if (s.kind === "images") add(s.id, "images", s.images, s.title);
   }
   return items;
 }
 
-/** The lightbox position of an asset shown in a section: the first item showing that very object. */
-export const lightboxIndex = (items: LightboxItem[], asset: EvidenceAssetDTO) => items.findIndex((i) => i.asset === asset);
+/** The lightbox key of an asset shown in a section: that of the item showing that very object, or null. */
+export const lightboxKey = (items: LightboxItem[], asset: EvidenceAssetDTO) => items.find((i) => i.asset === asset)?.key ?? null;

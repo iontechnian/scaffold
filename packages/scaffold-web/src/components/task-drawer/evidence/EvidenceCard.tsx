@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EvidenceDTO, Overview } from "../../../api";
-import { lightboxIndex, recordImages } from "../../../task-evidence/evidence-assets";
+import { lightboxKey, recordImages } from "../../../task-evidence/evidence-assets";
 import { testTally } from "../../../task-evidence/test-output";
 import { Avatar, Markdown, timeAgo } from "../../../util";
 import { EvidenceSection } from "./EvidenceSection";
@@ -23,7 +23,12 @@ interface Props {
  */
 export function EvidenceCard({ record, actors, onWithdraw }: Props) {
   const images = useMemo(() => recordImages(record), [record]);
-  const [shown, setShown] = useState<number | null>(null);
+  // The image the lightbox shows, by its key: a reread can add images before it or take it away.
+  const [shown, setShown] = useState<string | null>(null);
+  const index = shown === null ? -1 : images.findIndex((i) => i.key === shown);
+  useEffect(() => {
+    if (shown !== null && index < 0) setShown(null);
+  }, [shown, index]);
   const [withdrawing, setWithdrawing] = useState(false);
   const tally = testTally(record);
   const author = actors.get(record.created_by);
@@ -51,16 +56,16 @@ export function EvidenceCard({ record, actors, onWithdraw }: Props) {
       {withdrawing && onWithdraw && <WithdrawForm onWithdraw={onWithdraw} onCancel={() => setWithdrawing(false)} />}
       {record.status === "withdrawn" && record.withdrawn_reason && (
         <div className="evidence-withdrawn small">
-          Withdrawn by {record.withdrawn_by}: {record.withdrawn_reason}
+          Withdrawn by {(record.withdrawn_by && actors.get(record.withdrawn_by)?.display_name) || record.withdrawn_by}: {record.withdrawn_reason}
         </div>
       )}
       {record.summary && <Markdown text={record.summary} className="evidence-summary" />}
       <div className="evidence-sections">
         {record.sections.map((s) => (
-          <EvidenceSection key={s.id} section={s} onOpen={(asset) => setShown(Math.max(0, lightboxIndex(images, asset)))} />
+          <EvidenceSection key={s.id} section={s} onOpen={(asset) => setShown(lightboxKey(images, asset) ?? images[0]?.key ?? null)} />
         ))}
       </div>
-      {shown !== null && <Lightbox items={images} index={shown} onIndex={setShown} onClose={() => setShown(null)} />}
+      {index >= 0 && <Lightbox items={images} index={index} onIndex={(i) => setShown(images[i]!.key)} onClose={() => setShown(null)} />}
     </article>
   );
 }

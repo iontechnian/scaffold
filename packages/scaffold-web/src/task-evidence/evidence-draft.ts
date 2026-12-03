@@ -103,6 +103,25 @@ export function updateAssets(draft: EvidenceDraft, sectionKey: string, side: Ass
   });
 }
 
+/** A change to a section's own fields (never its key, kind or asset lists, which have their own changes). */
+export type SectionPatch = Partial<DraftSection extends infer S ? (S extends DraftSection ? Omit<S, "key" | "kind" | AssetSide> : never) : never>;
+
+/**
+ * The form's changes, each applied to the draft as it is now (the form passes them to a functional
+ * `setDraft`), so an upload that lands between a render and a keystroke is never written over by a
+ * copy of the section taken before it.
+ */
+export const patchSection = (draft: EvidenceDraft, sectionKey: string, patch: SectionPatch): EvidenceDraft =>
+  updateSection(draft, sectionKey, (s) => ({ ...s, ...patch }) as DraftSection);
+
+/** Sets the caption of one asset of a list, by its position. */
+export const setCaption = (draft: EvidenceDraft, sectionKey: string, side: AssetSide, index: number, caption: string): EvidenceDraft =>
+  updateAssets(draft, sectionKey, side, (list) => list.map((a, j) => (j === index ? { ...a, caption } : a)));
+
+/** Takes one asset out of a list, by its position (uploads only ever append, so positions hold). */
+export const removeAsset = (draft: EvidenceDraft, sectionKey: string, side: AssetSide, index: number): EvidenceDraft =>
+  updateAssets(draft, sectionKey, side, (list) => list.filter((_, j) => j !== index));
+
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 const refs = (list: DraftAsset[]) => list.map((a) => ({ asset: a.uri, caption: opt(a.caption) }));
 

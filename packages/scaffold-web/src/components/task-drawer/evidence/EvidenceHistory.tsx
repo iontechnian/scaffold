@@ -25,8 +25,13 @@ export function EvidenceHistory({ taskRef, history, actors }: Props) {
   useEffect(() => {
     if (!wanted) return;
     let live = true;
+    setError(null);
     api.listEvidence(taskRef).then(
-      (all) => live && setFull(new Map(all.map((r) => [r.id, r]))),
+      (all) => {
+        if (!live) return;
+        setError(null);
+        setFull(new Map(all.map((r) => [r.id, r])));
+      },
       (e) => live && setError(e.hint ? `${e.message} ${e.hint}` : e.message),
     );
     return () => {

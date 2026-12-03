@@ -7,7 +7,8 @@ interface Props {
   label: string;
   assets: DraftAsset[];
   onFiles: (files: File[]) => void;
-  onChange: (assets: DraftAsset[]) => void;
+  onCaption: (index: number, caption: string) => void;
+  onRemove: (index: number) => void;
 }
 
 /**
@@ -15,7 +16,7 @@ interface Props {
  * uploaded files with a caption each, and a button or a drop to add more. A drop here is kept from
  * the drawer, which would otherwise attach the files to the task.
  */
-export function AssetListEditor({ label, assets, onFiles, onChange }: Props) {
+export function AssetListEditor({ label, assets, onFiles, onCaption, onRemove }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const drop = useFileDrop(onFiles);
   // Stop each drag event here, so the drawer's own drop zone neither lights up nor takes the files.
@@ -40,9 +41,9 @@ export function AssetListEditor({ label, assets, onFiles, onChange }: Props) {
             placeholder={`Caption for ${a.name}`}
             aria-label={`Caption for ${a.name}`}
             maxLength={500}
-            onChange={(e) => onChange(assets.map((x, j) => (j === i ? { ...x, caption: e.target.value } : x)))}
+            onChange={(e) => onCaption(i, e.target.value)}
           />
-          <button type="button" className="icon-btn" title={`Remove ${a.name}`} onClick={() => onChange(assets.filter((_, j) => j !== i))}>
+          <button type="button" className="icon-btn" title={`Remove ${a.name}`} onClick={() => onRemove(i)}>
             <Icon name="x" size={14} />
           </button>
         </div>

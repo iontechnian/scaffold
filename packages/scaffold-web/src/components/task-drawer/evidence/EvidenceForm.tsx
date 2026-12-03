@@ -15,7 +15,8 @@ interface Props {
  * The form a person adds evidence with (docs/suite/evidence.md §6): a title and summary, then
  * sections in order. Images upload through the same one-time URL flow as everywhere else in the app
  * (decisions.md D42) and join their section once the PUT returns the ready asset, so a record added
- * from the web never holds a pending upload. Adding waits for running uploads.
+ * from the web never holds a pending upload. Adding waits for running uploads. Every change is a
+ * functional update applied to the draft as it is then, so an upload landing mid-edit is never lost.
  */
 export function EvidenceForm({ taskRef, onAdded, onCancel }: Props) {
   const [draft, setDraft] = useState<d.EvidenceDraft>(d.emptyDraft);
@@ -64,16 +65,31 @@ export function EvidenceForm({ taskRef, onAdded, onCancel }: Props) {
         maxLength={200}
         placeholder='What this proves, e.g. "Login form validation"'
         aria-label="Title"
-        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+        onChange={(e) => {
+          const title = e.target.value;
+          setDraft((cur) => ({ ...cur, title }));
+        }}
       />
-      <textarea rows={2} value={draft.summary} maxLength={2000} placeholder="Summary (optional): what was shown, in a sentence or two" aria-label="Summary" onChange={(e) => setDraft({ ...draft, summary: e.target.value })} />
+      <textarea
+        rows={2}
+        value={draft.summary}
+        maxLength={2000}
+        placeholder="Summary (optional): what was shown, in a sentence or two"
+        aria-label="Summary"
+        onChange={(e) => {
+          const summary = e.target.value;
+          setDraft((cur) => ({ ...cur, summary }));
+        }}
+      />
       {draft.sections.map((s, i) => (
         <SectionEditor
           key={s.key}
           section={s}
           first={i === 0}
           last={i === draft.sections.length - 1}
-          onChange={(next) => setDraft((cur) => d.updateSection(cur, s.key, () => next))}
+          onChange={(patch) => setDraft((cur) => d.patchSection(cur, s.key, patch))}
+          onCaption={(side, i, caption) => setDraft((cur) => d.setCaption(cur, s.key, side, i, caption))}
+          onRemoveAsset={(side, i) => setDraft((cur) => d.removeAsset(cur, s.key, side, i))}
           onFiles={(side, files) => addFiles(s.key, side, files)}
           onMove={(by) => setDraft((cur) => d.moveSection(cur, s.key, by))}
           onRemove={() => setDraft((cur) => d.removeSection(cur, s.key))}

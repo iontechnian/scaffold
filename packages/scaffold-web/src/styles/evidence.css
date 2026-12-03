@@ -46,7 +46,10 @@
 .evidence-side-head.after { color: var(--accent-text); }
 .evidence-compare { position: relative; width: 100%; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--panel-2); user-select: none; }
 .evidence-compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.evidence-compare input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.evidence-compare input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; -webkit-appearance: none; appearance: none; background: transparent; }
+/* A zero-width thumb makes the range's 0-100 span the full width, so the drawn handle sits under the pointer. */
+.evidence-compare input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 0; height: 100%; border: 0; }
+.evidence-compare input[type="range"]::-moz-range-thumb { width: 0; height: 100%; border: 0; }
 .evidence-compare:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .evidence-compare-handle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35); pointer-events: none; }
 .evidence-compare-handle::after { content: ""; position: absolute; top: 50%; left: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: white; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }

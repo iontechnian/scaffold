@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssetDTO } from "../src/api";
-import { draftAsset, emptyDraft, emptySection, mediaFiles, moveSection, removeSection, toAddInput, updateAssets, updateSection, type DraftSection, type EvidenceDraft } from "../src/task-evidence/evidence-draft";
+import { draftAsset, emptyDraft, emptySection, mediaFiles, moveSection, patchSection, removeAsset, removeSection, setCaption, toAddInput, updateAssets, updateSection, type DraftSection, type EvidenceDraft } from "../src/task-evidence/evidence-draft";
 
 const asset = (id: string) => draftAsset({ uri: `asset://${id}`, title: null, filename: `${id}.png`, content_url: `/c/${id}`, media_type: "image/png" } as AssetDTO);
 
@@ -69,5 +69,25 @@ describe("editing a draft", () => {
     const { accepted, refused } = mediaFiles(files);
     expect(accepted.map((f) => f.name)).toEqual(["a.png", "c.webm"]);
     expect(refused).toEqual(["b.log"]);
+  });
+});
+
+describe("changes applied to the current draft", () => {
+  it("keep an upload that landed after the render they were made in", () => {
+    const start = withSections("images");
+    const k = start.sections[0]!.key;
+    // Queued in this order, as React applies functional updates: an upload finishes, then a keystroke
+    // made against the earlier render arrives.
+    const queued = [
+      (cur: EvidenceDraft) => updateAssets(cur, k, "images", (l) => [...l, asset("ast_1")]),
+      (cur: EvidenceDraft) => patchSection(cur, k, { caption: "Mobile" }),
+      (cur: EvidenceDraft) => ({ ...cur, title: "Login form, mobile" }),
+      (cur: EvidenceDraft) => updateAssets(cur, k, "images", (l) => [...l, asset("ast_2")]),
+      (cur: EvidenceDraft) => setCaption(cur, k, "images", 0, "Narrow"),
+    ];
+    const d = queued.reduce((cur, f) => f(cur), start);
+    expect(d.title).toBe("Login form, mobile");
+    expect(d.sections[0]).toMatchObject({ caption: "Mobile", images: [{ uri: "asset://ast_1", caption: "Narrow" }, { uri: "asset://ast_2", caption: "" }] });
+    expect(removeAsset(d, k, "images", 0).sections[0]).toMatchObject({ images: [{ uri: "asset://ast_2" }] });
   });
 });

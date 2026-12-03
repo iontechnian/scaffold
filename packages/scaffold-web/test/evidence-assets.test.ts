@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EvidenceAssetDTO, EvidenceDTO } from "../src/api";
-import { assetState, canCompare, lightboxIndex, recordImages } from "../src/task-evidence/evidence-assets";
+import { assetState, canCompare, lightboxKey, recordImages } from "../src/task-evidence/evidence-assets";
 import { outputLines, testTally } from "../src/task-evidence/test-output";
 
 const img = (id: string, more: Partial<EvidenceAssetDTO> = {}): EvidenceAssetDTO => ({
@@ -60,8 +60,16 @@ describe("recordImages", () => {
       ["asset://ast_g1", "Mobile"],
       ["asset://ast_g2", "Mobile"],
     ]);
-    expect(lightboxIndex(items, grid[3]!)).toBe(3);
-    expect(lightboxIndex(items, grid[1]!)).toBe(-1);
+    expect(lightboxKey(items, grid[3]!)).toBe("evs_3/images/asset://ast_g2");
+    expect(lightboxKey(items, grid[1]!)).toBeNull();
+  });
+
+  it("keeps an image's key when an upload before it finishes", () => {
+    const key = lightboxKey(recordImages(record), grid[3]!);
+    const reread = { sections: record.sections.map((s) => (s.kind === "images" ? { ...s, images: s.images.map((a) => ({ ...a, status: "ready" })) } : s)) } as Pick<EvidenceDTO, "sections">;
+    const items = recordImages(reread);
+    expect(items.map((i) => i.asset.asset)).toContain("asset://ast_p");
+    expect(items.find((i) => i.key === key)?.asset.asset).toBe("asset://ast_g2");
   });
 
   it("counts test runs by outcome", () => {

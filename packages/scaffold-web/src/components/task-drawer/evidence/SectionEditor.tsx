@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DRAFT_KINDS, type AssetSide, type DraftAsset, type DraftSection } from "../../../task-evidence/evidence-draft";
+import { DRAFT_KINDS, type AssetSide, type DraftAsset, type DraftSection, type SectionPatch } from "../../../task-evidence/evidence-draft";
 import { Icon } from "../../../util";
 import { AssetListEditor } from "./AssetListEditor";
 
@@ -7,7 +7,10 @@ interface Props {
   section: DraftSection;
   first: boolean;
   last: boolean;
-  onChange: (section: DraftSection) => void;
+  /** Changes this section's own fields; only the fields changed, so the form applies them to its current draft. */
+  onChange: (patch: SectionPatch) => void;
+  onCaption: (side: AssetSide, index: number, caption: string) => void;
+  onRemoveAsset: (side: AssetSide, index: number) => void;
   onFiles: (side: AssetSide, files: File[]) => void;
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
@@ -21,10 +24,16 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
 );
 
 /** One section of the add-evidence form: its kind's fields, an optional title, and move and remove. */
-export function SectionEditor({ section: s, first, last, onChange, onFiles, onMove, onRemove }: Props) {
-  const set = (patch: Partial<DraftSection>) => onChange({ ...s, ...patch } as DraftSection);
+export function SectionEditor({ section: s, first, last, onChange, onCaption, onRemoveAsset, onFiles, onMove, onRemove }: Props) {
+  const set = onChange;
   const assets = (side: AssetSide, label: string, list: DraftAsset[]) => (
-    <AssetListEditor label={label} assets={list} onFiles={(files) => onFiles(side, files)} onChange={(next) => set({ [side]: next } as Partial<DraftSection>)} />
+    <AssetListEditor
+      label={label}
+      assets={list}
+      onFiles={(files) => onFiles(side, files)}
+      onCaption={(i, caption) => onCaption(side, i, caption)}
+      onRemove={(i) => onRemoveAsset(side, i)}
+    />
   );
   return (
     <fieldset className="evidence-section-editor">
