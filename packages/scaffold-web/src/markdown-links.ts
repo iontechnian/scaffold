@@ -54,6 +54,8 @@ export const markdownLinks: MarkedExtension = {
     : [],
   renderer: {
     image(token: Tokens.Image) {
+      // The doc editor's stand-in for a file still uploading (components/docs/editor/markdown-insert.ts).
+      if (token.href.startsWith("uploading:")) return `<span class="asset-missing uploading">${escapeAttr(token.text)}</span>`;
       const id = assetIdOfLink(token.href);
       if (!id) return false;
       const title = token.title ? ` title="${escapeAttr(token.title)}"` : "";

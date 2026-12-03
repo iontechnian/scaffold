@@ -11,9 +11,11 @@ import { overviewApi } from "./overview";
 import { spaceApi } from "./spaces";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
+import { uploadApi } from "./uploads";
 import { viewApi } from "./views";
 
 export { ApiError, AuthRequired, session } from "./client";
+export { putUpload } from "./uploads";
 export type * from "./types";
 
 /** The REST client: one module per entity, combined here (one line each). */
@@ -32,4 +34,5 @@ export const api = {
   ...collectionApi,
   ...docApi,
   ...assetApi,
+  ...uploadApi,
 };

@@ -19,6 +19,11 @@ export async function loadAssets(ids: readonly string[]): Promise<Map<string, As
   return new Map(ids.map((id) => [id, cache.get(id)?.asset ?? null]));
 }
 
+/** Caches an asset just read or uploaded, so a page embedding it shows it without another request. */
+export function rememberAsset(asset: AssetDTO) {
+  cache.set(asset.id, { asset, at: Date.now() });
+}
+
 /** An embedded asset that can't be shown: its alt text and why, in place of the image. */
 function missing(img: HTMLImageElement, why: string) {
   img.replaceWith(Object.assign(document.createElement("span"), { className: "asset-missing", textContent: `${img.alt || "file"} (${why})`, title: why }));
