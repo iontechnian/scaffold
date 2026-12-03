@@ -2,7 +2,7 @@ import { type ActivityLogger, type ActorScope, asPlatformDb, invalid, ScaffoldEr
 import type { Db } from "../../shared/db.js";
 import type { ProcessSettingRepository } from "../playbook/process-setting.repository.js";
 import type { StatusRepository } from "../status/status.repository.js";
-import type { TaskDetailEnricher, TaskSummaryEnricher, TaskUpdateHook } from "../task/task-extensions.js";
+import type { TaskCreateHook, TaskDetailEnricher, TaskSummaryEnricher, TaskUpdateHook } from "../task/task-extensions.js";
 import type { TaskSummary } from "../task/task.dto.js";
 import { refOf } from "../task/task-row.js";
 import type { AssetPort } from "./asset.port.js";
@@ -48,8 +48,10 @@ interface GateGap {
  * `current` record whose assets are all `ready` (superseded and withdrawn records don't count, Q7).
  * A human can move it anyway with `override_evidence: true`, logged as `evidence_gate_overridden`;
  * agents can't. Moves between two review statuses, and every other change, pass untouched.
+ * An agent can't create a task straight into a review status in a gated space either (a new task
+ * has no evidence yet); a human can, as they could override.
  */
-export class EvidenceReviewGate implements TaskUpdateHook {
+export class EvidenceReviewGate implements TaskUpdateHook, TaskCreateHook {
   constructor(
     private readonly scope: ActorScope,
     private readonly statuses: StatusRepository,
@@ -58,6 +60,19 @@ export class EvidenceReviewGate implements TaskUpdateHook {
     private readonly assets: AssetPort | undefined,
     private readonly activity: ActivityLogger,
   ) {}
+
+  onCreate: TaskCreateHook["onCreate"] = async (db, { space, node }) => {
+    if (node.status === undefined || this.scope.actor.kind === "human") return;
+    const status = this.statuses.resolve(await this.statuses.forSpace(db, space.id), node.status, space.key);
+    if (status.category !== "review") return;
+    if (!(await this.settings.effective(db, "evidence_required_for_review", space.id)).value) return;
+    throw new ScaffoldError(
+      "BLOCKED",
+      `"${node.title.trim()}" can't be created in ${status.name}: ${space.key} requires evidence before a task moves to review, and a new task has none.`,
+      `Create it in another status (or leave status out), add proof with add_evidence, then move it with update_task (status "review").`,
+      { gate: "evidence_required_for_review", reason: "a new task has no evidence" },
+    );
+  };
 
   onUpdate: TaskUpdateHook["onUpdate"] = async (db, { space, row, input }) => {
     if (input.status === undefined || row.status_category === "review") return {};

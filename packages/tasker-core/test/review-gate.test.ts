@@ -178,4 +178,38 @@ describe("the review gate", () => {
     // Without the override a human is blocked too, so the web app can ask first.
     expect((await error(human.services.taskWrites.updateTask({ task: "WEB-2", status: "review" }))).code).toBe("BLOCKED");
   });
+  it("a blocked release_task changes nothing: the lease, the assignee and the comment stay as they were", async () => {
+    const { human, agent } = await open();
+    await human.services.processSettings.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: true });
+    await agent.services.claims.claimTask({ task: "WEB-1" });
+    const before = await agent.services.tasks.getTask("WEB-1");
+    const e = await error(agent.services.claims.releaseTask({ task: "WEB-1", status: "review", unassign: true, comment: "Done, please check." }));
+    expect(e.code).toBe("BLOCKED");
+    const after = await agent.services.tasks.getTask("WEB-1");
+    expect(after).toMatchObject({ status: before.status, lease_owner: "builder", assignees: ["builder"], version: before.version });
+    expect(after.comments.some((c) => c.body === "Done, please check.")).toBe(false);
+    expect(after.recent_activity.some((a) => a.action === "released")).toBe(false);
+
+    await agent.services.evidence.addEvidence({ task: "WEB-1", title: "Checked", sections: [note] });
+    const released = await agent.services.claims.releaseTask({ task: "WEB-1", status: "review", unassign: true, comment: "Done, please check." });
+    expect(released).toMatchObject({ status_category: "review", assignees: [] });
+    expect(released.lease_owner ?? null).toBeNull();
+    expect(released.comments.some((c) => c.body === "Done, please check.")).toBe(true);
+  });
+
+  it("an agent can't create a task straight into review in a gated space; a human can", async () => {
+    const { human, agent } = await open();
+    await human.services.processSettings.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: true });
+    const e = await error(agent.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Sneaky", status: "review" }] }));
+    expect(e.code).toBe("BLOCKED");
+    expect(e.message).toBe('"Sneaky" can\'t be created in In Review: WEB requires evidence before a task moves to review, and a new task has none.');
+    expect(e.hint).toContain("add_evidence");
+    expect((await agent.services.tasks.queryTasks({ space: "WEB", text: "Sneaky" })).tasks).toHaveLength(0);
+
+    // Subtasks too; other statuses and ungated spaces pass.
+    expect((await error(agent.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Parent", subtasks: [{ title: "Child", status: "In Review" }] }] }))).code).toBe("BLOCKED");
+    await agent.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Fine", status: "in_progress" }] });
+    await agent.services.taskWrites.createTasks({ space: "OPS", tasks: [{ title: "Ungated", status: "review" }] });
+    expect((await human.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "By hand", status: "review" }] })).created[0]).toMatchObject({ status_category: "review" });
+  });
 });

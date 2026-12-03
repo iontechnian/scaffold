@@ -77,8 +77,9 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo)];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
   const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
-  const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite];
-  const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite, new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity)];
+  const reviewGate = new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity);
+  const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite, reviewGate];
+  const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite, reviewGate];
   const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo)];
 
   // Services.
