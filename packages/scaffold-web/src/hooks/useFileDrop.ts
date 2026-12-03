@@ -1,5 +1,9 @@
 import { useRef, useState, type DragEvent } from "react";
-import { draggedFiles } from "../task-attachments";
+
+/** Whether a drag carries files (not text or links dragged from the page, nor rows dragged to reorder). */
+export function draggedFiles(dt: DataTransfer | null): boolean {
+  return !!dt && [...dt.types].includes("Files");
+}
 
 /**
  * Makes an element a drop zone for files (not text, links or the attachment rows dragged to reorder):

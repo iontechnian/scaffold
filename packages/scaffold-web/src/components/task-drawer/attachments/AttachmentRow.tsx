@@ -1,25 +1,27 @@
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import type { TaskAttachment } from "../../../api";
 import { linkHref } from "../../../links";
-import { attachmentIcon, attachmentName, thumbnailUrl } from "../../../task-attachments";
+import { attachmentIcon, attachmentName, thumbnailUrl } from "../../../task-attachments/attachment-display";
 import { Icon, timeAgo } from "../../../util";
 
-/** The drag type of a row being reordered, so the drawer's file drop zone ignores it. */
+/** The drag type of a row being reordered (its data is the row's attachment id), so the drawer's file drop zone ignores it. */
 const ROW = "application/x-scaffold-attachment";
 
 interface Props {
   attachment: TaskAttachment;
-  index: number;
+  /** The rows above and below, which Alt+Up/Down swap it with. */
+  previousId?: string;
+  nextId?: string;
   count: number;
   /** Opens a file attached directly in the preview; docs open through their link. */
   onPreview: (assetId: string) => void;
   onRemove: () => void;
-  /** Moves the row at `from` to `to`. */
-  onMove: (from: number, to: number) => void;
+  /** Moves the attachment `id` to the place `target` has (by id, so a list re-sorted meanwhile doesn't move the wrong one). */
+  onMove: (id: string, target: string) => void;
 }
 
 /** One attachment: thumbnail or icon, title, note, who added it; drag (or Alt+↑/↓) to reorder. */
-export function AttachmentRow({ attachment: a, index, count, onPreview, onRemove, onMove }: Props) {
+export function AttachmentRow({ attachment: a, previousId, nextId, count, onPreview, onRemove, onMove }: Props) {
   const [over, setOver] = useState(false);
   const thumb = thumbnailUrl(a);
   const name = attachmentName(a);
@@ -30,7 +32,8 @@ export function AttachmentRow({ attachment: a, index, count, onPreview, onRemove
   const onKey = (e: KeyboardEvent) => {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
-    onMove(index, e.key === "ArrowUp" ? Math.max(0, index - 1) : Math.min(count - 1, index + 1));
+    const target = e.key === "ArrowUp" ? previousId : nextId;
+    if (target) onMove(a.id, target);
   };
 
   return (
@@ -38,7 +41,7 @@ export function AttachmentRow({ attachment: a, index, count, onPreview, onRemove
       className={`attachment ${a.missing ? "missing" : ""} ${over ? "drop-over" : ""}`}
       draggable={count > 1}
       onDragStart={(e) => {
-        e.dataTransfer.setData(ROW, String(index));
+        e.dataTransfer.setData(ROW, a.id);
         e.dataTransfer.effectAllowed = "move";
       }}
       onDragOver={(e) => {
@@ -53,7 +56,8 @@ export function AttachmentRow({ attachment: a, index, count, onPreview, onRemove
         e.preventDefault();
         e.stopPropagation();
         setOver(false);
-        onMove(Number(e.dataTransfer.getData(ROW)), index);
+        const dragged = e.dataTransfer.getData(ROW);
+        if (dragged) onMove(dragged, a.id);
       }}
       onKeyDown={onKey}
     >

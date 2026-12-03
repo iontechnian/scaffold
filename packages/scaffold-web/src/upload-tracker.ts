@@ -29,6 +29,15 @@ export class UploadTracker {
     return this.send(file, key, (p) => this.set(p.state === "done" ? this.list.filter((u) => u.key !== p.key) : this.list.some((u) => u.key === p.key) ? this.list.map((u) => (u.key === p.key ? p : u)) : [...this.list, p]));
   }
 
+  /**
+   * Records a step after the upload failing (attaching the file to a task, say) as a failed entry,
+   * listed with the uploads until dismissed; the upload itself had already dropped out when it finished.
+   */
+  fail(key: string, name: string, error: string): void {
+    const entry: UploadProgress = { key, name, loaded: 0, total: 0, state: "failed", error };
+    this.set(this.list.some((u) => u.key === key) ? this.list.map((u) => (u.key === key ? entry : u)) : [...this.list, entry]);
+  }
+
   dismiss(key: string): void {
     this.set(this.list.filter((u) => u.key !== key));
   }

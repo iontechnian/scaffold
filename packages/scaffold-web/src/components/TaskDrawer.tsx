@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Overview, type Priority, type TaskDetail } from "../api";
 import { useFileDrop } from "../hooks/useFileDrop";
-import { attachFiles } from "../task-attachments";
+import { attachFiles } from "../task-attachments/attachment-uploads";
 import { Avatar, CATEGORY_COLOR, Icon, PriorityFlag, timeAgo } from "../util";
 import { Checklist } from "./Checklist";
 import { AddSubtask } from "./task-drawer/AddSubtask";
@@ -66,7 +66,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
   };
 
   // Files dropped anywhere on the drawer are uploaded and attached to the task (Attachments).
-  const drop = useFileDrop((files) => task && attachFiles(task.id, files, onChanged, setError), !!task);
+  const drop = useFileDrop((files) => task && void attachFiles(task.id, files, onChanged), !!task);
 
   const space = overview.spaces.find((s) => s.key === task?.space);
   const kinds = new Map(overview.actors.map((a) => [a.id, a]));

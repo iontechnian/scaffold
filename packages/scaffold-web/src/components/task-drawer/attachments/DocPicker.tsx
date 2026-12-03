@@ -18,6 +18,7 @@ export function DocPicker({ attached, onPick, onClose }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null); // an error belongs to the query that caused it
     const q = query.trim();
     if (!q) return setHits(null);
     let live = true;

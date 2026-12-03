@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, type TaskDetail } from "../../api";
+import { useAttachmentOrder } from "../../hooks/useAttachmentOrder";
 import { useUploads } from "../../hooks/useUploads";
-import { attachFiles, attachmentUploads, inOrder, moveId } from "../../task-attachments";
+import { attachFiles, attachmentUploads } from "../../task-attachments/attachment-uploads";
 import { Icon } from "../../util";
 import { UploadList } from "../UploadList";
 import { AssetPreview } from "./attachments/AssetPreview";
@@ -21,30 +22,22 @@ interface Props {
  * The list is the task's own (`get_task`), so ones agents add show up with the drawer's live refresh.
  */
 export function Attachments({ task, onChanged, onError }: Props) {
-  const list = task.attachments ?? [];
+  const list = useMemo(() => task.attachments ?? [], [task.attachments]);
   const subject = `task://${task.id}`;
   const { uploads, dismiss } = useUploads(attachmentUploads(task.id));
-  const [order, setOrder] = useState<string[] | null>(null);
+  const { shown, move: reorder } = useAttachmentOrder(subject, list);
   const [picking, setPicking] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const shown = inOrder(list, order);
   const attached = useMemo(() => new Set(list.map((a) => a.uri)), [list]);
 
-  // A fresh read of the task (after a change here or anyone else's) replaces the order shown meanwhile.
-  useEffect(() => setOrder(null), [task.attachments]);
-
   const fail = (e: any) => onError(e.hint ? `${e.message} ${e.hint}` : String(e.message ?? e));
-  const move = async (from: number, to: number) => {
-    const ids = moveId(shown.map((a) => a.id), from, to);
-    if (ids.every((id, i) => id === shown[i]!.id)) return;
-    setOrder(ids);
+  const move = async (id: string, target: string) => {
     try {
-      await api.reorderAttachments({ subject, order: ids });
-      onChanged();
+      if ((await reorder(id, target)) === "saved") onChanged();
     } catch (e) {
-      setOrder(null);
       fail(e);
+      onChanged();
     }
   };
   const remove = async (uri: string) => {
@@ -73,7 +66,7 @@ export function Attachments({ task, onChanged, onError }: Props) {
           multiple
           hidden
           onChange={(e) => {
-            attachFiles(task.id, [...(e.target.files ?? [])], onChanged, onError);
+            void attachFiles(task.id, [...(e.target.files ?? [])], onChanged);
             e.target.value = "";
           }}
         />
@@ -92,7 +85,16 @@ export function Attachments({ task, onChanged, onError }: Props) {
       {shown.length > 0 ? (
         <ul className="attachment-list">
           {shown.map((a, i) => (
-            <AttachmentRow key={a.id} attachment={a} index={i} count={shown.length} onPreview={setPreview} onRemove={() => remove(a.uri)} onMove={move} />
+            <AttachmentRow
+              key={a.id}
+              attachment={a}
+              previousId={shown[i - 1]?.id}
+              nextId={shown[i + 1]?.id}
+              count={shown.length}
+              onPreview={setPreview}
+              onRemove={() => remove(a.uri)}
+              onMove={move}
+            />
           ))}
         </ul>
       ) : (

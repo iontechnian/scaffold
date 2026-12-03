@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type AssetDTO } from "../../../api";
 import { followLink } from "../../../links";
 import { Icon } from "../../../util";
@@ -8,6 +8,9 @@ import { AssetView } from "../../docs/AssetView";
 export function AssetPreview({ id, onClose }: { id: string; onClose: () => void }) {
   const [asset, setAsset] = useState<AssetDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  // Focused once when it opens (for Esc), not on every render: a live tick mustn't take focus from video controls or a selection.
+  useEffect(() => overlay.current?.focus(), []);
   useEffect(() => {
     let live = true;
     api.asset(id).then(
@@ -23,7 +26,7 @@ export function AssetPreview({ id, onClose }: { id: string; onClose: () => void 
     <div
       className="overlay attachment-preview"
       tabIndex={-1}
-      ref={(el) => el?.focus()}
+      ref={overlay}
       onMouseDown={onClose}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
