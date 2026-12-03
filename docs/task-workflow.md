@@ -1,10 +1,10 @@
 # Working on a task
 
-How an agent turns one scaffold-tasker task into a pull request. Each task is built on its own branch in its own git worktree, so the main checkout stays on `main` and is never disturbed. The person may be running the web UI or MCP server from it, or have uncommitted work there.
+How an agent turns one Tasker task into a pull request. Each task is built on its own branch in its own git worktree, so the main checkout stays on `main` and is never disturbed. The person may be running the web UI or MCP server from it, or have uncommitted work there.
 
 Facts this relies on (also in `CLAUDE.md`):
 
-- **Tracker:** scaffold-tasker itself, used through the `scaffold-tasker` MCP tools. Project work lives in the `TASKER` space.
+- **Tracker:** Tasker itself, used through the `scaffold` MCP server's tools. Project work lives in the `TASKER` space.
 - **Repo:** GitHub `iontechnian/scaffold` (private). The base branch is `main`.
 - **Branch name:** `<REF>-<slug>`. The slug is the task title in lowercase, with words joined by hyphens and cut to about 40 characters. Example: `TASKER-15-folders-between-space-and-list`. Put the ref first in the PR title too, e.g. `TASKER-15: Folders between Space and List`.
 - **Worktree:** `.worktrees/<REF>` at the repo root, e.g. `.worktrees/TASKER-15`. It is git-ignored.
@@ -37,7 +37,7 @@ Work on exactly one task. Once the worktree exists, run every command and make e
 - Keep the scope to the task. File follow-ups you notice as new tasks with `create_tasks` instead of folding them in.
 - Log meaningful progress on the task (`add_comment`, kind `progress`), and log choices with more than one reasonable answer as kind `decision`.
 - Never point anything at the real database (`~/.scaffold/tasker/tasker.db`). Tests use in-memory SQLite. Smoke tests and manual runs use a scratch file such as `SCAFFOLD_DATABASE_URL=sqlite:<scratchpad>/x.db`.
-- The `scaffold-tasker` MCP server this session talks to runs from the **main checkout's** build, so it doesn't include your changes. To try them, run the worktree's own build: the smoke test, or `node packages/scaffold-server/dist/index.js` on a scratch database and a spare `SCAFFOLD_PORT`.
+- The `scaffold` MCP server this session talks to runs from the **main checkout's** build, so it doesn't include your changes. To try them, run the worktree's own build: the smoke test, or `node packages/scaffold-server/dist/index.js` on a scratch database and a spare `SCAFFOLD_PORT`.
 - Commit in small, logical steps with clear messages that start with the ref, e.g. `TASKER-15: add folders table`.
 - Before pushing, from the worktree: `npm run build`, `npm test`, and the MCP smoke test. If storage or queries changed, also run the Postgres suite (`compose.test.yaml`). If the UI changed, check it in a browser.
 - If the task turns out bigger or different than described, commit what's sound, push, and stop and report instead of widening the scope.

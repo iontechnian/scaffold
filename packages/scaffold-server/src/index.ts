@@ -12,7 +12,7 @@ import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/plat
 import { createAuthenticate } from "./auth.js";
 import { startupDataDir } from "./data-dir.js";
 import type { Env } from "./env.js";
-import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "./modules.js";
+import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
 import { validationError } from "./validation-error.js";
 
@@ -33,6 +33,16 @@ if (AUTH !== "none" && AUTH !== "token") {
 }
 
 const DATA_DIR = startupDataDir();
+
+// Which modules /mcp exposes (SCAFFOLD_MCP_MODULES; every module when unset), checked once here.
+let MCP_MODULES: ReturnType<typeof servedMcpModules>;
+try {
+  MCP_MODULES = servedMcpModules("http");
+} catch (err) {
+  if (!(err instanceof ScaffoldError)) throw err;
+  console.error(`${err.message}\n  ${err.hint}`);
+  process.exit(1);
+}
 
 const userId = (readEnv("USER") ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
 // In token mode this base handle only authenticates; every request runs as the token's actor.
@@ -57,10 +67,10 @@ app.use("/api/*", authenticate);
 app.use("/mcp", authenticate);
 
 // MCP over Streamable HTTP for agents on other machines. Stateless: one server per request, carrying
-// every module's tools (modules.ts) and bound to the caller's identity, so personas (`actor`) and
-// `via` work exactly as over stdio.
+// every served module's tools (modules.ts) and bound to the caller's identity, so personas (`actor`)
+// and `via` work exactly as over stdio.
 app.all("/mcp", async (c) => {
-  const server = createMcpServer(c.get("svc"), mcpModules, mcpServerInfo);
+  const server = createMcpServer(c.get("svc"), MCP_MODULES, mcpServerInfo);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(c.req.raw);
@@ -101,7 +111,7 @@ app.get("*", async (c) => {
 const tokens = AUTH === "token" ? await svc.services.tokens.countTokens() : 0;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
-  console.log(`scaffold-tasker web UI: ${base}   MCP endpoint: ${base}/mcp`);
+  console.log(`scaffold web UI: ${base}   MCP endpoint: ${base}/mcp (${MCP_MODULES.map((m) => m.name).join(", ")})`);
   console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR ?? "in memory"}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");

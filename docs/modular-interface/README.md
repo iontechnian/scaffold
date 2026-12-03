@@ -2,13 +2,13 @@
 
 A long-term goal for scaffold's web UIs: a workspace built from **panels** that the person splits, floats, docks, minimizes and arranges, where every panel shows whatever a **command** tells it to show. The model is Prosperous Universe's APEX interface (see [research.md](research.md)): tiles on a screen, floating buffers on top, one command per tile.
 
-Nothing here is being built yet. These documents hold the context that the tasks in the **MI** space of scaffold-tasker need, so that any agent or person can pick one up months from now without re-deriving the design. Read this file first, then the one the task points at.
+Nothing here is being built yet. These documents hold the context that the tasks in the **MI** space of Tasker need, so that any agent or person can pick one up months from now without re-deriving the design. Read this file first, then the one the task points at.
 
 | File | What it holds |
 | --- | --- |
 | [research.md](research.md) | How APEX does it, what we take from it, and the survey of React layout libraries. |
 | [architecture.md](architecture.md) | The intended design: package layout, layout tree, panel lifecycle, command model, floating panels, screens, persistence, how scaffold-web adopts it. |
-| [commands.md](commands.md) | The proposed command set for scaffold-tasker (`BOARD TASKER`, `TASK TASKER-12`, ...). |
+| [commands.md](commands.md) | The proposed command set for Tasker (`BOARD TASKER`, `TASK TASKER-12`, ...). |
 | [decisions.md](decisions.md) | Decisions taken so far, with reasons, and the open questions each phase must settle. |
 | [plan.md](plan.md) | The phases, how the MI tasks map onto them, and the order to build them in. |
 

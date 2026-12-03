@@ -15,12 +15,12 @@ A Docker container for autonomous development of scaffold. Agents run inside it 
 What the sandbox can still reach, and the limit on each:
 
 - **GitHub**, through a fine-grained token for this one repository. It can push branches, open and merge PRs. The branch rule on `main` below blocks force-pushes and deletion, and requires CI to pass before a merge.
-- **Your tracker**, through a scaffold-tasker API token for an agent actor. It can do what any agent can do over MCP, and the activity log records every change. It never opens your database file.
+- **Your tracker**, through a scaffold API token for an agent actor. It can do what any agent can do over MCP, and the activity log records every change. It never opens your database file.
 - **Your Anthropic account**, through Claude Code's login. Usage limits are set on your account.
 
 ## One-time setup
 
-1. **Tracker server for the sandbox.** Run a second scaffold-tasker server next to your usual one, in token mode, on the same database. It stays bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback.
+1. **Tracker server for the sandbox.** Run a second scaffold server next to your usual one, in token mode, on the same database. It stays bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback.
 
    ```
    # PowerShell, in your main checkout, after npm run build
@@ -50,7 +50,7 @@ What the sandbox can still reach, and the limit on each:
    docker compose exec -u node -w /workspace/scaffold dev claude
    ```
 
-   The first start clones the repository, installs and builds. Log in to Claude Code when it asks; the login is kept in a volume. Inside, `/mcp` should show `scaffold-tasker` connected over HTTP. It warns that the repository's `.mcp.json` defines the same name over stdio; the sandbox's own definition takes precedence, which is intended.
+   The first start clones the repository, installs and builds. Log in to Claude Code when it asks; the login is kept in a volume. Inside, `/mcp` should show `scaffold` connected over HTTP. It warns that the repository's `.mcp.json` defines the same name over stdio; the sandbox's own definition takes precedence, which is intended.
 
 ## Everyday use
 

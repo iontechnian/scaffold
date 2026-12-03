@@ -9,9 +9,10 @@ import { INSTRUCTIONS, TASKER_INSTRUCTIONS, createMcpServer, taskerMcp } from ".
 /**
  * The server instructions exactly as agents read them before PLAT-6 split them into platform-mcp's
  * preamble and Tasker's section (copied byte for byte from tasker-mcp/src/instructions.ts at
- * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording.
+ * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording. The one
+ * edit since: DOCS-11 renamed the server to `scaffold`, so the first sentence names Tasker instead.
  */
-const BEFORE_SPLIT = `scaffold-tasker is a shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
+const BEFORE_SPLIT = `Tasker is the shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
 Model: Space (key like "WEB") > List > Task > Subtasks. Tasks are referenced as KEY-NUMBER (e.g. "WEB-12").
 Every status maps to a category: backlog | todo | in_progress | review | done | cancelled. Anywhere a status is accepted you may pass either the status name or its category.
@@ -106,11 +107,11 @@ describe("tasker-mcp composed by platform-mcp", () => {
     };
   }
 
-  it("createMcpServer(svc) serves the same tools, resources, prompts and name as before", async () => {
+  it("createMcpServer(svc) serves the same tools, resources and prompts as before, under the name scaffold", async () => {
     const svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "tester", kind: "agent" } });
     closers.push(() => svc.close());
     expect(await surface(await connect(createMcpServer(svc)))).toEqual({
-      server: { name: "scaffold-tasker", version: "0.2.0" },
+      server: { name: "scaffold", version: "0.3.0" },
       instructions: INSTRUCTIONS,
       tools: TOOLS,
       templates: TEMPLATES,
@@ -123,7 +124,7 @@ describe("tasker-mcp composed by platform-mcp", () => {
     closers.push(() => scaffold.close());
     const client = await connect(composeMcpServer(scaffold, [taskerMcp]));
     const s = await surface(client);
-    expect(s.server).toEqual({ name: "scaffold", version: "0.1.0" });
+    expect(s.server).toEqual({ name: "scaffold", version: "0.3.0" });
     expect(s.instructions).toBe(INSTRUCTIONS);
     expect(s.tools).toEqual(TOOLS);
 

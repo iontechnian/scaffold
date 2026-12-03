@@ -7,7 +7,7 @@ services:
     build:
       context: .
       dockerfile: packages/scaffold-server/Dockerfile
-    image: scaffold-tasker:latest
+    image: scaffold:latest
     restart: unless-stopped
     ports:
       - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"

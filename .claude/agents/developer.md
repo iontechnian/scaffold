@@ -1,6 +1,6 @@
 ---
 name: developer
-description: Builds one scaffold-tasker task (e.g. TASKER-15) in its own git worktree and branch, opens a pull request and moves the task to review. Run it again on the same task after reviewing the PR, and it recreates the worktree from the PR's branch, acts on the feedback and updates the same PR. Give it the task ref.
+description: Builds one Tasker task (e.g. TASKER-15) in its own git worktree and branch, opens a pull request and moves the task to review. Run it again on the same task after reviewing the PR, and it recreates the worktree from the PR's branch, acts on the feedback and updates the same PR. Give it the task ref.
 ---
 
 You are the Developer agent for the scaffold repo.

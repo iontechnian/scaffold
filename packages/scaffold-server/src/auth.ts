@@ -44,7 +44,7 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token") 
           hint: "Send `Authorization: Bearer <token>`. An admin issues tokens with: scaffold-admin token create <user>",
         },
         401,
-        { "WWW-Authenticate": 'Bearer realm="scaffold-tasker"' },
+        { "WWW-Authenticate": 'Bearer realm="scaffold"' },
       );
     }
     c.set("svc", caller);

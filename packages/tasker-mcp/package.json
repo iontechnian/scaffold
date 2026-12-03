@@ -1,18 +1,14 @@
 {
   "name": "@scaffold/tasker-mcp",
   "version": "0.1.0",
-  "description": "MCP server exposing scaffold-tasker to AI agents.",
+  "description": "Tasker's MCP tools, instructions section, resources and prompts, as an MCP module for platform-mcp's createMcpServer.",
   "type": "module",
-  "bin": {
-    "scaffold-tasker-mcp": "./dist/index.js"
-  },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "dev": "tsx src/index.ts",
     "test": "vitest run"
   },
   "dependencies": {

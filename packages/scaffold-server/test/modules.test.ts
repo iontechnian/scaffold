@@ -1,17 +1,19 @@
 // PLAT-7: the server composes modules (src/modules.ts). Opening it must give every module's
 // services, links across modules, and an /mcp server that still serves, unchanged, everything the
 // server served before (tasker-mcp's `createMcpServer`, Tasker alone), with Docs' tools and
-// instructions section after Tasker's (DOCS-1).
+// instructions section after Tasker's (DOCS-1). DOCS-11: one server named `scaffold` on stdio and
+// /mcp, with stdio's variants (Docs' upload_file) and the SCAFFOLD_MCP_MODULES filter.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ActorInput } from "@scaffold/platform-core";
+import { ScaffoldError } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { DOCS_INSTRUCTIONS } from "@scaffold/docs-mcp";
 import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
 import { afterEach, describe, expect, it } from "vitest";
-import { coreModules, mcpModules, mcpServerInfo, openServer, serverModules } from "../src/modules.js";
+import { coreModules, mcpModules, mcpServerInfo, openServer, servedMcpModules, serverModules, stdioMcpModules } from "../src/modules.js";
 // The shared test-database helper (in-memory SQLite, or a fresh Postgres schema with SCAFFOLD_TEST_DATABASE_URL).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
@@ -87,7 +89,7 @@ describe("the server's composition", () => {
       instructions: taskerOnly.instructions,
     }).toEqual(taskerOnly);
     expect(composed.instructions).toBe(`${taskerOnly.instructions}\n\n${DOCS_INSTRUCTIONS}`);
-    expect(composed.server).toEqual({ name: "scaffold-tasker", version: "0.2.0" });
+    expect(composed.server).toEqual({ name: "scaffold", version: "0.3.0" });
   });
 
   it("runs /mcp tools as the caller, with personas attributed through `via`", async () => {
@@ -98,5 +100,45 @@ describe("the server's composition", () => {
     expect(created.isError).toBeFalsy();
     const { entries } = await svc.services.activity.getActivity({ space: "TST", limit: 1 });
     expect(entries[0]).toMatchObject({ actor: "planner", via: "tester" });
+  });
+
+  it("serves stdio every module too, with Docs' stdio-only upload_file, under the same name", async () => {
+    const { svc } = await open({ id: "tester", kind: "agent" });
+    expect(stdioMcpModules.map((m) => m.name)).toEqual(mcpModules.map((m) => m.name));
+    const http = await surface(await connect(createMcpServer(svc, servedMcpModules("http", {}), mcpServerInfo)));
+    const stdio = await surface(await connect(createMcpServer(svc, servedMcpModules("stdio", {}), mcpServerInfo)));
+    expect(stdio.tools.map((t) => t.name)).toEqual([...http.tools.map((t) => t.name), "upload_file"]);
+    expect(stdio.server).toEqual({ name: "scaffold", version: "0.3.0" });
+    expect(stdio.instructions).toBe(http.instructions);
+  });
+
+  it("SCAFFOLD_MCP_MODULES=tasker hides Docs' tools, resource and section on /mcp and stdio, with every module still loaded", async () => {
+    const { svc, url } = await open({ id: "tester", kind: "agent" });
+    const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
+    cleanups.push(() => before.close());
+    const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
+    for (const transport of ["http", "stdio"] as const) {
+      const modules = servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker" });
+      expect(modules.map((m) => m.name)).toEqual(["tasker"]);
+      const filtered = await surface(await connect(createMcpServer(svc, modules, mcpServerInfo)));
+      expect(filtered).toEqual(taskerOnly);
+    }
+    // Only the MCP surface is filtered: the server's services still include Docs'.
+    expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["collections", "docs", "attachments"]));
+  });
+
+  it("refuses an unknown module or a filter without tasker, naming the variable and the valid modules", () => {
+    const fails = (value: string) => {
+      try {
+        servedMcpModules("http", { SCAFFOLD_MCP_MODULES: value });
+      } catch (e) {
+        if (e instanceof ScaffoldError) return e;
+      }
+      throw new Error("expected a ScaffoldError");
+    };
+    expect(fails("tasker,doc")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES names an unknown module: "doc".' });
+    expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs.");
+    expect(fails("docs")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES leaves out "tasker".' });
+    expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "docs, tasker" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
   });
 });

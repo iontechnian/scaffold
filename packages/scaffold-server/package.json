@@ -1,13 +1,12 @@
 {
   "name": "@scaffold/scaffold-server",
   "version": "0.1.0",
-  "description": "The scaffold server: HTTP API, MCP over HTTP and static host for the scaffold web UI.",
+  "description": "The scaffold server: HTTP API, MCP over HTTP and stdio, and static host for the scaffold web UI.",
   "type": "module",
   "bin": {
     "scaffold-server": "./dist/index.js",
+    "scaffold-mcp": "./dist/mcp-stdio.js",
     "scaffold-admin": "./dist/admin.js",
-    "scaffold-tasker-web": "./dist/index.js",
-    "scaffold-tasker-admin": "./dist/admin.js",
     "tasker-admin": "./dist/admin.js"
   },
   "files": [

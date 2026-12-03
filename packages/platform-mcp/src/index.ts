@@ -11,4 +11,6 @@ export type { McpContext } from "./mcp-context.js";
 export type { McpModule, McpRegistration } from "./mcp-module.js";
 export { PREAMBLE, composeInstructions } from "./instructions.js";
 export { REQUIRED_MCP_MODULE, checkModules } from "./check-modules.js";
-export { createMcpServer, type McpServerInfo } from "./create-mcp-server.js";
+export { SCAFFOLD_SERVER_INFO, type McpServerInfo } from "./server-info.js";
+export { selectMcpModules } from "./select-modules.js";
+export { createMcpServer } from "./create-mcp-server.js";

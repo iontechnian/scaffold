@@ -1,6 +1,6 @@
 # Plan
 
-The MI space in scaffold-tasker holds one task per step below. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves a phase to To Do. Dependencies are recorded on the tasks (`depends_on`), so `claim_task` in the MI space hands out the next ready step.
+The MI space in Tasker holds one task per step below. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves a phase to To Do. Dependencies are recorded on the tasks (`depends_on`), so `claim_task` in the MI space hands out the next ready step.
 
 ## Phases
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs as the node user at every start. Idempotent: clones the repo once, installs and builds once,
-# and (re)writes git identity and the scaffold-tasker MCP connection from the current settings.
+# and (re)writes git identity and the scaffold MCP connection from the current settings.
 set -uo pipefail
 
 REPO_DIR=/workspace/scaffold
@@ -28,15 +28,17 @@ if [ -d "$REPO_DIR/.git" ] && [ ! -d "$REPO_DIR/node_modules" ]; then
     || echo "bootstrap: install or build failed; run them by hand to see why" >&2
 fi
 
-# The repo's .mcp.json starts scaffold-tasker over stdio on a local SQLite file, which inside the
+# The repo's .mcp.json starts scaffold over stdio on a local SQLite file, which inside the
 # sandbox would be an empty tracker. A local-scope server of the same name takes precedence and
 # points at the person's real tracker on the host, over HTTP, with a scoped token.
 if [ -d "$REPO_DIR" ] && [ -n "${SANDBOX_TASKER_MCP_URL:-}" ] && [ -n "${SANDBOX_TASKER_TOKEN:-}" ]; then
   cd "$REPO_DIR"
+  # The server's name before DOCS-11 (decisions.md D40): drop a stale entry left in the volume.
   claude mcp remove --scope local scaffold-tasker >/dev/null 2>&1 || true
-  claude mcp add --scope local --transport http scaffold-tasker "$SANDBOX_TASKER_MCP_URL" \
+  claude mcp remove --scope local scaffold >/dev/null 2>&1 || true
+  claude mcp add --scope local --transport http scaffold "$SANDBOX_TASKER_MCP_URL" \
     --header "Authorization: Bearer $SANDBOX_TASKER_TOKEN" >/dev/null \
-    && echo "bootstrap: scaffold-tasker MCP -> $SANDBOX_TASKER_MCP_URL"
+    && echo "bootstrap: scaffold MCP -> $SANDBOX_TASKER_MCP_URL"
 else
   echo "bootstrap: SANDBOX_TASKER_MCP_URL or SANDBOX_TASKER_TOKEN not set; agents won't reach the tracker" >&2
 fi

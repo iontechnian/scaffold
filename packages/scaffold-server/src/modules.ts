@@ -1,14 +1,17 @@
 import { AttachmentDetail, AttachmentSummary, docsModule } from "@scaffold/docs-core";
-import { docsMcp } from "@scaffold/docs-mcp";
-import { Scaffold, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
+import { Scaffold, envName, readEnv, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
 import { TaskActivityColumns, taskerModule } from "@scaffold/tasker-core";
-import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
+import { taskerMcp } from "@scaffold/tasker-mcp";
 
 /**
  * The server's composition (docs/suite/platform.md §3 and §8): every module the server loads, one
  * line each, as its core module (with its needs supplied by `withNeeds(module, needs)` when it has
- * any) and its MCP module. This is the only place that knows every module, so cross-module ports
- * are wired here. Adding a module is one line here plus one line in `routes/index.ts`.
+ * any), its MCP module, and, when it has stdio-only tools, the MCP module the stdio entry point
+ * serves instead (`mcpStdio`: Docs' adds `upload_file`, which reads the agent's own disk). This is
+ * the only place that knows every module, so cross-module ports are wired here. Adding a module is
+ * one line here plus one line in `routes/index.ts`.
  *
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskActivityColumns` into Docs' needs
@@ -20,7 +23,7 @@ import { TASKER_SERVER_INFO, taskerMcp } from "@scaffold/tasker-mcp";
  */
 export const serverModules = [
   { core: withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }), mcp: taskerMcp },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }), mcp: docsMcp },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }), mcp: docsMcp, mcpStdio: docsMcpStdio },
 ] as const;
 
 type ServerModules = typeof serverModules;
@@ -31,14 +34,24 @@ type CoreModules = CoresOf<ServerModules>;
 
 /** Every loaded module's core part, in load order: what `Scaffold.open` takes. */
 export const coreModules = serverModules.map((m) => m.core) as unknown as CoreModules;
-/** Every loaded module's MCP part, in client order: what `/mcp`'s `createMcpServer` takes. */
+/** Every loaded module's MCP part, in client order: what `/mcp`'s `createMcpServer` takes, unfiltered. */
 export const mcpModules = serverModules.map((m) => m.mcp);
+/** The same for the stdio entry point: each module's stdio variant where it has one. */
+export const stdioMcpModules = serverModules.map((m) => ("mcpStdio" in m ? m.mcpStdio : m.mcp));
 
 /**
- * The name and version MCP clients see at /mcp: tasker-mcp's, kept from before the server composed
- * modules, when /mcp served tasker-mcp's `scaffold-tasker` server, so clients see no change (decisions.md D30).
+ * The MCP modules one transport serves, after the optional `SCAFFOLD_MCP_MODULES` filter
+ * (comma-separated module names; unset serves every module). Every module stays loaded in
+ * `Scaffold` either way (links, activity and attachments need them); only the MCP surface is
+ * filtered. Throws a `ScaffoldError` for an unknown name or a filter without `tasker`, so the entry
+ * points call it once at startup (decisions.md D40).
  */
-export const mcpServerInfo = TASKER_SERVER_INFO;
+export function servedMcpModules(transport: "http" | "stdio", env: NodeJS.ProcessEnv = process.env) {
+  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env));
+}
+
+/** The name and version MCP clients see, on stdio and /mcp alike: `scaffold` (decisions.md D40). */
+export const mcpServerInfo = SCAFFOLD_SERVER_INFO;
 
 /** `svc.services` on the server: the platform's services plus every loaded module's. */
 export type ServerServices = ComposedServices<CoreModules>;

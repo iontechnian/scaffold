@@ -160,14 +160,19 @@ The rule that every mutation writes an activity entry with a human-readable summ
 
 Tool names stay unprefixed and specific: `create_doc`, `get_doc`, `request_upload`, `add_evidence`, `edit_diagram`. The tool count grows to around 35, which is fine for one server. Every tool keeps going through `run()` so `actor` personas keep working.
 
-stdio (`tasker-mcp/src/index.ts`) and HTTP (`/mcp`) both use `createMcpServer`, as today.
+stdio (scaffold-server's `mcp-stdio.ts`) and HTTP (`/mcp`) both use `createMcpServer` with every module, under one name, `scaffold` (DOCS-11, D40).
 
 Built in PLAT-6 (decisions.md D26):
 
-- `createMcpServer(scaffold, modules, info?)` takes any `McpHandle<S>` (`services` plus `actingAs`), so a `Scaffold` and tasker-core's `TaskerService` both fit. It registers every module's tools, then every module's resources, then every module's prompts, each in module order; a tool name used twice makes the MCP SDK throw. It refuses a module name given twice, and a module list without `tasker` (the preamble names Tasker's tools; D23). Empty sections are left out of the instructions. `info` is the name and version clients see (default `scaffold` 0.1.0).
+- `createMcpServer(scaffold, modules, info?)` takes any `McpHandle<S>` (`services` plus `actingAs`), so a `Scaffold` and tasker-core's `TaskerService` both fit. It registers every module's tools, then every module's resources, then every module's prompts, each in module order; a tool name used twice makes the MCP SDK throw. It refuses a module name given twice, and a module list without `tasker` (the preamble names Tasker's tools; D23). Empty sections are left out of the instructions. `info` is the name and version clients see (default `SCAFFOLD_SERVER_INFO`, `scaffold` 0.3.0 since DOCS-11; `scaffold` 0.1.0 before).
 - `McpModule<S>` is `{ name, instructions, tools, resources?, prompts? }`, the lists holding `(ctx: McpContext<S>) => void` registrations. tasker-mcp exports `taskerMcp` (`module.ts`); its `context.ts` binds `McpContext` to Tasker's `Services`, so its tool files didn't change.
 - The preamble is two paragraphs of the old text, moved unchanged: *Identity* (actor personas, register_agent) and the one on get_activity's cursor and error hints. Every other paragraph is Tasker's section, in its old order. The composed text therefore has the same paragraphs, word for word, with those two first; `tasker-mcp/test/server.test.ts` checks this against a frozen copy of the text from before the split. No sentence about links yet: it arrives with the link registry (PLAT-5).
-- tasker-mcp's `createMcpServer(svc)` stays as a wrapper (`taskerMcp` alone, still named `scaffold-tasker` 0.2.0), used by its stdio entry point (the server's `/mcp` used it too until PLAT-7 composed modules there). The `register_agent` and `get_activity` tools stay in tasker-mcp for now, although they call platform services.
+- tasker-mcp's `createMcpServer(svc)` stays as a wrapper (`taskerMcp` alone), now used only by tests; until DOCS-11 it was its stdio entry point's server, under the old name (the server's `/mcp` used it too until PLAT-7 composed modules there). The `register_agent` and `get_activity` tools stay in tasker-mcp for now, although they call platform services.
+
+Built in DOCS-11 (decisions.md D40):
+
+- **One server, `scaffold`, on both transports.** scaffold-server's `mcp-stdio.ts` (bin `scaffold-mcp`, `npm run mcp`; `.mcp.json` points at it) opens `openServer` with every module and serves `createMcpServer(svc, modules, mcpServerInfo)` over stdio; tasker-mcp's Tasker-only stdio entry point is gone. A module with stdio-only tools gives its stdio variant as `mcpStdio` in `serverModules` (Docs: `docsMcpStdio`, which adds `upload_file`).
+- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules.
 
 ## 8. Server and web app
 
@@ -175,7 +180,7 @@ The server becomes the one server. It opens `Scaffold` with every module, keeps 
 
 Built in PLAT-7 (decisions.md D30):
 
-- `scaffold-server/src/modules.ts` is the composition: `serverModules` holds one line per module, `{ core, mcp }` (the core module with its needs supplied by `withNeeds`, and its `McpModule`). `openServer` opens `Scaffold` with every core module; the HTTP server and the admin CLI (`scaffold-admin`) both use it. `/mcp` is platform-mcp's `createMcpServer` with every MCP module, still named `scaffold-tasker` 0.2.0 for clients.
+- `scaffold-server/src/modules.ts` is the composition: `serverModules` holds one line per module, `{ core, mcp }` (the core module with its needs supplied by `withNeeds`, and its `McpModule`). `openServer` opens `Scaffold` with every core module; the HTTP server and the admin CLI (`scaffold-admin`) both use it. `/mcp` is platform-mcp's `createMcpServer` with every MCP module (named `scaffold` since DOCS-11).
 - `routes/index.ts` mounts one route group per module (`registerPlatformRoutes`, `registerTaskerRoutes`); each group lists its entity route files.
 - Adding a module to the server: one line in `serverModules`, a `routes/<module>.ts` group and its line in `routes/index.ts`.
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Admin CLI for a scaffold-tasker deployment. Talks to the database directly, so run it where the
+// Admin CLI for a scaffold deployment. Talks to the database directly, so run it where the
 // server runs (in Docker: `docker compose exec tasker scaffold-admin ...`).
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ScaffoldError, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/platform-core";
 import { openServer } from "./modules.js";
 
-const USAGE = `scaffold-admin: manage access to a scaffold-tasker server
+const USAGE = `scaffold-admin: manage access to a scaffold server
 
   scaffold-admin token create <id> [--name "Display Name"] [--agent] [--label laptop]
       Issue a bearer token. <id> is a short handle (e.g. alice, ci-bot); the actor is created if

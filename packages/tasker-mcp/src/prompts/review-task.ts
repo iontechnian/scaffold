@@ -19,10 +19,10 @@ export function registerReviewTaskPrompt({ server, svc }: McpContext) {
         const t = await svc.services.tasks.getTask({ task, comment_limit: 0, activity_limit: 0 });
         const playbook = await svc.services.playbooks.getPlaybook("review", t.space);
         await ensurePersona(svc, "reviewer", "Reviewer", "Reviews finished work");
-        return userMessage(`Review ${t.ref} "${t.title}" in scaffold-tasker, acting as the Reviewer.
+        return userMessage(`Review ${t.ref} "${t.title}" in Tasker, acting as the Reviewer.
 
 ## How (tasker mechanics)
-1. Pass \`actor: "reviewer"\` on EVERY scaffold-tasker tool call so the review is attributed to the Reviewer.
+1. Pass \`actor: "reviewer"\` on EVERY tool call so the review is attributed to the Reviewer.
 2. Read the full task with get_task (or task://${t.ref}): description and its acceptance criteria, metadata (files, branch, PR), subtasks, dependencies and comments.
 3. Inspect the actual work (files, diff, tests) as far as you can from this environment.
 4. Record the outcome in ONE update_task call: the new \`status\`, a \`comment\` explaining the verdict, and a \`comment_kind\` ("result" when accepted, "question" when changes or a human decision are needed).

@@ -4,7 +4,9 @@ A collection of tools that connect with agentic systems. Each tool is designed A
 
 | Tool | Status | What it is |
 | --- | --- | --- |
-| **scaffold-tasker** | v0.1 | ClickUp-style task manager shared by humans and agents (MCP + web UI) |
+| **Tasker** | v0.1 | ClickUp-style task manager shared by humans and agents (MCP + web UI) |
+
+Agents reach every tool through one MCP server, `scaffold` (over stdio or the server's `/mcp`).
 
 ## Layout
 
@@ -13,8 +15,8 @@ packages/
   platform-core/   shared layer for every tool: errors, ids, clock, Db typing, env, small helpers
   platform-mcp/    MCP layer for every tool: run(), the instructions preamble, createMcpServer(scaffold, modules)
   tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
-  tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), createMcpServer(svc) + stdio entry point for local agents
-  scaffold-server/ HTTP API, MCP over HTTP (/mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
+  tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), and a Tasker-only createMcpServer(svc) for tests
+  scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp, and over stdio: scaffold-mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
   scaffold-web/    React UI: board, list, task drawer, live activity feed
 ```
 
@@ -36,7 +38,7 @@ npm test
 
 After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever the change adds or renames a workspace package under `packages/`: only the install creates the new package's `node_modules` link, and without it the build and the servers fail to resolve it. Running it after every pull is the simple habit.
 
-## scaffold-tasker
+## Tasker
 
 ### Concepts
 
@@ -52,13 +54,17 @@ After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever
 
 ### Use it from an agent (MCP)
 
-This repo ships a `.mcp.json`, so Claude Code opened here picks up the server automatically (after `npm run build`). It runs with whatever `node` is on PATH, which must be 22+.
+The MCP server is called `scaffold` and serves every tool's MCP tools (Tasker's and Docs') from one process (`npm run mcp`, or `node packages/scaffold-server/dist/mcp-stdio.js`). This repo ships a `.mcp.json`, so Claude Code opened here picks up the server automatically (after `npm run build`). It runs with whatever `node` is on PATH, which must be 22+.
 
 To use it from anywhere else, register it globally:
 
 ```sh
-claude mcp add scaffold-tasker --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/tasker-mcp/dist/index.js
+claude mcp add scaffold --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/scaffold-server/dist/mcp-stdio.js
 ```
+
+To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working. On Postgres, a stdio server that serves Docs needs `SCAFFOLD_DATA_DIR` (the same directory as the HTTP server's) and stops at startup without it; with `SCAFFOLD_MCP_MODULES=tasker` it starts without one.
+
+**Migrating from the old server name.** Until DOCS-11 the server was called `scaffold-tasker` and its stdio entry point was `packages/tasker-mcp/dist/index.js`. Existing clients need three changes: rename the config entry to `scaffold` and point it at `packages/scaffold-server/dist/mcp-stdio.js` (for Claude Code: `claude mcp remove scaffold-tasker`, then the `claude mcp add` above; the repo's `.mcp.json` already has it), reconnect (`/mcp` in Claude Code), and rename tool references and permission allowlists from `mcp__scaffold-tasker__*` to `mcp__scaffold__*`. An HTTP client keeps its URL and only needs the new name.
 
 Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
 
@@ -97,7 +103,7 @@ The comment, activity entry, claim/lease and assignee all belong to **Reviewer**
 
 Safeguards: only registered personas can be used, so a misspelled persona fails with a hint listing the known agents instead of quietly creating a new identity. Only *agents* can be personas, so an agent can never post as a human.
 
-For a Claude Code subagent, add a line to its definition (e.g. `.claude/agents/reviewer.md`): *"When using scaffold-tasker tools, always pass `actor: "reviewer"`."*
+For a Claude Code subagent, add a line to its definition (e.g. `.claude/agents/reviewer.md`): *"When using scaffold tools, always pass `actor: "reviewer"`."*
 
 ### Use it as a human (web UI)
 
@@ -126,7 +132,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 - **Humans** open `http://<host>:4317` and paste their token on the sign-in screen.
 - **Agents** connect over HTTP. With Claude Code:
   ```sh
-  claude mcp add --transport http scaffold-tasker http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
+  claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
   ```
   Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
 - **Admin:** `scaffold-admin token list`, `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
@@ -143,6 +149,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 | `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
 | `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
 | `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
+| `SCAFFOLD_MCP_MODULES` | every module | Comma-separated modules (`tasker`, `docs`) whose tools, resources, prompts and instructions the MCP server exposes, on stdio and `/mcp`. Must include `tasker`; an unknown name stops the server at startup |
 | `SCAFFOLD_USER` | OS username | Identity used by the web UI |
 | `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
 | `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
