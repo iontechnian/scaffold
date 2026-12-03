@@ -11,6 +11,7 @@ export * from "./checklist/index.js";
 export * from "./comment/index.js";
 export * from "./custom-field/index.js";
 export * from "./dependency/index.js";
+export * from "./evidence/index.js";
 export * from "./list/index.js";
 export * from "./playbook/index.js";
 export * from "./space/index.js";

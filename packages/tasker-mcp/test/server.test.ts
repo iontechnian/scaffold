@@ -9,8 +9,9 @@ import { INSTRUCTIONS, TASKER_INSTRUCTIONS, createMcpServer, taskerMcp } from ".
 /**
  * The server instructions exactly as agents read them before PLAT-6 split them into platform-mcp's
  * preamble and Tasker's section (copied byte for byte from tasker-mcp/src/instructions.ts at
- * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording. The one
- * edit since: DOCS-11 renamed the server to `scaffold`, so the first sentence names Tasker instead.
+ * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording. The two
+ * edits since: DOCS-11 renamed the server to `scaffold`, so the first sentence names Tasker instead,
+ * and TASKER-37 rewrote workflow step 4 to add evidence before moving a task to review.
  */
 const BEFORE_SPLIT = `Tasker is the shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
@@ -23,7 +24,7 @@ Recommended workflow:
 1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
 2. To pick up work: claim_task (no args = best ready task for you). Claiming leases the task to you, assigns you and moves it to in_progress so other agents skip it. Claim again to renew a long-running lease.
 3. While working, log meaningful progress with add_comment (kind "progress"); record important choices with kind "decision"; if you need a human, use kind "question" and move the task to review. If the task has a checklist, tick items with edit_checklist as you finish them.
-4. When finished: update_task with status "done" (or "review" if a human should check) and a comment (kind "result") summarising what changed. Store machine-readable outputs (branch, PR URL, files) in metadata.
+4. When finished: add evidence for what you changed with add_evidence (screenshots before/after, test runs, notes, links; upload screenshots with request_upload first), then update_task with status "review" if a human should check (or "done") and a comment (kind "result") that summarises what changed and points at the evidence. The result comment is the narrative; evidence is the proof. Store machine-readable outputs (branch, PR URL, files) in metadata.
 5. When planning, create_tasks with nested subtasks and depends_on so work can be parallelised; ready tasks are those with no open dependencies and no open subtasks.
 
 Identity: every tool accepts an optional "actor". If you are a specialised agent (planner, reviewer, ...), pass your persona id on EVERY call so your comments, claims and changes are attributed to you; the human sees your display name. Personas must be registered once with register_agent (get_overview lists known agents). Without "actor" you act as this connection's default identity.
@@ -34,10 +35,12 @@ Resources: every task is also readable as task://REF (same content as get_task) 
 
 Use get_activity with the returned cursor to catch up on what others changed since you last looked. Errors include a "hint" explaining how to fix the call.`;
 
-/** The tools, resource templates and prompts the server listed before the split, in client order. */
+/** The tools, resource templates and prompts the server lists, in client order (as before the split, plus later tools). */
 const TOOLS = [
   "get_overview", "query_tasks", "get_task", "create_tasks", "update_task", "claim_task", "release_task", "add_comment",
   "set_dependency", "get_activity", "create_space", "create_list", "register_agent", "edit_checklist", "create_field", "update_field",
+  // Added after the split (TASKER-37).
+  "add_evidence", "update_evidence", "withdraw_evidence",
 ];
 const TEMPLATES = ["task://{ref}", "space://{key}"];
 const PROMPTS = ["plan_goal", "review_task"];

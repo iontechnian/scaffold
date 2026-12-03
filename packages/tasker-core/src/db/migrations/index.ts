@@ -7,6 +7,7 @@ import { m0005_status_descriptions } from "./0005_status_descriptions.js";
 import { m0006_saved_views } from "./0006_saved_views.js";
 import { m0007_checklists } from "./0007_checklists.js";
 import { m0008_custom_fields } from "./0008_custom_fields.js";
+import { m0009_evidence } from "./0009_evidence.js";
 
 /**
  * Every migration, keyed by the name the database records, so a name never changes. Migrations
@@ -33,4 +34,5 @@ export const migrations: Record<string, Migration> = {
   "0006_saved_views": m0006_saved_views,
   "0007_checklists": m0007_checklists,
   "0008_custom_fields": m0008_custom_fields,
+  "tasker/0009_evidence": m0009_evidence,
 };

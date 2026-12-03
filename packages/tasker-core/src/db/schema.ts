@@ -9,6 +9,7 @@ import type { ChecklistItemsTable } from "../entities/checklist/checklist.table.
 import type { CommentsTable } from "../entities/comment/comment.table.js";
 import type { CustomFieldsTable } from "../entities/custom-field/custom-field.table.js";
 import type { TaskFieldValuesTable } from "../entities/custom-field/field-value.table.js";
+import type { EvidenceSectionsTable, EvidenceTable } from "../entities/evidence/evidence.table.js";
 import type { TaskDependenciesTable } from "../entities/dependency/dependency.table.js";
 import type { ListsTable } from "../entities/list/list.table.js";
 import type { PlaybooksTable } from "../entities/playbook/playbook.table.js";
@@ -33,4 +34,6 @@ export interface DB extends PlatformDB {
   checklist_items: ChecklistItemsTable;
   custom_fields: CustomFieldsTable;
   task_field_values: TaskFieldValuesTable;
+  evidence: EvidenceTable;
+  evidence_sections: EvidenceSectionsTable;
 }

@@ -9,6 +9,10 @@ import { FieldValuesFilter, FieldValuesOnWrite, FieldValuesSummary, SpaceFieldsP
 import { CustomFieldRepository } from "./entities/custom-field/custom-field.repository.js";
 import { CustomFieldService } from "./entities/custom-field/custom-field.service.js";
 import { DependencyService } from "./entities/dependency/dependency.service.js";
+import { EvidenceDetail, EvidenceSummary } from "./entities/evidence/evidence.extensions.js";
+import { EvidenceRepository } from "./entities/evidence/evidence.repository.js";
+import { EvidenceService } from "./entities/evidence/evidence.service.js";
+import { EvidenceViews } from "./entities/evidence/evidence-views.js";
 import { ListRepository } from "./entities/list/list.repository.js";
 import { ListService } from "./entities/list/list.service.js";
 import { OverviewService } from "./entities/overview/overview.service.js";
@@ -61,13 +65,15 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const checklistRepo = new ChecklistRepository(ids);
   const fieldRepo = new CustomFieldRepository();
   const viewRepo = new ViewRepository();
+  const evidenceRepo = new EvidenceRepository(ids);
+  const evidenceViews = new EvidenceViews(evidenceRepo, platform.links, needs.assets);
   const activity = new ActivityLogger(scope, clock, ids, platform.links, taskerActivitySubject);
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
   const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo)];
-  const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), ...(needs.summaryEnrichers ?? [])];
-  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo), ...(needs.detailEnrichers ?? [])];
+  const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
+  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
   const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite];
   const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite];
   const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo)];
@@ -103,6 +109,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const checklists = new ChecklistService(db, scope, taskRepo, checklistRepo, activity, clock);
   const fields = new CustomFieldService(db, scope, spaceRepo, fieldRepo, activity, clock, ids);
   const views = new ViewService(db, scope, viewRepo, spaceRepo, listRepo, taskQuery, activity, clock, ids);
+  const evidence = new EvidenceService(db, scope, taskRepo, evidenceRepo, evidenceViews, platform.links, needs.assets, activity, clock, ids);
   const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo);
 
   return {
@@ -118,6 +125,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
     checklists,
     fields,
     views,
+    evidence,
     overview,
   };
 }
