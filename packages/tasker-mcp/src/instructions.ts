@@ -22,6 +22,6 @@ Response size: update_task, create_tasks, release_task and set_dependency return
 
 Team conventions: when a team has customised its process, get_overview shows it as "process" (instance-wide, and per space) and get_task shows the task's review conventions as "process". Follow them; they override generic habits. The plan_goal and review_task prompts include them too.
 
-Evidence gate: when a space's "process" has evidence_required_for_review (get_overview, get_task), moving a task to a review status fails with BLOCKED until it has at least one current evidence record whose uploads have all finished. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).
+Evidence gate: when evidence_required_for_review is true in a space's "process" (get_overview, get_task), moving a task to a review status (update_task, release_task) fails with BLOCKED until it has at least one current evidence record whose uploads have all finished, and so does creating a task in a review status. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).
 
 Resources: every task is also readable as task://REF (same content as get_task) and every space as space://KEY, so clients can attach them as context.`;
