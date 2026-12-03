@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { OutlineEntry } from "../../api";
 import { linkHref } from "../../links";
 import { Markdown } from "../../util";
+import { matchHeadings, renderedHeadings } from "./heading-anchors";
 
 interface Props {
   content: string;
@@ -17,17 +18,21 @@ interface Props {
  * A markdown page. Each heading gets the slug the server gives its section (`data-section`) and a
  * `#` link to `doc://key/slug#section`, so section links from agents (`get_doc`'s outline,
  * search_docs) land on the heading. The slugs come from the server's outline rather than being
- * recomputed here, so the two can't disagree.
+ * recomputed here, so the two can't disagree; headings are paired with it by level and text
+ * (`heading-anchors.ts`), since `marked` also renders headings the server doesn't count.
  */
 export function MarkdownPage({ content, outline, uri, section }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    const headings = [...(ref.current?.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6") ?? [])];
-    headings.forEach((h, i) => {
-      const entry = outline[i];
+    if (!ref.current) return;
+    const rendered = renderedHeadings(ref.current);
+    const entries = matchHeadings(rendered.map((r) => r.heading), outline);
+    rendered.forEach(({ el: h }, i) => {
+      const entry = entries[i];
       if (!entry || h.dataset.section === entry.slug) return;
       h.dataset.section = entry.slug;
+      h.querySelector(":scope > .heading-anchor")?.remove();
       const link = `${uri}#${entry.slug}`;
       const a = Object.assign(document.createElement("a"), { className: "heading-anchor", href: linkHref(link) ?? "#", textContent: "#", title: link });
       a.setAttribute("data-link", link);
@@ -37,7 +42,8 @@ export function MarkdownPage({ content, outline, uri, section }: Props) {
   }, [content, outline, uri]);
 
   // Scrolls to the section, and again as embedded images and videos above it load and push it down,
-  // until the reader scrolls themselves.
+  // until the reader scrolls themselves. Only when the page or the section changes: a live reload
+  // after someone else's edit keeps the reader where they are.
   useLayoutEffect(() => {
     const root = ref.current;
     const target = section ? root?.querySelector(`[data-section="${CSS.escape(section)}"]`) : null;
@@ -60,7 +66,7 @@ export function MarkdownPage({ content, outline, uri, section }: Props) {
     window.addEventListener("keydown", stop);
     window.addEventListener("touchmove", stop, { passive: true });
     return stop;
-  }, [section, content]);
+  }, [section, uri]);
 
   return (
     <div ref={ref}>
