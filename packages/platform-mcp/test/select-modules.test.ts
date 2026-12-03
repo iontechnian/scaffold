@@ -59,7 +59,7 @@ describe("SCAFFOLD_SERVER_INFO", () => {
     expect(SCAFFOLD_SERVER_INFO).toEqual({ name: "scaffold", version: "0.3.0" });
     const handle = { services: {}, actingAs: async () => handle };
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-    await createMcpServer(handle, [{ name: "tasker", instructions: "", tools: [] }]).connect(serverSide);
+    await (await createMcpServer(handle, [{ name: "tasker", instructions: "", tools: [] }])).connect(serverSide);
     const client = new Client({ name: "test", version: "0.0.0" });
     await client.connect(clientSide);
     expect(client.getServerVersion()).toEqual(SCAFFOLD_SERVER_INFO);

@@ -1,7 +1,11 @@
 import type { McpContext } from "./mcp-context.js";
 
-/** Registers one group of tools, one resource or one prompt on the server. */
-export type McpRegistration<S extends object> = (ctx: McpContext<S>) => void;
+/**
+ * Registers one group of tools, one resource or one prompt on the server. It may be async when what
+ * it registers comes from the database (Tasker's custom prompts); `createMcpServer` awaits each one
+ * in turn, so the client order stays the listed order (decisions.md D47).
+ */
+export type McpRegistration<S extends object> = (ctx: McpContext<S>) => void | Promise<void>;
 
 /**
  * One tool's MCP contribution (docs/suite/platform.md §7): a plain object, like `ScaffoldModule`.
@@ -20,4 +24,10 @@ export interface McpModule<S extends object> {
   tools: readonly McpRegistration<S>[];
   resources?: readonly McpRegistration<S>[];
   prompts?: readonly McpRegistration<S>[];
+  /**
+   * Prompts whose names come from data rather than code (Tasker's custom prompts), registered after
+   * every module's `prompts`, so a stored name can never take a name a later module's code uses.
+   * A registration here must skip a name that is already taken instead of throwing (D47).
+   */
+  latePrompts?: readonly McpRegistration<S>[];
 }

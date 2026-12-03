@@ -10,7 +10,7 @@ let client: Client;
 beforeEach(async () => {
   svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "tester", kind: "agent" } });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(svc).connect(serverSide);
+  await (await createMcpServer(svc)).connect(serverSide);
   client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   await svc.createSpace({ name: "Website", key: "WEB" });

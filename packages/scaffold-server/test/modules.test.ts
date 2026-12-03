@@ -30,9 +30,9 @@ async function open(actor: ActorInput = { id: "elly", kind: "human" }) {
   return { svc, url: db.url };
 }
 
-async function connect(server: McpServer) {
+async function connect(server: Promise<McpServer>) {
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverSide);
+  await (await server).connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   cleanups.push(() => client.close());

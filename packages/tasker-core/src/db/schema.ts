@@ -7,6 +7,7 @@
 import type { PlatformDB } from "@scaffold/platform-core";
 import type { ChecklistItemsTable } from "../entities/checklist/checklist.table.js";
 import type { CommentsTable } from "../entities/comment/comment.table.js";
+import type { CustomPromptsTable } from "../entities/custom-prompt/custom-prompt.table.js";
 import type { CustomFieldsTable } from "../entities/custom-field/custom-field.table.js";
 import type { TaskFieldValuesTable } from "../entities/custom-field/field-value.table.js";
 import type { EvidenceSectionsTable, EvidenceTable } from "../entities/evidence/evidence.table.js";
@@ -38,4 +39,5 @@ export interface DB extends PlatformDB {
   evidence: EvidenceTable;
   evidence_sections: EvidenceSectionsTable;
   process_settings: ProcessSettingsTable;
+  custom_prompts: CustomPromptsTable;
 }

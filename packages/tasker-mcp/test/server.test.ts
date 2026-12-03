@@ -98,7 +98,7 @@ describe("tasker-mcp composed by platform-mcp", () => {
 
   async function connect(server: ReturnType<typeof createMcpServer>) {
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverSide);
+    await (await server).connect(serverSide);
     const client = new Client({ name: "test", version: "0.0.0" });
     await client.connect(clientSide);
     closers.push(() => client.close());

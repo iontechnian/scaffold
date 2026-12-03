@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ScaffoldError, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/platform-core";
+import { PROMPT_OPTIONS, PROMPT_USAGE, runPromptCommand } from "./admin-prompts.js";
 import { openServer } from "./modules.js";
 
 const USAGE = `scaffold-admin: manage access to a scaffold server
@@ -28,6 +29,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
   scaffold-admin process set <name> on|off|inherit [--space KEY]
       Set a process setting instance-wide or for one space (inherit removes that level's value),
       e.g. scaffold-admin process set evidence_required_for_review on --space WEB
+${PROMPT_USAGE}
 
 Uses SCAFFOLD_DATABASE_URL like the server. Actions are logged as SCAFFOLD_ADMIN (default "admin").
 (tasker-admin is an alias of this command; the old TASKER_ variable names still work.)`;
@@ -42,6 +44,7 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     space: { type: "string" },
     file: { type: "string" },
+    ...PROMPT_OPTIONS,
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -71,8 +74,10 @@ const preview = (s: string) => {
   return one.length > 50 ? `${one.slice(0, 47)}...` : one;
 };
 
+const readBody = async () => (!values.file || values.file === "-" ? await readStdin() : await readFile(values.file, "utf8"));
+
 async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) throw new ScaffoldError("VALIDATION", "No playbook text given.", "Pass --file process.md, or pipe the text on stdin.");
+  if (process.stdin.isTTY) throw new ScaffoldError("VALIDATION", "No text given.", "Pass --file <file>.md, or pipe the text on stdin.");
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString("utf8");
@@ -98,7 +103,7 @@ try {
     const from = p.source === "builtin" ? "built-in default" : p.source === "instance" ? "instance override" : `override for ${p.space}`;
     console.log(`# ${p.title} (${p.name}), ${from}${p.updated_by ? `, last edited by ${p.updated_by} at ${p.updated_at?.slice(0, 16)}` : ""}\n\n${p.body}`);
   } else if (group === "playbook" && cmd === "set" && arg) {
-    const body = !values.file || values.file === "-" ? await readStdin() : await readFile(values.file, "utf8");
+    const body = await readBody();
     const p = await svc.services.playbooks.setPlaybook({ name: arg, space: values.space, body });
     console.log(`Updated the ${p.name} playbook for ${p.space ?? "the whole instance"} (${p.body.length} chars). Agents get it on their next prompt.`);
   } else if (group === "playbook" && cmd === "reset" && arg) {
@@ -114,6 +119,8 @@ try {
     const p = await svc.services.processSettings.setProcessSetting({ name: arg, value, space: values.space });
     const x = p.settings.find((s) => s.name === arg)!;
     console.log(`${x.name} is now ${x.value ? "on" : "off"} for ${p.space ?? "the whole instance"} (from the ${x.source}).`);
+  } else if (group === "prompt" && (await runPromptCommand(svc, cmd, arg, { ...values, readBody }))) {
+    // handled in admin-prompts.ts
   } else if (group === "actors") {
     table((await svc.services.actors.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, last_seen: a.last_seen_at?.slice(0, 16) })));
   } else {

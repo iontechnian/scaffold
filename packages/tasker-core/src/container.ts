@@ -8,6 +8,8 @@ import { CommentService } from "./entities/comment/comment.service.js";
 import { FieldValuesFilter, FieldValuesOnWrite, FieldValuesSummary, SpaceFieldsPart } from "./entities/custom-field/custom-field.extensions.js";
 import { CustomFieldRepository } from "./entities/custom-field/custom-field.repository.js";
 import { CustomFieldService } from "./entities/custom-field/custom-field.service.js";
+import { CustomPromptRepository } from "./entities/custom-prompt/custom-prompt.repository.js";
+import { CustomPromptService } from "./entities/custom-prompt/custom-prompt.service.js";
 import { DependencyService } from "./entities/dependency/dependency.service.js";
 import { EvidenceDetail, EvidenceReviewGate, EvidenceSummary } from "./entities/evidence/evidence.extensions.js";
 import { EvidenceRepository } from "./entities/evidence/evidence.repository.js";
@@ -115,11 +117,13 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const fields = new CustomFieldService(db, scope, spaceRepo, fieldRepo, activity, clock, ids);
   const views = new ViewService(db, scope, viewRepo, spaceRepo, listRepo, taskQuery, activity, clock, ids);
   const evidence = new EvidenceService(db, scope, taskRepo, evidenceRepo, evidenceViews, platform.links, needs.assets, activity, clock, ids);
+  const customPrompts = new CustomPromptService(db, scope, new CustomPromptRepository(), activity, clock, ids);
   const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo, processSettingRepo);
 
   return {
     playbooks,
     processSettings,
+    customPrompts,
     spaces,
     statuses,
     lists,
