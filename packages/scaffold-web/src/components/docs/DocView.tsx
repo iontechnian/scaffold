@@ -4,7 +4,7 @@ import type { Route } from "../../route";
 import { timeAgo } from "../../util";
 import { AssetView } from "./AssetView";
 import { DocEditor } from "./editor/DocEditor";
-import { draftFor, isDirty } from "./editor/drafts";
+import { draftFor, hasWork } from "./editor/drafts";
 import { MarkdownPage } from "./MarkdownPage";
 
 interface Props {
@@ -39,8 +39,7 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         loaded.current = { doc: d, tick };
         setDoc(d);
         setError(null);
-        const draft = draftFor(d.id);
-        if (draft && isDirty(draft)) setEditing(d.id);
+        if (hasWork(draftFor(d.id))) setEditing(d.id);
         if (route.collection !== d.collection || ref !== d.slug) replaceRoute({ collection: d.collection, doc: d.slug });
       },
       (e) => live && (e instanceof AuthRequired ? onAuthRequired() : setError(e.hint ? `${e.message} ${e.hint}` : String(e.message ?? e))),
@@ -57,13 +56,11 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
     const saved = (d: DocPage) => {
       loaded.current = { doc: d, tick };
       setDoc(d);
-      setEditing(null);
     };
     return (
       <article className="doc-view editing">
         <DocEditor
           key={doc.id}
-          initial={draftFor(doc.id) ?? { title: doc.title, content: doc.content ?? "", base: doc }}
           latest={doc}
           onSaved={saved}
           onClose={() => setEditing(null)}

@@ -2,7 +2,8 @@
  * Text edits the doc editor makes for uploads: a placeholder goes in at the cursor while a file
  * uploads, and becomes `![name](asset://...)` when it's done (or goes away if it fails). The
  * placeholder's `uploading:<key>` link renders as a muted "Uploading ..." label (markdown-links.ts),
- * and Save waits for uploads, so a placeholder is never saved.
+ * and Save waits for uploads and strips any placeholder left over (`stripPlaceholders`), so a
+ * placeholder is never saved.
  */
 
 /** Escapes what would end or break a link's text. */
@@ -29,3 +30,15 @@ export function replacePlaceholder(text: string, key: string, replacement: strin
   const re = new RegExp(`!\\[[^\\]\\n]*\\]\\(uploading:${key.replace(/\W/g, "")}\\)`);
   return text.replace(re, () => replacement);
 }
+
+/** Every upload placeholder, whatever its key. */
+const anyPlaceholder = /!\[[^\]\n]*\]\(uploading:\w+\)/g;
+
+/** Whether the text still holds an upload placeholder. */
+export const hasPlaceholder = (text: string) => new RegExp(anyPlaceholder.source).test(text);
+
+/**
+ * The text without upload placeholders: the last guard before a save, for one whose upload no
+ * longer runs (Save waits for the ones that do).
+ */
+export const stripPlaceholders = (text: string) => text.replace(anyPlaceholder, "");

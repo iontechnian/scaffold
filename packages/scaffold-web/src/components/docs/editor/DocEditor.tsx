@@ -1,19 +1,18 @@
-import { useDeferredValue, useEffect, useState, type KeyboardEvent } from "react";
+import { useDeferredValue, useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api, ApiError, AuthRequired, type DocPage } from "../../../api";
 import { useUploads } from "../../../hooks/useUploads";
 import { Markdown } from "../../../util";
 import { UploadList } from "../../UploadList";
 import { ConflictPanel } from "./ConflictPanel";
-import { dropDraft, isDirty, keepDraft, type Draft } from "./drafts";
+import { dropDraft, isDirty, openDraft } from "./drafts";
 import { KeptText } from "./KeptText";
 import { MarkdownInput } from "./MarkdownInput";
+import { saveBlocker, saveDraft } from "./save-draft";
 
 interface Props {
-  /** Where the edit starts: a kept draft, or the doc as just read. */
-  initial: Draft;
-  /** The doc as last read (DocView rereads it on every live tick), to notice someone else's save early. */
+  /** The doc as last read (DocView rereads it on every live tick): where a new edit starts, and how someone else's save is noticed early. */
   latest: DocPage;
-  /** Saved: the doc as read back after the save. */
+  /** Saved: the doc as the save left it. The editor closes itself (onClose) unless text was typed during the save. */
   onSaved: (doc: DocPage) => void;
   onClose: () => void;
   onAuthRequired: () => void;
@@ -23,25 +22,26 @@ interface Props {
  * A markdown page's editor: title, a textarea and a live preview (side by side on wide screens, a
  * Write/Preview switch on narrow ones). Saves send the version the edit started from
  * (`expected_version`), so someone else's save in between is refused rather than overwritten; the
- * conflict panel then shows what they changed. Unsaved text is kept per doc while the app is open.
+ * conflict panel then shows what they changed. Unsaved text and its uploads are kept per doc while
+ * the app is open (drafts.ts); saving is in save-draft.ts.
  */
-export function DocEditor({ initial, latest, onSaved, onClose, onAuthRequired }: Props) {
-  const [draft, setDraft] = useState(initial);
+export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
+  const [session] = useState(() => openDraft(latest));
+  const { draft, saving } = useSyncExternalStore(session.subscribe, () => session.snapshot);
+  const setDraft = session.update.bind(session);
   const [conflict, setConflict] = useState<{ latest: DocPage; refused: boolean } | null>(null);
   const [kept, setKept] = useState<{ title: string; content: string } | null>(null);
   const [pane, setPane] = useState<"write" | "preview">("write");
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { uploads, busy, upload, dismiss } = useUploads();
+  const { uploads, busy, dismiss } = useUploads(session.uploads);
   const preview = useDeferredValue(draft.content);
   const dirty = isDirty(draft);
   const newer = latest.id === draft.base.id && latest.version > draft.base.version ? latest : null;
 
-  useEffect(() => keepDraft(draft), [draft]);
   // Nothing typed yet: someone else's newer version simply becomes the starting point.
   useEffect(() => {
-    if (newer && !dirty && !busy) setDraft({ title: newer.title, content: newer.content ?? "", base: newer });
-  }, [newer, dirty, busy]);
+    if (newer && !dirty && !busy && !saving) setDraft(() => ({ title: newer.title, content: newer.content ?? "", base: newer }));
+  }, [newer, dirty, busy, saving]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -51,22 +51,24 @@ export function DocEditor({ initial, latest, onSaved, onClose, onAuthRequired }:
 
   const fail = (e: unknown) => (e instanceof AuthRequired ? onAuthRequired() : setError(e instanceof ApiError && e.hint ? `${e.message} ${e.hint}` : String((e as Error)?.message ?? e)));
 
+  const blocker = saveBlocker(session, !!conflict?.refused);
+
   async function save() {
-    if (saving || busy) return;
-    const { base, title, content } = draft;
-    if (!dirty) return close();
-    setSaving(true);
+    if (saving) return;
+    if (!dirty && !blocker) return close();
     setError(null);
     try {
-      const patch = { expected_version: base.version, ...(title !== base.title && { title: title.trim() }), ...(content !== (base.content ?? "") && { content }) };
-      await api.updateDoc(base.id, patch);
-      dropDraft(base.id);
-      onSaved(await api.doc(base.id));
+      const r = await saveDraft(session, api, !!conflict?.refused);
+      if (r.kind === "blocked") setError(r.reason);
+      else if (r.kind === "conflict") setConflict({ latest: r.latest, refused: true });
+      else if (r.kind === "unchanged") close();
+      else {
+        onSaved(r.doc);
+        setConflict(null);
+        if (r.closed) onClose();
+      }
     } catch (e) {
-      if (e instanceof ApiError && e.code === "CONFLICT") await api.doc(base.id).then((now) => setConflict({ latest: now, refused: true }), fail);
-      else fail(e);
-    } finally {
-      setSaving(false);
+      fail(e);
     }
   }
 
@@ -78,7 +80,7 @@ export function DocEditor({ initial, latest, onSaved, onClose, onAuthRequired }:
 
   function loadTheirs(doc: DocPage) {
     if (isDirty(draft)) setKept({ title: draft.title, content: draft.content });
-    setDraft({ title: doc.title, content: doc.content ?? "", base: doc });
+    setDraft(() => ({ title: doc.title, content: doc.content ?? "", base: doc }));
     setConflict(null);
   }
 
@@ -108,7 +110,7 @@ export function DocEditor({ initial, latest, onSaved, onClose, onAuthRequired }:
           <button className="btn" onClick={close}>
             Cancel
           </button>
-          <button className="btn primary" onClick={save} disabled={saving || busy || !!conflict?.refused || !draft.title.trim()} title="Save (Ctrl+S)">
+          <button className="btn primary" onClick={save} disabled={!!blocker} title={blocker ?? "Save (Ctrl+S)"}>
             {saving ? "Saving…" : "Save"}
           </button>
         </div>
@@ -127,7 +129,7 @@ export function DocEditor({ initial, latest, onSaved, onClose, onAuthRequired }:
       <UploadList uploads={uploads} onDismiss={dismiss} />
       <div className={`doc-editor-panes show-${pane}`}>
         <div className="doc-editor-write">
-          <MarkdownInput value={draft.content} onChange={(update) => setDraft((d) => ({ ...d, content: update(d.content) }))} upload={upload} />
+          <MarkdownInput session={session} onAuthRequired={onAuthRequired} />
         </div>
         <div className="doc-editor-preview" aria-label="Preview">
           {preview.trim() ? <Markdown text={preview} className="doc-md" /> : <p className="muted">Nothing to preview yet.</p>}

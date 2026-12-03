@@ -1,22 +1,25 @@
-import { useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import type { AssetDTO } from "../../../api";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent } from "react";
+import { AuthRequired } from "../../../api";
 import { rememberAsset } from "../../../hooks/useAssetEmbeds";
-import { namePasted, uploadKey } from "../../../upload-files";
-import { assetMarkdown, insertAt, placeholder, replacePlaceholder } from "./markdown-insert";
+import { namePasted } from "../../../upload-files";
+import type { DraftSession } from "./drafts";
 
 interface Props {
-  value: string;
-  /** Takes an updater, since an upload finishing rewrites the text the person may have changed meanwhile. */
-  onChange: (update: (text: string) => string) => void;
-  upload: (file: File, key: string) => Promise<AssetDTO>;
+  /** The draft being edited: its content is this textarea's value, and files added here upload through it. */
+  session: DraftSession;
+  /** An upload's request found the sign-in expired. */
+  onAuthRequired: () => void;
 }
 
 /**
  * The editor's textarea. Pasting or dropping files (a screenshot, a video) uploads them: a placeholder
- * goes in at the cursor at once and becomes `![name](asset://...)` when the upload is done, or goes
- * away if it fails (the upload list says why). "Add a file" above it does the same with a file picker.
+ * goes in at the cursor at once (in place of the selection when pasting) and becomes
+ * `![name](asset://...)` when the upload is done, or goes away if it fails (the upload list says why).
+ * "Add a file" above it does the same with a file picker. The uploads belong to the draft
+ * (DraftSession.addFiles), so they finish into it even if the editor is left meanwhile.
  */
-export function MarkdownInput({ value, onChange, upload }: Props) {
+export function MarkdownInput({ session, onAuthRequired }: Props) {
+  const value = useSyncExternalStore(session.subscribe, () => session.draft.content);
   const ref = useRef<HTMLTextAreaElement>(null);
   const cursor = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -27,40 +30,28 @@ export function MarkdownInput({ value, onChange, upload }: Props) {
     cursor.current = null;
   }, [value]);
 
-  function add(files: File[]) {
+  /** Adds files at the caret: in place of the selection, or (a drop) just before it. */
+  function add(files: File[], replaceSelection: boolean) {
     const ta = ref.current;
     if (!ta || !files.length) return;
-    const [start, end] = [ta.selectionStart, ta.selectionEnd];
-    const items = files.map((file) => ({ file, key: uploadKey() }));
-    const text = items.map((i) => placeholder(i.key, i.file.name)).join("\n");
-    onChange((v) => {
-      const r = insertAt(v, start, end, text);
-      cursor.current = r.cursor;
-      return r.text;
-    });
-    for (const { file, key } of items) {
-      upload(file, key).then(
-        (asset) => {
-          rememberAsset(asset);
-          onChange((v) => replacePlaceholder(v, key, assetMarkdown(file.name, asset.uri, asset.media_type)));
-        },
-        () => onChange((v) => replacePlaceholder(v, key, "")),
-      );
-    }
+    const start = ta.selectionStart;
+    const r = session.addFiles(files, start, replaceSelection ? ta.selectionEnd : start);
+    cursor.current = r.cursor;
+    for (const sent of r.uploads) sent.then(rememberAsset, (e) => e instanceof AuthRequired && onAuthRequired());
   }
 
   const onPaste = (e: ClipboardEvent) => {
     const files = [...e.clipboardData.files];
     if (!files.length) return;
     e.preventDefault();
-    add(files.map((f) => namePasted(f)));
+    add(files.map((f) => namePasted(f)), true);
   };
   const onDrop = (e: DragEvent) => {
     setDragging(false);
     const files = [...e.dataTransfer.files];
     if (!files.length) return;
     e.preventDefault();
-    add(files);
+    add(files, false);
   };
   const onDragOver = (e: DragEvent) => {
     if (!e.dataTransfer.types.includes("Files")) return;
@@ -79,7 +70,7 @@ export function MarkdownInput({ value, onChange, upload }: Props) {
             multiple
             hidden
             onChange={(e) => {
-              add([...(e.target.files ?? [])]);
+              add([...(e.target.files ?? [])], true);
               e.target.value = "";
             }}
           />
@@ -91,8 +82,8 @@ export function MarkdownInput({ value, onChange, upload }: Props) {
         className={`doc-editor-input${dragging ? " dragging" : ""}`}
         value={value}
         onChange={(e) => {
-        const text = e.target.value;
-        onChange(() => text);
+          const content = e.target.value;
+          session.update((d) => ({ ...d, content }));
         }}
         onPaste={onPaste}
         onDrop={onDrop}
