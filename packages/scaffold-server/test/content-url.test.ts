@@ -81,6 +81,18 @@ describe("signed content URLs in token mode", () => {
     expect((await app.request(read.content_url, { headers: { Range: "bytes=1-2" } })).status).toBe(206);
   });
 
+  it("serves a JSON asset that mentions content_url byte for byte, plain and with a range", async () => {
+    const text = '{\n  "content_url":   "/api/assets/ast_1/content",\n  "n": 1\n}\n';
+    const created = await textAsset(text, "data.json");
+    const res = await app.request(created.content_url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(await res.text()).toBe(text); // not re-serialized or signed
+    const range = await app.request(created.content_url, { headers: { Range: "bytes=4-20" } });
+    expect(range.status).toBe(206);
+    expect(await range.text()).toBe(text.slice(4, 21));
+  });
+
   it("stays valid for an hour, then answers 401 saying the link expired", async () => {
     const { content_url } = await textAsset();
     now = T0 + 60 * 60 * 1000 - 1000;

@@ -1,5 +1,5 @@
 import { createMiddleware } from "hono/factory";
-import type { ContentUrlSigner } from "./content-url-signer.js";
+import { CONTENT_PATH, type ContentUrlSigner } from "./content-url-signer.js";
 import type { Env } from "./env.js";
 
 /**
@@ -9,10 +9,15 @@ import type { Env } from "./env.js";
  * attachments and get_task's attachments alike without any module knowing about it. Only JSON
  * responses that mention `content_url` are re-read; MCP (`/mcp`) keeps the plain path, which agents
  * fetch with their token.
+ *
+ * An asset's content (`GET /api/assets/:id/content`) is never touched: it is the stored bytes, which
+ * may well be a JSON file mentioning `content_url`, and must match its sha256 ETag, answer ranges
+ * with a slice and stream rather than be buffered.
  */
 export function signContentUrls(signer: ContentUrlSigner) {
   return createMiddleware<Env>(async (c, next) => {
     await next();
+    if (CONTENT_PATH.test(c.req.path)) return;
     const res = c.res;
     if (!res.headers.get("content-type")?.startsWith("application/json")) return;
     const text = await res.clone().text();
