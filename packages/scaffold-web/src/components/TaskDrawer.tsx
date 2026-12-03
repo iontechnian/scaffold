@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Overview, type Priority, type TaskDetail } from "../api";
+import { useFileDrop } from "../hooks/useFileDrop";
+import { attachFiles } from "../task-attachments";
 import { Avatar, CATEGORY_COLOR, Icon, PriorityFlag, timeAgo } from "../util";
 import { Checklist } from "./Checklist";
 import { AddSubtask } from "./task-drawer/AddSubtask";
+import { Attachments } from "./task-drawer/Attachments";
 import { ChipEditor } from "./task-drawer/ChipEditor";
 import { EditableMarkdown } from "./task-drawer/EditableMarkdown";
 import { EditableTitle } from "./task-drawer/EditableTitle";
@@ -62,13 +65,17 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
     }
   };
 
+  // Files dropped anywhere on the drawer are uploaded and attached to the task (Attachments).
+  const drop = useFileDrop((files) => task && attachFiles(task.id, files, onChanged, setError), !!task);
+
   const space = overview.spaces.find((s) => s.key === task?.space);
   const kinds = new Map(overview.actors.map((a) => [a.id, a]));
 
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" aria-label={`Task ${task?.ref ?? taskRef}`}>
+      <aside className="drawer" aria-label={`Task ${task?.ref ?? taskRef}`} {...drop.handlers}>
+        {drop.dragging && <div className="drawer-drop">Drop to attach to {task?.ref}</div>}
         <header className="drawer-head">
           <span className="ref">{task?.ref ?? taskRef}</span>
           {task?.parent && (
@@ -173,6 +180,8 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
             <Section title="Description">
               <EditableMarkdown value={task.description ?? ""} onSave={(description) => update({ description })} />
             </Section>
+
+            <Attachments task={task} onChanged={onChanged} onError={setError} />
 
             <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 
