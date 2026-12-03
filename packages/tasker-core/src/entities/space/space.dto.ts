@@ -1,8 +1,9 @@
 import type { FieldDTO } from "../custom-field/custom-field.dto.js";
+import type { FoldersSpacePart } from "../folder/folder.dto.js";
 import type { ListDTO } from "../list/list.dto.js";
 import type { StatusDTO } from "../status/status.dto.js";
 
-export interface SpaceDTO {
+export interface SpaceDTO extends FoldersSpacePart {
   id: string;
   key: string;
   name: string;
@@ -10,6 +11,7 @@ export interface SpaceDTO {
   /** Present (true) only for archived spaces, which listSpaces/get_overview hide by default. */
   archived?: boolean;
   statuses: StatusDTO[];
+  /** The lists outside any folder (all of them when the space has no folders). */
   lists: ListDTO[];
   /** Custom field definitions (non-archived), so agents know what they can set and filter on. */
   fields: FieldDTO[];

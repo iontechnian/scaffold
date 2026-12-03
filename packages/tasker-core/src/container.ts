@@ -13,6 +13,9 @@ import { EvidenceDetail, EvidenceSummary } from "./entities/evidence/evidence.ex
 import { EvidenceRepository } from "./entities/evidence/evidence.repository.js";
 import { EvidenceService } from "./entities/evidence/evidence.service.js";
 import { EvidenceViews } from "./entities/evidence/evidence-views.js";
+import { FolderQueryFilter, FoldersSpacePart } from "./entities/folder/folder.extensions.js";
+import { FolderRepository } from "./entities/folder/folder.repository.js";
+import { FolderService } from "./entities/folder/folder.service.js";
 import { ListRepository } from "./entities/list/list.repository.js";
 import { ListService } from "./entities/list/list.service.js";
 import { OverviewService } from "./entities/overview/overview.service.js";
@@ -59,6 +62,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const spaceRepo = new SpaceRepository();
   const statusRepo = new StatusRepository();
   const listRepo = new ListRepository(spaceRepo, clock, ids);
+  const folderRepo = new FolderRepository(spaceRepo);
   const taskRepo = new TaskRepository();
   const commentRepo = new CommentRepository();
   const playbookRepo = new PlaybookRepository();
@@ -71,12 +75,12 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
-  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo)];
+  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new FoldersSpacePart(folderRepo)];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
   const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
   const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite];
   const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite];
-  const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo)];
+  const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo), new FolderQueryFilter(folderRepo)];
 
   // Services.
   const hydrator = new TaskHydrator(clock, summaryEnrichers);
@@ -84,7 +88,8 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
   const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
-  const lists = new ListService(db, scope, spaceRepo, activity, clock, ids);
+  const lists = new ListService(db, scope, spaceRepo, listRepo, folderRepo, activity, clock, ids);
+  const folders = new FolderService(db, scope, spaceRepo, folderRepo, listRepo, activity, clock, ids);
   const comments = new CommentService(db, scope, taskRepo, activity, clock, ids);
   const taskQuery = new TaskQueryService(db, scope, taskRepo, spaceRepo, listRepo, hydrator, commentRepo, activityService, queryExtensions, detailEnrichers, clock);
   const taskWrite = new TaskWriteService(
@@ -117,6 +122,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
     spaces,
     statuses,
     lists,
+    folders,
     tasks: taskQuery,
     taskWrites: taskWrite,
     claims,

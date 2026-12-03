@@ -6,6 +6,7 @@ export const claimTaskShape = {
   task: taskRef.optional().describe("Specific task to claim. Omit to claim the best ready task matching the filters."),
   space: z.string().optional(),
   list: z.string().optional(),
+  folder: z.string().optional().describe('Only claim from lists in this folder: id, name (with `space`) or "KEY/Folder name".'),
   tags: z.array(z.string()).optional(),
   lease_minutes: z.number().int().min(1).max(24 * 60).optional().describe("How long the claim lasts before others may take over (default 60). Claim again to renew."),
   force: z.boolean().optional().describe("Claim even if the task is blocked or leased by someone else."),
