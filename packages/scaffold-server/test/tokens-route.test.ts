@@ -128,6 +128,9 @@ describe("access tokens over HTTP", () => {
     const all = await call(app, "GET", "/api/tokens?all=true", bob);
     expect(all.status).toBe(403);
     expect(all.body.hint).toContain("admin");
+    // The query is checked against listAccessTokensShape: a flag is true or false, nothing else.
+    expect((await call(app, "GET", "/api/tokens?revoked=yes", bob)).status).toBe(400);
+    expect((await call(app, "GET", "/api/tokens?all=false", bob)).body.map((t: any) => t.actor).sort()).toEqual(["bob", "bob-claude"]);
 
     // Another person's token is unknown to Bob, and stays active.
     const daveTokenId = (await call(app, "GET", "/api/tokens", dave)).body.find((t: any) => t.actor === "dave").id;
