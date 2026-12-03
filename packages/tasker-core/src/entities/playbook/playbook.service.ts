@@ -68,8 +68,9 @@ export class PlaybookService {
     q = sp ? q.where("space_id", "=", sp.id) : q.where("space_id", "is", null);
     const rows = await q.orderBy("id", "desc").limit(input.limit ?? 20).execute();
     const versions = rows.map((r): PlaybookVersionDTO => {
-      const [before, after] = (parseJson<Record<string, [unknown, unknown]>>(r.changes)?.body ?? ["", ""]).map((b) => (typeof b === "string" ? b : ""));
-      return { id: r.id, action: r.action as PlaybookVersionDTO["action"], actor: r.actor_id, via: r.via, summary: r.summary, created_at: r.created_at, before: before!, after: after! };
+      const body = parseJson<Record<string, unknown>>(r.changes)?.body;
+      const [before, after] = (Array.isArray(body) ? body : []).map((b) => (typeof b === "string" ? b : null));
+      return { id: r.id, action: r.action as PlaybookVersionDTO["action"], actor: r.actor_id, via: r.via, summary: r.summary, created_at: r.created_at, before: before ?? null, after: after ?? null };
     });
     return { name: pb, space: sp?.key ?? null, versions };
   }

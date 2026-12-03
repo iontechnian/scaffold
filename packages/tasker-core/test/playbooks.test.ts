@@ -101,6 +101,13 @@ describe("playbookHistory", () => {
     expect((await pb.playbookHistory({ name: "plan" })).versions).toEqual([]);
   });
 
+  it("gives null text for an entry that didn't record the body, so nothing can be restored from it", async () => {
+    const pb = root.services.playbooks;
+    await pb.setPlaybook({ name: "review", space: "WEB", body: "v1" });
+    await root.db.updateTable("activity").set({ changes: null }).where("action", "=", "playbook_updated").execute();
+    expect((await pb.playbookHistory({ name: "review", space: "WEB" })).versions.map((v) => [v.before, v.after])).toEqual([[null, null]]);
+  });
+
   it("refuses an unknown playbook or space with a hint", async () => {
     const unknown = await errorOf(root.services.playbooks.playbookHistory({ name: "deploy" }));
     expect(unknown.code).toBe("VALIDATION");

@@ -101,8 +101,22 @@ describe("playbook routes", () => {
     expect((await svc.services.playbooks.getPlaybook("review", "WEB")).body).toBe("Admin rules.");
   });
 
-  it("refuses an unknown playbook name", async () => {
-    expect((await call("PUT", "/api/playbooks/deploy", admin, { space: "WEB", body: "x" })).status).toBe(400);
+  it("refuses an unknown playbook name with the service's hint", async () => {
+    const put = await call("PUT", "/api/playbooks/deploy", admin, { space: "WEB", body: "x" });
+    expect(put.status).toBe(400);
+    expect(put.body.hint).toContain("plan, review");
     expect((await call("GET", "/api/playbooks/deploy/history", admin)).status).toBe(400);
+  });
+
+  it("takes a name in any case, and checks the length of the trimmed body", async () => {
+    expect((await call("PUT", "/api/playbooks/Review", admin, { space: "WEB", body: "Mixed case." })).body).toMatchObject({ name: "review", body: "Mixed case." });
+    const padded = `  ${"x".repeat(20_000)}\n\n`;
+    expect((await call("PUT", "/api/playbooks/review", admin, { space: "WEB", body: padded })).body).toMatchObject({ body: "x".repeat(20_000) });
+    expect((await call("PUT", "/api/playbooks/review", admin, { space: "WEB", body: "x".repeat(20_001) })).status).toBe(400);
+  });
+
+  it("validates GET /api/playbooks' query", async () => {
+    expect((await call("GET", "/api/playbooks", admin)).body.space).toBeNull();
+    expect((await call("GET", "/api/playbooks?space=NOPE", admin)).status).toBe(404);
   });
 });

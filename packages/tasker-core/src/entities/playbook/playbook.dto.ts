@@ -28,10 +28,10 @@ export interface PlaybookVersionDTO {
   via: string | null;
   summary: string;
   created_at: string;
-  /** The text that applied at that level before the change. */
-  before: string;
-  /** The text that applied after it: the saved text, or after a reset the level below's. */
-  after: string;
+  /** The text that applied at that level before the change; null when the entry didn't record it. */
+  before: string | null;
+  /** The text that applied after it: the saved text, or after a reset the level below's; null when the entry didn't record it. */
+  after: string | null;
 }
 
 /** A playbook's history at one level, newest first, as playbookHistory returns it. */

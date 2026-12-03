@@ -65,4 +65,12 @@ describe("playbook tools", () => {
     }
     expect((await root.services.playbooks.getPlaybook("review", "WEB")).body).toBe("Admin rules.");
   });
+
+  it("takes the name in any case and answers an unknown one with the valid names as the hint", async () => {
+    const admin = await as("carol", "admin");
+    expect(await callTool(admin, "get_playbook", { name: "Review", space: "WEB" })).toMatchObject({ isError: false, body: { name: "review" } });
+    const unknown = await callTool(admin, "set_playbook", { name: "deploy", body: "x" });
+    expect(unknown).toMatchObject({ isError: true, body: { error: "VALIDATION" } });
+    expect(unknown.body.hint).toContain("plan, review");
+  });
 });
