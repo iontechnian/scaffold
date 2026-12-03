@@ -4,6 +4,8 @@ export class ApiError extends Error {
     public hint?: string,
     /** Structured error details from the server, e.g. { tasks_using_status } when deleting a status. */
     public details?: unknown,
+    /** The server's error code, e.g. "CONFLICT" when a save hit someone else's edit. */
+    public code?: string,
   ) {
     super(message);
   }
@@ -49,7 +51,7 @@ export async function req<T>(method: string, path: string, body?: unknown, token
   const res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => null);
   if (res.status === 401) throw new AuthRequired(data?.message ?? "Sign in required.", data?.hint);
-  if (!res.ok) throw new ApiError(data?.message ?? res.statusText, data?.hint, data?.details);
+  if (!res.ok) throw new ApiError(data?.message ?? res.statusText, data?.hint, data?.details, data?.error);
   return data as T;
 }
 
