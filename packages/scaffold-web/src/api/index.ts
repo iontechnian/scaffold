@@ -7,6 +7,7 @@ import { commentApi } from "./comments";
 import { dependencyApi } from "./dependencies";
 import { docApi } from "./docs";
 import { docSearchApi } from "./doc-search";
+import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
@@ -39,4 +40,5 @@ export const api = {
   ...uploadApi,
   ...attachmentApi,
   ...docSearchApi,
+  ...evidenceApi,
 };

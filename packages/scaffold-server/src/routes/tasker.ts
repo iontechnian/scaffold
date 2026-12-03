@@ -3,6 +3,7 @@ import { registerChecklistRoutes } from "./checklists.js";
 import { registerCommentRoutes } from "./comments.js";
 import { registerCustomFieldRoutes } from "./custom-fields.js";
 import { registerDependencyRoutes } from "./dependencies.js";
+import { registerEvidenceRoutes } from "./evidence.js";
 import { registerListRoutes } from "./lists.js";
 import { registerOverviewRoutes } from "./overview.js";
 import { registerSpaceRoutes } from "./spaces.js";
@@ -22,4 +23,5 @@ export function registerTaskerRoutes(app: App) {
   registerChecklistRoutes(app);
   registerCustomFieldRoutes(app);
   registerViewRoutes(app);
+  registerEvidenceRoutes(app);
 }

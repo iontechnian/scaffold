@@ -1,6 +1,6 @@
-import { AttachmentDetail, AttachmentSummary, docsModule } from "@scaffold/docs-core";
+import { AttachmentDetail, AttachmentSummary, DocsAssetPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
-import { Scaffold, envName, readEnv, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
 import { TaskActivityColumns, taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
@@ -16,13 +16,22 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskActivityColumns` into Docs' needs
  * (attach and detach entries in the task's history). Each side matches the other's interface
- * structurally, so this is where the compiler checks that they fit.
+ * structurally, so this is where the compiler checks that they fit. Docs' `DocsAssetPort` is Tasker's
+ * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
+ * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
  * Order matters: modules are migrated and their MCP tools listed in this order. Tasker comes first
  * and is always loaded (decisions.md D23).
  */
 export const serverModules = [
-  { core: withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }), mcp: taskerMcp },
+  {
+    core: withNeeds(taskerModule, {
+      detailEnrichers: [new AttachmentDetail()],
+      summaryEnrichers: [new AttachmentSummary()],
+      assets: new DocsAssetPort(systemClock),
+    }),
+    mcp: taskerMcp,
+  },
   { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }), mcp: docsMcp, mcpStdio: docsMcpStdio },
 ] as const;
 

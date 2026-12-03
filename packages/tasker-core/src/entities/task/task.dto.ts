@@ -2,6 +2,7 @@ import type { ActivityDTO } from "@scaffold/platform-core";
 import type { ChecklistDetailPart, ChecklistSummaryPart } from "../checklist/checklist.dto.js";
 import type { CommentDTO } from "../comment/comment.dto.js";
 import type { FieldsSummaryPart } from "../custom-field/custom-field.dto.js";
+import type { EvidenceDetailPart, EvidenceSummaryPart } from "../evidence/evidence.dto.js";
 import type { StatusCategory } from "../status/status-category.js";
 import type { Priority } from "./priority.js";
 import type { AttachmentsDetailPart, AttachmentsSummaryPart } from "./task-attachment.dto.js";
@@ -33,7 +34,7 @@ export interface TaskSummaryBase {
  * A task in query results and on boards. Entities that add to it declare a `*SummaryPart`
  * in their own folder and get one line here.
  */
-export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart {}
+export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart, EvidenceSummaryPart {}
 
 /** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact"). */
 export interface TaskCompact {
@@ -60,7 +61,14 @@ export interface TaskLink {
   status_category: StatusCategory;
 }
 
-export interface TaskDetail extends TaskSummaryBase, FieldsSummaryPart, ChecklistDetailPart, AttachmentsSummaryPart, AttachmentsDetailPart {
+export interface TaskDetail
+  extends TaskSummaryBase,
+    FieldsSummaryPart,
+    ChecklistDetailPart,
+    AttachmentsSummaryPart,
+    AttachmentsDetailPart,
+    EvidenceSummaryPart,
+    EvidenceDetailPart {
   description: string | null;
   start_at: string | null;
   estimate_minutes: number | null;
