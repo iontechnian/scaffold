@@ -112,7 +112,7 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
                   folderActions={folderActions}
                 />
               )}
-              {route.space === s.key && s.folders && <SpaceArchive space={s} actions={folderActions} />}
+              {route.space === s.key && (!!s.folders || !!s.archived_lists) && <SpaceArchive space={s} actions={folderActions} />}
               {views.filter((v) => v.space === s.key).map(viewItem)}
             </div>
           );
