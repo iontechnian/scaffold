@@ -163,9 +163,32 @@ describe("saved views: folder filter", () => {
     expect(missing.hint).toContain("Releases");
     await human.services.folders.createFolder({ space: "OPS", name: "Runbooks" });
     const other = await errorOf(human.createView({ name: "Wrong", space: "WEB", filters: { folder: "OPS/Runbooks" } }));
-    expect(other.code).toBe("NOT_FOUND");
+    expect(other.code).toBe("VALIDATION");
+    expect(other.message).toContain("is in OPS");
     const upd = await human.createView({ name: "Plain", space: "WEB", filters: {} });
     expect((await errorOf(human.updateView({ view: upd.id, filters: { folder: "Nope" } }))).code).toBe("NOT_FOUND");
+  });
+
+  it("takes a list with a folder only when the list is in that folder", async () => {
+    await human.createView({ name: "v1", space: "WEB", filters: { folder: "Releases", list: "v1.0" } });
+    const outside = await errorOf(human.createView({ name: "Mixed", space: "WEB", filters: { folder: "Releases", list: "General" } }));
+    expect(outside.code).toBe("VALIDATION");
+    expect(outside.hint).toContain("v1.0, v2.0");
+  });
+
+  it("says when a view's KEY/folder clashes with the space it runs in", async () => {
+    await human.services.folders.createFolder({ space: "OPS", name: "Runbooks" });
+    await human.createView({ name: "All releases", filters: { folder: "WEB/Releases" } });
+    const clash = await errorOf(agent.queryTasks({ view: "All releases", space: "OPS" }));
+    expect(clash.code).toBe("VALIDATION");
+    expect(clash.message).toContain("is in WEB, but the space here is OPS");
+    expect(clash.hint).toContain("Runbooks");
+  });
+
+  it("keeps running a view whose folder was archived, like a list filter (decision on PR #54)", async () => {
+    const v = await human.createView({ name: "Releases", space: "WEB", filters: { folder: "Releases" } });
+    await human.services.folders.updateFolder({ space: "WEB", folder: "Releases", archived: true });
+    expect(titles(await agent.queryView({ view: v.id }))).toEqual(["Ship one", "Ship two"]);
   });
 });
 

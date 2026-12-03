@@ -158,8 +158,16 @@ export class ViewService {
       }
       space = fsp;
     }
-    if (filters.folder) await this.folders.resolve(db, space, filters.folder);
-    if (filters.list) await this.lists.resolve(db, space, filters.list);
+    const folder = filters.folder ? await this.folders.resolve(db, space, filters.folder) : undefined;
+    const list = filters.list ? await this.lists.resolve(db, space, filters.list) : undefined;
+    // Both together only make sense when the list is in the folder; otherwise the view matches nothing.
+    if (folder && list && list.folder_id !== folder.id) {
+      const inFolder = await db.selectFrom("lists").select("name").where("folder_id", "=", folder.id).where("archived_at", "is", null).orderBy("name").execute();
+      throw invalid(
+        `List "${list.name}" isn't in folder "${folder.name}", so the view would match nothing.`,
+        `Drop the folder filter (a list is already narrower), or pick a list in "${folder.name}"${inFolder.length ? `: ${inFolder.map((l) => l.name).join(", ")}` : ""}.`,
+      );
+    }
     if (filters.assignee && !["me", "none"].includes(filters.assignee.trim().toLowerCase())) normalizeActorId(filters.assignee);
     return filters;
   }
