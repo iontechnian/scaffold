@@ -14,6 +14,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
       needed. Use --agent for tokens that MCP clients/automation use. The token is printed once.
       --for bob (with --agent): the agent works for Bob, so it and Bob share their agent personas
       (each can act as and update the ones the other registered), e.g. bob-claude --agent --for bob.
+      A token for a persona someone registered needs --for naming that persona's human.
       --role (default member): members can do everything except the admin-only operations
       (playbooks, process settings, custom prompts, archiving spaces and fields, deleting
       statuses) and acting as another user's agent personas; admins can do everything.
