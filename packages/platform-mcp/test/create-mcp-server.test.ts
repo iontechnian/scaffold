@@ -35,7 +35,7 @@ const alpha: McpModule<Fake> = { name: "tasker", instructions: "Alpha section.",
 const beta: McpModule<Fake> = { name: "beta", instructions: "Beta section.\n\nSecond paragraph.", tools: [tool("b_one")], prompts: [prompt("b_prompt")] };
 
 async function connect(handle: McpHandle<Fake>, modules: readonly McpModule<Fake>[]) {
-  const server = createMcpServer(handle, modules, { name: "test-server", version: "9.9.9" });
+  const server = await createMcpServer(handle, modules, { name: "test-server", version: "9.9.9" });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
@@ -79,19 +79,29 @@ describe("createMcpServer", () => {
     expect(text(res2)).toEqual({ error: "INTERNAL", message: "kaput" });
   });
 
-  it("refuses two modules registering the same tool name", () => {
+  it("awaits async registrations in order, so they keep their place in the list", async () => {
+    const later = (name: string) => async (ctx: Parameters<McpModule<Fake>["tools"][number]>[0]) => {
+      await new Promise((r) => setTimeout(r, 5));
+      prompt(name)(ctx);
+    };
+    const slow: McpModule<Fake> = { name: "tasker", instructions: "", tools: [tool("a_one")], prompts: [later("first"), prompt("second"), later("third")] };
+    const client = await connect(fakeHandle("conn"), [slow, beta]);
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["first", "second", "third", "b_prompt"]);
+  });
+
+  it("refuses two modules registering the same tool name", async () => {
     const clash: McpModule<Fake> = { name: "clash", instructions: "", tools: [tool("a_one")] };
-    expect(() => createMcpServer(fakeHandle("conn"), [alpha, clash])).toThrow(/a_one/);
+    await expect(createMcpServer(fakeHandle("conn"), [alpha, clash])).rejects.toThrow(/a_one/);
   });
 
-  it("refuses a module name given twice", () => {
+  it("refuses a module name given twice", async () => {
     const again: McpModule<Fake> = { name: "beta", instructions: "", tools: [tool("c_one")] };
-    expect(() => createMcpServer(fakeHandle("conn"), [alpha, beta, again])).toThrow(expect.objectContaining({ code: "CONFLICT", message: 'MCP module "beta" is given twice.' }));
+    await expect(createMcpServer(fakeHandle("conn"), [alpha, beta, again])).rejects.toThrow(expect.objectContaining({ code: "CONFLICT", message: 'MCP module "beta" is given twice.' }));
   });
 
-  it("refuses a module list without the tasker module, whose tools the preamble names", () => {
-    expect(() => createMcpServer(fakeHandle("conn"), [beta])).toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("taskerMcp") }));
-    expect(() => createMcpServer(fakeHandle("conn"), [])).toThrow(/No "tasker" MCP module/);
+  it("refuses a module list without the tasker module, whose tools the preamble names", async () => {
+    await expect(createMcpServer(fakeHandle("conn"), [beta])).rejects.toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("taskerMcp") }));
+    await expect(createMcpServer(fakeHandle("conn"), [])).rejects.toThrow(/No "tasker" MCP module/);
   });
 
   it("leaves empty and whitespace-only sections out of the instructions", () => {

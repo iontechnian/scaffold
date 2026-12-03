@@ -234,6 +234,15 @@ try {
     check(remote.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold too");
     check([...DOCS_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs and tasker tools, without stdio's upload_file");
     const callHttp = callOn(remote, "/mcp ");
+    // Custom prompts (TASKER-21): defined with scaffold-admin, listed by /mcp on the next request
+    // (a server per request) and rendered with the given arguments.
+    check(!(await remote.listPrompts()).prompts.some((p) => p.name === "triage_bug"), "no custom prompt yet");
+    execFileSync(process.execPath, [admin, "prompt", "set", "triage_bug", "--title", "Triage a bug", "--arg", "task:Task ref:required", "--file", "-"], { input: "Triage {{task}}: reproduce, label, prioritise." });
+    const customPrompt = (await remote.listPrompts()).prompts.find((p) => p.name === "triage_bug");
+    check(customPrompt?.arguments?.[0]?.name === "task" && customPrompt.arguments[0].required === true, "/mcp lists the custom prompt with its argument on the next request");
+    const triageText = (await remote.getPrompt({ name: "triage_bug", arguments: { task: "SMK-1" } })).messages[0].content.text;
+    check(triageText === "Triage SMK-1: reproduce, label, prioritise.", "the custom prompt renders its body");
+    execFileSync(process.execPath, [admin, "prompt", "delete", "triage_bug"]);
     // Uploads (DOCS-6): request_upload's curl command, run as an agent would, in the file's directory.
     const { uploads } = await callHttp("request_upload", { files: [{ filename: "smoke shot.png" }] });
     check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");

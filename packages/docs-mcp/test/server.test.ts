@@ -34,7 +34,7 @@ async function connect(docs = docsMcp) {
   const svc = await Scaffold.open({ modules: [taskerModule, docsModule] as const, databaseUrl: db.url, actor: { id: "tester", kind: "agent" } });
   cleanups.push(() => svc.close());
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(svc, [taskerMcp, docs]).connect(serverSide);
+  await (await createMcpServer(svc, [taskerMcp, docs])).connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   cleanups.push(() => client.close());

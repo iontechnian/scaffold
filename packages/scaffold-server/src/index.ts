@@ -82,9 +82,10 @@ app.use("/mcp", authenticate);
 
 // MCP over Streamable HTTP for agents on other machines. Stateless: one server per request, carrying
 // every served module's tools (modules.ts) and bound to the caller's identity, so personas (`actor`)
-// and `via` work exactly as over stdio.
+// and `via` work exactly as over stdio. Custom prompts are read when the server is built, so a new
+// one shows on the next request.
 app.all("/mcp", async (c) => {
-  const server = createMcpServer(c.get("svc"), MCP_MODULES, mcpServerInfo);
+  const server = await createMcpServer(c.get("svc"), MCP_MODULES, mcpServerInfo);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(c.req.raw);
