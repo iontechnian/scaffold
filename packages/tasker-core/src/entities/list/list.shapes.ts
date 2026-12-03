@@ -22,5 +22,14 @@ export const updateListShape = {
   archived: z.boolean().optional().describe("Archive (hide from overviews) or restore the list. Its tasks are untouched."),
 };
 
+export const listListsShape = {
+  space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
+  archived: z
+    .boolean()
+    .optional()
+    .describe("true lists only the archived lists (to restore one with update_list); omitted or false lists the open ones, including those in an archived folder."),
+};
+
 export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;
 export type UpdateListInput = z.infer<z.ZodObject<typeof updateListShape>>;
+export type ListListsInput = z.infer<z.ZodObject<typeof listListsShape>>;

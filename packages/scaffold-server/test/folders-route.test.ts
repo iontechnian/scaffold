@@ -50,6 +50,19 @@ describe("folder routes", () => {
     expect(archived.body.archived).toBe(true);
   });
 
+  it("lists archived folders and lists with ?archived=true (TASKER-44)", async () => {
+    await send("POST", "/api/spaces/WEB/folders", { name: "Old" });
+    await send("PATCH", "/api/spaces/WEB/folders/old", { archived: true });
+    const list = await send("POST", "/api/lists", { space: "WEB", name: "Done things" });
+    await send("PATCH", `/api/lists/${list.body.id}`, { archived: true });
+
+    const get = async (path: string) => (await (await app.request(path)).json()) as any[];
+    expect(await get("/api/spaces/WEB/folders")).toEqual([]);
+    expect((await get("/api/spaces/WEB/folders?archived=true")).map((f) => [f.name, f.archived])).toEqual([["Old", true]]);
+    expect((await get("/api/spaces/WEB/lists?archived=true")).map((l) => l.name)).toEqual(["Done things"]);
+    expect((await get("/api/spaces/WEB/lists")).map((l) => l.name)).not.toContain("Done things");
+  });
+
   it("refuses a body the shared shape rejects", async () => {
     const { status, body } = await send("POST", "/api/spaces/WEB/folders", { name: "" });
     expect(status).toBe(400);

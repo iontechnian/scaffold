@@ -4,7 +4,7 @@ import type { ListRepository } from "../list/list.repository.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { FolderDTO } from "./folder.dto.js";
 import type { FolderRepository } from "./folder.repository.js";
-import type { CreateFolderInput, UpdateFolderInput } from "./folder.shapes.js";
+import type { CreateFolderInput, ListFoldersInput, UpdateFolderInput } from "./folder.shapes.js";
 import type { FoldersTable } from "./folder.table.js";
 
 /**
@@ -93,6 +93,13 @@ export class FolderService {
       return folder.id;
     });
     return this.dto(this.db, id);
+  }
+
+  /** The space's open folders, or with `archived` only its archived ones (TASKER-44), each with its non-archived lists. */
+  async listFolders(input: ListFoldersInput): Promise<FolderDTO[]> {
+    const space = await this.spaces.resolve(this.db, input.space);
+    const rows = (await this.folders.forSpace(this.db, space.id, true)).filter((f) => (f.archived_at !== null) === !!input.archived);
+    return Promise.all(rows.map((f) => this.dto(this.db, f.id)));
   }
 
   /** One folder with its non-archived lists. */

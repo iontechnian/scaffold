@@ -5,7 +5,7 @@ import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";
 import type { ListDTO } from "./list.dto.js";
 import type { ListRepository } from "./list.repository.js";
-import type { CreateListInput, UpdateListInput } from "./list.shapes.js";
+import type { CreateListInput, ListListsInput, UpdateListInput } from "./list.shapes.js";
 import type { ListsTable } from "./list.table.js";
 
 export class ListService {
@@ -107,6 +107,23 @@ export class ListService {
       return list.id;
     });
     return this.lists.dto(this.db, id);
+  }
+
+  /**
+   * The space's open lists (those in an archived folder included), or with `archived` only its archived
+   * ones (TASKER-44), in position order.
+   */
+  async listLists(input: ListListsInput): Promise<ListDTO[]> {
+    const space = await this.spaces.resolve(this.db, input.space);
+    const rows = await this.db
+      .selectFrom("lists")
+      .select("id")
+      .where("space_id", "=", space.id)
+      .where("archived_at", input.archived ? "is not" : "is", null)
+      .orderBy("position")
+      .orderBy("id")
+      .execute();
+    return Promise.all(rows.map((l) => this.lists.dto(this.db, l.id)));
   }
 
   private describe(name: string, key: string, changes: Record<string, [unknown, unknown]>) {

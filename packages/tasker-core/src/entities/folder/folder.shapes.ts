@@ -20,5 +20,14 @@ export const updateFolderShape = {
     .describe("Archive (hide the folder and its lists from overviews) or restore it. Tasks are untouched and stay reachable by ref and filters."),
 };
 
+export const listFoldersShape = {
+  space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
+  archived: z
+    .boolean()
+    .optional()
+    .describe("true lists only the archived folders (to restore one with update_folder); omitted or false lists the open ones."),
+};
+
 export type CreateFolderInput = z.infer<z.ZodObject<typeof createFolderShape>>;
 export type UpdateFolderInput = z.infer<z.ZodObject<typeof updateFolderShape>>;
+export type ListFoldersInput = z.infer<z.ZodObject<typeof listFoldersShape>>;
