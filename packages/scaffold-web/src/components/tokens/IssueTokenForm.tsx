@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ActorKind, IssueTokenInput, Role } from "../../api";
 import { Icon } from "../../util";
 
-/** Issue a token for anyone (admins only), like `scaffold-admin token create` (decisions.md D49). */
+/** Issue a token for anyone (admins only), like `scaffold-admin token create` (decisions.md D50). */
 export function IssueTokenForm({ busy, onIssue }: { busy: boolean; onIssue: (input: IssueTokenInput) => Promise<boolean> }) {
   const [actor, setActor] = useState("");
   const [kind, setKind] = useState<ActorKind>("human");
@@ -22,14 +22,14 @@ export function IssueTokenForm({ busy, onIssue }: { busy: boolean; onIssue: (inp
         <span>Id</span>
         <input value={actor} onChange={(e) => setActor(e.target.value)} placeholder="alice or ci-bot" />
       </label>
-      <label className="field">
+      <label className="field narrow">
         <span>Kind</span>
         <select value={kind} onChange={(e) => setKind(e.target.value as ActorKind)}>
           <option value="human">human</option>
           <option value="agent">agent</option>
         </select>
       </label>
-      <label className="field">
+      <label className="field narrow">
         <span>Role</span>
         <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
           <option value="member">member</option>

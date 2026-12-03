@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ACTOR_KINDS } from "../actor/actor-kind.js";
 import { ROLES } from "../actor/role.js";
 
-// Token management over HTTP for the web app (TASKER-7, decisions.md D49). There are no MCP tools
+// Token management over HTTP for the web app (TASKER-7, decisions.md D50). There are no MCP tools
 // for it, so a secret never passes through an agent's transcript.
 
 export const listAccessTokensShape = {

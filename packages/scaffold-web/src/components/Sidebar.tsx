@@ -42,8 +42,8 @@ export function Sidebar({ overview, route, navigate, onSignOut, children }: Prop
             </span>
             <span className="whoami-actions">
               {overview.you.kind === "human" && !overview.you.via && (
-                <button className={`btn ghost small${route.view === "tokens" ? " on" : ""}`} title="Access tokens" onClick={() => navigate({ view: "tokens", task: undefined })}>
-                  <Icon name="lock" size={13} /> Tokens
+                <button className={`icon-btn${route.view === "tokens" ? " on" : ""}`} title="Access tokens" aria-label="Access tokens" onClick={() => navigate({ view: "tokens", task: undefined })}>
+                  <Icon name="lock" size={14} />
                 </button>
               )}
               {onSignOut && (

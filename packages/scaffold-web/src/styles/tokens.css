@@ -2,6 +2,7 @@
 .token-form { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; max-width: 720px; }
 .token-form .field { flex: 1 1 180px; min-width: 0; }
 .token-form .field input { width: 100%; }
+.token-form .field.narrow { flex: 0 1 130px; }
 .token-form-actions { flex: 0 0 auto; padding-bottom: 1px; }
 .tokens-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .tokens-head h2 { margin: 0; }
@@ -22,6 +23,7 @@
 .secret-row { display: flex; align-items: center; gap: 8px; }
 .secret { flex: 1; min-width: 0; font: 12.5px var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; user-select: all; }
 .snippet-head, .snippet-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.snippet-foot small { flex: 1 1 240px; }
 .snippet-head span { font-size: 13px; font-weight: 600; }
 .snippet { margin: 0; font: 12px/1.5 var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; user-select: all; }
-.sidebar-foot .whoami-actions { display: flex; gap: 4px; flex: none; }
+.sidebar-foot .whoami-actions { display: flex; align-items: center; gap: 2px; flex: none; }

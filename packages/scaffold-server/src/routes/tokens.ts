@@ -9,7 +9,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 const flag = (v: string | undefined) => (v === undefined || v === "" ? undefined : v === "true" || v === "1");
 
 /**
- * Access tokens for the web app's Access tokens screen (TASKER-7, decisions.md D49): humans only,
+ * Access tokens for the web app's Access tokens screen (TASKER-7, decisions.md D50): humans only,
  * never over MCP. A created token's secret is in the POST response once and never again.
  */
 export function registerTokenRoutes(app: App) {

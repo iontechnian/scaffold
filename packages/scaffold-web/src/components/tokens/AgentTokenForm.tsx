@@ -10,7 +10,7 @@ interface Props {
   onCreate: (input: CreateAgentTokenInput) => Promise<boolean>;
 }
 
-/** Create an agent token that works for you, e.g. for your own Claude Code (decisions.md D48 (5), D49). */
+/** Create an agent token that works for you, e.g. for your own Claude Code (decisions.md D48 (5), D50). */
 export function AgentTokenForm({ me, isAdmin, busy, onCreate }: Props) {
   const [agent, setAgent] = useState(`${me}-claude`);
   const [name, setName] = useState("");
@@ -39,7 +39,7 @@ export function AgentTokenForm({ me, isAdmin, busy, onCreate }: Props) {
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="laptop" />
       </label>
       {isAdmin && (
-        <label className="field">
+        <label className="field narrow">
           <span>Role</span>
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="member">member</option>

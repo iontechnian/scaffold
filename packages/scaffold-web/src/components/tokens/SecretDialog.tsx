@@ -4,7 +4,7 @@ import { claudeMcpAdd, mcpJson } from "../../access-tokens/mcp-config";
 import { CopyButton } from "./CopyButton";
 
 /**
- * The one time a new token's secret is shown (decisions.md D49): the secret, and for an agent token
+ * The one time a new token's secret is shown (decisions.md D50): the secret, and for an agent token
  * a ready-to-paste `.mcp.json` or `claude mcp add`. Closing it drops the secret; it can't be shown again.
  * A click outside doesn't close it, so the secret isn't lost by accident.
  */

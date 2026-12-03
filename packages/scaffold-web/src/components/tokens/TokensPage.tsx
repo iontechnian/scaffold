@@ -15,7 +15,7 @@ interface Props {
 }
 
 /**
- * Access tokens (TASKER-7, decisions.md D49): your tokens and your agents', a token for your own
+ * Access tokens (TASKER-7, decisions.md D50): your tokens and your agents', a token for your own
  * Claude Code, and for an admin everyone's tokens and a token for anyone. A new secret is shown once.
  */
 export function TokensPage({ you, tick, onAuthRequired }: Props) {

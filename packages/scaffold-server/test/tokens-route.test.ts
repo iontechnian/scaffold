@@ -1,4 +1,4 @@
-// TASKER-7 (decisions.md D49): token management over HTTP for the web app. Humans list and revoke
+// TASKER-7 (decisions.md D50): token management over HTTP for the web app. Humans list and revoke
 // their own tokens and their agents', and create an agent token for their own Claude Code that then
 // works against /mcp; admins see, revoke and issue any; agent tokens are refused.
 import { randomBytes } from "node:crypto";

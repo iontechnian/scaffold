@@ -15,10 +15,12 @@ interface Props {
   /** Call after a change so the overview, sidebar and board pick it up. */
   onChanged: () => void;
   onAuthRequired: () => void;
+  /** Whether the caller is an admin (get_overview's `you.role`): admins also edit the space's playbooks. */
+  admin: boolean;
 }
 
-/** Space settings (TASKER-5): name, description, archiving, the space's workflow statuses, its custom fields (TASKER-25) and its process settings (TASKER-38). */
-export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired }: Props) {
+/** Space settings (TASKER-5): name, description, archiving, the space's workflow statuses, its custom fields (TASKER-25) and its process: settings (TASKER-38) and, for admins, playbooks (TASKER-22). */
+export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired, admin }: Props) {
   const [space, setSpace] = useState<SpaceDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,7 @@ export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired }: Pro
 
       <StatusList space={space} busy={busy} apply={apply} onError={fail} />
       <FieldList spaceKey={space.key} tick={tick} busy={busy} apply={apply} onError={fail} />
-      <ProcessSettings spaceKey={space.key} tick={tick} busy={busy} apply={apply} onError={fail} />
+      <ProcessSettings spaceKey={space.key} tick={tick} busy={busy} admin={admin} apply={apply} onError={fail} />
 
       {!space.archived && (
         <section className="settings-section danger-zone">

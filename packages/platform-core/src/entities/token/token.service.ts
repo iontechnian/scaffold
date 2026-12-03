@@ -26,7 +26,7 @@ export interface TokenIdentity {
  * Access tokens (network deployments). Creating, listing and revoking them is admin-only
  * (decisions.md D48), except that a human may create an agent token for themselves
  * (`createAgentToken`). The admin CLI calls them; the web app reaches them through
- * `TokenAccessService` (decisions.md D49), and they are never exposed over MCP.
+ * `TokenAccessService` (decisions.md D50), and they are never exposed over MCP.
  */
 export class TokenService {
   constructor(

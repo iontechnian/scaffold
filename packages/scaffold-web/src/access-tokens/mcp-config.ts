@@ -1,5 +1,5 @@
 // What a person pastes into Claude Code to connect it to this server's /mcp with a new agent token
-// (TASKER-7, decisions.md D49). Built in the browser from the page's origin; never sent anywhere.
+// (TASKER-7, decisions.md D50). Built in the browser from the page's origin; never sent anywhere.
 
 /** The HTTP MCP endpoint of the server the web app was loaded from. */
 export const mcpUrl = (origin: string) => `${origin.replace(/\/+$/, "")}/mcp`;

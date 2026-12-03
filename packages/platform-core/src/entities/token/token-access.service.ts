@@ -12,7 +12,7 @@ import type { TokenService } from "./token.service.js";
 import type { IssueTokenInput, ListAccessTokensInput } from "./token.shapes.js";
 
 /**
- * Token management for the signed-in human (TASKER-7, decisions.md D49), behind the web app's
+ * Token management for the signed-in human (TASKER-7, decisions.md D50), behind the web app's
  * Access tokens screen. Any human lists and revokes their own tokens and those of agents working
  * for them, and creates an agent token for themselves; an admin also sees and revokes every token
  * and issues tokens for others. Agents, and humans acting through a persona, are refused, so an

@@ -4,7 +4,7 @@ import type { AccessTokenDTO, CreateAgentTokenInput, IssueTokenInput } from "./t
 /** A token as created: the secret is in this one response and never again. */
 export type CreatedToken = AccessTokenDTO & { token: string };
 
-// Access tokens (TASKER-7, decisions.md D49): the signed-in person's own and their agents', or every one for an admin.
+// Access tokens (TASKER-7, decisions.md D50): the signed-in person's own and their agents', or every one for an admin.
 export const tokenApi = {
   tokens: (opts: { all?: boolean; revoked?: boolean } = {}) => req<AccessTokenDTO[]>("GET", `/api/tokens?all=${!!opts.all}&revoked=${!!opts.revoked}`),
   /** An agent token that works for you, e.g. for your own Claude Code. */
