@@ -51,7 +51,7 @@ beforeEach(async () => {
     return c.json({ error: String(err) }, 500);
   });
   app.all("/mcp", async (c) => {
-    const mcp = createMcpServer(c.get("svc"), mcpModules, mcpServerInfo);
+    const mcp = await createMcpServer(c.get("svc"), mcpModules, mcpServerInfo);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await mcp.connect(transport);
     return transport.handleRequest(c.req.raw);

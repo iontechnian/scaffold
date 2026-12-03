@@ -9,6 +9,7 @@ import { m0007_checklists } from "./0007_checklists.js";
 import { m0008_custom_fields } from "./0008_custom_fields.js";
 import { m0009_evidence } from "./0009_evidence.js";
 import { m0011_folders } from "./0011_folders.js";
+import { m0012_custom_prompts } from "./0012_custom_prompts.js";
 
 /**
  * Every migration, keyed by the name the database records, so a name never changes. Migrations
@@ -37,4 +38,5 @@ export const migrations: Record<string, Migration> = {
   "0008_custom_fields": m0008_custom_fields,
   "tasker/0009_evidence": m0009_evidence,
   "tasker/0011_folders": m0011_folders,
+  "tasker/0012_custom_prompts": m0012_custom_prompts,
 };

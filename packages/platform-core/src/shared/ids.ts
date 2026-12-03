@@ -41,6 +41,7 @@ export type IdPrefix =
   | "act" // activity entry
   | "tok" // access token
   | "pbk" // playbook override
+  | "cpr" // custom prompt
   | "view" // saved view
   | "chk" // checklist item
   | "fld" // custom field

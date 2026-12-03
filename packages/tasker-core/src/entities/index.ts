@@ -10,6 +10,7 @@ export * from "@scaffold/platform-core/entities";
 export * from "./checklist/index.js";
 export * from "./comment/index.js";
 export * from "./custom-field/index.js";
+export * from "./custom-prompt/index.js";
 export * from "./dependency/index.js";
 export * from "./evidence/index.js";
 export * from "./folder/index.js";
