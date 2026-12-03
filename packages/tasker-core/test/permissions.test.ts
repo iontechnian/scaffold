@@ -14,10 +14,13 @@ let carol: TaskerService; // admin, human
 let dave: TaskerService; // member, human
 let dropDb: () => Promise<void>;
 
-const login = async (actor: string, role?: "admin" | "member", kind: "human" | "agent" = "human") => {
-  const t = await root.services.tokens.createToken({ actor, kind, role });
+const login = async (actor: string, role?: "admin" | "member", kind: "human" | "agent" = "human", owner?: string) => {
+  const t = await root.services.tokens.createToken({ actor, kind, role, owner });
   return (await root.authenticate(t.token))!;
 };
+
+/** An agent token created for Bob (`scaffold-admin token create bob-claude --agent --for bob`). */
+const bobsAgent = () => login("bob-claude", "member", "agent", "bob");
 
 beforeEach(async () => {
   const fresh = await freshDatabase();
@@ -208,8 +211,8 @@ describe("persona ownership", () => {
     expect((await bobClaude.actingAs("bob-tester")).via).toBe("bob-claude");
     await expectForbidden(dave.actingAs("bob-tester"));
     await expectForbidden(dave.services.actors.registerAgent({ id: "bob-tester", display_name: "Mine now" }));
-    // Owned personas belong to the actor that registered them, not to a human behind its token
-    // (agent tokens aren't linked to their human yet; decisions.md D48, follow-up task).
+    // An agent token not created for a human keeps its personas apart from that human's
+    // (TASKER-46 links them with `--for`; see "agent tokens working for a human").
     await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
     await expectForbidden(bobClaude.actingAs("bob-bot"));
   });
@@ -256,6 +259,125 @@ describe("persona ownership", () => {
     expect((await carol.services.actors.registerAgent({ id: "bob-bot", display_name: "Renamed" })).owner).toBe("bob");
     await root.services.actors.registerAgent({ id: "helper", display_name: "Helper" }, { shared: true });
     expect((await dave.services.actors.registerAgent({ id: "helper", display_name: "Helper 2" })).owner).toBeNull();
+  });
+});
+
+// TASKER-46 (decisions.md D48 (5)): an agent token created `--for` a human shares that human's personas.
+describe("agent tokens working for a human", () => {
+  it("records the human on the agent, in the token list and in the activity entry", async () => {
+    const t = await root.services.tokens.createToken({ actor: "bob-claude", kind: "agent", owner: "bob", label: "laptop" });
+    expect(t).toMatchObject({ actor: "bob-claude", actor_kind: "agent", role: "member", owner: "bob" });
+    expect((await root.services.tokens.listTokens()).find((x) => x.id === t.id)?.owner).toBe("bob");
+    expect((await root.services.tokens.listTokens()).find((x) => x.actor === "bob")?.owner).toBeNull();
+    expect((await root.services.actors.listActors()).find((a) => a.id === "bob-claude")?.owner).toBe("bob");
+    const entry = (await root.services.activity.getActivity({ limit: 10 })).entries.find((e) => e.action === "token_created" && e.summary.includes("laptop"));
+    expect(entry?.summary).toContain("an agent working for bob");
+    expect(entry?.changes).toEqual({ owner: [null, "bob"] });
+  });
+
+  it("lets the agent act as and update the personas its human registered, and the human those it registered", async () => {
+    const bobClaude = await bobsAgent();
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    const tester = await bobClaude.services.actors.registerAgent({ id: "bob-tester", display_name: "Bob's tester" });
+    expect(tester.owner).toBe("bob");
+
+    expect((await bobClaude.actingAs("bob-bot")).via).toBe("bob-claude");
+    expect((await bobClaude.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot 2" })).owner).toBe("bob");
+    expect((await bob.actingAs("bob-tester")).via).toBe("bob");
+    expect((await bob.services.actors.registerAgent({ id: "bob-tester", display_name: "Tester 2" })).owner).toBe("bob");
+    // Through a persona handle too: the real caller counts.
+    expect((await (await bobClaude.actingAs("bob-tester")).actingAs("bob-bot")).via).toBe("bob-claude");
+    // Bob can act as his agent itself.
+    expect((await bob.actingAs("bob-claude")).actor.id).toBe("bob-claude");
+  });
+
+  it("keeps another member and that member's agent out", async () => {
+    await bobsAgent();
+    const daveClaude = await login("dave-claude", "member", "agent", "dave");
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    for (const other of [dave, daveClaude]) {
+      const err = await expectForbidden(other.actingAs("bob-bot"));
+      expect(err.message).toContain("belongs to bob");
+      await expectForbidden(other.actingAs("bob-claude"));
+      await expectForbidden(other.services.actors.registerAgent({ id: "bob-bot", display_name: "Mine now" }));
+    }
+    // The hint lists the personas the caller's human may use.
+    await dave.services.actors.registerAgent({ id: "dave-bot", display_name: "Dave's bot" });
+    const err = await expectForbidden(daveClaude.actingAs("bob-bot"));
+    expect(err.hint).toContain("dave-bot");
+    expect(err.hint).not.toContain("bob-bot");
+  });
+
+  it("shares the personas an agent registered before it was linked to its human", async () => {
+    const before = await login("bob-claude", "member", "agent");
+    expect((await before.services.actors.registerAgent({ id: "bob-old", display_name: "Old" })).owner).toBe("bob-claude");
+    await expectForbidden(bob.actingAs("bob-old"));
+    const linked = await bobsAgent();
+    expect((await bob.actingAs("bob-old")).via).toBe("bob");
+    expect((await linked.actingAs("bob-old")).via).toBe("bob-claude");
+    // Every token of that agent now works for Bob, the older one included.
+    expect((await before.actingAs("bob-old")).via).toBe("bob-claude");
+    await expectForbidden(dave.actingAs("bob-old"));
+  });
+
+  it("shows the human in get_overview", async () => {
+    const bobClaude = await bobsAgent();
+    expect((await bobClaude.getOverview()).you).toMatchObject({ id: "bob-claude", works_for: "bob" });
+    expect((await bob.getOverview()).you.works_for).toBeUndefined();
+    expect((await bob.getOverview()).actors.find((a) => a.id === "bob-claude")?.owner).toBe("bob");
+  });
+
+  it("refuses a human that isn't one, a non-agent token, and an agent that works for someone else", async () => {
+    const code = async (p: Promise<unknown>) => (await errorOf(p)).code;
+    expect(await code(root.services.tokens.createToken({ actor: "bob-laptop", kind: "human", owner: "bob" }))).toBe("VALIDATION");
+    expect(await code(root.services.tokens.createToken({ actor: "x-claude", kind: "agent", owner: "nobody" }))).toBe("NOT_FOUND");
+    await bobsAgent();
+    expect(await code(root.services.tokens.createToken({ actor: "x-claude", kind: "agent", owner: "bob-claude" }))).toBe("VALIDATION");
+    expect(await code(root.services.tokens.createToken({ actor: "bob", kind: "agent", owner: "bob" }))).toBe("VALIDATION");
+    const err = await errorOf(root.services.tokens.createToken({ actor: "bob-claude", kind: "agent", owner: "dave" }));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.hint).toContain("dave-claude");
+    // Another token for the same agent without --for keeps its human.
+    expect((await root.services.tokens.createToken({ actor: "bob-claude", kind: "agent" })).owner).toBe("bob");
+    expect((await root.services.tokens.createToken({ actor: "bob-claude", kind: "agent", owner: "bob" })).owner).toBe("bob");
+    expect((await root.services.actors.listActors()).find((a) => a.id === "bob-claude")?.owner).toBe("bob");
+  });
+});
+
+// The service method TASKER-7's token management will expose: a human creates an agent token for themselves.
+describe("createAgentToken", () => {
+  it("lets a member create a member agent token that works for them", async () => {
+    const t = await bob.services.tokens.createAgentToken({ agent: "bob-laptop", display_name: "Bob's laptop" });
+    expect(t).toMatchObject({ actor: "bob-laptop", actor_kind: "agent", role: "member", owner: "bob" });
+    const agent = (await root.authenticate(t.token))!;
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    expect((await agent.actingAs("bob-bot")).via).toBe("bob-laptop");
+    expect((await agent.getOverview()).you).toMatchObject({ role: "member", works_for: "bob" });
+  });
+
+  it("reuses only an agent that already works for the caller", async () => {
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    expect((await bob.services.tokens.createAgentToken({ agent: "bob-bot" })).owner).toBe("bob");
+    const err = await expectForbidden(dave.services.tokens.createAgentToken({ agent: "bob-bot" }));
+    expect(err.hint).toContain("dave-claude");
+    await root.services.taskWrites.updateTask({ task: "WEB-1", assignees: ["eve"] });
+    await expectForbidden(dave.services.tokens.createAgentToken({ agent: "eve" }));
+    await expectForbidden(dave.services.tokens.createAgentToken({ agent: "bob" }));
+    await root.services.actors.registerAgent({ id: "helper", display_name: "Helper" }, { shared: true });
+    await expectForbidden(dave.services.tokens.createAgentToken({ agent: "helper" }));
+    expect((await root.services.actors.listActors()).find((a) => a.id === "helper")?.owner).toBeNull();
+  });
+
+  it("needs an admin for an admin token", async () => {
+    await expectForbidden(bob.services.tokens.createAgentToken({ agent: "bob-ci", role: "admin" }));
+    expect((await carol.services.tokens.createAgentToken({ agent: "carol-ci", role: "admin" })).role).toBe("admin");
+  });
+
+  it("is only for a human on their own connection", async () => {
+    const bobClaude = await bobsAgent();
+    await expectForbidden(bobClaude.services.tokens.createAgentToken({ agent: "bob-two" }));
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    await expectForbidden((await bob.actingAs("bob-bot")).services.tokens.createAgentToken({ agent: "bob-two" }));
   });
 });
 
