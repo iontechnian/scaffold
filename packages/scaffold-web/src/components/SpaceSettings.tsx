@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, AuthRequired, type SpaceDTO } from "../api";
 import { Icon } from "../util";
 import { FieldList } from "./space-settings/FieldList";
+import { ProcessSettings } from "./space-settings/ProcessSettings";
 import { SpaceForm } from "./space-settings/SpaceForm";
 import { StatusList, type Apply } from "./space-settings/StatusList";
 
@@ -16,7 +17,7 @@ interface Props {
   onAuthRequired: () => void;
 }
 
-/** Space settings (TASKER-5): name, description, archiving, the space's workflow statuses and its custom fields (TASKER-25). */
+/** Space settings (TASKER-5): name, description, archiving, the space's workflow statuses, its custom fields (TASKER-25) and its process settings (TASKER-38). */
 export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired }: Props) {
   const [space, setSpace] = useState<SpaceDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired }: Pro
 
       <StatusList space={space} busy={busy} apply={apply} onError={fail} />
       <FieldList spaceKey={space.key} tick={tick} busy={busy} apply={apply} onError={fail} />
+      <ProcessSettings spaceKey={space.key} tick={tick} busy={busy} apply={apply} onError={fail} />
 
       {!space.archived && (
         <section className="settings-section danger-zone">
