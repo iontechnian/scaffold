@@ -17,6 +17,8 @@ export type {
   FieldValue,
   ListDTO,
   Priority,
+  ProcessSettingDTO,
+  ProcessSettingsDTO,
   QueryTasksInput,
   SpaceDTO,
   StatusCategory,

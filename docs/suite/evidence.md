@@ -71,7 +71,7 @@ The server instructions' workflow (step 4: "When finished...") changes to: add e
 
 A space's process (the existing playbook entity, shown as "process" in `get_overview` and `get_task`) gains a setting: **evidence required for review**. When it's on, moving a task to a `review`-category status fails with code `BLOCKED` unless the task has at least one `current` evidence record whose assets are all `ready`. The hint says what is missing and to call `add_evidence`. Humans moving a task in the web UI see the same message, and can override it (the move goes through with `override_evidence: true`, logged in activity).
 
-The gate is a `TaskUpdateHook` in `evidence.extensions.ts`, so `task-write.service.ts` doesn't change.
+The gate is a `TaskUpdateHook` in `evidence.extensions.ts` (plus a `TaskCreateHook` that stops agents creating a task straight into a review status in a gated space). Built in TASKER-38: only humans can override, `release_task` with a review status is gated in one transaction with the release, superseded and withdrawn records don't count, and the setting lives in a `process_settings` table next to the playbooks, set per space in Space settings or instance-wide with `scaffold-admin process set` (decisions.md D46).
 
 ## 6. Web UI
 

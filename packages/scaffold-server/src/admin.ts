@@ -25,6 +25,10 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
   scaffold-admin playbook reset <name> [--space KEY]   Remove an override (falls back to instance, then built-in)
   Playbooks are the editable process text in the plan_goal / review_task MCP prompts.
 
+  scaffold-admin process show [--space KEY]            Process settings and where each value comes from
+  scaffold-admin process set <name> on|off|inherit [--space KEY]
+      Set a process setting instance-wide or for one space (inherit removes that level's value),
+      e.g. scaffold-admin process set evidence_required_for_review on --space WEB
 ${PROMPT_USAGE}
 
 Uses SCAFFOLD_DATABASE_URL like the server. Actions are logged as SCAFFOLD_ADMIN (default "admin").
@@ -105,6 +109,16 @@ try {
   } else if (group === "playbook" && cmd === "reset" && arg) {
     const p = await svc.services.playbooks.resetPlaybook({ name: arg, space: values.space });
     console.log(`Reset. ${p.name} for ${values.space ?? "the instance"} now uses the ${p.source === "builtin" ? "built-in default" : `${p.source} override`}.`);
+  } else if (group === "process" && cmd === "show") {
+    const p = await svc.services.processSettings.getProcessSettings({ space: values.space });
+    table(p.settings.map((x) => ({ name: x.name, value: x.value ? "on" : "off", source: x.source, updated_by: x.updated_by, updated: x.updated_at?.slice(0, 16) })));
+  } else if (group === "process" && cmd === "set" && arg && positionals[3]) {
+    const raw = positionals[3].toLowerCase();
+    const value = raw === "on" ? true : raw === "off" ? false : raw === "inherit" ? null : undefined;
+    if (value === undefined) throw new ScaffoldError("VALIDATION", `Unknown value "${positionals[3]}".`, "Use on, off or inherit.");
+    const p = await svc.services.processSettings.setProcessSetting({ name: arg, value, space: values.space });
+    const x = p.settings.find((s) => s.name === arg)!;
+    console.log(`${x.name} is now ${x.value ? "on" : "off"} for ${p.space ?? "the whole instance"} (from the ${x.source}).`);
   } else if (group === "prompt" && (await runPromptCommand(svc, cmd, arg, { ...values, readBody }))) {
     // handled in admin-prompts.ts
   } else if (group === "actors") {

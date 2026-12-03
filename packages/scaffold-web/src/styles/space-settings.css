@@ -53,3 +53,6 @@
   .settings { padding: 8px 16px 40px; }
   .status-line { flex-wrap: wrap; }
 }
+.process-setting { margin: 0 0 12px; }
+.process-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; cursor: pointer; }
+.process-toggle input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }

@@ -85,6 +85,10 @@ export interface TaskDetail
   blocking: TaskLink[];
   comments: CommentDTO[];
   recent_activity: ActivityDTO[];
-  /** The space's customised review conventions; absent when the built-in defaults apply. */
-  process?: { review: string; source: "space" | "instance" };
+  /**
+   * The space's customised process: its review conventions (`review`, with their `source`) when
+   * someone customised them, and `evidence_required_for_review: true` when moving the task to review
+   * needs evidence. Absent when the built-in defaults apply.
+   */
+  process?: { review?: string; source?: "space" | "instance"; evidence_required_for_review?: true };
 }

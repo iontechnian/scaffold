@@ -11,7 +11,7 @@ import { CustomFieldService } from "./entities/custom-field/custom-field.service
 import { CustomPromptRepository } from "./entities/custom-prompt/custom-prompt.repository.js";
 import { CustomPromptService } from "./entities/custom-prompt/custom-prompt.service.js";
 import { DependencyService } from "./entities/dependency/dependency.service.js";
-import { EvidenceDetail, EvidenceSummary } from "./entities/evidence/evidence.extensions.js";
+import { EvidenceDetail, EvidenceReviewGate, EvidenceSummary } from "./entities/evidence/evidence.extensions.js";
 import { EvidenceRepository } from "./entities/evidence/evidence.repository.js";
 import { EvidenceService } from "./entities/evidence/evidence.service.js";
 import { EvidenceViews } from "./entities/evidence/evidence-views.js";
@@ -21,6 +21,8 @@ import { OverviewService } from "./entities/overview/overview.service.js";
 import { ReviewProcessDetail } from "./entities/playbook/playbook.extensions.js";
 import { PlaybookRepository } from "./entities/playbook/playbook.repository.js";
 import { PlaybookService } from "./entities/playbook/playbook.service.js";
+import { ProcessSettingRepository } from "./entities/playbook/process-setting.repository.js";
+import { ProcessSettingService } from "./entities/playbook/process-setting.service.js";
 import type { SpaceDtoPart } from "./entities/space/space-extensions.js";
 import { SpaceMapper } from "./entities/space/space.mapper.js";
 import { SpaceRepository } from "./entities/space/space.repository.js";
@@ -64,6 +66,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const taskRepo = new TaskRepository();
   const commentRepo = new CommentRepository();
   const playbookRepo = new PlaybookRepository();
+  const processSettingRepo = new ProcessSettingRepository();
   const checklistRepo = new ChecklistRepository(ids);
   const fieldRepo = new CustomFieldRepository();
   const viewRepo = new ViewRepository();
@@ -75,15 +78,17 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
   const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo)];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
-  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
-  const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite];
-  const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite];
+  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
+  const reviewGate = new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity);
+  const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite, reviewGate];
+  const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite, reviewGate];
   const queryExtensions: TaskQueryExtension[] = [new ViewQueryFilters(db, viewRepo, spaceRepo), new FieldValuesFilter(fieldRepo)];
 
   // Services.
   const hydrator = new TaskHydrator(clock, summaryEnrichers);
   const { actors, activity: activityService } = platform;
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
+  const processSettings = new ProcessSettingService(db, scope, spaceRepo, processSettingRepo, activity, clock, ids);
   const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
   const lists = new ListService(db, scope, spaceRepo, activity, clock, ids);
@@ -113,10 +118,11 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const views = new ViewService(db, scope, viewRepo, spaceRepo, listRepo, taskQuery, activity, clock, ids);
   const evidence = new EvidenceService(db, scope, taskRepo, evidenceRepo, evidenceViews, platform.links, needs.assets, activity, clock, ids);
   const customPrompts = new CustomPromptService(db, scope, new CustomPromptRepository(), activity, clock, ids);
-  const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo);
+  const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo, processSettingRepo);
 
   return {
     playbooks,
+    processSettings,
     customPrompts,
     spaces,
     statuses,

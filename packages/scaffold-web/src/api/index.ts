@@ -11,6 +11,7 @@ import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
+import { processSettingApi } from "./process-settings";
 import { spaceApi } from "./spaces";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
@@ -41,4 +42,5 @@ export const api = {
   ...attachmentApi,
   ...docSearchApi,
   ...evidenceApi,
+  ...processSettingApi,
 };

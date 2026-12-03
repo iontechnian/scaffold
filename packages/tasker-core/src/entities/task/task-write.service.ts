@@ -122,146 +122,153 @@ export class TaskWriteService {
   }
 
   async updateTask<D extends TaskResponseDetail = "full">(input: UpdateTaskInput & { detail?: D }): Promise<Shaped<D, TaskDetail>> {
-    const id = await this.db.transaction().execute(async (trx) => {
-      const row = await this.tasks.resolveRow(trx, input.task);
-      const ref = refOf(row);
-      if (input.expected_version !== undefined && input.expected_version !== row.version) {
-        throw new TaskerError(
-          "CONFLICT",
-          `${ref} has changed (version ${row.version}, you expected ${input.expected_version}).`,
-          "Re-read the task with get_task, then retry your update.",
-        );
-      }
-      const space = await this.spaces.byId(trx, row.space_id);
-      const statuses = await this.statuses.forSpace(trx, space.id);
-      const patch: Partial<TasksTable> = {};
-      const changes: Record<string, [unknown, unknown]> = {};
-      const set = <K extends keyof TasksTable>(field: K, value: TasksTable[K], label: string = field, display?: [unknown, unknown]) => {
-        if (row[field] === value) return;
-        patch[field] = value;
-        changes[label] = display ?? [row[field], value];
-      };
-
-      if (input.title !== undefined) set("title", input.title.trim());
-      if (input.description !== undefined || input.append_description !== undefined) {
-        let desc = input.description !== undefined ? input.description : row.description;
-        if (input.append_description) desc = desc ? `${desc.trimEnd()}\n\n${input.append_description}` : input.append_description;
-        set("description", desc || null, "description", ["(previous)", "(updated)"]);
-      }
-      if (input.status !== undefined) {
-        const next = this.statuses.resolve(statuses, input.status, space.key);
-        if (next.id !== row.status_id) {
-          set("status_id", next.id, "status", [row.status_name, next.name]);
-          const wasClosed = isClosed(row.status_category);
-          const nowClosed = isClosed(next.category);
-          if (nowClosed && !wasClosed) {
-            patch.completed_at = this.clock.now();
-            patch.lease_owner = null;
-            patch.lease_expires_at = null;
-          } else if (!nowClosed && wasClosed) {
-            patch.completed_at = null;
-          }
-        }
-      }
-      if (input.priority !== undefined) {
-        const p = input.priority === "none" ? null : priorityToInt(input.priority);
-        set("priority", p, "priority", [intToPriority(row.priority), intToPriority(p)]);
-      }
-      if (input.due_at !== undefined) set("due_at", normalizeDate(input.due_at, "due_at") ?? null);
-      if (input.start_at !== undefined) set("start_at", normalizeDate(input.start_at, "start_at") ?? null);
-      if (input.estimate_minutes !== undefined) set("estimate_minutes", input.estimate_minutes);
-      if (input.position !== undefined) set("position", input.position);
-      if (input.archived !== undefined) {
-        const archivedAt = input.archived ? (row.archived_at ?? this.clock.now()) : null;
-        set("archived_at", archivedAt, "archived", [row.archived_at !== null, input.archived]);
-      }
-      if (input.metadata !== undefined) {
-        const merged: Record<string, unknown> = { ...(parseJson<Record<string, unknown>>(row.metadata) ?? {}) };
-        for (const [k, v] of Object.entries(input.metadata)) {
-          if (v === null) delete merged[k];
-          else merged[k] = v;
-        }
-        const json = Object.keys(merged).length ? JSON.stringify(merged) : null;
-        set("metadata", json, "metadata", [parseJson(row.metadata), parseJson(json)]);
-      }
-      let movedList: ListsTable | null = null;
-      if (input.list !== undefined) {
-        const list = await this.lists.resolve(trx, space, input.list);
-        if (list.space_id !== row.space_id) throw invalid("Tasks can only move between lists in the same space.");
-        if (list.id !== row.list_id) {
-          set("list_id", list.id, "list", [row.list_name, list.name]);
-          movedList = list;
-        }
-      }
-      if (input.parent !== undefined) {
-        if (input.parent === null) {
-          set("parent_id", null, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, null]);
-        } else {
-          const parent = await this.tasks.resolveRow(trx, input.parent);
-          if (parent.space_id !== row.space_id) throw invalid("A subtask must be in the same space as its parent.");
-          if (parent.id === row.id || (await this.tasks.descendantIds(trx, row.id)).includes(parent.id)) {
-            throw invalid(`Making ${refOf(parent)} the parent of ${ref} would create a cycle.`);
-          }
-          set("parent_id", parent.id, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, refOf(parent)]);
-        }
-      }
-
-      // Assignees
-      const currentAssignees = (await trx.selectFrom("task_assignees").select("actor_id").where("task_id", "=", row.id).execute()).map((a) => a.actor_id);
-      let nextAssignees = input.assignees ? input.assignees.map((a) => this.scope.ref(a)) : [...currentAssignees];
-      for (const a of input.add_assignees ?? []) nextAssignees.push(this.scope.ref(a));
-      const removeA = new Set((input.remove_assignees ?? []).map((a) => this.scope.ref(a)));
-      nextAssignees = [...new Set(nextAssignees)].filter((a) => !removeA.has(a));
-      if (!sameSet(currentAssignees, nextAssignees)) {
-        // No "not in" when nobody is left: an empty list isn't valid SQL, and a NUL sentinel is rejected by Postgres.
-        await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).$if(nextAssignees.length > 0, (q) => q.where("actor_id", "not in", nextAssignees)).execute();
-        for (const a of nextAssignees.filter((a) => !currentAssignees.includes(a))) {
-          await this.actors.ensure(trx, a);
-          await trx.insertInto("task_assignees").values({ task_id: row.id, actor_id: a, assigned_at: this.clock.now() }).execute();
-        }
-        changes.assignees = [currentAssignees, nextAssignees];
-      }
-
-      // Tags
-      const currentTags = (await trx.selectFrom("task_tags").select("tag").where("task_id", "=", row.id).execute()).map((t) => t.tag);
-      let nextTags = input.tags ? input.tags.map(normalizeTag) : [...currentTags];
-      for (const t of input.add_tags ?? []) nextTags.push(normalizeTag(t));
-      const removeT = new Set((input.remove_tags ?? []).map(normalizeTag));
-      nextTags = [...new Set(nextTags)].filter((t) => t && !removeT.has(t));
-      if (!sameSet(currentTags, nextTags)) {
-        await trx.deleteFrom("task_tags").where("task_id", "=", row.id).execute();
-        for (const tag of nextTags) await trx.insertInto("task_tags").values({ task_id: row.id, tag }).execute();
-        changes.tags = [currentTags, nextTags];
-      }
-
-      for (const hook of this.updateHooks) Object.assign(changes, await hook.onUpdate(trx, { space, row, input }));
-
-      const changed = Object.keys(changes).length > 0;
-      if (changed) {
-        await trx
-          .updateTable("tasks")
-          .set({ ...patch, updated_at: this.clock.now(), version: row.version + 1 })
-          .where("id", "=", row.id)
-          .execute();
-        if (movedList) {
-          const desc = await this.tasks.descendantIds(trx, row.id);
-          if (desc.length) await trx.updateTable("tasks").set({ list_id: movedList.id, updated_at: this.clock.now() }).where("id", "in", desc).execute();
-        }
-        await this.activity.log(trx, {
-          task_id: row.id,
-          space_id: row.space_id,
-          action: changes.status ? "status_changed" : "updated",
-          summary: `${this.scope.who} updated ${ref}: ${describeChanges(changes)}`,
-          changes,
-        });
-      }
-      if (input.comment?.trim()) {
-        await this.comments.insert(trx, row, input.comment, input.comment_kind ?? "comment");
-      }
-      // With no changes and no comment there is nothing to do; the caller still gets the current state.
-      return row.id;
-    });
+    const id = await this.db.transaction().execute((trx) => this.applyUpdate(trx, input));
     if (input.detail === "compact") return (await this.query.getCompact(id)) as Shaped<D, TaskDetail>;
     return (await this.query.getTask(id)) as Shaped<D, TaskDetail>;
+  }
+
+  /**
+   * update_task's work inside the caller's transaction (`trx`), so another write can share it
+   * (release_task releases the lease and updates in one, so a refused update changes nothing).
+   * Returns the task's id.
+   */
+  async applyUpdate(trx: Db, input: UpdateTaskInput): Promise<string> {
+    const row = await this.tasks.resolveRow(trx, input.task);
+    const ref = refOf(row);
+    if (input.expected_version !== undefined && input.expected_version !== row.version) {
+      throw new TaskerError(
+        "CONFLICT",
+        `${ref} has changed (version ${row.version}, you expected ${input.expected_version}).`,
+        "Re-read the task with get_task, then retry your update.",
+      );
+    }
+    const space = await this.spaces.byId(trx, row.space_id);
+    const statuses = await this.statuses.forSpace(trx, space.id);
+    const patch: Partial<TasksTable> = {};
+    const changes: Record<string, [unknown, unknown]> = {};
+    const set = <K extends keyof TasksTable>(field: K, value: TasksTable[K], label: string = field, display?: [unknown, unknown]) => {
+      if (row[field] === value) return;
+      patch[field] = value;
+      changes[label] = display ?? [row[field], value];
+    };
+
+    if (input.title !== undefined) set("title", input.title.trim());
+    if (input.description !== undefined || input.append_description !== undefined) {
+      let desc = input.description !== undefined ? input.description : row.description;
+      if (input.append_description) desc = desc ? `${desc.trimEnd()}\n\n${input.append_description}` : input.append_description;
+      set("description", desc || null, "description", ["(previous)", "(updated)"]);
+    }
+    if (input.status !== undefined) {
+      const next = this.statuses.resolve(statuses, input.status, space.key);
+      if (next.id !== row.status_id) {
+        set("status_id", next.id, "status", [row.status_name, next.name]);
+        const wasClosed = isClosed(row.status_category);
+        const nowClosed = isClosed(next.category);
+        if (nowClosed && !wasClosed) {
+          patch.completed_at = this.clock.now();
+          patch.lease_owner = null;
+          patch.lease_expires_at = null;
+        } else if (!nowClosed && wasClosed) {
+          patch.completed_at = null;
+        }
+      }
+    }
+    if (input.priority !== undefined) {
+      const p = input.priority === "none" ? null : priorityToInt(input.priority);
+      set("priority", p, "priority", [intToPriority(row.priority), intToPriority(p)]);
+    }
+    if (input.due_at !== undefined) set("due_at", normalizeDate(input.due_at, "due_at") ?? null);
+    if (input.start_at !== undefined) set("start_at", normalizeDate(input.start_at, "start_at") ?? null);
+    if (input.estimate_minutes !== undefined) set("estimate_minutes", input.estimate_minutes);
+    if (input.position !== undefined) set("position", input.position);
+    if (input.archived !== undefined) {
+      const archivedAt = input.archived ? (row.archived_at ?? this.clock.now()) : null;
+      set("archived_at", archivedAt, "archived", [row.archived_at !== null, input.archived]);
+    }
+    if (input.metadata !== undefined) {
+      const merged: Record<string, unknown> = { ...(parseJson<Record<string, unknown>>(row.metadata) ?? {}) };
+      for (const [k, v] of Object.entries(input.metadata)) {
+        if (v === null) delete merged[k];
+        else merged[k] = v;
+      }
+      const json = Object.keys(merged).length ? JSON.stringify(merged) : null;
+      set("metadata", json, "metadata", [parseJson(row.metadata), parseJson(json)]);
+    }
+    let movedList: ListsTable | null = null;
+    if (input.list !== undefined) {
+      const list = await this.lists.resolve(trx, space, input.list);
+      if (list.space_id !== row.space_id) throw invalid("Tasks can only move between lists in the same space.");
+      if (list.id !== row.list_id) {
+        set("list_id", list.id, "list", [row.list_name, list.name]);
+        movedList = list;
+      }
+    }
+    if (input.parent !== undefined) {
+      if (input.parent === null) {
+        set("parent_id", null, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, null]);
+      } else {
+        const parent = await this.tasks.resolveRow(trx, input.parent);
+        if (parent.space_id !== row.space_id) throw invalid("A subtask must be in the same space as its parent.");
+        if (parent.id === row.id || (await this.tasks.descendantIds(trx, row.id)).includes(parent.id)) {
+          throw invalid(`Making ${refOf(parent)} the parent of ${ref} would create a cycle.`);
+        }
+        set("parent_id", parent.id, "parent", [row.parent_number ? `${row.space_key}-${row.parent_number}` : null, refOf(parent)]);
+      }
+    }
+
+    // Assignees
+    const currentAssignees = (await trx.selectFrom("task_assignees").select("actor_id").where("task_id", "=", row.id).execute()).map((a) => a.actor_id);
+    let nextAssignees = input.assignees ? input.assignees.map((a) => this.scope.ref(a)) : [...currentAssignees];
+    for (const a of input.add_assignees ?? []) nextAssignees.push(this.scope.ref(a));
+    const removeA = new Set((input.remove_assignees ?? []).map((a) => this.scope.ref(a)));
+    nextAssignees = [...new Set(nextAssignees)].filter((a) => !removeA.has(a));
+    if (!sameSet(currentAssignees, nextAssignees)) {
+      // No "not in" when nobody is left: an empty list isn't valid SQL, and a NUL sentinel is rejected by Postgres.
+      await trx.deleteFrom("task_assignees").where("task_id", "=", row.id).$if(nextAssignees.length > 0, (q) => q.where("actor_id", "not in", nextAssignees)).execute();
+      for (const a of nextAssignees.filter((a) => !currentAssignees.includes(a))) {
+        await this.actors.ensure(trx, a);
+        await trx.insertInto("task_assignees").values({ task_id: row.id, actor_id: a, assigned_at: this.clock.now() }).execute();
+      }
+      changes.assignees = [currentAssignees, nextAssignees];
+    }
+
+    // Tags
+    const currentTags = (await trx.selectFrom("task_tags").select("tag").where("task_id", "=", row.id).execute()).map((t) => t.tag);
+    let nextTags = input.tags ? input.tags.map(normalizeTag) : [...currentTags];
+    for (const t of input.add_tags ?? []) nextTags.push(normalizeTag(t));
+    const removeT = new Set((input.remove_tags ?? []).map(normalizeTag));
+    nextTags = [...new Set(nextTags)].filter((t) => t && !removeT.has(t));
+    if (!sameSet(currentTags, nextTags)) {
+      await trx.deleteFrom("task_tags").where("task_id", "=", row.id).execute();
+      for (const tag of nextTags) await trx.insertInto("task_tags").values({ task_id: row.id, tag }).execute();
+      changes.tags = [currentTags, nextTags];
+    }
+
+    for (const hook of this.updateHooks) Object.assign(changes, await hook.onUpdate(trx, { space, row, input }));
+
+    const changed = Object.keys(changes).length > 0;
+    if (changed) {
+      await trx
+        .updateTable("tasks")
+        .set({ ...patch, updated_at: this.clock.now(), version: row.version + 1 })
+        .where("id", "=", row.id)
+        .execute();
+      if (movedList) {
+        const desc = await this.tasks.descendantIds(trx, row.id);
+        if (desc.length) await trx.updateTable("tasks").set({ list_id: movedList.id, updated_at: this.clock.now() }).where("id", "in", desc).execute();
+      }
+      await this.activity.log(trx, {
+        task_id: row.id,
+        space_id: row.space_id,
+        action: changes.status ? "status_changed" : "updated",
+        summary: `${this.scope.who} updated ${ref}: ${describeChanges(changes)}`,
+        changes,
+      });
+    }
+    if (input.comment?.trim()) {
+      await this.comments.insert(trx, row, input.comment, input.comment_kind ?? "comment");
+    }
+    // With no changes and no comment there is nothing to do; the caller still gets the current state.
+    return row.id;
   }
 }

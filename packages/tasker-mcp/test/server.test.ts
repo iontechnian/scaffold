@@ -12,6 +12,7 @@ import { INSTRUCTIONS, TASKER_INSTRUCTIONS, createMcpServer, taskerMcp } from ".
  * 0e44819). Frozen on purpose: the split may move paragraphs, never change their wording. The two
  * edits since: DOCS-11 renamed the server to `scaffold`, so the first sentence names Tasker instead,
  * and TASKER-37 rewrote workflow step 4 to add evidence before moving a task to review.
+ * Later paragraphs (TASKER-38's evidence gate, ...) are listed in ADDED_AFTER_SPLIT below.
  */
 const BEFORE_SPLIT = `Tasker is the shared task manager used by humans and AI agents. A human watches the same data in a web UI, so keep it accurate and informative.
 
@@ -53,6 +54,10 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
   {
     after: "Recommended workflow:",
     text: `Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted), and claim_task's compact result adds the description (read the comments with get_task); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
+  },
+  {
+    after: "Team conventions:",
+    text: `Evidence gate: when evidence_required_for_review is true in a space's "process" (get_overview, get_task), moving a task to a review status (update_task, release_task) fails with BLOCKED until it has at least one current evidence record whose uploads have all finished, and so does creating a task in a review status. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).`,
   },
 ];
 

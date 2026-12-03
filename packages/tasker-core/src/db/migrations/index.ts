@@ -8,6 +8,7 @@ import { m0006_saved_views } from "./0006_saved_views.js";
 import { m0007_checklists } from "./0007_checklists.js";
 import { m0008_custom_fields } from "./0008_custom_fields.js";
 import { m0009_evidence } from "./0009_evidence.js";
+import { m0010_process_settings } from "./0010_process_settings.js";
 import { m0012_custom_prompts } from "./0012_custom_prompts.js";
 
 /**
@@ -36,5 +37,6 @@ export const migrations: Record<string, Migration> = {
   "0007_checklists": m0007_checklists,
   "0008_custom_fields": m0008_custom_fields,
   "tasker/0009_evidence": m0009_evidence,
+  "tasker/0010_process_settings": m0010_process_settings,
   "tasker/0012_custom_prompts": m0012_custom_prompts,
 };
