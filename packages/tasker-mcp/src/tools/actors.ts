@@ -8,7 +8,7 @@ export function registerActorTools({ server, svc }: McpContext) {
     {
       title: "Register an agent persona",
       description:
-        "Create or update an agent persona (id, display name, role description) that tools can act as via the `actor` parameter. Use this once per specialised agent, e.g. { id: \"reviewer\", display_name: \"Reviewer\", description: \"Reviews completed tasks\" }. Idempotent.",
+        "Create or update an agent persona (id, display name, role description) that tools can act as via the `actor` parameter. Use this once per specialised agent, with an id specific to you, e.g. { id: \"alice-docs-writer\", display_name: \"Alice's docs writer\", description: \"Writes and updates docs\" }. A persona belongs to the connection that registers it: only you (and admins) can act as it or change it later; re-registering your own updates it. The built-in prompts' planner and reviewer are shared by everyone.",
       inputSchema: registerAgentShape,
       annotations: { ...write, idempotentHint: true },
     },

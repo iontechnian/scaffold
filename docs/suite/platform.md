@@ -76,6 +76,7 @@ interface ScaffoldModule<S extends object, Needs extends object = {}> {
   migrations: Record<string, Migration>;       // see §4
   links?: readonly LinkResolver[];             // resolvers for the URI schemes it owns, see §5
   activitySubjects?: (root: Root<any>) => ActivitySubjectResolver;   // task and space filters and labels; Tasker only
+  sharedPersonas?: readonly string[];          // persona ids its own features use for everyone; never owned (D48)
   createServices: (root: Root<any>, scope: ActorScope, needs: Needs, platform: PlatformServices) => S;
 }
 ```
@@ -87,6 +88,7 @@ Details settled in PLAT-3 (decisions.md D24):
 - **`root`** is the same for every module: one handle, its location, the resolved database config (`database`, added in DOCS-3 so Docs can put its files next to a SQLite file; it may hold a password, so only `location` is ever shown), the clock and the id generator. A module that needs its own root-level objects builds them once per `root` (Docs' `docsRoot`, keyed on the root object, decisions.md D34). Its `db` is typed loosely (`Root<any>`) because it holds every module's tables; a module views it through its own `DB` (tasker-core: `type Root = PlatformRoot<DB>`).
 - **`platform`** is a fourth argument to `createServices`: the scope's platform services, so a module's services can depend on them (Tasker's overview lists actors, its task detail reads activity) without building second copies. A module still constructs its own `ActivityLogger` and `ActorRepository`, which are stateless and cheap.
 - **`activitySubjects`** is how `ActivityService` (built by the platform) gets its `ActivitySubjectResolver` port (D22): the module that labels activity with tasks and spaces provides it, once per `open`. At most one module may for now; with none, task and space filters on `get_activity` fail with a hint. Other modules' entries are found through the `subject` URI column instead (§6, PLAT-4).
+- **`sharedPersonas`** (TASKER-11, D48) are agent persona ids the module's own features ask every user's agents to act as (Tasker's built-in prompts: `planner`, `reviewer`). Registering one never records an owner, and any caller may act as it.
 - **`needs`** are supplied by the composition with `withNeeds(module, needs)`, which returns a module that needs nothing more. `Scaffold.open` accepts only such modules: one whose `Needs` has a required field can't be passed bare (a compile error, because `createServices` is a property, so its parameter is checked strictly). A module whose needs are all optional, like Tasker today, can be passed as it is.
 
 tasker-core exports `taskerModule` (`src/module.ts`), and `TaskerService.open(opts)` is `Scaffold.open({ ...opts, modules: [taskerModule] })` wrapped in the facade.
