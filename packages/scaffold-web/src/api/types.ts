@@ -4,6 +4,7 @@ import type { EditChecklistInput, TaskerService } from "@scaffold/tasker-core";
 /** DTO types the UI uses, re-exported from tasker-core so components import them from one place. */
 export type {
   ActivityDTO,
+  AddEvidenceInput,
   ChecklistItemDTO,
   CommentDTO,
   CommentKind,
