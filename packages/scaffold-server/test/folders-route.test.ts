@@ -61,6 +61,8 @@ describe("folder routes", () => {
     expect((await get("/api/spaces/WEB/folders?archived=true")).map((f) => [f.name, f.archived])).toEqual([["Old", true]]);
     expect((await get("/api/spaces/WEB/lists?archived=true")).map((l) => l.name)).toEqual(["Done things"]);
     expect((await get("/api/spaces/WEB/lists")).map((l) => l.name)).not.toContain("Done things");
+    expect((await get("/api/spaces/WEB/folders?archived=false")).map((f) => f.name)).toEqual([]);
+    expect((await app.request("/api/spaces/WEB/folders?archived=yes")).status).toBe(400);
   });
 
   it("refuses a body the shared shape rejects", async () => {

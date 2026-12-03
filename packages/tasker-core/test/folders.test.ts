@@ -161,6 +161,22 @@ describe("folders", () => {
     expect((await human.services.lists.listLists({ space: "WEB", archived: true })).map((l) => l.name)).toEqual(["Backlog"]);
   });
 
+  it("counts a space's archived lists on its DTO, only when it has any (TASKER-44)", async () => {
+    expect((await human.getSpace("WEB")).archived_lists).toBeUndefined();
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+    expect((await human.getSpace("WEB")).archived_lists).toBe(1);
+  });
+
+  it("restores a list out of its archived folder in one update (TASKER-44)", async () => {
+    await agent.services.folders.createFolder({ space: "WEB", name: "Old" });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", folder: "Old" });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+    await agent.services.folders.updateFolder({ space: "WEB", folder: "Old", archived: true });
+
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: false, folder: null });
+    expect((await human.getSpace("WEB")).lists.map((l) => l.name)).toEqual(["General", "Backlog"]);
+  });
+
   it("archives and restores a list with update_list", async () => {
     await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
     expect((await human.getSpace("WEB")).lists.map((l) => l.name)).toEqual(["General"]);
