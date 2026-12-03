@@ -5,6 +5,7 @@ import { DocsNav } from "./components/docs/DocsNav";
 import { FilterBar } from "./components/FilterBar";
 import { QuickAdd } from "./components/QuickAdd";
 import { Sidebar } from "./components/Sidebar";
+import { folderActions } from "./components/sidebar/folder-actions";
 import { TasksNav } from "./components/sidebar/TasksNav";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { TaskContent } from "./components/workspace/TaskContent";
@@ -76,6 +77,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
             onNewList={(s, folder) => setModal({ kind: "list", space: s, folder })}
             onNewFolder={(s) => setModal({ kind: "folder", space: s })}
             onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, (e) => setError(String(e.message ?? e)))}
+            folderActions={folderActions((folder) => setModal({ kind: "rename-folder", folder }), refresh, setError)}
             views={saved.views}
             onOpenView={saved.openView}
             onRenameView={(view) => setViewDialog({ kind: "rename", view })}

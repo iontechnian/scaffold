@@ -145,6 +145,38 @@ describe("folders", () => {
     expect(summaries).toContain('claude-a archived folder "Old" in WEB');
   });
 
+  it("lists a space's archived folders and lists separately from the open ones (TASKER-44)", async () => {
+    await agent.services.folders.createFolder({ space: "WEB", name: "Old" });
+    await agent.services.folders.createFolder({ space: "WEB", name: "Current" });
+    await agent.services.lists.createList({ space: "WEB", name: "Legacy", folder: "Old" });
+    await agent.services.folders.updateFolder({ space: "WEB", folder: "Old", archived: true });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+
+    expect((await human.services.folders.listFolders({ space: "WEB" })).map((f) => f.name)).toEqual(["Current"]);
+    const archived = await human.services.folders.listFolders({ space: "web", archived: true });
+    expect(archived).toMatchObject([{ name: "Old", archived: true, lists: [{ name: "Legacy" }] }]);
+
+    // Open lists include those hidden by an archived folder; archived ones are only the lists archived themselves.
+    expect((await human.services.lists.listLists({ space: "WEB" })).map((l) => l.name)).toEqual(["General", "Legacy"]);
+    expect((await human.services.lists.listLists({ space: "WEB", archived: true })).map((l) => l.name)).toEqual(["Backlog"]);
+  });
+
+  it("counts a space's archived lists on its DTO, only when it has any (TASKER-44)", async () => {
+    expect((await human.getSpace("WEB")).archived_lists).toBeUndefined();
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+    expect((await human.getSpace("WEB")).archived_lists).toBe(1);
+  });
+
+  it("restores a list out of its archived folder in one update (TASKER-44)", async () => {
+    await agent.services.folders.createFolder({ space: "WEB", name: "Old" });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", folder: "Old" });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+    await agent.services.folders.updateFolder({ space: "WEB", folder: "Old", archived: true });
+
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: false, folder: null });
+    expect((await human.getSpace("WEB")).lists.map((l) => l.name)).toEqual(["General", "Backlog"]);
+  });
+
   it("archives and restores a list with update_list", async () => {
     await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
     expect((await human.getSpace("WEB")).lists.map((l) => l.name)).toEqual(["General"]);

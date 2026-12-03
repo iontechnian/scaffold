@@ -15,13 +15,18 @@ export function Modal({
   fields,
   onClose,
   onSubmit,
+  initial = {},
+  submitLabel = "Create",
 }: {
   title: string;
   fields: Field[];
   onClose: () => void;
   onSubmit: (values: Record<string, string>) => Promise<void>;
+  /** Starting values, for a modal that edits something (e.g. renaming a folder). */
+  initial?: Record<string, string>;
+  submitLabel?: string;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -67,7 +72,7 @@ export function Modal({
             Cancel
           </button>
           <button className="btn primary" disabled={busy || !values[fields[0]!.name]?.trim()}>
-            Create
+            {submitLabel}
           </button>
         </footer>
       </form>

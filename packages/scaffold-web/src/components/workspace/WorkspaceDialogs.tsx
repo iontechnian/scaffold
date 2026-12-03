@@ -1,4 +1,4 @@
-import { api, type ViewDTO } from "../../api";
+import { api, type FolderDTO, type ViewDTO } from "../../api";
 import type { Route } from "../../route";
 import { Modal } from "../Modal";
 import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "../ViewDialogs";
@@ -6,7 +6,7 @@ import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "../ViewDialo
 /** Which saved-view dialog is open. */
 export type ViewDialog = null | { kind: "save" } | { kind: "rename" | "delete"; view: ViewDTO };
 /** Which creation modal is open. */
-export type WorkspaceModal = null | { kind: "space" } | { kind: "list"; space: string; folder?: { id: string; name: string } } | { kind: "folder"; space: string };
+export type WorkspaceModal = null | { kind: "space" } | { kind: "list"; space: string; folder?: { id: string; name: string } } | { kind: "folder"; space: string } | { kind: "rename-folder"; folder: FolderDTO };
 
 interface Props {
   viewDialog: ViewDialog;
@@ -23,7 +23,7 @@ interface Props {
   refresh: () => void;
 }
 
-/** The workspace's dialogs: save/rename/delete a saved view, and the new space, list and folder modals. */
+/** The workspace's dialogs: save/rename/delete a saved view, and the new space, list and folder modals, and renaming a folder. */
 export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onCloseModal, spaceKey, filterSummary, saveView, renameView, deleteView, navigate, refresh }: Props) {
   return (
     <>
@@ -69,6 +69,19 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
           onClose={onCloseModal}
           onSubmit={async (v) => {
             await api.createFolder(modal.space, { name: v.name!, description: v.description || undefined });
+            refresh();
+          }}
+        />
+      )}
+      {modal?.kind === "rename-folder" && (
+        <Modal
+          title={`Rename folder in ${modal.folder.space}`}
+          fields={[{ name: "name", label: "Name", placeholder: modal.folder.name }]}
+          initial={{ name: modal.folder.name }}
+          submitLabel="Rename"
+          onClose={onCloseModal}
+          onSubmit={async (v) => {
+            await api.updateFolder(modal.folder.space, modal.folder.id, { name: v.name! });
             refresh();
           }}
         />

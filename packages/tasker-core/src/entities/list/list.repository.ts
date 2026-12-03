@@ -54,29 +54,51 @@ export class ListRepository {
 
   /** One list as a ListDTO, with its open-task count and folder. */
   async dto(db: Db, id: string): Promise<ListDTO> {
-    const row = await db
+    const row = await this.dtoRows(db).where("l.id", "=", id).executeTakeFirstOrThrow();
+    const open = await this.openCounts(db).where("t.list_id", "=", id).execute();
+    return toDto(row, Number(open[0]?.n ?? 0));
+  }
+
+  /**
+   * A space's open lists (those in an archived folder included), or with `archived` only its archived
+   * ones, as ListDTOs in position order: two queries however many lists there are (TASKER-44).
+   */
+  async dtosForSpace(db: Db, spaceId: string, archived: boolean): Promise<ListDTO[]> {
+    const rows = await this.dtoRows(db)
+      .where("l.space_id", "=", spaceId)
+      .where("l.archived_at", archived ? "is not" : "is", null)
+      .orderBy("l.position")
+      .orderBy("l.id")
+      .execute();
+    if (!rows.length) return [];
+    const open = await this.openCounts(db).where("t.space_id", "=", spaceId).execute();
+    const n = new Map(open.map((o) => [o.list_id, Number(o.n)]));
+    return rows.map((r) => toDto(r, n.get(r.id) ?? 0));
+  }
+
+  /** How many of the space's lists are archived themselves (not counting lists hidden by an archived folder). */
+  async archivedCount(db: Db, spaceId: string): Promise<number> {
+    const r = await db.selectFrom("lists").select((eb) => eb.fn.countAll().as("n")).where("space_id", "=", spaceId).where("archived_at", "is not", null).executeTakeFirst();
+    return Number(r?.n ?? 0);
+  }
+
+  private dtoRows(db: Db) {
+    return db
       .selectFrom("lists as l")
       .innerJoin("spaces as s", "s.id", "l.space_id")
       .leftJoin("folders as f", "f.id", "l.folder_id")
-      .select(["l.id", "l.name", "l.description", "s.key", "f.id as folder_id", "f.name as folder_name"])
-      .where("l.id", "=", id)
-      .executeTakeFirstOrThrow();
-    const open = await db
+      .select(["l.id", "l.name", "l.description", "s.key", "f.id as folder_id", "f.name as folder_name"]);
+  }
+
+  /** Open (not closed, not archived) tasks per list. */
+  private openCounts(db: Db) {
+    return db
       .selectFrom("tasks as t")
       .innerJoin("statuses as st", "st.id", "t.status_id")
-      .select((eb) => eb.fn.countAll().as("n"))
-      .where("t.list_id", "=", id)
+      .select(["t.list_id", (eb) => eb.fn.countAll().as("n")])
       .where("t.archived_at", "is", null)
       .where("st.category", "not in", [...CLOSED_CATEGORIES])
-      .executeTakeFirst();
-    return {
-      id: row.id,
-      space: row.key,
-      name: row.name,
-      description: row.description,
-      open_tasks: Number(open?.n ?? 0),
-      ...(row.folder_id ? { folder: { id: row.folder_id, name: row.folder_name! } } : {}),
-    };
+      .groupBy("t.list_id");
   }
 
   byId(db: Db, id: string) {
@@ -120,4 +142,24 @@ export class ListRepository {
     await db.insertInto("lists").values(row).execute();
     return row;
   }
+}
+
+interface ListDtoRow {
+  id: string;
+  name: string;
+  description: string | null;
+  key: string;
+  folder_id: string | null;
+  folder_name: string | null;
+}
+
+function toDto(row: ListDtoRow, openTasks: number): ListDTO {
+  return {
+    id: row.id,
+    space: row.key,
+    name: row.name,
+    description: row.description,
+    open_tasks: openTasks,
+    ...(row.folder_id ? { folder: { id: row.folder_id, name: row.folder_name! } } : {}),
+  };
 }
