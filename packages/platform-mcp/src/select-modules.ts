@@ -1,5 +1,5 @@
 import { ScaffoldError } from "@scaffold/platform-core";
-import { checkModules } from "./check-modules.js";
+import { REQUIRED_MCP_MODULE, checkModules } from "./check-modules.js";
 import type { McpModule } from "./mcp-module.js";
 
 /**
@@ -19,7 +19,7 @@ export function selectMcpModules<M extends Pick<McpModule<object>, "name">>(modu
     checkModules(modules);
     return [...modules];
   }
-  const valid = modules.map((m) => m.name);
+  const valid = modules.map((m) => m.name.toLowerCase());
   const unknown = names.filter((n) => !valid.includes(n));
   if (unknown.length) {
     throw new ScaffoldError(
@@ -28,14 +28,16 @@ export function selectMcpModules<M extends Pick<McpModule<object>, "name">>(modu
       `Valid modules: ${valid.join(", ")}. List them comma-separated (e.g. "${valid.join(",")}"), or leave ${setting} unset to serve every module.`,
     );
   }
-  if (!names.includes("tasker")) {
+  const required = REQUIRED_MCP_MODULE.toLowerCase();
+  if (!names.includes(required)) {
+    const other = valid.find((n) => n !== required);
     throw new ScaffoldError(
       "VALIDATION",
-      `${setting} leaves out "tasker".`,
-      `Include tasker (e.g. "tasker${valid.length > 1 ? `,${valid.find((n) => n !== "tasker")}` : ""}"): the instructions preamble names its tools (register_agent, get_overview, get_activity), so every MCP server serves it (decisions.md D23).`,
+      `${setting} leaves out "${REQUIRED_MCP_MODULE}".`,
+      `Include ${REQUIRED_MCP_MODULE} (e.g. "${REQUIRED_MCP_MODULE}${other ? `,${other}` : ""}"): the instructions preamble names its tools (register_agent, get_overview, get_activity), so every MCP server serves it (decisions.md D23).`,
     );
   }
-  const picked = modules.filter((m) => names.includes(m.name));
+  const picked = modules.filter((m) => names.includes(m.name.toLowerCase()));
   checkModules(picked);
   return picked;
 }

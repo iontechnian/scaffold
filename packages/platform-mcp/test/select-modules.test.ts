@@ -28,6 +28,12 @@ describe("selectMcpModules", () => {
     expect(selectMcpModules(modules, " Diagram , TASKER ").map((m) => m.name)).toEqual(["tasker", "diagram"]);
   });
 
+  it("ignores case in the modules' own names too", () => {
+    const mixed = [{ name: "tasker" }, { name: "Docs" }];
+    expect(selectMcpModules(mixed, "tasker,DOCS").map((m) => m.name)).toEqual(["tasker", "Docs"]);
+    expect(error(() => selectMcpModules(mixed, "tasker,nope")).hint).toContain("Valid modules: tasker, docs.");
+  });
+
   it("refuses an unknown name, naming the valid modules and the setting", () => {
     const err = error(() => selectMcpModules(modules, "tasker,dcos,nope", "SCAFFOLD_MCP_MODULES"));
     expect(err.code).toBe("VALIDATION");
