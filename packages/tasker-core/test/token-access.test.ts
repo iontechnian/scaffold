@@ -52,6 +52,24 @@ describe("TokenAccessService", () => {
     expect((await root.services.tokens.listTokens()).map((t) => t.actor).sort()).toEqual(["bob", "ci-bot"]);
   });
 
+  it("revokes a token once: of two concurrent revokes one wins, and only it is logged", async () => {
+    const revokes = async () => (await root.db.selectFrom("activity").select("id").where("action", "=", "token_revoked").execute()).length;
+    const first = (await login("bob-claude", "agent", "bob"), (await bob.services.tokenAccess.listAccessTokens()).find((t) => t.actor === "bob-claude")!.id);
+    const codes = await Promise.all([codeOf(bob.services.tokenAccess.revokeAccessToken(first)), codeOf(bob.services.tokenAccess.revokeAccessToken(first))]);
+    expect(codes.sort()).toEqual(["CONFLICT", "ok"]);
+    expect(await revokes()).toBe(1);
+
+    // The race where both read the token as active: the UPDATE only revokes an active token.
+    await login("bob-cursor", "agent", "bob");
+    const second = (await bob.services.tokenAccess.listAccessTokens()).find((t) => t.actor === "bob-cursor")!.id;
+    const access = bob.services.tokenAccess as unknown as { tokenRows: { get: (db: unknown, id: string) => Promise<{ revoked_at: string | null } | null> } };
+    const get = access.tokenRows.get.bind(access.tokenRows);
+    access.tokenRows.get = async (db, id) => ({ ...(await get(db, id))!, revoked_at: null });
+    expect(await codeOf(bob.services.tokenAccess.revokeAccessToken(second))).toBe("ok");
+    expect(await codeOf(bob.services.tokenAccess.revokeAccessToken(second))).toBe("CONFLICT");
+    expect(await revokes()).toBe(2);
+  });
+
   it("answers an unknown id with NOT_FOUND", async () => {
     expect(await codeOf(bob.services.tokenAccess.revokeAccessToken("tok_nope"))).toBe("NOT_FOUND");
     expect(await codeOf(root.services.tokenAccess.revokeAccessToken("tok_nope"))).toBe("NOT_FOUND");

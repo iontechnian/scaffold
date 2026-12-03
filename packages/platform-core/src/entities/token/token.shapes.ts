@@ -27,4 +27,6 @@ export const issueTokenShape = {
 };
 
 export type ListAccessTokensInput = z.infer<z.ZodObject<typeof listAccessTokensShape>>;
+/** Input for createAgentToken: an agent token for the calling human (decisions.md D48 (5)). */
+export type CreateAgentTokenInput = z.infer<z.ZodObject<typeof createAgentTokenShape>>;
 export type IssueTokenInput = z.infer<z.ZodObject<typeof issueTokenShape>>;

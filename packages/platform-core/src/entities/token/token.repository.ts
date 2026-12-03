@@ -12,10 +12,12 @@ export class TokenRepository {
       .select(["t.id", "t.actor_id", "a.kind", "a.owner_id", "t.role", "t.label", "t.created_at", "t.last_used_at", "t.revoked_at"]);
   }
 
-  /** Every token, oldest first; revoked ones only with `includeRevoked`. */
-  async list(db: Db, opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {
+  /** Every token (only those of `actors`, when given), oldest first; revoked ones only with `includeRevoked`. */
+  async list(db: Db, opts: { includeRevoked?: boolean; actors?: string[] } = {}): Promise<AccessTokenDTO[]> {
+    if (opts.actors?.length === 0) return [];
     let q = this.query(db).orderBy("t.created_at").orderBy("t.id");
     if (!opts.includeRevoked) q = q.where("t.revoked_at", "is", null);
+    if (opts.actors) q = q.where("t.actor_id", "in", opts.actors);
     return (await q.execute()).map(toDto);
   }
 

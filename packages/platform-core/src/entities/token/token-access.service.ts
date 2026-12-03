@@ -4,12 +4,12 @@ import type { Db } from "../../shared/db.js";
 import { requireAdmin } from "../../shared/permissions.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import type { ActorScope } from "../actor/actor-scope.js";
+import { MAX_OWNER_DEPTH } from "../actor/actor-principal.js";
 import type { ActorRepository } from "../actor/actor.repository.js";
 import type { AccessTokenDTO } from "./token.dto.js";
-import type { CreateAgentTokenInput } from "./token.input.js";
 import type { TokenRepository } from "./token.repository.js";
 import type { TokenService } from "./token.service.js";
-import type { IssueTokenInput, ListAccessTokensInput } from "./token.shapes.js";
+import type { CreateAgentTokenInput, IssueTokenInput, ListAccessTokensInput } from "./token.shapes.js";
 
 /**
  * Token management for the signed-in human (TASKER-7, decisions.md D50), behind the web app's
@@ -33,9 +33,10 @@ export class TokenAccessService {
   async listAccessTokens(input: ListAccessTokensInput = {}): Promise<AccessTokenDTO[]> {
     this.requireOwnHuman("Listing access tokens");
     if (input.all) requireAdmin(this.scope, "Listing everyone's access tokens", "scaffold-admin token list");
-    const rows = await this.tokenRows.list(this.db, { includeRevoked: input.revoked });
-    const visible = input.all ? rows : await this.mine(rows);
-    return visible.reverse();
+    const rows = input.all
+      ? await this.tokenRows.list(this.db, { includeRevoked: input.revoked })
+      : await this.mine(await this.tokenRows.list(this.db, { includeRevoked: input.revoked, actors: await this.myActors() }));
+    return rows.reverse();
   }
 
   /** An agent token that works for the caller (`TokenService.createAgentToken`); the secret is returned once. */
@@ -59,13 +60,31 @@ export class TokenAccessService {
       if (!token || (this.scope.role !== "admin" && (await this.mine([token], trx)).length === 0)) {
         throw notFound(`Access token "${id}"`, "List your tokens (GET /api/tokens, the Access tokens screen) to see their ids.");
       }
-      if (token.revoked_at) throw new ScaffoldError("CONFLICT", `Access token ${id} was already revoked at ${token.revoked_at}.`, "Nothing to do; list tokens without `revoked` to see the active ones.");
+      if (token.revoked_at) throw alreadyRevoked(id, `at ${token.revoked_at}`);
       const ts = this.clock.now();
-      await trx.updateTable("api_tokens").set({ revoked_at: ts }).where("id", "=", id).execute();
+      // Only an active token is revoked, so of two concurrent revokes one wins and the other is refused.
+      const res = await trx.updateTable("api_tokens").set({ revoked_at: ts }).where("id", "=", id).where("revoked_at", "is", null).executeTakeFirst();
+      if (Number(res.numUpdatedRows) === 0) throw alreadyRevoked(id, "just now");
       const whose = token.actor === this.scope.actor.id ? "their own" : `${token.actor}'s`;
       await this.activity.log(trx, { action: "token_revoked", summary: `${this.scope.who} revoked ${whose} access token ${id}${token.label ? ` (${token.label})` : ""}` });
       return { ...token, revoked_at: ts };
     });
+  }
+
+  /**
+   * The caller and the agents that may work for them: their owner chains lead to the caller. A
+   * superset of `mine`, found in SQL one chain link at a time, so a member's list reads only these
+   * actors' tokens.
+   */
+  private async myActors(): Promise<string[]> {
+    const found = new Set([this.scope.actor.id]);
+    let frontier = [...found];
+    for (let depth = 0; depth < MAX_OWNER_DEPTH && frontier.length > 0; depth++) {
+      const rows = await this.db.selectFrom("actors").select("id").where("kind", "=", "agent").where("owner_id", "in", frontier).execute();
+      frontier = rows.map((r) => r.id).filter((x) => !found.has(x) && !this.actors.isShared(x));
+      for (const x of frontier) found.add(x);
+    }
+    return [...found];
   }
 
   /** The tokens of the caller and of agents whose human (principal) is the caller. */
@@ -95,3 +114,6 @@ export class TokenAccessService {
     );
   }
 }
+
+const alreadyRevoked = (id: string, when: string) =>
+  new ScaffoldError("CONFLICT", `Access token ${id} was already revoked ${when}.`, "Nothing to do; list tokens without `revoked` to see the active ones.");

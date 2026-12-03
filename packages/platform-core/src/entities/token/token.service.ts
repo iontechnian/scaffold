@@ -14,7 +14,8 @@ import { requireAdmin } from "../../shared/permissions.js";
 import { hashToken } from "./token-hash.js";
 import type { AccessTokenDTO } from "./token.dto.js";
 import type { TokenRepository } from "./token.repository.js";
-import type { CreateAgentTokenInput, CreateTokenInput } from "./token.input.js";
+import type { CreateTokenInput } from "./token.input.js";
+import type { CreateAgentTokenInput } from "./token.shapes.js";
 
 /** An authenticated bearer token: who it acts as and what it may do. */
 export interface TokenIdentity {
