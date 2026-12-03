@@ -13,7 +13,7 @@ type S = Services;
  * Tasker's facade over a `Scaffold` handle that loads only the tasker module (platform-core's
  * `Scaffold` opens the database, runs the migrations and manages scopes). `as`, `actingAs` and
  * `authenticate` return a new instance for another actor on the same database; `services` holds
- * the platform's services (`actors`, `tokens`, `activity`) and Tasker's, built by the composition
+ * the platform's services (`actors`, `tokens`, `tokenAccess`, `activity`) and Tasker's, built by the composition
  * root (container.ts), where the behaviour lives.
  *
  * The adapters (MCP tools, resources and prompts, HTTP routes, the admin CLI) call

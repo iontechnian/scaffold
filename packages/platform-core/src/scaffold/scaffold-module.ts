@@ -11,7 +11,7 @@ import type { Root } from "./root.js";
  * calls each `createServices` and merges the results into `scaffold.services`.
  *
  * - `S` is the module's services object; its keys must not collide with another module's or the
- *   platform's (`actors`, `tokens`, `activity`, `links`), or `open` throws.
+ *   platform's (`actors`, `tokens`, `tokenAccess`, `activity`, `links`), or `open` throws.
  * - `Needs` is what the module needs from other modules: ports and extension points it declares
  *   itself (D5). The composition (the server) supplies them with `withNeeds(module, needs)`. A module
  *   whose needs are all optional can be passed bare; one with required needs can't (a type error).

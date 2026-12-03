@@ -13,7 +13,9 @@ import { ROLES, toRole, type Role } from "../actor/role.js";
 import { requireAdmin } from "../../shared/permissions.js";
 import { hashToken } from "./token-hash.js";
 import type { AccessTokenDTO } from "./token.dto.js";
-import type { CreateAgentTokenInput, CreateTokenInput } from "./token.input.js";
+import type { TokenRepository } from "./token.repository.js";
+import type { CreateTokenInput } from "./token.input.js";
+import type { CreateAgentTokenInput } from "./token.shapes.js";
 
 /** An authenticated bearer token: who it acts as and what it may do. */
 export interface TokenIdentity {
@@ -24,13 +26,15 @@ export interface TokenIdentity {
 /**
  * Access tokens (network deployments). Creating, listing and revoking them is admin-only
  * (decisions.md D48), except that a human may create an agent token for themselves
- * (`createAgentToken`); today only the admin CLI calls them, and they are not exposed over HTTP or MCP.
+ * (`createAgentToken`). The admin CLI calls them; the web app reaches them through
+ * `TokenAccessService` (decisions.md D50), and they are never exposed over MCP.
  */
 export class TokenService {
   constructor(
     private readonly db: Db,
     private readonly scope: ActorScope,
     private readonly actors: ActorRepository,
+    private readonly tokenRows: TokenRepository,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
@@ -48,7 +52,7 @@ export class TokenService {
 
   /**
    * Issue an agent token that works for the calling human, e.g. Bob's Claude Code (decisions.md D48 (5)).
-   * Any human may call it for themselves (the web UI's token management, TASKER-7, is meant to use it).
+   * Any human may call it for themselves (the web app's Access tokens screen does, through `TokenAccessService`).
    * The agent must be new, or already one of the caller's; an `admin` token needs an admin caller.
    */
   async createAgentToken(input: CreateAgentTokenInput): Promise<AccessTokenDTO & { token: string }> {
@@ -156,14 +160,7 @@ export class TokenService {
 
   async listTokens(opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {
     requireAdmin(this.scope, "Listing access tokens", "scaffold-admin token list");
-    let q = this.db
-      .selectFrom("api_tokens as t")
-      .innerJoin("actors as a", "a.id", "t.actor_id")
-      .select(["t.id", "t.actor_id", "a.kind", "a.owner_id", "t.role", "t.label", "t.created_at", "t.last_used_at", "t.revoked_at"])
-      .orderBy("t.created_at");
-    if (!opts.includeRevoked) q = q.where("t.revoked_at", "is", null);
-    const rows = await q.execute();
-    return rows.map((r) => ({ id: r.id, actor: r.actor_id, actor_kind: r.kind as ActorKind, role: toRole(r.role), owner: r.kind === "agent" ? r.owner_id : null, label: r.label, created_at: r.created_at, last_used_at: r.last_used_at, revoked_at: r.revoked_at }));
+    return this.tokenRows.list(this.db, opts);
   }
 
   /** Revoke one token by id, or every token of an actor. Returns how many were revoked. */

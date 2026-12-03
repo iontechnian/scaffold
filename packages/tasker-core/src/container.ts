@@ -52,7 +52,7 @@ export type Root = PlatformRoot<DB>;
  * The composition root. Wires every entity service for one actor scope with plain constructor
  * injection (no container library, no reflection). It runs once per scope, e.g. per HTTP request,
  * and only allocates small objects. `Scaffold` calls it through `taskerModule` (module.ts) and
- * merges the result with the platform's services (`actors`, `tokens`, `activity`), which arrive
+ * merges the result with the platform's services (`actors`, `tokens`, `tokenAccess`, `activity`), which arrive
  * here as `platform` so Tasker's services can depend on them.
  *
  * To add an entity: construct its repository and service below and add it to the returned object.

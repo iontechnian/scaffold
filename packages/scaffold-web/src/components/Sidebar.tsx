@@ -14,7 +14,7 @@ interface Props {
   children: ReactNode;
 }
 
-/** The sidebar: brand, the sections (one per tool), the open section's navigation, and who is signed in. */
+/** The sidebar: brand, the sections (one per tool), the open section's navigation, and who is signed in (with their access tokens, TASKER-7). */
 export function Sidebar({ overview, route, navigate, onSignOut, children }: Props) {
   return (
     <aside className="sidebar">
@@ -40,11 +40,18 @@ export function Sidebar({ overview, route, navigate, onSignOut, children }: Prop
             <span className="truncate">
               Signed in as <b>{overview.you.display_name || overview.you.id}</b>
             </span>
-            {onSignOut && (
-              <button className="btn ghost small" onClick={onSignOut}>
-                Sign out
-              </button>
-            )}
+            <span className="whoami-actions">
+              {overview.you.kind === "human" && !overview.you.via && (
+                <button className={`icon-btn${route.view === "tokens" ? " on" : ""}`} title="Access tokens" aria-label="Access tokens" onClick={() => navigate({ view: "tokens", task: undefined })}>
+                  <Icon name="lock" size={14} />
+                </button>
+              )}
+              {onSignOut && (
+                <button className="btn ghost small" onClick={onSignOut}>
+                  Sign out
+                </button>
+              )}
+            </span>
           </div>
         </div>
       )}
