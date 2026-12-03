@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type ProcessSettingDTO } from "../../api";
+import { Playbooks } from "./Playbooks";
 import type { Apply } from "./StatusList";
 
 /** What each setting is called here; the server's description explains it to agents. */
@@ -12,8 +13,18 @@ const LABELS: Record<string, { label: string; help: string }> = {
 
 const from = (s: ProcessSettingDTO) => (s.source === "space" ? "Set for this space" : s.source === "instance" ? "Inherited from the instance-wide setting" : "Default");
 
-/** The Process section of space settings (TASKER-38): switches on the space's process, such as the evidence gate. */
-export function ProcessSettings({ spaceKey, tick, busy, apply, onError }: { spaceKey: string; tick: number; busy: boolean; apply: Apply; onError: (e: unknown) => void }) {
+interface Props {
+  spaceKey: string;
+  tick: number;
+  busy: boolean;
+  /** Whether the caller is an admin: only admins see the playbook editors (TASKER-22). */
+  admin: boolean;
+  apply: Apply;
+  onError: (e: unknown) => void;
+}
+
+/** The Process section of space settings: switches on the space's process, such as the evidence gate (TASKER-38), and for admins its playbooks (TASKER-22). */
+export function ProcessSettings({ spaceKey, tick, busy, admin, apply, onError }: Props) {
   const [settings, setSettings] = useState<ProcessSettingDTO[] | null>(null);
 
   useEffect(() => {
@@ -47,6 +58,7 @@ export function ProcessSettings({ spaceKey, tick, busy, apply, onError }: { spac
           </p>
         </div>
       ))}
+      {admin && <Playbooks spaceKey={spaceKey} tick={tick} busy={busy} apply={apply} onError={onError} />}
     </section>
   );
 }

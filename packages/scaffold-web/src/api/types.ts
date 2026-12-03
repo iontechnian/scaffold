@@ -17,6 +17,8 @@ export type {
   FieldValue,
   FolderDTO,
   ListDTO,
+  PlaybookDTO,
+  PlaybookVersionDTO,
   Priority,
   ProcessSettingDTO,
   ProcessSettingsDTO,

@@ -12,6 +12,7 @@ import { fieldApi } from "./fields";
 import { folderApi } from "./folders";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
+import { playbookApi } from "./playbooks";
 import { processSettingApi } from "./process-settings";
 import { spaceApi } from "./spaces";
 import { statusApi } from "./statuses";
@@ -45,4 +46,5 @@ export const api = {
   ...docSearchApi,
   ...evidenceApi,
   ...processSettingApi,
+  ...playbookApi,
 };
