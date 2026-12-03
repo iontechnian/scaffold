@@ -170,6 +170,11 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
                       {l.name}
                     </option>
                   ))}
+                  {!allLists(space).some((l) => l.id === task.list_id) && (
+                    <option value={task.list_id} disabled>
+                      {task.list} (archived)
+                    </option>
+                  )}
                 </select>
               </Prop>
               <Prop label="Created">
