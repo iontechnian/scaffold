@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Overview, type Priority, type TaskDetail } from "../api";
 import { useFileDrop } from "../hooks/useFileDrop";
+import { allLists } from "../space-lists";
 import { attachFiles } from "../task-attachments/attachment-uploads";
 import { Avatar, CATEGORY_COLOR, Icon, PriorityFlag, timeAgo } from "../util";
 import { Checklist } from "./Checklist";
@@ -164,7 +165,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
               </Prop>
               <Prop label="List">
                 <select className="inline-input" value={task.list_id} onChange={(e) => update({ list: e.target.value })}>
-                  {space?.lists.map((l) => (
+                  {allLists(space).map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.name}
                     </option>

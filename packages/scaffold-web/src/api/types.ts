@@ -15,6 +15,7 @@ export type {
   FieldDTO,
   FieldType,
   FieldValue,
+  FolderDTO,
   ListDTO,
   Priority,
   QueryTasksInput,
