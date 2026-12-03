@@ -10,10 +10,13 @@ import { Hono, type Context } from "hono";
 import { ZodError } from "zod";
 import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
 import { createAuthenticate } from "./auth.js";
+import { loadContentUrlKey } from "./content-url-key.js";
+import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
 import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
+import { signContentUrls } from "./sign-content-urls.js";
 import { validationError } from "./validation-error.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,6 +36,15 @@ if (AUTH !== "none" && AUTH !== "token") {
 }
 
 const DATA_DIR = startupDataDir();
+// Signs asset content URLs for the web app (decisions.md D41); the key lives in the data dir.
+let contentUrls: ContentUrlSigner;
+try {
+  contentUrls = new ContentUrlSigner(loadContentUrlKey(DATA_DIR));
+} catch (err) {
+  if (!(err instanceof ScaffoldError)) throw err;
+  console.error(`${err.message}\n  ${err.hint}`);
+  process.exit(1);
+}
 
 // Which modules /mcp exposes (SCAFFOLD_MCP_MODULES; every module when unset), checked once here.
 let MCP_MODULES: ReturnType<typeof servedMcpModules>;
@@ -60,10 +72,12 @@ app.onError((err, c) => {
 
 app.get("/healthz", (c) => c.json({ ok: true, auth: AUTH }));
 
-// Bearer tokens (or none), with one narrow exception: the token-less PUT to a one-time upload URL
-// (`PUT /api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4); see auth.ts.
-const authenticate = createAuthenticate(svc, AUTH);
+// Bearer tokens (or none), with two narrow exceptions: the token-less PUT to a one-time upload URL
+// (`PUT /api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4) and the GET of an asset's content
+// with a signed `?t=` (decisions.md D41); see auth.ts.
+const authenticate = createAuthenticate(svc, AUTH, contentUrls);
 app.use("/api/*", authenticate);
+app.use("/api/*", signContentUrls(contentUrls));
 app.use("/mcp", authenticate);
 
 // MCP over Streamable HTTP for agents on other machines. Stateless: one server per request, carrying

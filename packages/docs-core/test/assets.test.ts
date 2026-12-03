@@ -151,6 +151,16 @@ describe("assets", () => {
     await rejects(svc.services.assets.getAsset("doc://arch/x"), "VALIDATION");
   });
 
+  it("reads several assets at once, in the order asked, leaving out ones that don't exist", async () => {
+    const svc = await open();
+    const a = await svc.services.assets.createFromText({ text: "a", filename: "a.txt" });
+    const b = await svc.services.assets.createFromText({ text: "b", filename: "b.txt" });
+    const { assets } = await svc.services.assets.getAssets({ assets: [b.uri, a.id, "ast_missing", b.id] });
+    expect(assets.map((x) => x.id)).toEqual([b.id, a.id]);
+    expect(assets[0]).toEqual(await svc.services.assets.getAsset(b.id));
+    await rejects(svc.services.assets.getAssets({ assets: ["doc://x/y"] }), "VALIDATION");
+  });
+
   it("answers pending assets with CONFLICT", async () => {
     const svc = await open();
     // Pending assets come from uploads (DOCS-6); insert one directly until then.

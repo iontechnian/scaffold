@@ -29,8 +29,14 @@ export const getAssetShape = {
   asset: assetRef,
 };
 
+/** Several assets' metadata at once (the web app reads the assets a page embeds in one request). */
+export const getAssetsShape = {
+  assets: z.array(assetRef).min(1).max(100).describe("The assets to read, by link or id; at most 100. Ones that don't exist are left out of the result."),
+};
+
 export type CreateAssetInput = z.infer<z.ZodObject<typeof createAssetShape>>;
 export type GetAssetInput = z.infer<z.ZodObject<typeof getAssetShape>>;
+export type GetAssetsInput = z.infer<z.ZodObject<typeof getAssetsShape>>;
 
 /** What `AssetService.createFromStream` takes besides the bytes (the upload flow, DOCS-6, and the web app). */
 export interface CreateAssetFromStreamInput {

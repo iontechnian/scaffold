@@ -12,7 +12,9 @@ import { createMcpServer } from "@scaffold/platform-mcp";
 import { ScaffoldError } from "@scaffold/platform-core";
 import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
 import { createAuthenticate } from "../src/auth.js";
+import { ContentUrlSigner } from "../src/content-url-signer.js";
 import type { Env } from "../src/env.js";
 import { mcpModules, mcpServerInfo, openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
@@ -120,7 +122,7 @@ describe("the auth middleware in token mode", () => {
   it("lets only the PUT to an upload URL through without a token", async () => {
     const app = new Hono<Env>();
     app.onError((err, c) => c.json(err instanceof ScaffoldError ? err.toJSON() : { error: String(err) }, err instanceof ScaffoldError && err.code === "NOT_FOUND" ? 404 : 400));
-    const authenticate = createAuthenticate(svc, "token");
+    const authenticate = createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32)));
     app.use("/api/*", authenticate);
     registerApiRoutes(app);
     const { token } = await svc.services.tokens.createToken({ actor: "elly", kind: "human" });

@@ -1,15 +1,19 @@
-import { createAssetShape } from "@scaffold/docs-core";
+import { createAssetShape, getAssetsShape } from "@scaffold/docs-core";
+import { z } from "zod";
 import type { App } from "../env.js";
 import { contentHeaders, etagOf, notModified, requestedRange } from "../asset-content.js";
 import { body } from "./body.js";
 
 /**
- * Assets: metadata (`GET /api/assets/:id`), text files sent inline (`POST /api/assets`, as MCP's
+ * Assets: metadata (`GET /api/assets/:id`, or several with `GET /api/assets?ids=ast_a,ast_b`), text files sent inline (`POST /api/assets`, as MCP's
  * create_asset) and the bytes (`GET /api/assets/:id/content`, with ETag, caching and ranges; the
  * HTTP rules are in `../asset-content.ts`). `:id` is an asset id (`ast_...`).
  */
 export function registerAssetRoutes(app: App) {
   app.post("/api/assets", async (c) => c.json(await c.get("svc").services.assets.createFromText(await body(c, createAssetShape)), 201));
+  app.get("/api/assets", async (c) =>
+    c.json(await c.get("svc").services.assets.getAssets(z.object(getAssetsShape).parse({ assets: (c.req.query("ids") ?? "").split(",").filter(Boolean) }))),
+  );
   app.get("/api/assets/:id", async (c) => c.json(await c.get("svc").services.assets.getAsset(c.req.param("id"))));
   app.get("/api/assets/:id/content", async (c) => {
     const assets = c.get("svc").services.assets;
