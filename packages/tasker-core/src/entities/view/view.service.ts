@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import { type Clock, invalid, type IdGenerator, type ActivityLogger, normalizeActorId, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
+import type { FolderRepository } from "../folder/folder.repository.js";
 import type { ListRepository } from "../list/list.repository.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";
@@ -25,6 +26,7 @@ export class ViewService {
     private readonly views: ViewRepository,
     private readonly spaces: SpaceRepository,
     private readonly lists: ListRepository,
+    private readonly folders: FolderRepository,
     private readonly query: TaskQueryService,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
@@ -137,7 +139,7 @@ export class ViewService {
     return { view, ...(await this.query.queryTasks({ view: row.id, limit: input.limit, offset: input.offset })) };
   }
 
-  /** Validate filters against the query_tasks shape and check that the space/list they name exist. */
+  /** Validate filters against the query_tasks shape and check that the space, folder and list they name exist. */
   private async checkFilters(db: Db, raw: unknown, sp: SpacesTable | null): Promise<ViewFilters> {
     const parsed = viewFilters.safeParse(raw ?? {});
     if (!parsed.success) {
@@ -156,6 +158,7 @@ export class ViewService {
       }
       space = fsp;
     }
+    if (filters.folder) await this.folders.resolve(db, space, filters.folder);
     if (filters.list) await this.lists.resolve(db, space, filters.list);
     if (filters.assignee && !["me", "none"].includes(filters.assignee.trim().toLowerCase())) normalizeActorId(filters.assignee);
     return filters;
