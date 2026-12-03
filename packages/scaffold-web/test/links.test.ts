@@ -1,6 +1,8 @@
 import { Marked } from "marked";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultFilters } from "../src/filters";
 import { LINK_SCHEMES, linkHref, linkRoute } from "../src/links";
+import { routeHash } from "../src/route";
 import { markdownLinks } from "../src/markdown-links";
 
 // linkRoute applies a link to the current route, which it reads from the URL hash.
@@ -16,7 +18,7 @@ const BUILT_INS = ["constructor", "CONSTRUCTOR", "valueOf", "toString", "hasOwnP
 
 describe("link schemes", () => {
   it("lists only the schemes the app registers", () => {
-    expect(LINK_SCHEMES).toEqual(["task", "space"]);
+    expect(LINK_SCHEMES).toEqual(["task", "space", "doc", "asset"]);
   });
 
   it("opens task and space links in the app", () => {
@@ -90,5 +92,36 @@ describe("link hrefs", () => {
     expect(linkHref("task://web-1")).toBe("#/view=all&task=WEB-1");
     expect(linkHref("space://web")).toBe("#/view=space&space=WEB");
     expect(render("task://WEB-1")).toContain(`href="#/view=all&amp;task=WEB-1"`);
+  });
+});
+
+// DOCS-8: Docs' links open in the Docs section; asset images wait for a signed URL.
+describe("doc and asset links", () => {
+  it("opens collections, pages by slug or id, and sections", () => {
+    expect(linkRoute("doc://arch/")).toMatchObject({ view: "docs", collection: "arch", doc: undefined });
+    expect(linkRoute("doc://Arch/System-Overview#data-model")).toMatchObject({ view: "docs", collection: "arch", doc: "system-overview", section: "data-model" });
+    expect(linkRoute("doc://arch/doc_1abc")).toMatchObject({ view: "docs", collection: "arch", doc: "doc_1abc" });
+    expect(linkRoute("doc://doc_1abc")).toMatchObject({ view: "docs", collection: undefined, doc: "doc_1abc" });
+    expect(linkRoute("asset://ast_1abc")).toMatchObject({ view: "docs", asset: "ast_1abc", doc: undefined });
+    // The drawer closes: Docs replaces the board under it.
+    location.hash = "#/view=all&task=WEB-1";
+    expect(linkRoute("doc://arch/overview")?.task).toBeUndefined();
+  });
+
+  it("has no screen for malformed forms", () => {
+    for (const uri of ["doc://arch", "doc://arch/a/b", "doc://a/x", "doc://arch/Bad_Slug", "asset://doc_1", "asset://ast_1#x"]) expect(linkRoute(uri), uri).toBeNull();
+  });
+
+  it("writes Docs' parameters into the hash only while Docs is open", () => {
+    expect(linkHref("doc://arch/overview#setup")).toBe("#/view=docs&coll=arch&doc=overview&sec=setup");
+    expect(routeHash({ view: "all", mode: "board", filters: defaultFilters(), collection: "arch", doc: "x" })).toBe("#/view=all");
+  });
+
+  it("renders bare doc links, and asset images as placeholders without a source", () => {
+    expect(links(render("see doc://arch/ and doc://arch/overview#setup."))).toEqual(["doc://arch/", "doc://arch/overview#setup"]);
+    const html = render(`![Login page](asset://ast_1abc "after") and ![x](https://example.com/a.png)`);
+    expect(html).toContain(`<img data-asset="ast_1abc" alt="Login page" title="after">`);
+    expect(html).toContain(`src="https://example.com/a.png"`);
+    expect(render(`![x"><script>](asset://ast_1)`)).not.toContain("<script>");
   });
 });

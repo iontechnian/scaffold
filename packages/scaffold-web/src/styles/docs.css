@@ -1,0 +1,61 @@
+/* ---------- docs: sidebar tree ---------- */
+.collection-group .nav-item.space .count { margin-left: auto; }
+.collection-group .nav-item.space .count { font-family: var(--mono); font-size: 11px; }
+.doc-tree { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px; }
+.doc-tree-empty { padding: 4px 8px 4px 30px; }
+.doc-row { gap: 4px; min-height: 28px; font-size: 13px; padding-top: 3px; padding-bottom: 3px; position: relative; }
+.doc-row .reveal { opacity: 0; }
+.doc-row:hover .reveal, .doc-row.active .reveal { opacity: 1; }
+.doc-row .twisty { width: 18px; height: 18px; }
+.doc-row .twisty svg { transition: transform 0.12s; }
+.doc-row .twisty.open svg { transform: rotate(90deg); }
+.doc-row .twisty.none { visibility: hidden; }
+.doc-row .space-link { gap: 7px; }
+.doc-row.dragging { opacity: 0.45; }
+.doc-row.drop-inside { background: var(--accent-soft); outline: 1px dashed var(--accent); }
+.doc-row.drop-before::before, .doc-row.drop-after::after { content: ""; position: absolute; left: 8px; right: 8px; height: 2px; background: var(--accent); border-radius: 2px; }
+.doc-row.drop-before::before { top: -1px; }
+.doc-row.drop-after::after { bottom: -1px; }
+
+/* ---------- docs: main area ---------- */
+.doc-scroll { flex: 1; overflow-y: auto; }
+.doc-view { max-width: 860px; padding: 8px 32px 64px; }
+.doc-loading { padding: 24px 32px; }
+.doc-head { margin: 8px 0 18px; }
+.doc-head h1 { font-size: 26px; letter-spacing: -0.015em; margin: 0 0 6px; }
+.doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.doc-meta code { font: 12px var(--mono); background: var(--panel-2); padding: 1px 6px; border-radius: 4px; color: var(--text-2); }
+.doc-archived { color: var(--warn); font-weight: 600; }
+.doc-md { font-size: 15px; line-height: 1.6; }
+.doc-md h1, .doc-md h2, .doc-md h3, .doc-md h4 { scroll-margin-top: 12px; }
+.doc-md h1 { font-size: 22px; margin: 28px 0 10px; }
+.doc-md h2 { font-size: 18px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.doc-md h3 { font-size: 15.5px; margin: 20px 0 6px; }
+.doc-md p, .doc-md ul, .doc-md ol { margin: 10px 0; }
+.doc-md table { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+.doc-md th, .doc-md td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+.heading-anchor { margin-left: 8px; color: var(--text-3) !important; text-decoration: none; font-weight: 400; opacity: 0; }
+.doc-md :is(h1, h2, h3, h4, h5, h6):hover .heading-anchor, .heading-anchor:focus { opacity: 1; }
+.md img, .md video { max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); }
+.md img[data-asset]:not([src]) { min-width: 120px; min-height: 60px; background: var(--panel-2); }
+.asset-missing { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); color: var(--text-3); font-size: 13px; }
+.doc-cards { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.doc-card { display: flex; align-items: center; gap: 9px; width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-align: left; box-shadow: var(--shadow); }
+.doc-card:hover { border-color: var(--border-strong); }
+.doc-card.tall { flex-direction: column; align-items: stretch; gap: 6px; }
+.doc-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.doc-card-title code { margin-left: auto; font-family: var(--mono); }
+.doc-card-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---------- docs: asset viewer ---------- */
+.asset-view { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.asset-body img, .asset-body video { display: block; max-width: 100%; height: auto; max-height: 75vh; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); }
+.asset-view.compact .asset-body img, .asset-view.compact .asset-body video { max-height: 240px; }
+.asset-pdf { width: 100%; height: 78vh; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.asset-text { font: 12.5px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; overflow: auto; max-height: 75vh; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.asset-placeholder { padding: 28px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--text-3); text-align: center; }
+.asset-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--text-3); }
+
+@media (max-width: 760px) {
+  .doc-view, .doc-loading { padding-left: 16px; padding-right: 16px; }
+}

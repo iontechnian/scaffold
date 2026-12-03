@@ -4,16 +4,33 @@ import { readRoute, routeHash, writeRoute, type Route } from "./route";
 /**
  * Where a link to another tool's object opens in the app (docs/suite/platform.md §5): one entry per
  * URI scheme, given the link's target (and fragment, if any), returning the route to go to, or null
- * when this form of the link has no screen. Each module adds its schemes here, one line each
- * (`doc://` opens the doc, `asset://` the asset's content URL). Schemes not listed render as text.
+ * when this form of the link has no screen. Each module adds its schemes here, one line each.
+ * Schemes not listed render as text.
  * A Map, not an object literal, so schemes like `valueOf://` or `__proto__://` don't find built-ins.
  */
+/** Docs' route with nothing open yet; the drawer closes, since Docs replaces the board under it. */
+const DOCS: Partial<Route> = { view: "docs", collection: undefined, doc: undefined, section: undefined, asset: undefined, task: undefined };
+
+function docRoute(target: string, fragment: string | null): Partial<Route> | null {
+  const section = fragment && /^[a-z0-9-]+$/.test(fragment) ? fragment : undefined;
+  if (/^doc_[0-9a-z]+$/.test(target)) return { ...DOCS, doc: target, section };
+  const m = /^([a-z][a-z0-9-]{1,19})\/(?:([a-z0-9]+(?:-[a-z0-9]+)*|doc_[0-9a-z]+))?$/i.exec(target);
+  if (!m) return null;
+  const collection = m[1]!.toLowerCase();
+  return m[2] ? { ...DOCS, collection, doc: m[2].startsWith("doc_") ? m[2] : m[2].toLowerCase(), section } : { ...DOCS, collection };
+}
+
 const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) => Partial<Route> | null>([
   // The drawer opens over whatever is on screen. A readable ref is uppercased (task://web-12 shows as
   // WEB-12); a tsk_ id works too, and the drawer replaces it with the ref once the task has loaded.
   ["task", (ref) => (/^tsk_[a-z0-9]+$/i.test(ref) ? { task: ref } : /^[a-z][a-z0-9]*-\d+$/i.test(ref) ? { task: ref.toUpperCase() } : null)],
   // The board. Only the readable form (space://KEY): the app routes spaces by key, not spc_ id.
   ["space", (key) => (/^spc_/i.test(key) || !/^[a-z][a-z0-9]*$/i.test(key) ? null : { view: "space", space: key.toUpperCase(), list: undefined, task: undefined, saved: undefined, filters: defaultFilters() })],
+  // Docs: a collection (doc://arch/), a page by slug or id (doc://arch/overview, doc://arch/doc_..., doc://doc_...),
+  // with #heading scrolling to that section.
+  ["doc", docRoute],
+  // A stored file, shown in Docs' asset viewer (its content URL needs a signature the server hands out).
+  ["asset", (id, fragment) => (/^ast_[0-9a-z]+$/.test(id) && fragment === null ? { ...DOCS, asset: id } : null)],
 ]);
 
 /** The schemes the app can open, for finding links in text. */

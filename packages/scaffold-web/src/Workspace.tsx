@@ -1,25 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, AuthRequired, type Overview, type SpaceDTO } from "./api";
-import { ActivityFeed } from "./components/ActivityFeed";
-import { Board } from "./components/Board";
+import { DocsMain } from "./components/docs/DocsMain";
+import { DocsNav } from "./components/docs/DocsNav";
 import { FilterBar } from "./components/FilterBar";
-import { ListView } from "./components/ListView";
 import { QuickAdd } from "./components/QuickAdd";
 import { Sidebar } from "./components/Sidebar";
-import { SpaceSettings } from "./components/SpaceSettings";
+import { TasksNav } from "./components/sidebar/TasksNav";
 import { TaskDrawer } from "./components/TaskDrawer";
+import { TaskContent } from "./components/workspace/TaskContent";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
 import { defaultFilters } from "./filters";
+import { useCollections } from "./hooks/useCollections";
+import { useDocTree } from "./hooks/useDocTree";
 import { useDrawerTask } from "./hooks/useDrawerTask";
 import { useLiveTick } from "./hooks/useLiveTick";
 import { useRoute } from "./hooks/useRoute";
 import { useSavedViews } from "./hooks/useSavedViews";
 import { useSearch } from "./hooks/useSearch";
 import { useTasks } from "./hooks/useTasks";
-import { Icon } from "./util";
 
-/** The signed-in app: sidebar, top bar, filter bar, board/list/activity/settings, drawer and dialogs. */
+/** The signed-in app: sidebar, then Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
 export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
   const { route, navigate, replaceRoute, setFilters, navigateClean } = useRoute();
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -44,6 +45,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
 
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
+  // Docs' collections and the open collection's tree, loaded once here for the sidebar and the main area.
+  const collections = useCollections(route.view === "docs", tick, setError, onAuthRequired);
+  const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, tick, setError, onAuthRequired);
   const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
 
   const quickAdd = async (title: string) => {
@@ -54,73 +58,72 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   };
 
   const openTask = (ref: string) => navigate({ task: ref });
-  const actors = overview?.actors ?? [];
+  const onApiError = (m: string) => setError(m);
+  const banner = error && <div className="banner error" onClick={() => setError(null)}>{error}</div>;
 
   return (
     <div className="app">
-      <Sidebar
-        overview={overview}
-        route={route}
-        navigate={navigateClean}
-        onNewSpace={() => setModal({ kind: "space" })}
-        onNewList={(s) => setModal({ kind: "list", space: s })}
-        onSignOut={onSignOut}
-        views={saved.views}
-        onOpenView={saved.openView}
-        onRenameView={(view) => setViewDialog({ kind: "rename", view })}
-        onDeleteView={(view) => setViewDialog({ kind: "delete", view })}
-      />
-      <main className="main">
-        <TopBar
-          route={route}
-          space={space}
-          list={list}
-          activeView={saved.activeView}
-          viewModified={saved.viewModified}
-          loading={loading}
-          search={search}
-          onSearch={setSearch}
-          showSubtasks={showSubtasks}
-          onShowSubtasks={setShowSubtasks}
-          navigate={navigate}
-        />
-
-        {route.view !== "activity" && (
-          <FilterBar
-            filters={route.filters}
-            onChange={setFilters}
+      <Sidebar overview={overview} route={route} navigate={navigateClean} onSignOut={onSignOut}>
+        {route.view === "docs" ? (
+          <DocsNav collections={collections} tree={docTree} route={route} navigate={navigate} onChanged={refresh} onError={onApiError} onAuthRequired={onAuthRequired} />
+        ) : (
+          <TasksNav
             overview={overview}
-            space={inSpace}
-            mine={route.view === "mine"}
-            knownTags={knownTags}
-            activeView={saved.activeView}
-            modified={saved.viewModified}
-            onSave={() => setViewDialog({ kind: "save" })}
-            onUpdate={saved.updateActiveView}
-            onClear={() => { setSearch(""); navigate({ saved: undefined, filters: defaultFilters() }); }}
+            route={route}
+            navigate={navigateClean}
+            onNewSpace={() => setModal({ kind: "space" })}
+            onNewList={(s) => setModal({ kind: "list", space: s })}
+            views={saved.views}
+            onOpenView={saved.openView}
+            onRenameView={(view) => setViewDialog({ kind: "rename", view })}
+            onDeleteView={(view) => setViewDialog({ kind: "delete", view })}
           />
         )}
-
-        {error && <div className="banner error" onClick={() => setError(null)}>{error}</div>}
-
-        {route.view === "space" && space && <QuickAdd onAdd={quickAdd} placeholder={`Add a task to ${list?.name ?? space.name}…`} />}
-
-        {route.view === "settings" && route.space ? (
-          <SpaceSettings spaceKey={route.space} tick={tick} onChanged={refresh} onAuthRequired={onAuthRequired} />
-        ) : overview && overview.spaces.length === 0 && route.view !== "activity" ? (
-          <div className="empty">
-            <h2>No spaces yet</h2>
-            <p>Spaces group related work (a project, a product, an area). Agents can create them too.</p>
-            <button className="btn primary" onClick={() => setModal({ kind: "space" })}>
-              <Icon name="plus" size={14} /> Create a space
-            </button>
-          </div>
-        ) : route.view === "activity" ? (
-          <ActivityFeed tick={tick} actors={actors} openTask={openTask} />
-        ) : route.mode === "board" ? (
-          <Board tasks={tasks} space={inSpace} actors={actors} onOpen={openTask} onMove={moveTask} />
+      </Sidebar>
+      <main className="main">
+        {route.view === "docs" ? (
+          <>
+            {banner}
+            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
         ) : (
-          <ListView tasks={tasks} space={inSpace} actors={actors} onOpen={openTask} />
+          <>
+            <TopBar
+              route={route}
+              space={space}
+              list={list}
+              activeView={saved.activeView}
+              viewModified={saved.viewModified}
+              loading={loading}
+              search={search}
+              onSearch={setSearch}
+              showSubtasks={showSubtasks}
+              onShowSubtasks={setShowSubtasks}
+              navigate={navigate}
+            />
+
+            {route.view !== "activity" && (
+              <FilterBar
+                filters={route.filters}
+                onChange={setFilters}
+                overview={overview}
+                space={inSpace}
+                mine={route.view === "mine"}
+                knownTags={knownTags}
+                activeView={saved.activeView}
+                modified={saved.viewModified}
+                onSave={() => setViewDialog({ kind: "save" })}
+                onUpdate={saved.updateActiveView}
+                onClear={() => { setSearch(""); navigate({ saved: undefined, filters: defaultFilters() }); }}
+              />
+            )}
+
+            {banner}
+
+            {route.view === "space" && space && <QuickAdd onAdd={quickAdd} placeholder={`Add a task to ${list?.name ?? space.name}…`} />}
+
+            <TaskContent route={route} overview={overview} space={inSpace} tasks={tasks} tick={tick} refresh={refresh} onAuthRequired={onAuthRequired} onCreateSpace={() => setModal({ kind: "space" })} openTask={openTask} moveTask={moveTask} />
+          </>
         )}
       </main>
 

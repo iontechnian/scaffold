@@ -118,6 +118,8 @@ Markdown embeds assets with ordinary markdown: `![Login page](asset://ast_...)`.
 
 `GET /api/assets/:id/content` serves the bytes with the stored media type, `ETag` (the hash), long cache headers and HTTP range support so video can seek. `GET /api/assets/:id/thumbnail?w=` is an idea for later; the browser scales images (decisions.md D36, settling Q4). `GET /api/assets/:id` returns the metadata. `POST /api/uploads` requests upload URLs like `request_upload` (for the web app). `PUT /api/uploads/:id?t=` takes an upload (§4) and sits outside the bearer-token middleware: the auth middleware (`scaffold-server/src/auth.ts`) lets exactly `PUT /api/uploads/upl_...` through, on the server's base handle, and the upload service checks the secret and attributes the upload to its requester. Everything else follows the existing routes: JSON bodies validated against the shared shapes, `c.get("svc")`.
 
+**Signed content URLs** (DOCS-8, decisions.md D41): the web app loads content in `<img>` and `<video>`, which can't send the bearer token, so every `content_url` in an `/api` response carries `?t=<expiry>.<hmac>` (valid for about an hour, signed with a key the server keeps in `<data dir>/content-url.key`), and the auth middleware lets a GET or HEAD of `/api/assets/ast_.../content` with a valid, unexpired signature for that asset through without a token. Reading the doc or asset again gives a fresh URL. MCP keeps the plain path. `GET /api/assets?ids=ast_a,ast_b` reads several assets' metadata (and signed URLs) at once, for the assets a page embeds.
+
 ## 7. Attachments
 
 An attachment links a subject to a doc or asset. The first subject type is tasks; the table takes any URI so other subjects can come later. Built in DOCS-7 (decisions.md D38).
@@ -130,6 +132,9 @@ An attachment links a subject to a doc or asset. The first subject type is tasks
 - HTTP: `GET /api/attachments?subject=`, `POST /api/attachments`, `DELETE /api/attachments?subject=&target=` and `PUT /api/attachments/order` (`{ subject, order: [att_...] }`, every attachment once). MCP has `attach` and `detach`; `get_task` lists them.
 
 ## 8. Web UI
+
+Built in DOCS-8 (decisions.md D41): the Docs section in `scaffold-web/src/components/docs/` (`DocsNav` and `DocTree` in the sidebar, `DocsMain`, `DocView`, `MarkdownPage`, `AssetView` (reusable for attachments), `TextPreview`, `CollectionHome`, `DocsHome`, `DocsDialogs`, `tree-drop.ts`), `api/collections.ts`, `api/docs.ts`, `api/assets.ts`, `hooks/useAssetEmbeds.ts` (embedded assets in any rendered markdown) and `styles/docs.css`. The editor, uploads from the web and the task drawer's attachments are DOCS-9 and DOCS-10.
+
 
 - **Docs section** in the sidebar: collections, and in each a page tree (drag to reorder and nest). Selecting a page opens it; a file doc opens a viewer (image, video player, PDF in the browser's viewer, text).
 - **Markdown view and editor**: the existing `marked` renderer for viewing; editing is a textarea with a live preview first (a rich editor is an idea for later). Pasting or dropping an image uploads it and inserts `![name](asset://...)`. Saves use `expected_version` and show a conflict message rather than overwriting someone else's edit.

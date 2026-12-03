@@ -1,43 +1,21 @@
-import type { Overview, ViewDTO } from "../api";
+import type { ReactNode } from "react";
+import type { Overview } from "../api";
 import type { Route } from "../route";
 import { Avatar, Icon } from "../util";
-import { ArchivedSpaces } from "./sidebar/ArchivedSpaces";
 import { SectionNav } from "./sidebar/SectionNav";
 
 interface Props {
   overview: Overview | null;
   route: Route;
   navigate: (r: Partial<Route>) => void;
-  onNewSpace: () => void;
-  onNewList: (spaceKey: string) => void;
   /** Present when signed in with an access token. */
   onSignOut?: () => void;
-  /** Saved views (TASKER-6), shared by everyone on the instance. */
-  views: ViewDTO[];
-  onOpenView: (view: ViewDTO) => void;
-  onRenameView: (view: ViewDTO) => void;
-  onDeleteView: (view: ViewDTO) => void;
+  /** The open section's own navigation (`TasksNav`, `DocsNav`). */
+  children: ReactNode;
 }
 
-export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSignOut, views, onOpenView, onRenameView, onDeleteView }: Props) {
-  const active = (v: Route["view"], space?: string, list?: string) =>
-    !route.saved && route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
-  const viewItem = (v: ViewDTO) => (
-    <div key={v.id} className={`nav-item view ${route.saved === v.id ? "active" : ""}`}>
-      <button className="space-link" onClick={() => onOpenView(v)} title={`Saved view: ${v.name}`}>
-        <Icon name="filter" size={13} />
-        <span className="truncate">{v.name}</span>
-      </button>
-      <button className="icon-btn reveal" title="Rename view" aria-label={`Rename view ${v.name}`} onClick={() => onRenameView(v)}>
-        <Icon name="edit" size={13} />
-      </button>
-      <button className="icon-btn reveal" title="Delete view" aria-label={`Delete view ${v.name}`} onClick={() => onDeleteView(v)}>
-        <Icon name="trash" size={13} />
-      </button>
-    </div>
-  );
-  const instanceViews = views.filter((v) => !v.space);
-
+/** The sidebar: brand, the sections (one per tool), the open section's navigation, and who is signed in. */
+export function Sidebar({ overview, route, navigate, onSignOut, children }: Props) {
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -45,76 +23,11 @@ export function Sidebar({ overview, route, navigate, onNewSpace, onNewList, onSi
           <Icon name="check" size={14} />
         </span>
         <span>scaffold</span>
-        <span className="brand-sub">tasker</span>
       </div>
 
       <SectionNav route={route} navigate={navigate} />
 
-      <nav className="nav">
-        <button className={`nav-item ${active("all")}`} onClick={() => navigate({ view: "all", space: undefined, list: undefined })}>
-          <Icon name="grid" /> All tasks
-        </button>
-        <button className={`nav-item ${active("mine")}`} onClick={() => navigate({ view: "mine", space: undefined, list: undefined })}>
-          <Icon name="user" /> My tasks
-          {!!overview?.your_open_tasks.length && <span className="count">{overview.your_open_tasks.length}</span>}
-        </button>
-        <button className={`nav-item ${active("activity")}`} onClick={() => navigate({ view: "activity", space: undefined, list: undefined })}>
-          <Icon name="activity" /> Activity
-        </button>
-      </nav>
-
-      {instanceViews.length > 0 && (
-        <>
-          <div className="nav-heading">
-            <span>Views</span>
-          </div>
-          <nav className="nav views">{instanceViews.map(viewItem)}</nav>
-        </>
-      )}
-
-      <div className="nav-heading">
-        <span>Spaces</span>
-        <button className="icon-btn" title="New space" onClick={onNewSpace}>
-          <Icon name="plus" size={14} />
-        </button>
-      </div>
-      <nav className="nav spaces">
-        {overview?.spaces.map((s) => {
-          const open = Object.entries(s.task_counts)
-            .filter(([c]) => c !== "done" && c !== "cancelled")
-            .reduce((n, [, v]) => n + (v ?? 0), 0);
-          return (
-            <div key={s.id} className="space-group">
-              <div className={`nav-item space ${active("space", s.key, undefined)}`}>
-                <button className="space-link" onClick={() => navigate({ view: "space", space: s.key, list: undefined })}>
-                  <span className="space-badge">{s.key.slice(0, 2)}</span>
-                  <span className="truncate">{s.name}</span>
-                </button>
-                {open > 0 && <span className="count">{open}</span>}
-                <button className="icon-btn reveal" title="New list" onClick={() => onNewList(s.key)}>
-                  <Icon name="plus" size={13} />
-                </button>
-                <button
-                  className={`icon-btn ${route.view === "settings" && route.space === s.key ? "on" : "reveal"}`}
-                  title="Space settings"
-                  onClick={() => navigate({ view: "settings", space: s.key, list: undefined })}
-                >
-                  <Icon name="gear" size={13} />
-                </button>
-              </div>
-              {(route.space === s.key || s.lists.length > 1) &&
-                s.lists.map((l) => (
-                  <button key={l.id} className={`nav-item list ${active("space", s.key, l.id)}`} onClick={() => navigate({ view: "space", space: s.key, list: l.id })}>
-                    <span className="truncate">{l.name}</span>
-                    {!!l.open_tasks && <span className="count">{l.open_tasks}</span>}
-                  </button>
-                ))}
-              {views.filter((v) => v.space === s.key).map(viewItem)}
-            </div>
-          );
-        })}
-        <ArchivedSpaces overview={overview} route={route} navigate={navigate} />
-      </nav>
+      {children}
 
       {overview && (
         <div className="sidebar-foot">

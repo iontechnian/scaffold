@@ -1,6 +1,7 @@
 import { marked } from "marked";
-import type { MouseEvent } from "react";
+import { useRef, type MouseEvent } from "react";
 import type { Priority, StatusCategory } from "./api";
+import { useAssetEmbeds } from "./hooks/useAssetEmbeds";
 import { followLink } from "./links";
 import { markdownLinks } from "./markdown-links";
 
@@ -27,9 +28,12 @@ function onLinkClick(e: MouseEvent<HTMLDivElement>) {
   if (followLink(a.getAttribute("data-link")!)) e.preventDefault();
 }
 
+/** Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   const html = marked.parse(text, { async: false }) as string;
-  return <div className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useAssetEmbeds(ref, html);
+  return <div ref={ref} className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 export function timeAgo(iso: string): string {
@@ -126,6 +130,11 @@ const ICONS: Record<string, string> = {
   gear: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z",
   up: "M12 19V5M5 12l7-7 7 7",
   down: "M12 5v14M19 12l-7 7-7-7",
+  doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  book: "M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5zM5 19.5A1.5 1.5 0 006.5 21H19v-3",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  video: "M3 6h13v12H3zM16 10l5-3v10l-5-3",
+  chevron: "M9 6l6 6-6 6",
   bot: "M8 9h8a3 3 0 013 3v4a3 3 0 01-3 3H8a3 3 0 01-3-3v-4a3 3 0 013-3zM12 5v4M9.5 13.5h.01M14.5 13.5h.01",
 };
 

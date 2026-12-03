@@ -17,14 +17,15 @@ interface Options {
   onError: (message: string | null) => void;
 }
 
-/** Loads the tasks the current route shows (a space or list, "mine" or all) and moves them between statuses. Activity and settings load none. */
+/** Loads the tasks the current route shows (a space or list, "mine" or all) and moves them between statuses. Activity, settings and Docs load none. */
 export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError }: Options) {
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const filterKey = JSON.stringify(route.filters);
 
   useEffect(() => {
-    if (route.view === "activity" || route.view === "settings") return;
+    // Docs shows no tasks, and a reload there would clear Docs' error banner (onError(null)).
+    if (route.view === "activity" || route.view === "settings" || route.view === "docs") return;
     let cancelled = false;
     setLoading(true);
     const filtered = hasFilters(route.filters);

@@ -7,11 +7,11 @@ import type { BlobStore, ByteRange } from "../../blob/blob-store.js";
 import type { Db } from "../../shared/db.js";
 import { formatBytes, MAX_INLINE_TEXT_BYTES, maxUploadBytes } from "./asset-limits.js";
 import { assetFilename } from "./asset-filename.js";
-import { assetUri } from "./asset-uri.js";
+import { assetIdOf, assetUri } from "./asset-uri.js";
 import { toAssetDto } from "./asset-view.js";
 import type { AssetDTO } from "./asset.dto.js";
 import type { AssetRepository, StoredContent } from "./asset.repository.js";
-import type { CreateAssetFromStreamInput, CreateAssetInput } from "./asset.shapes.js";
+import type { CreateAssetFromStreamInput, CreateAssetInput, GetAssetsInput } from "./asset.shapes.js";
 import type { UploadFileInput } from "../upload/upload.shapes.js";
 import type { AssetsTable } from "./asset.table.js";
 import { imageSize } from "./image-size.js";
@@ -46,6 +46,13 @@ export class AssetService {
 
   async getAsset(ref: string): Promise<AssetDTO> {
     return toAssetDto(await this.assets.resolve(this.db, ref));
+  }
+
+  /** Several assets, in the order asked for; links that name no asset are left out (a malformed one is VALIDATION). */
+  async getAssets(input: GetAssetsInput): Promise<{ assets: AssetDTO[] }> {
+    const ids = input.assets.map(assetIdOf);
+    const rows = await this.assets.byIds(this.db, ids);
+    return { assets: [...new Set(ids)].flatMap((id) => (rows.has(id) ? [toAssetDto(rows.get(id)!)] : [])) };
   }
 
   /** A small text file sent inline (`create_asset`): at most 256 KB of UTF-8, in a text media type. */

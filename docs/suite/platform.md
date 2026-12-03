@@ -144,7 +144,7 @@ Built in PLAT-5 (decisions.md D27), in `platform-core/src/links/`:
 - `links.parse(uri)` checks the shape and the scheme; an unknown scheme fails with a hint listing the known ones. `links.describe(uris, db?)` returns a `LinkDescription` per URI (`uri`, `scheme`, `checked`, `exists`, `kind`, `title`, `stable`, `readable`), parsing every link before reading anything. `links.normalize(uris, "stable" | "readable", db?)` maps each URI to one form. Pass `trx` as `db` inside a transaction; otherwise the root handle is used.
 - Store the **stable** form (`task://tsk_...`, `space://spc_...`), which survives what the readable form doesn't; show the **readable** one (`task://TASKER-12`), which is what agents type. Normalizing a link to a missing object fails with `NOT_FOUND` for `stable` and returns the link as given for `readable`, so a dangling stored link still displays. `file://` and `https://` links are their own stable and readable form, with `checked: false` and `exists: null`.
 
-The web app maps each scheme to a route in one table: `task://` opens the task drawer, `doc://` opens the doc, `asset://` the asset's content URL.
+The web app maps each scheme to a route in one table: `task://` opens the task drawer, `doc://` opens the doc (at its section, with `#heading`), `asset://` the asset in Docs' file viewer (its content URL is signed by the server, decisions.md D41).
 
 ## 6. Activity for things that aren't tasks
 
