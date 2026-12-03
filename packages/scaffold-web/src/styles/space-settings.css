@@ -66,6 +66,7 @@
 .playbook-text { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--border); border-radius: 7px; padding: 8px; outline: 0; color: var(--text); background: var(--panel); font: 12.5px/1.5 var(--mono); resize: vertical; box-sizing: border-box; }
 .playbook-text:focus { border-color: var(--accent); }
 .playbook-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.playbook-stale { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 14%, var(--panel)); color: var(--text); }
 .playbook-history { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .playbook-history-empty { margin-top: 10px; }
 .playbook-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type PlaybookDTO } from "../../api";
+import { draftFrom, followStored, isDirty, isStale } from "../../playbook-draft";
 import { timeAgo } from "../../util";
 import { PlaybookHistory } from "./PlaybookHistory";
 
@@ -21,12 +22,17 @@ interface Props {
 
 /** One playbook: where its text comes from, a textarea to override it for this space, reset, and its history. */
 export function PlaybookEditor({ spaceKey, playbook, changes, busy, change, onError }: Props) {
-  const [text, setText] = useState(playbook.body);
+  const [draft, setDraft] = useState(() => draftFrom(playbook.body));
   const [showHistory, setShowHistory] = useState(false);
-  const dirty = text.trim() !== playbook.body.trim();
+  const text = draft.text;
+  const dirty = isDirty(draft, playbook.body);
 
-  // A save, reset or restore (here or by someone else) replaces the text being edited.
-  useEffect(() => setText(playbook.body), [playbook.body, playbook.source, playbook.updated_at]);
+  // A new stored text (a save, reset or restore, here or by someone else, or a live refresh) replaces
+  // the text being edited only when there is no draft; a draft is kept, with a notice below.
+  useEffect(() => setDraft((d) => followStored(d, playbook.body)), [playbook.body]);
+
+  const setText = (t: string) => setDraft((d) => ({ ...d, text: t }));
+  const discard = () => setDraft(draftFrom(playbook.body));
 
   return (
     <div className="playbook">
@@ -39,12 +45,17 @@ export function PlaybookEditor({ spaceKey, playbook, changes, busy, change, onEr
         {playbook.updated_by && playbook.updated_at ? ` Last changed by ${playbook.updated_by} ${timeAgo(playbook.updated_at)}.` : ""}
       </p>
       <textarea className="playbook-text" aria-label={`${playbook.title} for ${spaceKey}`} value={text} rows={Math.min(16, Math.max(6, text.split("\n").length + 1))} disabled={busy} onChange={(e) => setText(e.target.value)} />
+      {isStale(draft, playbook.body) && (
+        <p className="playbook-stale small" role="status">
+          The stored text changed while you were editing. Saving replaces it with yours; discard your changes to see the new text.
+        </p>
+      )}
       <div className="playbook-actions">
         <button className="btn primary small" disabled={busy || !dirty || !text.trim()} onClick={() => change(() => api.setPlaybook(playbook.name, spaceKey, text))}>
           Save for {spaceKey}
         </button>
         {dirty && (
-          <button className="btn small" disabled={busy} onClick={() => setText(playbook.body)}>
+          <button className="btn small" disabled={busy} onClick={discard}>
             Discard changes
           </button>
         )}
@@ -64,6 +75,7 @@ export function PlaybookEditor({ spaceKey, playbook, changes, busy, change, onEr
           changes={changes}
           busy={busy}
           onRestore={(body) => change(() => api.setPlaybook(playbook.name, spaceKey, body))}
+          onReset={() => change(() => api.resetPlaybook(playbook.name, spaceKey))}
           onError={onError}
         />
       )}
