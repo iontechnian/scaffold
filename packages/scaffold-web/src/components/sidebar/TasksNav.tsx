@@ -3,6 +3,8 @@ import type { Route } from "../../route";
 import { Icon } from "../../util";
 import { allLists } from "../../space-lists";
 import { ArchivedSpaces } from "./ArchivedSpaces";
+import type { FolderActions } from "./folder-actions";
+import { SpaceArchive } from "./SpaceArchive";
 import { SpaceLists } from "./SpaceLists";
 
 interface Props {
@@ -14,6 +16,8 @@ interface Props {
   onNewFolder: (spaceKey: string) => void;
   /** Move a list into a folder, or out of one with null (TASKER-15). */
   onMoveList: (list: ListDTO, folderId: string | null) => void;
+  /** Rename, archive and restore folders, restore lists (TASKER-44). */
+  folderActions: FolderActions;
   /** Saved views (TASKER-6), shared by everyone on the instance. */
   views: ViewDTO[];
   onOpenView: (view: ViewDTO) => void;
@@ -22,7 +26,7 @@ interface Props {
 }
 
 /** The Tasks section of the sidebar: the task views, saved views, and spaces with their lists. */
-export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onNewFolder, onMoveList, views, onOpenView, onRenameView, onDeleteView }: Props) {
+export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onNewFolder, onMoveList, folderActions, views, onOpenView, onRenameView, onDeleteView }: Props) {
   const active = (v: Route["view"], space?: string, list?: string) =>
     !route.saved && route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
   const viewItem = (v: ViewDTO) => (
@@ -105,8 +109,10 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
                   onOpenList={(list) => navigate({ view: "space", space: s.key, list })}
                   onMoveList={onMoveList}
                   onNewList={(f) => onNewList(s.key, f)}
+                  folderActions={folderActions}
                 />
               )}
+              {route.space === s.key && s.folders && <SpaceArchive space={s} actions={folderActions} />}
               {views.filter((v) => v.space === s.key).map(viewItem)}
             </div>
           );

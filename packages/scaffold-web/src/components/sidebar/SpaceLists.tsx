@@ -1,4 +1,5 @@
 import type { FolderDTO, ListDTO, SpaceDTO } from "../../api";
+import type { FolderActions } from "./folder-actions";
 import { FolderGroup } from "./FolderGroup";
 import { ListRow } from "./ListRow";
 
@@ -9,10 +10,11 @@ interface Props {
   onOpenList: (listId: string) => void;
   onMoveList: (list: ListDTO, folderId: string | null) => void;
   onNewList: (folder: FolderDTO) => void;
+  folderActions: FolderActions;
 }
 
 /** A space's lists in the sidebar: those directly in the space, then its folders with theirs (TASKER-15). */
-export function SpaceLists({ space, activeList, onOpenList, onMoveList, onNewList }: Props) {
+export function SpaceLists({ space, activeList, onOpenList, onMoveList, onNewList, folderActions }: Props) {
   const folders = space.folders ?? [];
   return (
     <>
@@ -20,7 +22,7 @@ export function SpaceLists({ space, activeList, onOpenList, onMoveList, onNewLis
         <ListRow key={l.id} list={l} active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMoveList} />
       ))}
       {folders.map((f) => (
-        <FolderGroup key={f.id} folder={f} folders={folders} activeList={activeList} onOpenList={onOpenList} onMove={onMoveList} onNewList={onNewList} />
+        <FolderGroup key={f.id} folder={f} folders={folders} activeList={activeList} onOpenList={onOpenList} onMove={onMoveList} onNewList={onNewList} actions={folderActions} />
       ))}
     </>
   );

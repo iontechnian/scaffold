@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { FolderDTO, ListDTO } from "../../api";
 import { Icon } from "../../util";
 import { readCollapsed, writeCollapsed } from "./collapsed-folders";
+import type { FolderActions } from "./folder-actions";
+import { FolderMenu } from "./FolderMenu";
 import { ListRow } from "./ListRow";
 
 interface Props {
@@ -11,10 +13,11 @@ interface Props {
   onOpenList: (listId: string) => void;
   onMove: (list: ListDTO, folderId: string | null) => void;
   onNewList: (folder: FolderDTO) => void;
+  actions: FolderActions;
 }
 
 /** A collapsible folder in the sidebar with its lists (TASKER-15). It stays open while one of its lists is shown. */
-export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, onNewList }: Props) {
+export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, onNewList, actions }: Props) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed().has(folder.id));
   const holdsActive = folder.lists.some((l) => l.id === activeList);
   const open = !collapsed || holdsActive;
@@ -40,6 +43,7 @@ export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, o
         <button className="icon-btn reveal" title="New list in this folder" aria-label={`New list in ${folder.name}`} onClick={() => onNewList(folder)}>
           <Icon name="plus" size={13} />
         </button>
+        <FolderMenu folder={folder} actions={actions} />
       </div>
       {open &&
         folder.lists.map((l) => (
