@@ -99,7 +99,7 @@ scaffold-admin prompt show triage_bug
 scaffold-admin prompt delete triage_bug
 ```
 
-Each `--arg` is `name[:description][:required]`; every `{{name}}` in the body must be declared and every declared argument used. Names can't be `plan_goal` or `review_task` (customise those through playbooks). MCP clients see a new or deleted prompt on their next request over HTTP, or after reconnecting over stdio; an edited body applies on the next call. Writes are logged in the activity log and, like playbooks, are CLI-only for now.
+Each `--arg` is `name[:description][:required|:optional]` (the flag only when the last segment is exactly that, in lowercase); every `{{name}}` in the body must be declared and every declared argument used. On an existing prompt the `--arg` list replaces the arguments, but an `--arg` that leaves out the description or the flag keeps that argument's current one, and leaving out `--title`/`--description` keeps them. Names can't be `plan_goal` or `review_task` (customise those through playbooks). MCP clients see a new or deleted prompt on their next request over HTTP, or after reconnecting over stdio; an edited body applies on the next call. Writes are logged in the activity log and, like playbooks, are CLI-only for now.
 
 #### Agent identities (personas)
 

@@ -9,7 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { TaskerService } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
-import { parsePromptArg, runPromptCommand } from "../src/admin-prompts.js";
+import { mergePromptArgs, parsePromptArg, runPromptCommand } from "../src/admin-prompts.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -18,13 +18,31 @@ afterEach(async () => {
 });
 
 describe("parsePromptArg", () => {
-  it("reads name[:description][:required]", () => {
-    expect(parsePromptArg("task")).toEqual({ name: "task", description: null, required: false });
-    expect(parsePromptArg("task:required")).toEqual({ name: "task", description: null, required: true });
+  it("reads name[:description][:required|:optional], leaving out what isn't given", () => {
+    expect(parsePromptArg("task")).toEqual({ name: "task" });
+    expect(parsePromptArg("task:required")).toEqual({ name: "task", required: true });
     expect(parsePromptArg("task:Task ref:required")).toEqual({ name: "task", description: "Task ref", required: true });
     expect(parsePromptArg("notes:Context: logs, steps:optional")).toEqual({ name: "notes", description: "Context: logs, steps", required: false });
-    expect(parsePromptArg("notes:What you know")).toEqual({ name: "notes", description: "What you know", required: false });
+    expect(parsePromptArg("notes:What you know")).toEqual({ name: "notes", description: "What you know" });
     expect(() => parsePromptArg(":x")).toThrow(/no name/);
+  });
+
+  it("takes only an exact lowercase last segment as the flag", () => {
+    expect(parsePromptArg("task:Required")).toEqual({ name: "task", description: "Required" });
+    expect(parsePromptArg("mode:Fast or slow:Optional")).toEqual({ name: "mode", description: "Fast or slow:Optional" });
+    expect(parsePromptArg("task:Task ref: required")).toEqual({ name: "task", description: "Task ref", required: true });
+  });
+});
+
+describe("mergePromptArgs", () => {
+  it("keeps an existing argument's description and flag when the --arg leaves them out", () => {
+    const existing = [{ name: "task", description: "Task ref", required: true }, { name: "notes", description: "Notes", required: false }];
+    expect(mergePromptArgs([{ name: "task" }, { name: "extra" }], existing)).toEqual([
+      { name: "task", description: "Task ref", required: true },
+      { name: "extra", description: null, required: false },
+    ]);
+    expect(mergePromptArgs([{ name: "task", description: "The task", required: false }], existing)).toEqual([{ name: "task", description: "The task", required: false }]);
+    expect(mergePromptArgs([{ name: "task" }])).toEqual([{ name: "task", description: null, required: false }]);
   });
 });
 
@@ -40,9 +58,12 @@ describe("runPromptCommand", () => {
 
     expect(await run("set", "triage_bug", { title: "Triage", arg: ["task:Task ref:required"], readBody: async () => "Triage {{task}}.\n" })).toBe(true);
     expect(lines.pop()).toMatch(/^Created the prompt triage_bug\(task\)/);
-    await run("set", "triage_bug", { arg: ["task:Task ref:required"], readBody: async () => "Triage {{task}} now." });
+    // Re-passing the argument by name alone keeps its description and required flag.
+    await run("set", "triage_bug", { arg: ["task"], readBody: async () => "Triage {{task}} now." });
     expect(lines.pop()).toMatch(/^Updated/);
-    expect((await svc.services.customPrompts.getPrompt("triage_bug")).title).toBe("Triage");
+    const updated = await svc.services.customPrompts.getPrompt("triage_bug");
+    expect(updated.title).toBe("Triage");
+    expect(updated.arguments).toEqual([{ name: "task", description: "Task ref", required: true }]);
 
     await run("show", "triage_bug");
     expect(lines.join("\n")).toContain("  task (required): Task ref\n\nTriage {{task}} now.");

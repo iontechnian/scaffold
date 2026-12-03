@@ -9,6 +9,11 @@ export const PROMPT_USAGE = `  scaffold-admin prompt list                       
       Create or replace a prompt. Each {{name}} in the body must be a declared --arg, and each
       --arg must appear in the body. Use --file - (or pipe without --file) to read stdin.
       e.g. scaffold-admin prompt set triage_bug --file triage.md --arg "task:Task ref:required"
+      A last segment that is exactly "required" or "optional" (lowercase) is the flag; anything
+      else is part of the description. On an existing prompt the --arg list replaces its
+      arguments, but an --arg that leaves out the description or the flag keeps that argument's
+      current one (--arg task keeps "Task ref" and required). --title and --description left
+      out keep the current ones.
   scaffold-admin prompt delete <name>                  Remove a prompt
   Custom prompts are listed by MCP clients next to plan_goal and review_task: over HTTP from the
   next request, over stdio after a reconnect. An edited body applies on the next call.`;
@@ -20,16 +25,35 @@ export const PROMPT_OPTIONS = {
   arg: { type: "string", multiple: true },
 } as const;
 
-/** `--arg name[:description][:required]`; a trailing `:optional` is accepted too. Colons inside the description are kept. */
-export function parsePromptArg(spec: string): CustomPromptArgumentInput {
+/** An `--arg` as given: the description and the flag are undefined when left out, so `prompt set` can keep the current ones. */
+export interface PromptArgSpec {
+  name: string;
+  description?: string;
+  required?: boolean;
+}
+
+/**
+ * `--arg name[:description][:required|:optional]`. Only a last segment that is exactly `required`
+ * or `optional` (lowercase) is the flag; any other text, `Required` included, is description, and
+ * colons inside the description are kept.
+ */
+export function parsePromptArg(spec: string): PromptArgSpec {
   const parts = spec.split(":");
   const name = parts.shift()!.trim();
   if (!name) throw invalid(`--arg "${spec}" has no name.`, 'Write --arg name[:description][:required], e.g. --arg "task:Task ref:required".');
-  const last = parts.at(-1)?.trim().toLowerCase();
-  const required = last === "required";
-  if (last === "required" || last === "optional") parts.pop();
+  const last = parts.at(-1)?.trim();
+  const flag = last === "required" || last === "optional" ? last : undefined;
+  if (flag) parts.pop();
   const description = parts.join(":").trim();
-  return { name, description: description || null, required };
+  return { name, ...(description && { description }), ...(flag && { required: flag === "required" }) };
+}
+
+/** The `--arg` list as the prompt's arguments: a description or flag left out keeps the existing argument's (TASKER-21 review). */
+export function mergePromptArgs(specs: readonly PromptArgSpec[], existing: readonly CustomPromptArgumentInput[] = []): CustomPromptArgumentInput[] {
+  return specs.map((a) => {
+    const current = existing.find((e) => e.name === a.name.trim());
+    return { name: a.name, description: a.description ?? current?.description ?? null, required: a.required ?? current?.required ?? false };
+  });
 }
 
 export interface PromptCommandOptions {
@@ -70,7 +94,7 @@ export async function runPromptCommand(svc: { services: Pick<Services, "customPr
       // Flags left out keep the prompt's current title and description.
       title: opts.title ?? existing?.title,
       description: opts.description ?? existing?.description,
-      arguments: (opts.arg ?? []).map(parsePromptArg),
+      arguments: mergePromptArgs((opts.arg ?? []).map(parsePromptArg), existing?.arguments),
       body,
     });
     out(`${existing ? "Updated" : "Created"} the prompt ${p.name}(${p.arguments.map((a) => a.name).join(", ")}), ${p.body.length} chars. MCP clients list it on their next HTTP request, or after reconnecting over stdio.`);
