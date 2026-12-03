@@ -3,6 +3,7 @@
 .filter-select { height: 28px; border: 1px solid var(--border); border-radius: 7px; padding: 0 8px; color: var(--text-2); background: var(--bg); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; list-style: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filter-select::-webkit-details-marker { display: none; }
 .filter-select.on { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+.filter-select.missing { border-color: var(--warn); color: var(--warn); border-style: dashed; }
 .filter-select:focus-visible, .prio-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .filter-fixed { height: 28px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 7px; background: var(--panel-2); color: var(--text-2); }
 .dropdown { position: relative; }

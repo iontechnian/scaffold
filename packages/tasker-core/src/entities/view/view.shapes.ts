@@ -4,7 +4,7 @@ import { queryTasksShape } from "../task/task.shapes.js";
 /** The query_tasks filters a saved view can store. Picked from queryTasksShape so they never drift. */
 export const viewFilters = z
   .object(queryTasksShape)
-  .pick({ space: true, list: true, assignee: true, tags: true, priority: true, status: true, text: true, ready_only: true, include_closed: true })
+  .pick({ space: true, folder: true, list: true, assignee: true, tags: true, priority: true, status: true, text: true, ready_only: true, include_closed: true })
   .strict()
   .describe('Stored as given (names, not ids). "me" as assignee means whoever runs the view.');
 

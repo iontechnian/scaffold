@@ -130,6 +130,68 @@ describe("saved views: querying", () => {
   });
 });
 
+describe("saved views: folder filter", () => {
+  beforeEach(async () => {
+    await human.services.folders.createFolder({ space: "WEB", name: "Releases" });
+    await human.services.lists.createList({ space: "WEB", name: "v1.0", folder: "Releases" });
+    await human.services.lists.createList({ space: "WEB", name: "v2.0", folder: "Releases" });
+    await human.createTasks({ space: "WEB", list: "v1.0", tasks: [{ title: "Ship one", tags: ["bug"] }] });
+    await human.createTasks({ space: "WEB", list: "v2.0", tasks: [{ title: "Ship two" }] });
+  });
+
+  it("saves a folder in a space view and runs it on that folder's lists only", async () => {
+    const v = await human.createView({ name: "Releases", space: "WEB", filters: { folder: " releases " } });
+    expect(v.filters).toEqual({ folder: "releases" });
+    expect((await human.listViews({ space: "WEB" }))[0]!.filters).toEqual({ folder: "releases" });
+
+    expect(titles(await agent.queryView({ view: "WEB/Releases" }))).toEqual(["Ship one", "Ship two"]);
+    expect(titles(await agent.queryTasks({ view: v.id }))).toEqual(["Ship one", "Ship two"]);
+    // Combines with the view's other filters and with explicit arguments.
+    await human.updateView({ view: v.id, filters: { folder: "Releases", tags: ["bug"] } });
+    expect(titles(await agent.queryTasks({ view: v.id }))).toEqual(["Ship one"]);
+    expect(titles(await agent.queryTasks({ view: v.id, tags: [], list: "v2.0" }))).toEqual(["Ship two"]);
+  });
+
+  it('takes "KEY/Folder name" in an instance-wide view', async () => {
+    const v = await human.createView({ name: "All releases", filters: { folder: "WEB/Releases" } });
+    expect(titles(await agent.queryView({ view: v.id }))).toEqual(["Ship one", "Ship two"]);
+  });
+
+  it("rejects a folder that doesn't exist, or lives in another space", async () => {
+    const missing = await errorOf(human.createView({ name: "Nope", space: "WEB", filters: { folder: "Nope" } }));
+    expect(missing.code).toBe("NOT_FOUND");
+    expect(missing.hint).toContain("Releases");
+    await human.services.folders.createFolder({ space: "OPS", name: "Runbooks" });
+    const other = await errorOf(human.createView({ name: "Wrong", space: "WEB", filters: { folder: "OPS/Runbooks" } }));
+    expect(other.code).toBe("VALIDATION");
+    expect(other.message).toContain("is in OPS");
+    const upd = await human.createView({ name: "Plain", space: "WEB", filters: {} });
+    expect((await errorOf(human.updateView({ view: upd.id, filters: { folder: "Nope" } }))).code).toBe("NOT_FOUND");
+  });
+
+  it("takes a list with a folder only when the list is in that folder", async () => {
+    await human.createView({ name: "v1", space: "WEB", filters: { folder: "Releases", list: "v1.0" } });
+    const outside = await errorOf(human.createView({ name: "Mixed", space: "WEB", filters: { folder: "Releases", list: "General" } }));
+    expect(outside.code).toBe("VALIDATION");
+    expect(outside.hint).toContain("v1.0, v2.0");
+  });
+
+  it("says when a view's KEY/folder clashes with the space it runs in", async () => {
+    await human.services.folders.createFolder({ space: "OPS", name: "Runbooks" });
+    await human.createView({ name: "All releases", filters: { folder: "WEB/Releases" } });
+    const clash = await errorOf(agent.queryTasks({ view: "All releases", space: "OPS" }));
+    expect(clash.code).toBe("VALIDATION");
+    expect(clash.message).toContain("is in WEB, but the space here is OPS");
+    expect(clash.hint).toContain("Runbooks");
+  });
+
+  it("keeps running a view whose folder was archived, like a list filter (decision on PR #54)", async () => {
+    const v = await human.createView({ name: "Releases", space: "WEB", filters: { folder: "Releases" } });
+    await human.services.folders.updateFolder({ space: "WEB", folder: "Releases", archived: true });
+    expect(titles(await agent.queryView({ view: v.id }))).toEqual(["Ship one", "Ship two"]);
+  });
+});
+
 describe("saved views: activity", () => {
   it("logs every change with a readable summary", async () => {
     const v = await human.createView({ name: "Bugs", space: "WEB", filters: { tags: ["bug"] } });

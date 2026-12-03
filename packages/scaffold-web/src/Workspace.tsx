@@ -111,6 +111,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
                 onChange={setFilters}
                 overview={overview}
                 space={inSpace}
+                listOpen={!!route.list}
                 mine={route.view === "mine"}
                 knownTags={knownTags}
                 activeView={saved.activeView}

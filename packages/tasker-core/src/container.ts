@@ -120,7 +120,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const dependencies = new DependencyService(db, scope, taskRepo, taskQuery, activity, clock);
   const checklists = new ChecklistService(db, scope, taskRepo, checklistRepo, activity, clock);
   const fields = new CustomFieldService(db, scope, spaceRepo, fieldRepo, activity, clock, ids);
-  const views = new ViewService(db, scope, viewRepo, spaceRepo, listRepo, taskQuery, activity, clock, ids);
+  const views = new ViewService(db, scope, viewRepo, spaceRepo, listRepo, folderRepo, taskQuery, activity, clock, ids);
   const evidence = new EvidenceService(db, scope, taskRepo, evidenceRepo, evidenceViews, platform.links, needs.assets, activity, clock, ids);
   const customPrompts = new CustomPromptService(db, scope, new CustomPromptRepository(), activity, clock, ids);
   const overview = new OverviewService(db, location, scope, spaces, actors, taskQuery, playbookRepo, processSettingRepo);

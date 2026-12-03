@@ -1,9 +1,12 @@
 // Board/list filters (TASKER-6): kept in the URL hash so reload and shared links keep them,
 // and convertible to and from saved views.
-import type { Overview, Priority, QueryTasksInput, SpaceDTO, ViewDTO, ViewFilters } from "./api";
+import type { FolderDTO, Overview, Priority, QueryTasksInput, SpaceDTO, ViewDTO, ViewFilters } from "./api";
+import { findFolder, folderSpace } from "./folder-filter";
 import { allLists } from "./space-lists";
 
 export interface UiFilters {
+  /** A folder of the open space, by id (TASKER-45); applies on the space board only (see folder-filter.ts). */
+  folder?: string;
   assignee?: string;
   tags: string[];
   priority: Priority[];
@@ -18,6 +21,7 @@ export const defaultFilters = (): UiFilters => ({ tags: [], priority: [], status
 
 export function readFilters(p: URLSearchParams): UiFilters {
   return {
+    folder: p.get("folder") || undefined,
     assignee: p.get("assignee") || undefined,
     tags: p.getAll("tag"),
     priority: p.getAll("priority") as Priority[],
@@ -29,6 +33,7 @@ export function readFilters(p: URLSearchParams): UiFilters {
 }
 
 export function writeFilters(p: URLSearchParams, f: UiFilters) {
+  if (f.folder) p.set("folder", f.folder);
   if (f.assignee) p.set("assignee", f.assignee);
   for (const t of f.tags) p.append("tag", t);
   for (const x of f.priority) p.append("priority", x);
@@ -38,15 +43,19 @@ export function writeFilters(p: URLSearchParams, f: UiFilters) {
   if (!f.closed) p.set("closed", "0");
 }
 
-/** True when anything narrows the result beyond the plain board. */
-export const hasFilters = (f: UiFilters) => !!(f.assignee || f.tags.length || f.priority.length || f.status.length || f.text || f.ready || !f.closed);
+/**
+ * True when anything narrows the result beyond the plain board. The folder counts only when it
+ * applies to the screen, so pass `activeFolder(...)` (folder-filter.ts); a folder kept in the route
+ * while a list is open, or on another space's board, narrows nothing.
+ */
+export const hasFilters = (f: UiFilters, folder?: FolderDTO) => !!(folder || f.assignee || f.tags.length || f.priority.length || f.status.length || f.text || f.ready || !f.closed);
 
 export function sameFilters(a: UiFilters, b: UiFilters): boolean {
   const norm = (f: UiFilters) => JSON.stringify({ ...f, tags: [...f.tags].sort(), priority: [...f.priority].sort(), status: [...f.status].sort(), text: f.text?.trim() || undefined });
   return norm(a) === norm(b);
 }
 
-/** The query_tasks arguments for these filters (space/list/assignee scope is added by the caller). */
+/** The query_tasks arguments for these filters (space/folder/list/assignee scope is added by the caller). */
 export function toQuery(f: UiFilters): Partial<QueryTasksInput> {
   return {
     assignee: f.assignee,
@@ -59,8 +68,10 @@ export function toQuery(f: UiFilters): Partial<QueryTasksInput> {
   };
 }
 
-export function fromView(v: ViewFilters): UiFilters {
+/** A view's filters as UI filters; `space` is where it opens, which its folder name is looked up in. */
+export function fromView(v: ViewFilters, space?: SpaceDTO): UiFilters {
   return {
+    folder: v.folder ? (findFolder(space, v.folder)?.id ?? v.folder) : undefined,
     assignee: v.assignee,
     tags: v.tags ?? [],
     priority: v.priority ?? [],
@@ -85,12 +96,14 @@ export function routeForView(view: ViewDTO, overview: Overview | null) {
     space = findSpace(overview, key);
     listName = rest.join("/").trim();
   }
+  const folderRef = view.filters.folder?.trim();
+  if (folderRef && !space) space = folderSpace(overview, folderRef);
   const list = listName ? allLists(space).find((l) => l.id === listName || l.name.toLowerCase() === listName!.toLowerCase()) : undefined;
   return {
     view: space ? ("space" as const) : ("all" as const),
     space: space?.key,
     list: list?.id,
-    filters: fromView(view.filters),
+    filters: fromView(view.filters, space),
     saved: view.id,
   };
 }
@@ -108,6 +121,8 @@ export function toViewFilters(f: UiFilters, ctx: { view: string; space?: SpaceDT
     include_closed: f.closed || undefined,
   };
   if (inSpace && !ctx.scopeSpace) out.space = ctx.space!.key;
+  const folder = inSpace && !ctx.listName ? findFolder(ctx.space, f.folder) : undefined;
+  if (folder) out.folder = ctx.scopeSpace ? folder.name : `${ctx.space!.key}/${folder.name}`;
   if (inSpace && ctx.listName) out.list = ctx.scopeSpace ? ctx.listName : `${ctx.space!.key}/${ctx.listName}`;
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as ViewFilters;
 }
