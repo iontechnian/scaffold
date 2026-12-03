@@ -136,10 +136,10 @@ One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Strea
 docker compose up -d --build                     # SQLite in the "tasker-data" volume, port 4317
 docker compose exec tasker scaffold-admin token create alice --role admin --name "Alice"
 docker compose exec tasker scaffold-admin token create bob --name "Bob"
-docker compose exec tasker scaffold-admin token create bob-claude --agent --name "Bob's Claude"
+docker compose exec tasker scaffold-admin token create bob-claude --agent --for bob --name "Bob's Claude"
 ```
 
-**Roles.** Each token is `member` (the default) or `admin` (`--role admin`). Members can do everything except the admin-only operations: changing playbooks, process settings and custom prompts, archiving or unarchiving spaces and custom fields, deleting statuses, and managing tokens. They get `403 FORBIDDEN` with a hint for those. Members can act only as the agent personas they registered themselves or as shared ones (the built-in prompts' `planner` and `reviewer`); admins can act as any. A persona belongs to the connection that registered it: a persona Bob registers with his own token is Bob's, and one registered with the `bob-claude` token is `bob-claude`'s. Agent tokens aren't linked to their human yet, so register the personas an agent will use from that agent's own connection. `get_overview` shows the caller's role as `you.role`. Tokens issued before roles existed became admin tokens when the database was migrated. `scaffold-admin` itself and `SCAFFOLD_AUTH=none` always act as admins.
+**Roles.** Each token is `member` (the default) or `admin` (`--role admin`). Members can do everything except the admin-only operations: changing playbooks, process settings and custom prompts, archiving or unarchiving spaces and custom fields, deleting statuses, and managing tokens. They get `403 FORBIDDEN` with a hint for those. Members can act only as the agent personas they registered themselves or as shared ones (the built-in prompts' `planner` and `reviewer`); admins can act as any. A persona belongs to the connection that registered it: a persona Bob registers with his own token is Bob's. An agent token created for a human with `--for` (`token create bob-claude --agent --for bob`) works for that human: Bob and `bob-claude` share their personas (each can act as and update those the other registered), and `get_overview` shows the link as `you.works_for` and the agent's `owner`. An agent token created without `--for` keeps its own personas, apart from any human's. `get_overview` shows the caller's role as `you.role`. Tokens issued before roles existed became admin tokens when the database was migrated. `scaffold-admin` itself and `SCAFFOLD_AUTH=none` always act as admins.
 
 Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
 
@@ -149,11 +149,11 @@ Each token is printed once; only its hash is stored. Every request needs `Author
   claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
   ```
   Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
-- **Admin:** `scaffold-admin token list` (with each token's role), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
+- **Admin:** `scaffold-admin token list` (with each token's role and, for an agent's, whom it works for), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
 **Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`. Either way, files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too.
 
-**Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Any token holder can act as any registered agent persona (their own identity is still recorded as `via`), and can read and edit everything; there are no per-space permissions yet.
+**Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Members can act only as their own and shared agent personas (see Roles; their own identity is still recorded as `via`), and can read and edit everything except the admin-only operations; there are no per-space permissions yet.
 
 ### Configuration
 
