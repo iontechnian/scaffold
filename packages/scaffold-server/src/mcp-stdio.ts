@@ -5,18 +5,19 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ScaffoldError, legacyEnvNotice, readEnv, type ActorKind } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
-import { startupDataDir } from "./data-dir.js";
-import { mcpServerInfo, openServer, servedMcpModules } from "./modules.js";
+import { stdioStartup } from "./mcp-stdio-startup.js";
+import { mcpServerInfo, openServer } from "./modules.js";
 
-let modules: ReturnType<typeof servedMcpModules>;
+// The served modules, and Docs' data directory when Docs is among them (mcp-stdio-startup.ts).
+let startup: ReturnType<typeof stdioStartup>;
 try {
-  modules = servedMcpModules("stdio");
+  startup = stdioStartup();
 } catch (err) {
   if (!(err instanceof ScaffoldError)) throw err;
   console.error(`${err.message}\n  ${err.hint}`);
   process.exit(1);
 }
-const dataDir = startupDataDir();
+const { modules, dataDir } = startup;
 
 const actorId = readEnv("ACTOR")?.trim() || "agent";
 const actorKind = (readEnv("ACTOR_KIND")?.trim() as ActorKind) || "agent";
@@ -25,7 +26,7 @@ const svc = await openServer({ actor: { id: actorId, kind: actorKind, display_na
 const server = createMcpServer(svc, modules, mcpServerInfo);
 await server.connect(new StdioServerTransport());
 console.error(
-  `${mcpServerInfo.name} MCP server ready (actor: ${svc.actor.id}, modules: ${modules.map((m) => m.name).join(", ")}, db: ${svc.location}, files: ${dataDir ?? "in memory"})`,
+  `${mcpServerInfo.name} MCP server ready (actor: ${svc.actor.id}, modules: ${modules.map((m) => m.name).join(", ")}, db: ${svc.location}, files: ${dataDir ?? (modules.some((m) => m.name === "docs") ? "in memory" : "not served")})`,
 );
 const deprecated = legacyEnvNotice();
 if (deprecated) console.error(deprecated);

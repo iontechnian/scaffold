@@ -62,7 +62,7 @@ To use it from anywhere else, register it globally:
 claude mcp add scaffold --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/scaffold-server/dist/mcp-stdio.js
 ```
 
-To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working.
+To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working. On Postgres, a stdio server that serves Docs needs `SCAFFOLD_DATA_DIR` (the same directory as the HTTP server's) and stops at startup without it; with `SCAFFOLD_MCP_MODULES=tasker` it starts without one.
 
 **Migrating from the old server name.** Until DOCS-11 the server was called `scaffold-tasker` and its stdio entry point was `packages/tasker-mcp/dist/index.js`. Existing clients need three changes: rename the config entry to `scaffold` and point it at `packages/scaffold-server/dist/mcp-stdio.js` (for Claude Code: `claude mcp remove scaffold-tasker`, then the `claude mcp add` above; the repo's `.mcp.json` already has it), reconnect (`/mcp` in Claude Code), and rename tool references and permission allowlists from `mcp__scaffold-tasker__*` to `mcp__scaffold__*`. An HTTP client keeps its URL and only needs the new name.
 
