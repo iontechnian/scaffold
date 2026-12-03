@@ -23,7 +23,8 @@ const actorId = readEnv("ACTOR")?.trim() || "agent";
 const actorKind = (readEnv("ACTOR_KIND")?.trim() as ActorKind) || "agent";
 const svc = await openServer({ actor: { id: actorId, kind: actorKind, display_name: readEnv("ACTOR_NAME") ?? null } });
 
-const server = createMcpServer(svc, modules, mcpServerInfo);
+// Custom prompts are read once here: a prompt added or deleted later shows after a reconnect.
+const server = await createMcpServer(svc, modules, mcpServerInfo);
 await server.connect(new StdioServerTransport());
 console.error(
   `${mcpServerInfo.name} MCP server ready (actor: ${svc.actor.id}, modules: ${modules.map((m) => m.name).join(", ")}, db: ${svc.location}, files: ${dataDir ?? (modules.some((m) => m.name === "docs") ? "in memory" : "not served")})`,

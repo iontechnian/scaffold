@@ -1,0 +1,90 @@
+// TASKER-21: `scaffold-admin prompt ...`, and the prompt it creates as MCP clients see it.
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { TaskerService } from "@scaffold/tasker-core";
+import { afterEach, describe, expect, it } from "vitest";
+import { parsePromptArg, runPromptCommand } from "../src/admin-prompts.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+describe("parsePromptArg", () => {
+  it("reads name[:description][:required]", () => {
+    expect(parsePromptArg("task")).toEqual({ name: "task", description: null, required: false });
+    expect(parsePromptArg("task:required")).toEqual({ name: "task", description: null, required: true });
+    expect(parsePromptArg("task:Task ref:required")).toEqual({ name: "task", description: "Task ref", required: true });
+    expect(parsePromptArg("notes:Context: logs, steps:optional")).toEqual({ name: "notes", description: "Context: logs, steps", required: false });
+    expect(parsePromptArg("notes:What you know")).toEqual({ name: "notes", description: "What you know", required: false });
+    expect(() => parsePromptArg(":x")).toThrow(/no name/);
+  });
+});
+
+describe("runPromptCommand", () => {
+  it("sets, shows, lists and deletes, keeping the title and description when the flags are left out", async () => {
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
+    const svc = await TaskerService.open({ databaseUrl: db.url, actor: { id: "admin", kind: "human" } });
+    cleanups.push(() => svc.close());
+    const lines: string[] = [];
+    const run = (cmd: string, name?: string, opts: Partial<Parameters<typeof runPromptCommand>[3]> = {}) =>
+      runPromptCommand(svc, cmd, name, { readBody: async () => "", ...opts }, (l) => lines.push(l));
+
+    expect(await run("set", "triage_bug", { title: "Triage", arg: ["task:Task ref:required"], readBody: async () => "Triage {{task}}.\n" })).toBe(true);
+    expect(lines.pop()).toMatch(/^Created the prompt triage_bug\(task\)/);
+    await run("set", "triage_bug", { arg: ["task:Task ref:required"], readBody: async () => "Triage {{task}} now." });
+    expect(lines.pop()).toMatch(/^Updated/);
+    expect((await svc.services.customPrompts.getPrompt("triage_bug")).title).toBe("Triage");
+
+    await run("show", "triage_bug");
+    expect(lines.join("\n")).toContain("  task (required): Task ref\n\nTriage {{task}} now.");
+    lines.length = 0;
+    await run("list");
+    expect(lines).toEqual([expect.stringMatching(/^triage_bug\(task\)  Triage  \[admin, /)]);
+    await run("delete", "triage_bug");
+    expect(await svc.services.customPrompts.listPrompts()).toEqual([]);
+    expect(await run("rename", "x")).toBe(false);
+  });
+});
+
+describe("the built CLI and stdio server", () => {
+  // Needs the built dist (npm run build). SQLite file, so both processes share the database.
+  it("scaffold-admin prompt set creates a prompt the stdio server lists and renders after a reconnect", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-prompts-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
+    Object.assign(env, { SCAFFOLD_DATABASE_URL: `sqlite:${join(dir, "s.db")}`, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_ACTOR: "prompt-test" });
+    const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
+    const connect = async () => {
+      const client = new Client({ name: "test", version: "0.0.0" });
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("../dist/mcp-stdio.js", import.meta.url))], env, stderr: "pipe" }));
+      cleanups.push(() => client.close());
+      return client;
+    };
+
+    const before = await connect();
+    writeFileSync(join(dir, "triage.md"), "Triage {{task}}: reproduce it, label it, set a priority.\n");
+    const { stdout } = await admin("prompt", "set", "triage_bug", "--file", join(dir, "triage.md"), "--arg", "task:Task ref:required");
+    expect(stdout).toMatch(/Created the prompt triage_bug\(task\)/);
+    await expect(admin("prompt", "set", "plan_goal", "--file", join(dir, "triage.md"), "--arg", "task")).rejects.toMatchObject({ stderr: expect.stringMatching(/built-in prompt[\s\S]*playbook/) });
+    writeFileSync(join(dir, "bad.md"), "Triage {{task}} for {{owner}}.");
+    await expect(admin("prompt", "set", "bad_one", "--file", join(dir, "bad.md"), "--arg", "task")).rejects.toMatchObject({ stderr: expect.stringContaining("--arg owner") });
+
+    expect((await before.listPrompts()).prompts.map((p) => p.name)).toEqual(["plan_goal", "review_task"]);
+    const client = await connect();
+    const listed = (await client.listPrompts()).prompts;
+    expect(listed.map((p) => p.name)).toEqual(["plan_goal", "review_task", "triage_bug"]);
+    expect(listed[2]!.arguments).toEqual([{ name: "task", description: "Task ref", required: true }]);
+    const res = await client.getPrompt({ name: "triage_bug", arguments: { task: "WEB-7" } });
+    expect((res.messages[0]!.content as { text: string }).text).toBe("Triage WEB-7: reproduce it, label it, set a priority.");
+  }, 30_000);
+});

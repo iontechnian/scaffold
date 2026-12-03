@@ -1,6 +1,7 @@
 import type { McpModule } from "@scaffold/platform-mcp";
 import type { Services } from "@scaffold/tasker-core";
 import { TASKER_INSTRUCTIONS } from "./instructions.js";
+import { registerCustomPrompts } from "./prompts/custom.js";
 import { registerPlanGoalPrompt } from "./prompts/plan-goal.js";
 import { registerReviewTaskPrompt } from "./prompts/review-task.js";
 import { registerSpaceResource } from "./resources/space.js";
@@ -42,6 +43,7 @@ export const taskerMcp: McpModule<Services> = {
   ],
   // Attachable context for clients (read-only, as this connection's identity)
   resources: [registerTaskResource, registerSpaceResource],
-  // Fixed mechanics + the user's editable process (playbook), resolved per call
-  prompts: [registerPlanGoalPrompt, registerReviewTaskPrompt],
+  // Fixed mechanics + the user's editable process (playbook), resolved per call; then the
+  // prompts admins defined (read from the database when the server is built)
+  prompts: [registerPlanGoalPrompt, registerReviewTaskPrompt, registerCustomPrompts],
 };
