@@ -57,12 +57,10 @@ function ArchivedList({ list: l, folderArchived, restore, actions }: { list: Lis
   return (
     <div className="nav-item archived-row">
       <Icon name="list" size={13} />
-      <span className="truncate">{l.folder ? `${l.folder.name} / ${l.name}` : l.name}</span>
-      {folderArchived && (
-        <span className="archived-note" title={`Its folder ${l.folder!.name} is archived; restoring moves the list out of it, directly into the space`}>
-          moves out
-        </span>
-      )}
+      <span className="archived-name" title={folderArchived ? `${l.folder!.name} / ${l.name}: the folder is archived too, so restoring moves the list out of it` : l.folder ? `${l.folder.name} / ${l.name}` : undefined}>
+        <span className="truncate">{l.folder && !folderArchived ? `${l.folder.name} / ${l.name}` : l.name}</span>
+        {folderArchived && <span className="archived-note truncate">leaves {l.folder!.name}</span>}
+      </span>
       {restore(folderArchived ? `Restore list ${l.name} and move it out of archived folder ${l.folder!.name}` : `Restore list ${l.name}`, () => actions.restoreList(l, folderArchived))}
     </div>
   );
