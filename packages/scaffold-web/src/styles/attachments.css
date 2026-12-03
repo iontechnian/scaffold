@@ -1,0 +1,53 @@
+/* ---------- task drawer: attachments (components/task-drawer/Attachments.tsx) ---------- */
+.attachments-head { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
+.attachments-head h3 { margin: 0; }
+.attachments-head .spacer { flex: 1; }
+.attachments .upload-list { margin-bottom: 8px; }
+.attachments-empty { padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; text-align: center; }
+
+.attachment-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.attachment { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.attachment:last-child { border-bottom: 0; }
+.attachment:hover { background: var(--panel-2); }
+.attachment.drop-over { box-shadow: inset 0 2px 0 var(--accent); }
+.attachment[draggable="true"] { cursor: grab; }
+.attachment-grip { color: var(--text-3); opacity: 0; display: grid; place-items: center; }
+.attachment:hover .attachment-grip, .attachment:focus-within .attachment-grip { opacity: 1; }
+.attachment-thumb { flex: none; width: 48px; height: 48px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); display: grid; place-items: center; overflow: hidden; color: var(--text-2); }
+.attachment-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.attachment-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.attachment-title { font-weight: 550; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.attachment-title:hover { color: var(--accent-text); text-decoration: underline; }
+.attachment-note { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.attachment-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment.missing .attachment-title { color: var(--text-3); text-decoration: line-through; }
+.attachment-remove { opacity: 0; }
+.attachment:hover .attachment-remove, .attachment-remove:focus-visible { opacity: 1; }
+
+/* the doc picker */
+.doc-picker { border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); }
+.doc-picker-search { display: flex; align-items: center; gap: 8px; color: var(--text-3); padding: 0 2px; }
+.doc-picker-search input { flex: 1; border: 0; outline: 0; font-size: 13.5px; color: var(--text); background: transparent; }
+.doc-picker-note { border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12.5px; outline: 0; color: var(--text); background: transparent; }
+.doc-picker-note:focus { border-color: var(--accent); }
+.doc-picker-results { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.doc-picker-results li > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; text-align: left; min-width: 0; }
+.doc-picker-results li > button:hover:not(:disabled) { background: var(--panel-2); }
+.doc-picker-results li > button:disabled { cursor: default; opacity: 0.6; }
+.doc-picker-results .truncate { flex: 1; min-width: 0; }
+.doc-picker-results code { font-family: var(--mono); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-picker-results li.muted { padding: 6px 8px; }
+
+/* files dropped on the drawer */
+.drawer-drop { position: absolute; inset: 8px; z-index: 5; border: 2px dashed var(--accent); border-radius: 12px; background: color-mix(in srgb, var(--accent-soft) 85%, transparent); color: var(--accent-text); display: grid; place-items: center; font-weight: 600; pointer-events: none; }
+
+/* a file opened over the drawer */
+.attachment-preview-box { background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow-lg); width: min(960px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+.attachment-preview-box header { display: flex; align-items: center; gap: 8px; }
+.attachment-preview-box h2 { flex: 1; min-width: 0; font-size: 15px; margin: 0; }
+.attachment-preview:focus { outline: 0; }
+
+/* touch screens have no hover: keep remove in reach */
+@media (hover: none) {
+  .attachment-remove { opacity: 1; }
+}

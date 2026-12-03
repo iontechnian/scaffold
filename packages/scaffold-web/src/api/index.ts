@@ -1,10 +1,12 @@
 import { activityApi } from "./activity";
 import { assetApi } from "./assets";
+import { attachmentApi } from "./attachments";
 import { checklistApi } from "./checklists";
 import { collectionApi } from "./collections";
 import { commentApi } from "./comments";
 import { dependencyApi } from "./dependencies";
 import { docApi } from "./docs";
+import { docSearchApi } from "./doc-search";
 import { fieldApi } from "./fields";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
@@ -35,4 +37,6 @@ export const api = {
   ...docApi,
   ...assetApi,
   ...uploadApi,
+  ...attachmentApi,
+  ...docSearchApi,
 };

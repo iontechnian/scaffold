@@ -16,6 +16,7 @@ export type {
   SpaceDTO,
   StatusCategory,
   StatusDTO,
+  TaskAttachment,
   TaskDetail,
   TaskLink,
   TaskSummary,
@@ -27,7 +28,7 @@ export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
 export type EditChecklistOps = Omit<EditChecklistInput, "task">;
 
 /** Docs' DTO types, from docs-core. */
-export type { AssetDTO, CollectionDTO, DocDTO, DocNode, DocTreeDTO, OutlineEntry, RequestUploadsDTO, UploadTicketDTO } from "@scaffold/docs-core";
+export type { AssetDTO, AttachmentDTO, CollectionDTO, DocDTO, DocNode, DocSearchHit, DocTreeDTO, OutlineEntry, RequestUploadsDTO, UploadTicketDTO } from "@scaffold/docs-core";
 
 /** A doc as the web reads it (`full=true`): markdown pages carry `content` and `outline`, file docs `asset`. */
 export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[]; asset?: AssetDTO | null };
