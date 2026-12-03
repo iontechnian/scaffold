@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, AuthRequired, type SpaceDTO, type TaskSummary } from "../api";
 import { withEvidenceOverride } from "../evidence-gate";
 import { hasFilters, toQuery } from "../filters";
+import { activeFolder } from "../folder-filter";
 import type { Route } from "../route";
 
 interface Options {
@@ -23,17 +24,20 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const filterKey = JSON.stringify(route.filters);
+  const folder = route.view === "space" ? activeFolder(space, !!route.list, route.filters.folder)?.id : undefined;
 
   useEffect(() => {
     // Docs shows no tasks, and a reload there would clear Docs' error banner (onError(null)).
     if (route.view === "activity" || route.view === "settings" || route.view === "docs") return;
     let cancelled = false;
     setLoading(true);
-    const filtered = hasFilters(route.filters);
+    // A folder scopes the board like a list does, so on its own it doesn't bring subtasks in.
+    const filtered = hasFilters({ ...route.filters, folder: undefined });
     api
       .queryTasks({
         ...toQuery(route.filters),
         space: route.view === "space" ? route.space : undefined,
+        folder,
         list: route.view === "space" ? route.list : undefined,
         assignee: route.view === "mine" ? "me" : route.filters.assignee,
         parent: showSubtasks || filtered ? undefined : "none",
@@ -53,7 +57,7 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
     return () => {
       cancelled = true;
     };
-  }, [route.view, route.space, route.list, filterKey, showSubtasks, tick]);
+  }, [route.view, route.space, route.list, folder, filterKey, showSubtasks, tick]);
 
   /** Optimistic: the card moves at once, and the reload after the save settles it (back, if the evidence gate stopped it and the person declined to override). */
   const moveTask = async (ref: string, status: string) => {

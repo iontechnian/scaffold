@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Overview, Priority, SpaceDTO, ViewDTO } from "../api";
 import { hasFilters, type UiFilters } from "../filters";
+import { FolderFilter } from "./FolderFilter";
 import { CATEGORY_LABEL, Icon, PRIORITY_COLOR } from "../util";
 
 const PRIORITIES: Priority[] = ["urgent", "high", "normal", "low"];
@@ -12,6 +13,8 @@ interface Props {
   overview: Overview | null;
   /** Set on a space board: statuses come from the space, otherwise categories are offered. */
   space?: SpaceDTO;
+  /** A list of the space is open (the folder select hides then). */
+  listOpen?: boolean;
   /** "My tasks" fixes the assignee to the viewer. */
   mine: boolean;
   knownTags: string[];
@@ -22,7 +25,7 @@ interface Props {
   onClear: () => void;
 }
 
-export function FilterBar({ filters, onChange, overview, space, mine, knownTags, activeView, modified, onSave, onUpdate, onClear }: Props) {
+export function FilterBar({ filters, onChange, overview, space, listOpen = false, mine, knownTags, activeView, modified, onSave, onUpdate, onClear }: Props) {
   const statusOptions = space
     ? space.statuses.map((s) => ({ value: s.name, label: s.name }))
     : (Object.keys(CATEGORY_LABEL) as (keyof typeof CATEGORY_LABEL)[]).map((c) => ({ value: c, label: CATEGORY_LABEL[c] }));
@@ -31,6 +34,7 @@ export function FilterBar({ filters, onChange, overview, space, mine, knownTags,
   return (
     <div className="filterbar" role="toolbar" aria-label="Filters">
       <Icon name="filter" size={14} />
+      <FolderFilter space={space} listOpen={listOpen} value={filters.folder} onChange={(folder) => onChange({ folder })} />
       {mine ? (
         <span className="filter-fixed">Assignee: me</span>
       ) : (

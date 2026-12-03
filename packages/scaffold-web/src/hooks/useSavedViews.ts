@@ -24,7 +24,7 @@ export function useSavedViews({ route, overview, space, list, tick, navigate, re
   }, [tick]);
 
   const activeView = route.saved ? views.find((v) => v.id === route.saved) : undefined;
-  const viewModified = !!activeView && !sameFilters(route.filters, fromView(activeView.filters));
+  const viewModified = !!activeView && !sameFilters(route.filters, fromView(activeView.filters, space));
   const scoped = (scopeSpace?: string) => toViewFilters(route.filters, { view: route.view, space: route.view === "space" ? space : undefined, listName: list?.name, scopeSpace });
   const replace = (v: ViewDTO) => setViews((vs) => vs.map((x) => (x.id === v.id ? v : x)));
 
