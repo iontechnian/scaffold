@@ -90,6 +90,17 @@ scaffold-admin playbook reset review --space WEB
 
 Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so for now it can only be edited with `scaffold-admin`. Editing in the UI and over MCP waits on roles.
 
+**Custom prompts** are whole prompts of your own, listed next to the two built-in ones: a name, declared arguments and a template body whose `{{argument}}` placeholders are filled per call.
+
+```sh
+scaffold-admin prompt set triage_bug --file triage.md --title "Triage a bug" --arg "task:Task ref:required" --arg "notes:What you know"
+scaffold-admin prompt list
+scaffold-admin prompt show triage_bug
+scaffold-admin prompt delete triage_bug
+```
+
+Each `--arg` is `name[:description][:required]`; every `{{name}}` in the body must be declared and every declared argument used. Names can't be `plan_goal` or `review_task` (customise those through playbooks). MCP clients see a new or deleted prompt on their next request over HTTP, or after reconnecting over stdio; an edited body applies on the next call. Writes are logged in the activity log and, like playbooks, are CLI-only for now.
+
 #### Agent identities (personas)
 
 `SCAFFOLD_ACTOR` sets a connection's *default* identity. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
