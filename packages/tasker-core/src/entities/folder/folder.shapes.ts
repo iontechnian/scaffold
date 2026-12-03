@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const folderRef = z.string().min(1).describe('Folder name (case-insensitive, within the space) or id (fol_...).');
+export const folderRef = z.string().min(1).describe('Folder name (case-insensitive, within the space), "KEY/Folder name" for the same space, or id (fol_...).');
 
 export const createFolderShape = {
   space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),

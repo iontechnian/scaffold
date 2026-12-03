@@ -1,4 +1,4 @@
-import { type Clock, notFound, TaskerError, type IdGenerator } from "@scaffold/platform-core";
+import { type Clock, invalid, notFound, TaskerError, type IdGenerator } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";
@@ -13,15 +13,31 @@ export class ListRepository {
     private readonly ids: IdGenerator,
   ) {}
 
-  /** By id, by name within `space`, or as "KEY/List name". */
+  /**
+   * By id, by name within `space`, or as "KEY/List name". With `space`, an id must be in that space,
+   * and a "KEY/" prefix naming that same space is accepted.
+   */
   async resolve(db: Db, space: SpacesTable | null, ref: string): Promise<ListsTable> {
     let r = ref.trim();
     const byId = await db.selectFrom("lists").selectAll().where("id", "=", r).executeTakeFirst();
-    if (byId) return byId;
-    if (!space && r.includes("/")) {
+    if (byId) {
+      if (space && byId.space_id !== space.id) {
+        const other = await this.spaces.byId(db, byId.space_id);
+        throw invalid(
+          `List "${byId.name}" (${byId.id}) is in ${other.key}, not ${space.key}.`,
+          `Lists can't be used across spaces. Pass space "${other.key}", or a list in ${space.key} (get_overview lists them).`,
+        );
+      }
+      return byId;
+    }
+    if (r.includes("/")) {
       const [key, ...rest] = r.split("/");
-      space = await this.spaces.resolve(db, key!);
-      r = rest.join("/").trim();
+      if (!space) {
+        space = await this.spaces.resolve(db, key!);
+        r = rest.join("/").trim();
+      } else if (key!.trim().toLowerCase() === space.key.toLowerCase()) {
+        r = rest.join("/").trim();
+      }
     }
     let q = db.selectFrom("lists").selectAll().where((eb) => eb(eb.fn("lower", ["name"]), "=", r.toLowerCase()));
     if (space) q = q.where("space_id", "=", space.id);
@@ -67,12 +83,40 @@ export class ListRepository {
     return db.selectFrom("lists").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   }
 
-  /** The space's first list, created as "General" if the space has none. */
+  /**
+   * The space's first visible list (not archived, not in an archived folder). If there is none, a new
+   * list directly in the space, named "General" or, when an archived list already has that name,
+   * "General 2", "General 3", ... so name lookups stay unambiguous. Archived lists stay archived.
+   */
   async defaultFor(db: Db, space: SpacesTable): Promise<ListsTable> {
-    const first = await db.selectFrom("lists").selectAll().where("space_id", "=", space.id).where("archived_at", "is", null).orderBy("position").executeTakeFirst();
+    const first = await db
+      .selectFrom("lists as l")
+      .leftJoin("folders as f", "f.id", "l.folder_id")
+      .selectAll("l")
+      .where("l.space_id", "=", space.id)
+      .where("l.archived_at", "is", null)
+      .where("f.archived_at", "is", null)
+      .orderBy("l.position")
+      .executeTakeFirst();
     if (first) return first;
+    const taken = new Set(
+      (await db.selectFrom("lists").select("name").where("space_id", "=", space.id).execute()).map((l) => l.name.toLowerCase()),
+    );
+    let name = "General";
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `General ${n}`;
+    const max = await db.selectFrom("lists").select((eb) => eb.fn.max("position").as("p")).where("space_id", "=", space.id).executeTakeFirst();
     const ts = this.clock.now();
-    const row: ListsTable = { id: this.ids.newId("lst"), space_id: space.id, name: "General", description: null, folder_id: null, position: 0, created_at: ts, updated_at: ts, archived_at: null };
+    const row: ListsTable = {
+      id: this.ids.newId("lst"),
+      space_id: space.id,
+      name,
+      description: null,
+      folder_id: null,
+      position: Number(max?.p ?? -1) + 1,
+      created_at: ts,
+      updated_at: ts,
+      archived_at: null,
+    };
     await db.insertInto("lists").values(row).execute();
     return row;
   }

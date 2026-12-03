@@ -151,4 +151,45 @@ describe("folders", () => {
     await agent.services.lists.updateList({ list: "WEB/Backlog", archived: false, description: "Later" });
     expect((await human.getSpace("WEB")).lists.find((l) => l.name === "Backlog")?.description).toBe("Later");
   });
+
+  it("puts a task created without a list in a visible list, skipping archived folders", async () => {
+    await agent.services.folders.createFolder({ space: "WEB", name: "First" });
+    await agent.services.lists.updateList({ list: "WEB/General", folder: "First", position: 0 });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", position: 1 });
+    await agent.services.folders.updateFolder({ space: "WEB", folder: "First", archived: true });
+
+    const [task] = (await agent.createTasks({ space: "WEB", tasks: [{ title: "Where?" }] })).created;
+    expect((await agent.getTask({ task: task!.ref })).list).toBe("Backlog");
+  });
+
+  it("creates a fresh default list with a free name when every list is archived", async () => {
+    await agent.services.lists.updateList({ list: "WEB/General", archived: true });
+    await agent.services.lists.updateList({ list: "WEB/Backlog", archived: true });
+
+    const [task] = (await agent.createTasks({ space: "WEB", tasks: [{ title: "Orphan" }] })).created;
+    expect((await agent.getTask({ task: task!.ref })).list).toBe("General 2");
+    expect((await human.getSpace("WEB")).lists.map((l) => l.name)).toEqual(["General 2"]);
+    // Name lookups stay unambiguous, and the archived list stays archived.
+    expect((await agent.services.lists.updateList({ list: "WEB/General", description: "old" })).name).toBe("General");
+    const [next] = (await agent.createTasks({ space: "WEB", tasks: [{ title: "Next" }] })).created;
+    expect((await agent.getTask({ task: next!.ref })).list).toBe("General 2");
+  });
+
+  it("refuses a list id from another space when `space` is given", async () => {
+    await human.createSpace({ name: "Ops", key: "OPS", lists: ["Runbooks"] });
+    const ops = (await human.getSpace("OPS")).lists[0]!;
+    const err = await errorOf(agent.services.lists.updateList({ space: "WEB", list: ops.id, name: "Hijacked" }));
+    expect(err.code).toBe("VALIDATION");
+    expect(err.message).toContain("is in OPS, not WEB");
+    expect((await human.getSpace("OPS")).lists[0]!.name).toBe("Runbooks");
+    // Without `space`, the id alone still works.
+    expect((await agent.services.lists.updateList({ list: ops.id, description: "How-tos" })).description).toBe("How-tos");
+  });
+
+  it('accepts "KEY/name" for the same space when `space` is given', async () => {
+    await agent.services.folders.createFolder({ space: "WEB", name: "Releases" });
+    const updated = await agent.services.folders.updateFolder({ space: "WEB", folder: "WEB/Releases", description: "Per release" });
+    expect(updated.description).toBe("Per release");
+    expect((await agent.services.lists.updateList({ space: "web", list: "WEB/Backlog", folder: "web/releases" })).folder?.name).toBe("Releases");
+  });
 });

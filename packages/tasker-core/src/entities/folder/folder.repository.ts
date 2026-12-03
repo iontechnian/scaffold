@@ -13,15 +13,19 @@ export class FolderRepository {
     return q.orderBy("position").orderBy("id").execute();
   }
 
-  /** By id, by name within `space` (archived folders included), or as "KEY/Folder name". */
+  /** By id, by name within `space` (archived folders included), or as "KEY/Folder name" (with `space`, KEY must be that space). */
   async resolve(db: Db, space: SpacesTable | null, ref: string): Promise<FoldersTable> {
     let r = ref.trim();
     const byId = await db.selectFrom("folders").selectAll().where("id", "=", r).executeTakeFirst();
     if (byId && (!space || byId.space_id === space.id)) return byId;
-    if (!space && r.includes("/")) {
+    if (r.includes("/")) {
       const [key, ...rest] = r.split("/");
-      space = await this.spaces.resolve(db, key!);
-      r = rest.join("/").trim();
+      if (!space) {
+        space = await this.spaces.resolve(db, key!);
+        r = rest.join("/").trim();
+      } else if (key!.trim().toLowerCase() === space.key.toLowerCase()) {
+        r = rest.join("/").trim();
+      }
     }
     let q = db.selectFrom("folders").selectAll().where((eb) => eb(eb.fn("lower", ["name"]), "=", r.toLowerCase()));
     if (space) q = q.where("space_id", "=", space.id);
