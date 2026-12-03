@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { api, ApiError, AuthRequired } from "../../api";
-import { useCollections } from "../../hooks/useCollections";
-import { useDocTree } from "../../hooks/useDocTree";
+import { api, ApiError, AuthRequired, type CollectionDTO, type DocTreeDTO } from "../../api";
 import type { Route } from "../../route";
 import { Icon } from "../../util";
 import { DocsDialogs, type DocsModal } from "./DocsDialogs";
@@ -9,18 +7,18 @@ import { DocTree } from "./DocTree";
 import type { DocMove } from "./tree-drop";
 
 interface Props {
+  /** Docs' collections and the open collection's page tree, loaded by the workspace (null while loading). */
+  collections: CollectionDTO[] | null;
+  tree: DocTreeDTO | null;
   route: Route;
   navigate: (patch: Partial<Route>) => void;
-  tick: number;
   onChanged: () => void;
   onError: (message: string) => void;
   onAuthRequired: () => void;
 }
 
 /** The Docs section of the sidebar: collections, and the open collection's page tree with new page / new collection actions. */
-export function DocsNav({ route, navigate, tick, onChanged, onError, onAuthRequired }: Props) {
-  const collections = useCollections(tick, onError, onAuthRequired);
-  const tree = useDocTree(route.collection, tick, onError, onAuthRequired);
+export function DocsNav({ collections, tree, route, navigate, onChanged, onError, onAuthRequired }: Props) {
   const [modal, setModal] = useState<DocsModal>(null);
   const open = (patch: Partial<Route>) => navigate({ view: "docs", collection: undefined, doc: undefined, section: undefined, asset: undefined, ...patch });
 

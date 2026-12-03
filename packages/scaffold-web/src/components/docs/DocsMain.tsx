@@ -1,5 +1,4 @@
-import { useCollections } from "../../hooks/useCollections";
-import { useDocTree } from "../../hooks/useDocTree";
+import type { CollectionDTO, DocTreeDTO } from "../../api";
 import type { Route } from "../../route";
 import { AssetPage } from "./AssetPage";
 import { CollectionHome } from "./CollectionHome";
@@ -7,18 +6,18 @@ import { DocsHome } from "./DocsHome";
 import { DocView } from "./DocView";
 
 interface Props {
+  /** Docs' collections and the open collection's page tree, loaded by the workspace (null while loading). */
+  collections: CollectionDTO[] | null;
+  tree: DocTreeDTO | null;
   route: Route;
   navigate: (patch: Partial<Route>) => void;
   replaceRoute: (patch: Partial<Route>) => void;
   tick: number;
-  onError: (message: string) => void;
   onAuthRequired: () => void;
 }
 
 /** Docs' main area: an asset, a doc, a collection's page, or every collection, with a header naming where you are. */
-export function DocsMain({ route, navigate, replaceRoute, tick, onError, onAuthRequired }: Props) {
-  const collections = useCollections(tick, onError, onAuthRequired);
-  const tree = useDocTree(route.doc || route.asset ? undefined : route.collection, tick, onError, onAuthRequired);
+export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired }: Props) {
   const collection = collections?.find((c) => c.key === route.collection?.toLowerCase());
 
   return (

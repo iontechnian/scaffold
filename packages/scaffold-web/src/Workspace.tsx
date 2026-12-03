@@ -11,6 +11,8 @@ import { TaskContent } from "./components/workspace/TaskContent";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
 import { defaultFilters } from "./filters";
+import { useCollections } from "./hooks/useCollections";
+import { useDocTree } from "./hooks/useDocTree";
 import { useDrawerTask } from "./hooks/useDrawerTask";
 import { useLiveTick } from "./hooks/useLiveTick";
 import { useRoute } from "./hooks/useRoute";
@@ -43,6 +45,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
 
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
+  // Docs' collections and the open collection's tree, loaded once here for the sidebar and the main area.
+  const collections = useCollections(route.view === "docs", tick, setError, onAuthRequired);
+  const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, tick, setError, onAuthRequired);
   const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
 
   const quickAdd = async (title: string) => {
@@ -60,7 +65,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
     <div className="app">
       <Sidebar overview={overview} route={route} navigate={navigateClean} onSignOut={onSignOut}>
         {route.view === "docs" ? (
-          <DocsNav route={route} navigate={navigate} tick={tick} onChanged={refresh} onError={onApiError} onAuthRequired={onAuthRequired} />
+          <DocsNav collections={collections} tree={docTree} route={route} navigate={navigate} onChanged={refresh} onError={onApiError} onAuthRequired={onAuthRequired} />
         ) : (
           <TasksNav
             overview={overview}
@@ -79,7 +84,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         {route.view === "docs" ? (
           <>
             {banner}
-            <DocsMain route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onError={onApiError} onAuthRequired={onAuthRequired} />
+            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} />
           </>
         ) : (
           <>
