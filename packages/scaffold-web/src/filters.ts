@@ -1,7 +1,7 @@
 // Board/list filters (TASKER-6): kept in the URL hash so reload and shared links keep them,
 // and convertible to and from saved views.
-import type { Overview, Priority, QueryTasksInput, SpaceDTO, ViewDTO, ViewFilters } from "./api";
-import { findFolder } from "./folder-filter";
+import type { FolderDTO, Overview, Priority, QueryTasksInput, SpaceDTO, ViewDTO, ViewFilters } from "./api";
+import { findFolder, folderSpace } from "./folder-filter";
 import { allLists } from "./space-lists";
 
 export interface UiFilters {
@@ -43,8 +43,12 @@ export function writeFilters(p: URLSearchParams, f: UiFilters) {
   if (!f.closed) p.set("closed", "0");
 }
 
-/** True when anything narrows the result beyond the plain board. */
-export const hasFilters = (f: UiFilters) => !!(f.folder || f.assignee || f.tags.length || f.priority.length || f.status.length || f.text || f.ready || !f.closed);
+/**
+ * True when anything narrows the result beyond the plain board. The folder counts only when it
+ * applies to the screen, so pass `activeFolder(...)` (folder-filter.ts); a folder kept in the route
+ * while a list is open, or on another space's board, narrows nothing.
+ */
+export const hasFilters = (f: UiFilters, folder?: FolderDTO) => !!(folder || f.assignee || f.tags.length || f.priority.length || f.status.length || f.text || f.ready || !f.closed);
 
 export function sameFilters(a: UiFilters, b: UiFilters): boolean {
   const norm = (f: UiFilters) => JSON.stringify({ ...f, tags: [...f.tags].sort(), priority: [...f.priority].sort(), status: [...f.status].sort(), text: f.text?.trim() || undefined });
@@ -93,7 +97,7 @@ export function routeForView(view: ViewDTO, overview: Overview | null) {
     listName = rest.join("/").trim();
   }
   const folderRef = view.filters.folder?.trim();
-  if (folderRef && !space && folderRef.includes("/")) space = findSpace(overview, folderRef.split("/")[0]);
+  if (folderRef && !space) space = folderSpace(overview, folderRef);
   const list = listName ? allLists(space).find((l) => l.id === listName || l.name.toLowerCase() === listName!.toLowerCase()) : undefined;
   return {
     view: space ? ("space" as const) : ("all" as const),

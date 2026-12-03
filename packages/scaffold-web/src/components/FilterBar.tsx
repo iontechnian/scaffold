@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Overview, Priority, SpaceDTO, ViewDTO } from "../api";
 import { hasFilters, type UiFilters } from "../filters";
+import { activeFolder } from "../folder-filter";
 import { FolderFilter } from "./FolderFilter";
 import { CATEGORY_LABEL, Icon, PRIORITY_COLOR } from "../util";
 
@@ -29,7 +30,8 @@ export function FilterBar({ filters, onChange, overview, space, listOpen = false
   const statusOptions = space
     ? space.statuses.map((s) => ({ value: s.name, label: s.name }))
     : (Object.keys(CATEGORY_LABEL) as (keyof typeof CATEGORY_LABEL)[]).map((c) => ({ value: c, label: CATEGORY_LABEL[c] }));
-  const active = hasFilters(filters) || mine;
+  const filtered = hasFilters(filters, activeFolder(space, listOpen, filters.folder));
+  const active = filtered || mine;
 
   return (
     <div className="filterbar" role="toolbar" aria-label="Filters">
@@ -83,7 +85,7 @@ export function FilterBar({ filters, onChange, overview, space, listOpen = false
       </label>
 
       <span className="spacer" />
-      {(hasFilters(filters) || activeView) && (
+      {(filtered || activeView) && (
         <button className="btn ghost small" onClick={onClear}>
           Clear
         </button>

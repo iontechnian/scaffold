@@ -15,8 +15,21 @@ interface Props {
 export function FolderFilter({ space, listOpen, value, onChange }: Props) {
   if (!space?.folders?.length || listOpen) return null;
   const current = activeFolder(space, listOpen, value);
+  // A saved view's folder that's gone (archived or renamed): say so rather than look unfiltered.
+  const missing = value && !current ? value : undefined;
   return (
-    <select className={`filter-select ${current ? "on" : ""}`} aria-label="Folder" value={current?.id ?? ""} onChange={(e) => onChange(e.target.value || undefined)}>
+    <select
+      className={`filter-select ${current ? "on" : ""} ${missing ? "missing" : ""}`}
+      aria-label="Folder"
+      title={missing ? `Folder "${missing}" isn't in this space any more (archived or renamed), so the whole space shows` : undefined}
+      value={current?.id ?? missing ?? ""}
+      onChange={(e) => onChange(e.target.value || undefined)}
+    >
+      {missing && (
+        <option value={missing} disabled>
+          Folder not found
+        </option>
+      )}
       <option value="">Any folder</option>
       {space.folders.map((f) => (
         <option key={f.id} value={f.id}>

@@ -1,5 +1,5 @@
 // The folder filter (TASKER-45): the UI keeps a folder's id, saved views store its name.
-import type { FolderDTO, SpaceDTO } from "./api";
+import type { FolderDTO, Overview, SpaceDTO } from "./api";
 
 /** One of the space's (non-archived) folders by id, name or "KEY/name", ignoring case, as saved views and query_tasks take it. */
 export function findFolder(space: SpaceDTO | undefined, ref: string | undefined): FolderDTO | undefined {
@@ -18,4 +18,23 @@ export function findFolder(space: SpaceDTO | undefined, ref: string | undefined)
  */
 export function activeFolder(space: SpaceDTO | undefined, listOpen: boolean, folder: string | undefined): FolderDTO | undefined {
   return listOpen ? undefined : findFolder(space, folder);
+}
+
+/**
+ * The space that holds a folder named without one, as an instance-wide view may store it: the
+ * space a "KEY/" prefix names, else the space with that folder id, else the one space with a
+ * folder of that name (none when several have one, as query_tasks then asks for a space too).
+ */
+export function folderSpace(overview: Overview | null, ref: string | undefined): SpaceDTO | undefined {
+  const r = ref?.trim();
+  if (!overview || !r) return undefined;
+  const slash = r.indexOf("/");
+  const key = slash > 0 ? r.slice(0, slash).trim().toLowerCase() : undefined;
+  const prefixed = key ? overview.spaces.find((s) => s.key.toLowerCase() === key) : undefined;
+  if (prefixed && findFolder(prefixed, r)) return prefixed;
+  const byId = overview.spaces.find((s) => s.folders?.some((f) => f.id === r));
+  if (byId) return byId;
+  const named = overview.spaces.filter((s) => findFolder(s, r));
+  // A prefixed folder that's gone (archived, renamed) still opens its space, which then says so.
+  return named.length === 1 ? named[0] : prefixed;
 }

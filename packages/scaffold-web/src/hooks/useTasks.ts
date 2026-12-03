@@ -32,7 +32,7 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
     let cancelled = false;
     setLoading(true);
     // A folder scopes the board like a list does, so on its own it doesn't bring subtasks in.
-    const filtered = hasFilters({ ...route.filters, folder: undefined });
+    const filtered = hasFilters(route.filters);
     api
       .queryTasks({
         ...toQuery(route.filters),
