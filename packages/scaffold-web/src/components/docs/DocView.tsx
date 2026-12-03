@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
 import { timeAgo } from "../../util";
@@ -18,12 +18,19 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   const [doc, setDoc] = useState<DocPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = route.doc!;
+  /** The last doc read and the tick it was read at. */
+  const loaded = useRef<{ doc: DocPage; tick: number } | null>(null);
 
   useEffect(() => {
+    // A doc opened by id is shown under its collection and slug (replaceRoute below); that route
+    // change names the doc already loaded, so it isn't read twice.
+    const last = loaded.current;
+    if (last && last.tick === tick && last.doc.slug === ref && last.doc.collection === route.collection) return;
     let live = true;
     api.doc(ref, route.collection).then(
       (d) => {
         if (!live) return;
+        loaded.current = { doc: d, tick };
         setDoc(d);
         setError(null);
         if (route.collection !== d.collection || ref !== d.slug) replaceRoute({ collection: d.collection, doc: d.slug });
