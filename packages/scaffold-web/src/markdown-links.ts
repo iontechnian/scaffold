@@ -10,7 +10,7 @@ const schemes = LINK_SCHEMES.map((s) => s.replace(/[.+-]/g, "[$&]")).join("|");
 // start inside a word ("subtask://", "foo_task://"): START skips those when marked looks for where
 // the next link may begin, and the tokenizer checks the text before it, which START doesn't always see.
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
-const BARE = new RegExp(`^(?:${schemes})://[A-Za-z0-9_](?:[A-Za-z0-9_./-]*[A-Za-z0-9_/])?(?:#[A-Za-z0-9_.=-]+)?`, "i");
+const BARE = new RegExp(`^(?:${schemes})://[A-Za-z0-9_](?:[A-Za-z0-9_./-]*[A-Za-z0-9_/])?(?:#[A-Za-z0-9_.=-]*[A-Za-z0-9_])?`, "i");
 const START = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${schemes})://`, "iu");
 
 /**
@@ -21,10 +21,15 @@ function anchor(uri: string, href: string, inner: string, title?: string | null)
   return `<a href="${escapeAttr(href)}" data-link="${escapeAttr(uri)}" title="${escapeAttr(title || uri)}">${inner}</a>`;
 }
 
+/** The asset id of an `asset://` link, or null. */
+export const assetIdOfLink = (href: string) => /^asset:\/\/(ast_[0-9a-z]+)$/.exec(href.trim())?.[1] ?? null;
+
 /**
  * Turns links to the app's objects into links that open in the app: bare URIs in text
  * (`task://WEB-12`), autolinks (`<task://WEB-12>`) and markdown links (`[the API task](task://WEB-12)`).
  * Schemes come from the table in `links.ts`; unknown ones, and URIs in code, stay as written.
+ * Embedded assets (`![alt](asset://ast_...)`) become `<img data-asset>` placeholders without a
+ * source: their content needs a signed URL from the server, which `useAssetEmbeds` fills in.
  */
 export const markdownLinks: MarkedExtension = {
   extensions: LINK_SCHEMES.length
@@ -48,6 +53,12 @@ export const markdownLinks: MarkedExtension = {
       ]
     : [],
   renderer: {
+    image(token: Tokens.Image) {
+      const id = assetIdOfLink(token.href);
+      if (!id) return false;
+      const title = token.title ? ` title="${escapeAttr(token.title)}"` : "";
+      return `<img data-asset="${id}" alt="${escapeAttr(token.text)}"${title}>`;
+    },
     link(token: Tokens.Link) {
       const href = linkHref(token.href);
       return href ? anchor(token.href, href, this.parser.parseInline(token.tokens), token.title) : false;

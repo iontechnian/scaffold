@@ -1,0 +1,64 @@
+import { useEffect, useState } from "react";
+import { api, AuthRequired, type DocPage } from "../../api";
+import type { Route } from "../../route";
+import { timeAgo } from "../../util";
+import { AssetView } from "./AssetView";
+import { MarkdownPage } from "./MarkdownPage";
+
+interface Props {
+  route: Route;
+  /** Corrects the route in place, e.g. a doc opened by id shown by its collection and slug. */
+  replaceRoute: (patch: Partial<Route>) => void;
+  tick: number;
+  onAuthRequired: () => void;
+}
+
+/** One doc: a markdown page rendered, a file doc in the asset viewer; reloaded on every live tick. */
+export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
+  const [doc, setDoc] = useState<DocPage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ref = route.doc!;
+
+  useEffect(() => {
+    let live = true;
+    api.doc(ref, route.collection).then(
+      (d) => {
+        if (!live) return;
+        setDoc(d);
+        setError(null);
+        if (route.collection !== d.collection || ref !== d.slug) replaceRoute({ collection: d.collection, doc: d.slug });
+      },
+      (e) => live && (e instanceof AuthRequired ? onAuthRequired() : setError(e.hint ? `${e.message} ${e.hint}` : String(e.message ?? e))),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ref, route.collection, tick]);
+
+  if (error) return <div className="banner error">{error}</div>;
+  if (!doc || (doc.slug !== ref && doc.id !== ref)) return <div className="muted doc-loading">Loading…</div>;
+
+  return (
+    <article className="doc-view">
+      <header className="doc-head">
+        <h1>{doc.title}</h1>
+        <div className="doc-meta muted small">
+          <code title="Link to this page: paste it in a task, comment or page">{doc.uri}</code>
+          <span>
+            Updated {timeAgo(doc.updated_at)} by {doc.updated_by}
+          </span>
+          {doc.archived && <span className="doc-archived">archived</span>}
+        </div>
+      </header>
+      {doc.viewer === "markdown" ? (
+        doc.content ? <MarkdownPage content={doc.content} outline={doc.outline ?? []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>
+      ) : doc.viewer === "file" ? (
+        doc.asset ? <AssetView asset={doc.asset} /> : <div className="banner error">This file doc's asset no longer exists.</div>
+      ) : (
+        <p className="muted">
+          The web app has no viewer for {doc.kind} docs yet. Agents read it with get_doc {doc.uri}.
+        </p>
+      )}
+    </article>
+  );
+}

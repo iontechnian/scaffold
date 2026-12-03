@@ -1,7 +1,7 @@
 import { readFilters, writeFilters, type UiFilters } from "./filters";
 
 // The app's location lives in the URL hash, so reloads and links keep the view, filters and open task.
-export type ViewKind = "space" | "mine" | "all" | "activity" | "settings";
+export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs";
 
 export interface Route {
   view: ViewKind;
@@ -12,6 +12,14 @@ export interface Route {
   /** Id of the saved view that was opened (TASKER-6); the filters may since have been changed. */
   saved?: string;
   filters: UiFilters;
+  /** Docs (view "docs"): the open collection's key, ... */
+  collection?: string;
+  /** ... the open doc in it (its slug, or a doc_ id), ... */
+  doc?: string;
+  /** ... the section of a markdown page to scroll to (a heading slug), ... */
+  section?: string;
+  /** ... or an asset shown on its own (an `asset://` link), by id. */
+  asset?: string;
 }
 
 export function readRoute(): Route {
@@ -24,6 +32,10 @@ export function readRoute(): Route {
     mode: p.get("mode") === "list" ? "list" : "board",
     saved: p.get("sv") ?? undefined,
     filters: readFilters(p),
+    collection: p.get("coll") ?? undefined,
+    doc: p.get("doc") ?? undefined,
+    section: p.get("sec") ?? undefined,
+    asset: p.get("asset") ?? undefined,
   };
 }
 
@@ -36,6 +48,13 @@ export function routeHash(r: Route): string {
   if (r.mode !== "board") p.set("mode", r.mode);
   if (r.saved) p.set("sv", r.saved);
   writeFilters(p, r.filters);
+  // Docs' parameters only while Docs is open, so going back to the tasks doesn't carry them along.
+  if (r.view === "docs") {
+    if (r.collection) p.set("coll", r.collection);
+    if (r.doc) p.set("doc", r.doc);
+    if (r.section) p.set("sec", r.section);
+    if (r.asset) p.set("asset", r.asset);
+  }
   if (r.task) p.set("task", r.task);
   return `#/${p}`;
 }

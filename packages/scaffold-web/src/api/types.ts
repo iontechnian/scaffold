@@ -1,3 +1,4 @@
+import type { AssetDTO, DocDTO, OutlineEntry } from "@scaffold/docs-core";
 import type { EditChecklistInput, TaskerService } from "@scaffold/tasker-core";
 
 /** DTO types the UI uses, re-exported from tasker-core so components import them from one place. */
@@ -24,3 +25,9 @@ export type {
 
 export type Overview = Awaited<ReturnType<TaskerService["getOverview"]>>;
 export type EditChecklistOps = Omit<EditChecklistInput, "task">;
+
+/** Docs' DTO types, from docs-core. */
+export type { AssetDTO, CollectionDTO, DocDTO, DocNode, DocTreeDTO, OutlineEntry } from "@scaffold/docs-core";
+
+/** A doc as the web reads it (`full=true`): markdown pages carry `content` and `outline`, file docs `asset`. */
+export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[]; asset?: AssetDTO | null };

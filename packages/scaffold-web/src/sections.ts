@@ -1,6 +1,6 @@
 import type { Route, ViewKind } from "./route";
 
-/** A top-level part of the app in the sidebar: one per tool (Tasks now; Docs next). */
+/** A top-level part of the app in the sidebar: one per tool. */
 export interface Section {
   id: string;
   label: string;
@@ -14,7 +14,8 @@ export interface Section {
 
 /** Every section, in sidebar order. A tool adds its own, one line each, with its views in `route.ts`. */
 export const SECTIONS: readonly Section[] = [
-  { id: "tasks", label: "Tasks", icon: "check", views: ["all", "mine", "space", "activity", "settings"], home: { view: "all", space: undefined, list: undefined } },
+  { id: "tasks", label: "Tasks", icon: "check", views: ["all", "mine", "space", "activity", "settings"], home: { view: "all", space: undefined, list: undefined, collection: undefined, doc: undefined, section: undefined, asset: undefined } },
+  { id: "docs", label: "Docs", icon: "doc", views: ["docs"], home: { view: "docs", collection: undefined, doc: undefined, section: undefined, asset: undefined, task: undefined } },
 ];
 
 export const sectionOf = (route: Route): Section | undefined => SECTIONS.find((s) => s.views.includes(route.view));

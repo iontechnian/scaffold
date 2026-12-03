@@ -16,6 +16,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@scaffold/docs-core": "0.1.0",
     "@scaffold/tasker-core": "0.1.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
