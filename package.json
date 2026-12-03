@@ -26,5 +26,9 @@
     "scaffold:dev": "npm run dev -w @scaffold/scaffold-web",
     "tasker:web": "npm run scaffold:server",
     "tasker:dev": "npm run scaffold:dev"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.0.3": true,
+    "esbuild@0.28.2": true
   }
 }
