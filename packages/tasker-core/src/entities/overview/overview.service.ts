@@ -36,8 +36,9 @@ export class OverviewService {
     for (const [scope, set] of await this.settings.customByScope(this.db)) custom.set(scope, { ...custom.get(scope), ...set });
 
     return {
-      // `role` tells clients whether to offer admin-only operations (decisions.md D48).
-      you: { ...this.scope.actor, via: this.scope.via ?? undefined, role: this.scope.role },
+      // `role` tells clients whether to offer admin-only operations; `works_for`, on an agent token
+      // created for a human, names that human, whose personas it shares (decisions.md D48).
+      you: { ...this.scope.actor, via: this.scope.via ?? undefined, role: this.scope.role, works_for: (await this.actorService.callerWorksFor()) ?? undefined },
       database: this.location,
       // Customised team conventions (playbooks) and process settings (e.g. evidence_required_for_review).
       // Instance-wide here; per-space ones on each space, which take precedence. Absent means the
