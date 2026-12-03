@@ -238,7 +238,8 @@ describe("persona ownership", () => {
     const err = await expectForbidden(dave.services.actors.registerAgent({ id: "frank", display_name: "Frank bot" }));
     expect(err.message).toContain("access token");
     expect((await root.services.actors.listActors()).find((a) => a.id === "frank")?.kind).toBe("human");
-    expect((await carol.services.actors.registerAgent({ id: "frank", display_name: "Frank bot" })).owner).toBe("carol");
+    // It holds a token, so it gets no owner: it would otherwise work for carol without --for (TASKER-46).
+    expect((await carol.services.actors.registerAgent({ id: "frank", display_name: "Frank bot" })).owner).toBeNull();
   });
 
   // Review finding 6: the activity entry names the owner.
@@ -344,6 +345,106 @@ describe("agent tokens working for a human", () => {
   });
 });
 
+// Review of TASKER-46 (decisions.md D48 (5) and (6)): who can claim an agent's link to a human.
+describe("linking an agent to a human safely", () => {
+  const code = async (p: Promise<unknown>) => (await errorOf(p)).code;
+  const ownerOf = async (id: string) => (await root.services.actors.listActors()).find((a) => a.id === id)?.owner;
+
+  it("needs --for to issue a token for a persona someone registered, so the registrant can't claim it", async () => {
+    await login("eve");
+    await dave.services.actors.registerAgent({ id: "eve-claude", display_name: "Eve's Claude?" });
+    const err = await errorOf(root.services.tokens.createToken({ actor: "eve-claude", kind: "agent" }));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.message).toContain("belongs to dave");
+    expect(err.hint).toContain("--for dave");
+    // Eve's token can't be issued under that id either: it already works for Dave.
+    expect(await code(root.services.tokens.createToken({ actor: "eve-claude", kind: "agent", owner: "eve" }))).toBe("CONFLICT");
+    expect(await code(root.services.tokens.createAgentToken({ agent: "eve-claude" }))).toBe("FORBIDDEN");
+    expect((await root.services.tokens.listTokens()).some((t) => t.actor === "eve-claude")).toBe(false);
+    expect(await ownerOf("eve-claude")).toBe("dave");
+    // Confirmed for its registrant, it works.
+    expect((await root.services.tokens.createToken({ actor: "eve-claude", kind: "agent", owner: "dave" })).owner).toBe("dave");
+  });
+
+  it("resolves a persona's human through every agent in between, and compares humans when linking", async () => {
+    const before = await login("bob-claude", "member", "agent");
+    await before.services.actors.registerAgent({ id: "bob-helper", display_name: "Helper" });
+    await before.services.actors.registerAgent({ id: "bob-old", display_name: "Old" });
+    // Not linked yet: no --for to confirm, since bob-claude isn't a human.
+    const err = await errorOf(root.services.tokens.createToken({ actor: "bob-helper", kind: "agent" }));
+    expect(err.code).toBe("CONFLICT");
+    expect(err.hint).not.toContain("--for");
+    await bobsAgent();
+    // bob-helper is bob-claude's, which works for Bob, so a token for it can work for Bob.
+    expect((await root.services.tokens.createToken({ actor: "bob-helper", kind: "agent", owner: "bob" })).owner).toBe("bob");
+    expect(await code(root.services.tokens.createToken({ actor: "bob-helper", kind: "agent", owner: "dave" }))).toBe("CONFLICT");
+    // A chain of agents (an older row): deep -> bob-old -> bob-claude -> bob.
+    await root.services.actors.registerAgent({ id: "deep", display_name: "Deep" });
+    await root.db.updateTable("actors").set({ owner_id: "bob-old" }).where("id", "=", "deep").execute();
+    expect((await bob.actingAs("deep")).via).toBe("bob");
+    expect((await bob.services.actors.registerAgent({ id: "deep", display_name: "Deeper" })).owner).toBe("bob-old");
+    await expectForbidden(dave.actingAs("deep"));
+  });
+
+  it("names only a human as works_for", async () => {
+    await root.services.tokens.createToken({ actor: "zed" });
+    const zedsAgent = await login("zed-claude", "member", "agent", "zed");
+    expect((await zedsAgent.getOverview()).you.works_for).toBe("zed");
+    // An admin turns zed, who has never signed in, into an agent persona.
+    await root.services.actors.registerAgent({ id: "zed", display_name: "Zed bot" });
+    expect((await zedsAgent.getOverview()).you.works_for).toBeUndefined();
+  });
+
+  it("treats shared personas as unowned when issuing tokens, whatever an older row recorded", async () => {
+    await root.services.actors.registerAgent({ id: "reviewer", display_name: "Reviewer" });
+    await root.db.updateTable("actors").set({ owner_id: "bob" }).where("id", "=", "reviewer").execute();
+    expect(await code(bob.services.tokens.createAgentToken({ agent: "reviewer" }))).toBe("FORBIDDEN");
+    expect(await code(root.services.tokens.createToken({ actor: "reviewer", kind: "agent", owner: "bob" }))).toBe("CONFLICT");
+    const t = await root.services.tokens.createToken({ actor: "reviewer", kind: "agent", label: "shared-reviewer" });
+    expect(t.owner).toBeNull();
+    expect(await ownerOf("reviewer")).toBeNull();
+    // The stale owner was cleared, and the activity entry says so.
+    const entry = (await root.services.activity.getActivity({ limit: 10 })).entries.find((e) => e.summary.includes("shared-reviewer"));
+    expect(entry?.changes).toEqual({ owner: ["bob", null] });
+    expect((await (await root.authenticate(t.token))!.getOverview()).you.works_for).toBeUndefined();
+    // Anyone may still act as it.
+    expect((await dave.actingAs("reviewer")).actor.id).toBe("reviewer");
+  });
+
+  it("logs a cleared owner when an agent's id is issued a human's token", async () => {
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    await root.services.tokens.createToken({ actor: "bob-bot", kind: "human", label: "now-human" });
+    const entry = (await root.services.activity.getActivity({ limit: 10 })).entries.find((e) => e.summary.includes("now-human"));
+    expect(entry?.changes).toEqual({ owner: ["bob", null] });
+    expect(await ownerOf("bob-bot")).toBeNull();
+  });
+
+  it("lets only an unowned agent with a token, and admins, act as it or re-register it", async () => {
+    const ciBot = await login("ci-bot", "member", "agent");
+    const err = await expectForbidden(dave.actingAs("ci-bot"));
+    expect(err.message).toContain("belongs to ci-bot");
+    await expectForbidden(dave.services.actors.registerAgent({ id: "ci-bot", display_name: "Mine now" }));
+    await expectForbidden((await bobsAgent()).actingAs("ci-bot"));
+    expect((await carol.actingAs("ci-bot")).actor.id).toBe("ci-bot");
+    // ci-bot keeps its own personas and may update itself.
+    await ciBot.services.actors.registerAgent({ id: "ci-helper", display_name: "CI helper" });
+    expect((await ciBot.actingAs("ci-helper")).via).toBe("ci-bot");
+    expect((await ciBot.services.actors.registerAgent({ id: "ci-bot", display_name: "CI" })).display_name).toBe("CI");
+    await expectForbidden(dave.actingAs("ci-helper"));
+    // Revoking its tokens doesn't hand it to everyone.
+    await root.services.tokens.revokeTokens({ actor: "ci-bot" });
+    await expectForbidden(dave.actingAs("ci-bot"));
+  });
+
+  it("gives no owner to a human with a token that an admin turns into a persona", async () => {
+    await root.services.tokens.createToken({ actor: "yan" });
+    await carol.services.actors.registerAgent({ id: "yan", display_name: "Yan bot" });
+    expect(await ownerOf("yan")).toBeNull();
+    await expectForbidden(dave.actingAs("yan"));
+    expect((await carol.actingAs("yan")).actor.id).toBe("yan");
+  });
+});
+
 // The service method TASKER-7's token management will expose: a human creates an agent token for themselves.
 describe("createAgentToken", () => {
   it("lets a member create a member agent token that works for them", async () => {
@@ -409,7 +510,7 @@ async function migratedWithoutRoles(): Promise<{ url: string; drop: () => Promis
   const shared = await sharedTestDatabase();
   const db = await createDatabase<any>(resolveDatabaseUrl(shared.url));
   try {
-    const { "platform/0002_roles": _roles, ...before } = platformMigrations;
+    const { "platform/0002_roles": _roles, "platform/0003_unlink_token_agents": _unlink, ...before } = platformMigrations;
     await migrateToLatest(db, [
       { name: "platform", migrations: before },
       { name: "tasker", migrations: taskerMigrations },
@@ -425,3 +526,39 @@ async function migratedWithoutRoles(): Promise<{ url: string; drop: () => Promis
   }
   return shared;
 }
+
+describe("migrating a database with agent tokens issued before TASKER-46", () => {
+  it("clears the unconfirmed owner of an agent holding a token, and keeps personas' owners", async () => {
+    const shared = await sharedTestDatabase();
+    try {
+      const db = await createDatabase<any>(resolveDatabaseUrl(shared.url));
+      try {
+        const { "platform/0003_unlink_token_agents": _unlink, ...before } = platformMigrations;
+        await migrateToLatest(db, [
+          { name: "platform", migrations: before },
+          { name: "tasker", migrations: taskerMigrations },
+        ]);
+        const ts = new Date().toISOString();
+        const actor = (id: string, kind: string, owner_id: string | null) => ({ id, kind, display_name: null, description: null, created_at: ts, last_seen_at: null, owner_id });
+        // dave registered eve-claude as a persona, then an admin issued Eve's token under that id.
+        await db.insertInto("actors").values([actor("dave", "human", null), actor("eve-claude", "agent", "dave"), actor("dave-bot", "agent", "dave")]).execute();
+        await db
+          .insertInto("api_tokens")
+          .values({ id: "tok_eve", actor_id: "eve-claude", label: null, token_hash: hashToken(SECRET), created_at: ts, last_used_at: null, revoked_at: null, role: "member" })
+          .execute();
+      } finally {
+        await db.destroy();
+      }
+      const svc = await TaskerService.open({ databaseUrl: shared.url, actor: { id: "admin", kind: "human" } });
+      try {
+        const owners = Object.fromEntries((await svc.services.actors.listActors()).map((a) => [a.id, a.owner]));
+        expect(owners).toMatchObject({ "eve-claude": null, "dave-bot": "dave" });
+        expect((await (await svc.authenticate(SECRET))!.getOverview()).you.works_for).toBeUndefined();
+      } finally {
+        await svc.close();
+      }
+    } finally {
+      await shared.drop();
+    }
+  });
+});
