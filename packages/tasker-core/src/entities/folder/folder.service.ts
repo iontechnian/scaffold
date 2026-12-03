@@ -1,5 +1,6 @@
 import { type Clock, describeChanges, invalid, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
+import type { ListDTO } from "../list/list.dto.js";
 import type { ListRepository } from "../list/list.repository.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { FolderDTO } from "./folder.dto.js";
@@ -95,25 +96,41 @@ export class FolderService {
     return this.dto(this.db, id);
   }
 
-  /** The space's open folders, or with `archived` only its archived ones (TASKER-44), each with its non-archived lists. */
+  /**
+   * The space's open folders, or with `archived` only its archived ones (TASKER-44), each with its
+   * non-archived lists. Three queries however many folders there are.
+   */
   async listFolders(input: ListFoldersInput): Promise<FolderDTO[]> {
     const space = await this.spaces.resolve(this.db, input.space);
-    const rows = (await this.folders.forSpace(this.db, space.id, true)).filter((f) => (f.archived_at !== null) === !!input.archived);
-    return Promise.all(rows.map((f) => this.dto(this.db, f.id)));
+    const rows = await this.db
+      .selectFrom("folders")
+      .selectAll()
+      .where("space_id", "=", space.id)
+      .where("archived_at", input.archived ? "is not" : "is", null)
+      .orderBy("position")
+      .orderBy("id")
+      .execute();
+    if (!rows.length) return [];
+    const lists = await this.lists.dtosForSpace(this.db, space.id, false);
+    return rows.map((f) => toDto(f, space.key, lists.filter((l) => l.folder?.id === f.id)));
   }
 
   /** One folder with its non-archived lists. */
   private async dto(db: Db, id: string): Promise<FolderDTO> {
     const f = await db.selectFrom("folders as f").innerJoin("spaces as s", "s.id", "f.space_id").selectAll("f").select("s.key").where("f.id", "=", id).executeTakeFirstOrThrow();
     const listIds = await db.selectFrom("lists").select("id").where("folder_id", "=", id).where("archived_at", "is", null).orderBy("position").execute();
-    return {
-      id: f.id,
-      space: f.key,
-      name: f.name,
-      description: f.description,
-      position: f.position,
-      ...(f.archived_at ? { archived: true } : {}),
-      lists: await Promise.all(listIds.map((l) => this.lists.dto(db, l.id))),
-    };
+    return toDto(f, f.key, await Promise.all(listIds.map((l) => this.lists.dto(db, l.id))));
   }
+}
+
+function toDto(f: FoldersTable, spaceKey: string, lists: ListDTO[]): FolderDTO {
+  return {
+    id: f.id,
+    space: spaceKey,
+    name: f.name,
+    description: f.description,
+    position: f.position,
+    ...(f.archived_at ? { archived: true } : {}),
+    lists,
+  };
 }

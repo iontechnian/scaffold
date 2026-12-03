@@ -115,15 +115,7 @@ export class ListService {
    */
   async listLists(input: ListListsInput): Promise<ListDTO[]> {
     const space = await this.spaces.resolve(this.db, input.space);
-    const rows = await this.db
-      .selectFrom("lists")
-      .select("id")
-      .where("space_id", "=", space.id)
-      .where("archived_at", input.archived ? "is not" : "is", null)
-      .orderBy("position")
-      .orderBy("id")
-      .execute();
-    return Promise.all(rows.map((l) => this.lists.dto(this.db, l.id)));
+    return this.lists.dtosForSpace(this.db, space.id, !!input.archived);
   }
 
   private describe(name: string, key: string, changes: Record<string, [unknown, unknown]>) {
