@@ -21,9 +21,10 @@ export function createPlatformServices(root: Root<any>, scope: ActorScope, subje
   const db = asPlatformDb(root.db);
   const { clock, ids } = root;
   const activity = new ActivityLogger(scope, clock, ids, links);
+  const actorRepo = new ActorRepository(clock, sharedPersonas);
   return {
-    actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock, sharedPersonas),
-    tokens: new TokenService(db, scope, activity, clock, ids),
+    actors: new ActorService(db, scope, actorRepo, activity, clock),
+    tokens: new TokenService(db, scope, actorRepo, activity, clock, ids),
     activity: new ActivityService(db, scope, subjects, links),
     links,
   };
