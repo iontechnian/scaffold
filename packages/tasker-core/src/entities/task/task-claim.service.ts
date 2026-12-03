@@ -98,20 +98,20 @@ export class TaskClaimService {
     if (lease && lease.owner !== me) {
       throw new TaskerError("CONFLICT", `${refOf(row)} is claimed by ${lease.owner}, not you.`, "Only the lease owner can release it before it expires.");
     }
+    // One transaction: if the update is refused (e.g. the review gate), the lease stays as it was.
     await this.db.transaction().execute(async (trx) => {
       await trx.updateTable("tasks").set({ lease_owner: null, lease_expires_at: null, updated_at: this.clock.now() }).where("id", "=", row.id).execute();
       await this.activity.log(trx, { task_id: row.id, space_id: row.space_id, action: "released", summary: `${this.scope.who} released ${refOf(row)}` });
+      if (input.status || input.unassign || input.comment) {
+        await this.write.applyUpdate(trx, {
+          task: row.id,
+          status: input.status,
+          remove_assignees: input.unassign ? [me] : undefined,
+          comment: input.comment,
+          comment_kind: "progress",
+        });
+      }
     });
-    if (input.status || input.unassign || input.comment) {
-      return this.write.updateTask({
-        task: row.id,
-        status: input.status,
-        remove_assignees: input.unassign ? [me] : undefined,
-        comment: input.comment,
-        comment_kind: "progress",
-        detail: input.detail,
-      });
-    }
     if (input.detail === "compact") return (await this.query.getCompact(row.id)) as Shaped<D, TaskDetail>;
     return (await this.query.getTask(row.id)) as Shaped<D, TaskDetail>;
   }

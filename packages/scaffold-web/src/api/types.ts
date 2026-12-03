@@ -18,6 +18,8 @@ export type {
   FolderDTO,
   ListDTO,
   Priority,
+  ProcessSettingDTO,
+  ProcessSettingsDTO,
   QueryTasksInput,
   SpaceDTO,
   StatusCategory,

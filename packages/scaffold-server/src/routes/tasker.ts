@@ -7,6 +7,7 @@ import { registerEvidenceRoutes } from "./evidence.js";
 import { registerFolderRoutes } from "./folders.js";
 import { registerListRoutes } from "./lists.js";
 import { registerOverviewRoutes } from "./overview.js";
+import { registerProcessSettingRoutes } from "./process-settings.js";
 import { registerSpaceRoutes } from "./spaces.js";
 import { registerStatusRoutes } from "./statuses.js";
 import { registerTaskRoutes } from "./tasks.js";
@@ -26,4 +27,5 @@ export function registerTaskerRoutes(app: App) {
   registerCustomFieldRoutes(app);
   registerViewRoutes(app);
   registerEvidenceRoutes(app);
+  registerProcessSettingRoutes(app);
 }

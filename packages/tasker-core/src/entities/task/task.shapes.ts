@@ -124,6 +124,10 @@ export const updateTaskShape = {
   archived: z.boolean().optional(),
   fields: fieldValuesInput.optional(),
   expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the task changed since you read this version."),
+  override_evidence: z
+    .boolean()
+    .optional()
+    .describe("Humans only: move the task to a review status although its space requires evidence it doesn't have yet (logged in activity). Agents add evidence with add_evidence instead."),
   comment: z.string().optional().describe("Optional note explaining the change; stored as a comment."),
   comment_kind: z.enum(COMMENT_KINDS).optional(),
 };

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, AuthRequired, type SpaceDTO, type TaskSummary } from "../api";
+import { withEvidenceOverride } from "../evidence-gate";
 import { hasFilters, toQuery } from "../filters";
 import type { Route } from "../route";
 
@@ -54,11 +55,11 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
     };
   }, [route.view, route.space, route.list, filterKey, showSubtasks, tick]);
 
-  /** Optimistic: the card moves at once, and the reload after the save settles it. */
+  /** Optimistic: the card moves at once, and the reload after the save settles it (back, if the evidence gate stopped it and the person declined to override). */
   const moveTask = async (ref: string, status: string) => {
     setTasks((ts) => ts.map((t) => (t.ref === ref ? { ...t, status, status_category: (space ? t.status_category : status) as never } : t)));
     try {
-      await api.updateTask(ref, { status });
+      await withEvidenceOverride((override) => api.updateTask(ref, { status, ...(override && { override_evidence: true }) }));
     } catch (e: any) {
       onError(e.message);
     }

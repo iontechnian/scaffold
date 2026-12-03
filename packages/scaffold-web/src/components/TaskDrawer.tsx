@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Overview, type Priority, type TaskDetail } from "../api";
+import { withEvidenceOverride } from "../evidence-gate";
 import { useFileDrop } from "../hooks/useFileDrop";
 import { allLists } from "../space-lists";
 import { attachFiles } from "../task-attachments/attachment-uploads";
@@ -58,7 +59,10 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
   const update = async (patch: Parameters<typeof api.updateTask>[1]) => {
     if (!task) return;
     try {
-      setTask(await api.updateTask(task.ref, { ...patch, expected_version: task.version }));
+      // A move to review may hit the space's evidence gate; the person can override it (TASKER-38).
+      const saved = await withEvidenceOverride((override) => api.updateTask(task.ref, { ...patch, expected_version: task.version, ...(override && { override_evidence: true }) }));
+      if (!saved) return;
+      setTask(saved);
       setError(null);
       onChanged();
     } catch (e: any) {
