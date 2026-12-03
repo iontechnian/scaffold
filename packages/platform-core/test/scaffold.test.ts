@@ -37,7 +37,7 @@ describe("Scaffold.open", () => {
       expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "tokens"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
-      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject"]);
+      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject", "platform/0002_roles"]);
       expect(scaffold.services.pins.scopeWho).toBe("elly");
     } finally {
       await scaffold.close();
@@ -172,7 +172,9 @@ describe("Scaffold.open", () => {
   });
 
   it("explains how to recover when the actor can't be recorded because no module creates the actors table", async () => {
-    const err = await Scaffold.open({ ...base, register: true, modules: [platformTables, notes] }).catch((e: unknown) => e);
+    // The platform's migrations need `actors`, so a module drops it afterwards to leave the table missing.
+    const dropsActors: ScaffoldModule<{}> = { name: "drops", migrations: { "drops/0001_actors": { up: (db) => db.schema.dropTable("actors").execute() } }, createServices: () => ({}) };
+    const err = await Scaffold.open({ ...base, register: true, modules: [platformTables, notes, dropsActors] }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ScaffoldError);
     expect((err as ScaffoldError).hint).toContain("register: false");
   });

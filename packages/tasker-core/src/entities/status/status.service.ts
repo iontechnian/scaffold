@@ -1,4 +1,4 @@
-import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope } from "@scaffold/platform-core";
+import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { SpaceDTO } from "../space/space.dto.js";
 import type { SpaceRepository } from "../space/space.repository.js";
@@ -140,8 +140,12 @@ export class StatusService {
     return this.spaceService.getSpace(id);
   }
 
-  /** Delete a status. If tasks use it (archived ones included), `move_to` is required and they move there first. */
+  /**
+   * Delete a status. If tasks use it (archived ones included), `move_to` is required and they move
+   * there first. Admin-only (decisions.md D48): it rewrites other people's tasks.
+   */
   async deleteStatus(input: DeleteStatusInput): Promise<SpaceDTO> {
+    requireAdmin(this.scope, "Deleting a status");
     const id = await this.db.transaction().execute(async (trx) => {
       const space = await this.spaces.resolve(trx, input.space);
       const statuses = await this.statuses.forSpace(trx, space.id);

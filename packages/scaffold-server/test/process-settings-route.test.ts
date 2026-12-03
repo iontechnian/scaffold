@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { ZodError } from "zod";
 import { ScaffoldError } from "@scaffold/platform-core";
 import type { Env } from "../src/env.js";
+import { ERROR_STATUS } from "../src/error-status.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
@@ -23,7 +24,6 @@ afterAll(() => {
 
 let svc: ServerScaffold;
 let drop: () => Promise<void>;
-const STATUS: Record<string, 400 | 404 | 409> = { NOT_FOUND: 404, VALIDATION: 400, AMBIGUOUS: 400, CONFLICT: 409, BLOCKED: 409 };
 
 /** An app whose requests run as `as` (the base handle, a human, by default). */
 const appFor = (as: () => ServerScaffold) => {
@@ -34,7 +34,7 @@ const appFor = (as: () => ServerScaffold) => {
   });
   app.onError((err, c) => {
     if (err instanceof ZodError) return c.json(validationError(err), 400);
-    if (err instanceof ScaffoldError) return c.json(err.toJSON(), STATUS[err.code] ?? 400);
+    if (err instanceof ScaffoldError) return c.json(err.toJSON(), ERROR_STATUS[err.code] ?? 400);
     return c.json({ error: String(err) }, 500);
   });
   registerApiRoutes(app);

@@ -36,7 +36,8 @@ export class OverviewService {
     for (const [scope, set] of await this.settings.customByScope(this.db)) custom.set(scope, { ...custom.get(scope), ...set });
 
     return {
-      you: { ...this.scope.actor, via: this.scope.via ?? undefined },
+      // `role` tells clients whether to offer admin-only operations (decisions.md D48).
+      you: { ...this.scope.actor, via: this.scope.via ?? undefined, role: this.scope.role },
       database: this.location,
       // Customised team conventions (playbooks) and process settings (e.g. evidence_required_for_review).
       // Instance-wide here; per-space ones on each space, which take precedence. Absent means the

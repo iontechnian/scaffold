@@ -1,5 +1,6 @@
 import { completable } from "@modelcontextprotocol/sdk/server/completable.js";
 import { z } from "zod";
+import { BUILTIN_PERSONAS } from "@scaffold/tasker-core";
 import type { McpContext } from "../context.js";
 import { completeTask, ensurePersona, promptError, userMessage } from "./prompt-helpers.js";
 
@@ -18,7 +19,7 @@ export function registerReviewTaskPrompt({ server, svc }: McpContext) {
       try {
         const t = await svc.services.tasks.getTask({ task, comment_limit: 0, activity_limit: 0 });
         const playbook = await svc.services.playbooks.getPlaybook("review", t.space);
-        await ensurePersona(svc, "reviewer", "Reviewer", "Reviews finished work");
+        await ensurePersona(svc, BUILTIN_PERSONAS.reviewer);
         return userMessage(`Review ${t.ref} "${t.title}" in Tasker, acting as the Reviewer.
 
 ## How (tasker mechanics)

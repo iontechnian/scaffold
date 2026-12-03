@@ -13,6 +13,7 @@ import { createAuthenticate } from "./auth.js";
 import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
+import { ERROR_STATUS } from "./error-status.js";
 import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
@@ -62,9 +63,8 @@ const svc = await openServer({ actor: { id: AUTH === "none" ? userId : "server",
 
 const app = new Hono<Env>();
 
-const STATUS: Record<string, 400 | 404 | 409> = { NOT_FOUND: 404, VALIDATION: 400, AMBIGUOUS: 400, CONFLICT: 409, BLOCKED: 409 };
 app.onError((err, c) => {
-  if (err instanceof ScaffoldError) return c.json(err.toJSON(), STATUS[err.code] ?? 400);
+  if (err instanceof ScaffoldError) return c.json(err.toJSON(), ERROR_STATUS[err.code] ?? 400);
   if (err instanceof ZodError) return c.json(validationError(err), 400);
   console.error(err);
   return c.json({ error: "INTERNAL", message: err.message }, 500);

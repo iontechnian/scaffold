@@ -7,4 +7,6 @@ export interface ApiTokensTable {
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
+  /** `admin` or `member` (decisions.md D48); tokens issued before roles were migrated to `admin`. */
+  role: string | null;
 }

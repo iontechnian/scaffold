@@ -1,5 +1,6 @@
 import { completable } from "@modelcontextprotocol/sdk/server/completable.js";
 import { z } from "zod";
+import { BUILTIN_PERSONAS } from "@scaffold/tasker-core";
 import type { McpContext } from "../context.js";
 import { completeSpace, ensurePersona, promptError, userMessage } from "./prompt-helpers.js";
 
@@ -20,7 +21,7 @@ export function registerPlanGoalPrompt({ server, svc }: McpContext) {
       try {
         const playbook = await svc.services.playbooks.getPlaybook("plan", space || null);
         const sp = space ? await svc.services.spaces.getSpace(space) : null;
-        await ensurePersona(svc, "planner", "Planner", "Breaks goals into tasks");
+        await ensurePersona(svc, BUILTIN_PERSONAS.planner);
         const where = sp ? `space ${sp.key} (${sp.name})${list ? `, list "${list}"` : ""}` : "the most fitting existing space (ask the user before creating a new space)";
         return userMessage(`Plan the following goal in Tasker, acting as the Planner.
 

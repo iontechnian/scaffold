@@ -12,4 +12,6 @@ export interface ActorDTO {
   display_name: string | null;
   description: string | null;
   last_seen_at: string | null;
+  /** For an agent persona: the human who registered it, whose persona it is; null when shared (decisions.md D48). */
+  owner: string | null;
 }

@@ -30,6 +30,12 @@ export interface ScaffoldModule<S extends object, Needs extends object = {}> {
    */
   activitySubjects?: (root: Root<any>) => ActivitySubjectResolver;
   /**
+   * Agent persona ids the module's own features use for everyone (Tasker's built-in prompts ask for
+   * `planner` and `reviewer`). They are always shared: registering one never records an owner, and
+   * any caller may act as it (decisions.md D48).
+   */
+  sharedPersonas?: readonly string[];
+  /**
    * Wires the module's services for one actor scope. Runs per scope (per HTTP request), so no I/O
    * and only small allocations. `root.db` holds every module's tables; bind it to your own `DB`.
    * Declared as a property (not a method) so the compiler checks `needs` strictly.

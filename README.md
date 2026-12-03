@@ -88,7 +88,7 @@ scaffold-admin playbook set review --space WEB --file review.md      # or pipe t
 scaffold-admin playbook reset review --space WEB
 ```
 
-Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so for now it can only be edited with `scaffold-admin`. Editing in the UI and over MCP waits on roles.
+Every change is in the activity log with the old and new text. Playbook text goes into other people's agents, so changing it is admin-only (see roles below); for now it is edited with `scaffold-admin`. Custom prompts and process settings are admin-only too.
 
 **Custom prompts** are whole prompts of your own, listed next to the two built-in ones: a name, declared arguments and a template body whose `{{argument}}` placeholders are filled per call.
 
@@ -134,9 +134,12 @@ One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Strea
 
 ```sh
 docker compose up -d --build                     # SQLite in the "tasker-data" volume, port 4317
-docker compose exec tasker scaffold-admin token create alice --name "Alice"
-docker compose exec tasker scaffold-admin token create alice-claude --agent --name "Alice's Claude"
+docker compose exec tasker scaffold-admin token create alice --role admin --name "Alice"
+docker compose exec tasker scaffold-admin token create bob --name "Bob"
+docker compose exec tasker scaffold-admin token create bob-claude --agent --name "Bob's Claude"
 ```
+
+**Roles.** Each token is `member` (the default) or `admin` (`--role admin`). Members can do everything except the admin-only operations: changing playbooks, process settings and custom prompts, archiving or unarchiving spaces and custom fields, deleting statuses, and managing tokens. They get `403 FORBIDDEN` with a hint for those. Members can act only as the agent personas they registered themselves or as shared ones (the built-in prompts' `planner` and `reviewer`); admins can act as any. A persona belongs to the connection that registered it: a persona Bob registers with his own token is Bob's, and one registered with the `bob-claude` token is `bob-claude`'s. Agent tokens aren't linked to their human yet, so register the personas an agent will use from that agent's own connection. `get_overview` shows the caller's role as `you.role`. Tokens issued before roles existed became admin tokens when the database was migrated. `scaffold-admin` itself and `SCAFFOLD_AUTH=none` always act as admins.
 
 Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
 
@@ -146,7 +149,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
   claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
   ```
   Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
-- **Admin:** `scaffold-admin token list`, `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
+- **Admin:** `scaffold-admin token list` (with each token's role), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
 **Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`. Either way, files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too.
 
