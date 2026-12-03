@@ -35,6 +35,8 @@ export function putUpload(uploadUrl: string, file: Blob, mediaType: string, onPr
       else reject(new ApiError(data?.message ?? `The upload failed (HTTP ${xhr.status}).`, data?.hint, data?.details, data?.error));
     };
     xhr.onerror = () => reject(new ApiError("The upload was cut off.", "Check the connection and try again."));
+    xhr.onabort = () => reject(new ApiError("The upload was stopped.", "Add the file again."));
+    xhr.ontimeout = () => reject(new ApiError("The upload timed out.", "Check the connection and add the file again."));
     xhr.send(file);
   });
 }
