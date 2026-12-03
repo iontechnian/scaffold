@@ -19,7 +19,7 @@ export function registerSpaceResource({ server, svc }: McpContext) {
     }),
     {
       title: "Space",
-      description: "A space with its description, statuses (with descriptions), lists and custom fields, plus its open top-level tasks.",
+      description: "A space with its description, statuses (with descriptions), lists (grouped into folders when it has any) and custom fields, plus its open top-level tasks.",
       mimeType: "application/json",
     },
     (uri, vars) =>

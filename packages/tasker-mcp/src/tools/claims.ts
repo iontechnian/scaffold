@@ -7,7 +7,7 @@ export function registerClaimTools({ server, run }: McpContext) {
     {
       title: "Claim a task to work on",
       description:
-        "Atomically take a task: leases it to you, assigns you, and moves it from backlog/todo into in_progress. With no `task`, picks the best ready task (assigned to you first, then unassigned, by priority and due date), optionally filtered by space/list/tags. Returns the task in compact form with its description, or claimed: null if nothing is available; pass detail: \"full\" for the whole task with comments and recent activity.",
+        "Atomically take a task: leases it to you, assigns you, and moves it from backlog/todo into in_progress. With no `task`, picks the best ready task (assigned to you first, then unassigned, by priority and due date), optionally filtered by space/folder/list/tags. Returns the task in compact form with its description, or claimed: null if nothing is available; pass detail: \"full\" for the whole task with comments and recent activity.",
       inputSchema: { ...claimTaskShape, ...claimResponseShape, ...actingAsShape },
       annotations: write,
     },

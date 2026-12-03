@@ -38,7 +38,10 @@ Use get_activity with the returned cursor to catch up on what others changed sin
 /** The tools, resource templates and prompts the server lists, in client order (as before the split, plus later tools). */
 const TOOLS = [
   "get_overview", "query_tasks", "get_task", "create_tasks", "update_task", "claim_task", "release_task", "add_comment",
-  "set_dependency", "get_activity", "create_space", "create_list", "register_agent", "edit_checklist", "create_field", "update_field",
+  "set_dependency", "get_activity", "create_space", "create_list",
+  // Added with folders (TASKER-15), next to the list tools.
+  "update_list", "create_folder", "update_folder",
+  "register_agent", "edit_checklist", "create_field", "update_field",
   // Added after the split (TASKER-37).
   "add_evidence", "update_evidence", "withdraw_evidence",
 ];
@@ -50,6 +53,10 @@ const PROMPTS = ["plan_goal", "review_task"];
  * split checks below compare the text without them, so they keep guarding the split itself.
  */
 const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
+  {
+    after: "Model: ",
+    text: "Folders: a space with many lists may group them into folders (Space > Folder > List); lists can also sit directly in the space. get_overview shows each space's folders under `folders` (its `lists` then holds only the lists outside a folder). query_tasks and claim_task take a `folder` filter; create_folder / update_folder manage folders, and update_list moves a list into a folder or out of it (`folder: null`).",
+  },
   {
     after: "Recommended workflow:",
     text: `Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted), and claim_task's compact result adds the description (read the comments with get_task); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
