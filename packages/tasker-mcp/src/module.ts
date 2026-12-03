@@ -43,7 +43,9 @@ export const taskerMcp: McpModule<Services> = {
   ],
   // Attachable context for clients (read-only, as this connection's identity)
   resources: [registerTaskResource, registerSpaceResource],
-  // Fixed mechanics + the user's editable process (playbook), resolved per call; then the
-  // prompts admins defined (read from the database when the server is built)
-  prompts: [registerPlanGoalPrompt, registerReviewTaskPrompt, registerCustomPrompts],
+  // Fixed mechanics + the user's editable process (playbook), resolved per call
+  prompts: [registerPlanGoalPrompt, registerReviewTaskPrompt],
+  // The prompts admins defined (read from the database when the server is built), after every
+  // module's own prompts, so a stored name never blocks one of theirs (D47)
+  latePrompts: [registerCustomPrompts],
 };

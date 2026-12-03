@@ -1,8 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { TaskerService } from "@scaffold/tasker-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createMcpServer } from "../src/server.js";
+import { createMcpServer as composeMcpServer, type McpModule } from "@scaffold/platform-mcp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMcpServer, taskerMcp } from "../src/server.js";
 
 let svc: TaskerService;
 const clients: Client[] = [];
@@ -17,9 +18,9 @@ afterEach(async () => {
 });
 
 /** A new server and client, as /mcp builds one per request (or a stdio client reconnects). */
-async function connect() {
+async function connect(build: () => ReturnType<typeof createMcpServer> = () => createMcpServer(svc)) {
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await (await createMcpServer(svc)).connect(serverSide);
+  await (await build()).connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   clients.push(client);
@@ -74,5 +75,31 @@ describe("custom prompts over MCP", () => {
 
     await svc.services.customPrompts.deletePrompt("triage_bug");
     await expect(client.getPrompt({ name: "triage_bug", arguments: { task: "WEB-3" } })).rejects.toThrow(/NOT_FOUND.*scaffold-admin prompt list/);
+  });
+
+  it("yields to a later module's prompt of the same name, logging the clash once per process", async () => {
+    // A module listed after Tasker whose code defines a prompt named like a stored custom prompt.
+    const later: McpModule<object> = {
+      name: "later",
+      instructions: "",
+      tools: [],
+      prompts: [({ server }) => server.registerPrompt("triage_bug", { description: "The module's own." }, () => ({ messages: [{ role: "user", content: { type: "text", text: "from the module" } }] }))],
+    };
+    await svc.services.customPrompts.setPrompt(triage);
+    await svc.services.customPrompts.setPrompt({ name: "other_prompt", arguments: [], body: "Other." });
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (let i = 0; i < 2; i++) {
+        const client = await connect(() => composeMcpServer(svc, [taskerMcp, later]));
+        const listed = (await client.listPrompts()).prompts;
+        expect(listed.map((p) => p.name)).toEqual(["plan_goal", "review_task", "triage_bug", "other_prompt"]);
+        expect(listed[2]!.description).toBe("The module's own.");
+        const res = await client.getPrompt({ name: "triage_bug", arguments: {} });
+        expect((res.messages[0]!.content as { text: string }).text).toBe("from the module");
+      }
+      expect(stderr.mock.calls.filter(([m]) => String(m).includes('"triage_bug" not served'))).toHaveLength(1);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });

@@ -16,7 +16,7 @@ export const INSTRUCTIONS = composeInstructions([taskerMcp]);
  * module, under the one server name (`SCAFFOLD_SERVER_INFO`). Kept for tests and embedding; the
  * stdio entry point and the HTTP server's /mcp both serve every module (scaffold-server's
  * `mcp-stdio.ts` and `modules.ts`, decisions.md D40). Async because the custom prompts are read
- * from the database (D46).
+ * from the database (D47).
  */
 export function createMcpServer(svc: TaskerHandle): Promise<McpServer> {
   return composeMcpServer(svc, [taskerMcp], SCAFFOLD_SERVER_INFO);
