@@ -48,7 +48,7 @@ export class ActorRepository {
   }
 
   async list(db: Db): Promise<ActorDTO[]> {
-    const rows = await db.selectFrom("actors").select(["id", "kind", "display_name", "description", "last_seen_at"]).orderBy("id").execute();
-    return rows.map((r) => ({ ...r, kind: r.kind as ActorKind }));
+    const rows = await db.selectFrom("actors").select(["id", "kind", "display_name", "description", "last_seen_at", "owner_id"]).orderBy("id").execute();
+    return rows.map(({ owner_id, ...r }) => ({ ...r, kind: r.kind as ActorKind, owner: owner_id }));
   }
 }

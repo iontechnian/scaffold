@@ -1,5 +1,6 @@
 import type { Migration } from "kysely/migration";
 import { m0001_activity_subject } from "./0001_activity_subject.js";
+import { m0002_roles } from "./0002_roles.js";
 
 /**
  * The platform's own migrations, run after Tasker's historical ones and before every module's
@@ -15,4 +16,5 @@ import { m0001_activity_subject } from "./0001_activity_subject.js";
  */
 export const platformMigrations: Record<string, Migration> = {
   "platform/0001_activity_subject": m0001_activity_subject,
+  "platform/0002_roles": m0002_roles,
 };

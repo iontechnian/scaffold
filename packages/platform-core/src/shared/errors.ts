@@ -1,4 +1,4 @@
-export type ScaffoldErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT" | "BLOCKED" | "AMBIGUOUS";
+export type ScaffoldErrorCode = "NOT_FOUND" | "VALIDATION" | "CONFLICT" | "BLOCKED" | "AMBIGUOUS" | "FORBIDDEN";
 
 /**
  * Errors carry a machine-readable code plus a `hint` telling the caller (often an agent)

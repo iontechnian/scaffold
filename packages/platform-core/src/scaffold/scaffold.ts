@@ -9,6 +9,7 @@ import type { Actor } from "../entities/actor/actor.dto.js";
 import { normalizeActorId } from "../entities/actor/actor-id.js";
 import type { ActorKind } from "../entities/actor/actor-kind.js";
 import { ActorScope } from "../entities/actor/actor-scope.js";
+import type { Role } from "../entities/actor/role.js";
 import { systemClock } from "../shared/clock.js";
 import type { Db } from "../shared/db.js";
 import { ScaffoldError } from "../shared/errors.js";
@@ -90,14 +91,14 @@ export class Scaffold<S extends object = PlatformServices> {
     const offline = new Kysely<any>({ dialect: new OfflineDialect() });
     const probe: Root<any> = { db: offline, location: "(not opened)", database: config, clock: systemClock, ids: defaultIdGenerator };
     const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules) };
-    new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor)));
+    new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor), null, "admin"));
 
     refuseNewDatabaseWithoutPlatformTables(config, passes);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), database: config, clock: systemClock, ids: defaultIdGenerator };
       const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules), links: new LinkRegistry(db, opts.modules) };
-      const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor)));
+      const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor), null, "admin"));
       await migrateToLatest(db, sources);
       if (opts.register !== false) {
         if (!(await tableExists(db, "actors"))) {
@@ -134,10 +135,17 @@ export class Scaffold<S extends object = PlatformServices> {
   get who(): string {
     return this.scope.who;
   }
+  /** What the caller may do (decisions.md D48): the token's role, `admin` for `open` and `as`; personas keep it. */
+  get role(): Role {
+    return this.scope.role;
+  }
 
-  /** Same database, different acting identity (e.g. per HTTP request). Records the actor as seen. */
+  /**
+   * Same database, different acting identity (e.g. per HTTP request). Records the actor as seen.
+   * Trusted code only (the CLI, `SCAFFOLD_AUTH=none`, tests): the new handle is an admin's (D48).
+   */
   async as(actor: ActorInput): Promise<Scaffold<S>> {
-    const next = new Scaffold<S>(this.opened, new ActorScope(toActor(actor)));
+    const next = new Scaffold<S>(this.opened, new ActorScope(toActor(actor), null, "admin"));
     await this.platform(next).actors.registerSelf();
     return next;
   }
@@ -150,13 +158,13 @@ export class Scaffold<S extends object = PlatformServices> {
   async actingAs(personaId: string | undefined | null): Promise<Scaffold<S>> {
     const persona = await this.platform(this).actors.resolvePersona(personaId);
     if (!persona) return this;
-    return new Scaffold<S>(this.opened, new ActorScope(persona, this.scope.via ?? this.scope.actor.id));
+    return new Scaffold<S>(this.opened, new ActorScope(persona, this.scope.via ?? this.scope.actor.id, this.scope.role));
   }
 
-  /** Resolve a bearer token to a handle acting as its actor, or null if unknown/revoked. */
+  /** Resolve a bearer token to a handle acting as its actor with its role, or null if unknown/revoked. */
   async authenticate(secret: string): Promise<Scaffold<S> | null> {
-    const actor = await this.platform(this).tokens.authenticate(secret);
-    return actor ? new Scaffold<S>(this.opened, new ActorScope(actor)) : null;
+    const caller = await this.platform(this).tokens.authenticate(secret);
+    return caller ? new Scaffold<S>(this.opened, new ActorScope(caller.actor, null, caller.role)) : null;
   }
 
   async close(): Promise<void> {
