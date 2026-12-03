@@ -1,6 +1,8 @@
-import type { ListDTO } from "@scaffold/tasker-core";
-import { req } from "./client";
+import type { ListDTO, UpdateListInput } from "@scaffold/tasker-core";
+import { enc, req } from "./client";
 
 export const listApi = {
-  createList: (input: { space: string; name: string; description?: string }) => req<ListDTO>("POST", "/api/lists", input),
+  createList: (input: { space: string; name: string; description?: string; folder?: string }) => req<ListDTO>("POST", "/api/lists", input),
+  /** Rename, move into a folder (`folder`) or out of one (`folder: null`), archive (TASKER-15). */
+  updateList: (list: string, patch: Omit<UpdateListInput, "list">) => req<ListDTO>("PATCH", `/api/lists/${enc(list)}`, patch),
 };

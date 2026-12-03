@@ -9,6 +9,7 @@ import { docApi } from "./docs";
 import { docSearchApi } from "./doc-search";
 import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
+import { folderApi } from "./folders";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
 import { processSettingApi } from "./process-settings";
@@ -32,6 +33,7 @@ export const api = {
   ...spaceApi,
   ...statusApi,
   ...listApi,
+  ...folderApi,
   ...viewApi,
   ...checklistApi,
   ...fieldApi,

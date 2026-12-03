@@ -26,3 +26,22 @@
 .signin-text { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
 .signin-text code { font-family: var(--mono); font-size: 12px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .whoami b { color: var(--text-2); font-weight: 550; }
+/* folders (TASKER-15): collapsible groups of lists, and the list row's move menu */
+.nav-item.folder { padding-left: 37px; padding-right: 2px; font-size: 13px; min-height: 28px; gap: 2px; }
+.nav-item.folder .list-link { gap: 6px; }
+.folder-chevron { display: inline-grid; place-items: center; margin-left: -18px; width: 12px; color: var(--text-3); transition: transform 0.12s; }
+.nav-item.folder.open .folder-chevron { transform: rotate(90deg); }
+.nav-item.list.in-folder, .nav-empty.in-folder { padding-left: 57px; }
+.nav-empty { font-size: 12px; color: var(--text-3); padding: 4px 8px; }
+.nav-item.list.has-menu { gap: 2px; padding-right: 2px; }
+.list-link { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; text-align: left; color: inherit; font: inherit; }
+.nav-item.folder .icon-btn, .list-menu > summary { width: 22px; height: 22px; }
+.nav-item.list .reveal, .nav-item.folder .reveal { opacity: 0; }
+.nav-item.list:hover .reveal, .nav-item.list:focus-within .reveal, .list-menu[open] .reveal,
+.nav-item.folder:hover .reveal, .nav-item.folder:focus-within .reveal { opacity: 1; }
+.list-menu > summary { list-style: none; cursor: pointer; }
+.list-menu > summary::-webkit-details-marker { display: none; }
+.dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; } /* beats saved-views.css, imported later */
+/* "New folder" on a space row takes no width until the row is hovered or focused, so names don't truncate more. */
+.nav-item.space .folder-add { width: 0; margin-left: -9px; overflow: hidden; }
+.nav-item.space:hover .folder-add, .nav-item.space:focus-within .folder-add { width: 26px; margin-left: 0; }

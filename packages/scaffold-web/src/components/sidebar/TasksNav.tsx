@@ -1,14 +1,19 @@
-import type { Overview, ViewDTO } from "../../api";
+import type { ListDTO, Overview, ViewDTO } from "../../api";
 import type { Route } from "../../route";
 import { Icon } from "../../util";
+import { allLists } from "../../space-lists";
 import { ArchivedSpaces } from "./ArchivedSpaces";
+import { SpaceLists } from "./SpaceLists";
 
 interface Props {
   overview: Overview | null;
   route: Route;
   navigate: (r: Partial<Route>) => void;
   onNewSpace: () => void;
-  onNewList: (spaceKey: string) => void;
+  onNewList: (spaceKey: string, folder?: { id: string; name: string }) => void;
+  onNewFolder: (spaceKey: string) => void;
+  /** Move a list into a folder, or out of one with null (TASKER-15). */
+  onMoveList: (list: ListDTO, folderId: string | null) => void;
   /** Saved views (TASKER-6), shared by everyone on the instance. */
   views: ViewDTO[];
   onOpenView: (view: ViewDTO) => void;
@@ -17,7 +22,7 @@ interface Props {
 }
 
 /** The Tasks section of the sidebar: the task views, saved views, and spaces with their lists. */
-export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, views, onOpenView, onRenameView, onDeleteView }: Props) {
+export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onNewFolder, onMoveList, views, onOpenView, onRenameView, onDeleteView }: Props) {
   const active = (v: Route["view"], space?: string, list?: string) =>
     !route.saved && route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
   const viewItem = (v: ViewDTO) => (
@@ -82,6 +87,9 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, vie
                 <button className="icon-btn reveal" title="New list" onClick={() => onNewList(s.key)}>
                   <Icon name="plus" size={13} />
                 </button>
+                <button className="icon-btn reveal folder-add" title="New folder" aria-label={`New folder in ${s.name}`} onClick={() => onNewFolder(s.key)}>
+                  <Icon name="folder" size={13} />
+                </button>
                 <button
                   className={`icon-btn ${route.view === "settings" && route.space === s.key ? "on" : "reveal"}`}
                   title="Space settings"
@@ -90,13 +98,15 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, vie
                   <Icon name="gear" size={13} />
                 </button>
               </div>
-              {(route.space === s.key || s.lists.length > 1) &&
-                s.lists.map((l) => (
-                  <button key={l.id} className={`nav-item list ${active("space", s.key, l.id)}`} onClick={() => navigate({ view: "space", space: s.key, list: l.id })}>
-                    <span className="truncate">{l.name}</span>
-                    {!!l.open_tasks && <span className="count">{l.open_tasks}</span>}
-                  </button>
-                ))}
+              {(route.space === s.key || allLists(s).length > 1 || !!s.folders?.length) && (
+                <SpaceLists
+                  space={s}
+                  activeList={!route.saved && route.view === "space" && route.space === s.key ? route.list : undefined}
+                  onOpenList={(list) => navigate({ view: "space", space: s.key, list })}
+                  onMoveList={onMoveList}
+                  onNewList={(f) => onNewList(s.key, f)}
+                />
+              )}
               {views.filter((v) => v.space === s.key).map(viewItem)}
             </div>
           );

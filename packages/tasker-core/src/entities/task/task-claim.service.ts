@@ -66,6 +66,7 @@ export class TaskClaimService {
     const candidates = await this.query.queryTasks({
       space: input.space,
       list: input.list,
+      folder: input.folder,
       tags: input.tags,
       status: ["backlog", "todo", "in_progress"],
       ready_only: true,

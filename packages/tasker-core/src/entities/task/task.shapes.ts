@@ -54,6 +54,7 @@ export const querySortValues = ["priority", "due", "updated", "created", "positi
 export const queryTasksShape = {
   space: z.string().optional().describe("Space key/name/id."),
   list: z.string().optional().describe("List id or name (needs `space` when given by name)."),
+  folder: z.string().optional().describe('Only tasks whose list sits in this folder: id, name (with `space`) or "KEY/Folder name".'),
   status: z.array(z.string()).optional().describe("Status names and/or categories to include (e.g. [\"todo\", \"In Review\"])."),
   assignee: z.string().optional().describe('Actor id, "me", or "none" for unassigned.'),
   tags: z.array(z.string()).optional().describe("Tasks must have all of these tags."),

@@ -35,6 +35,7 @@ export type IdPrefix =
   | "spc" // space
   | "sts" // status
   | "lst" // list
+  | "fol" // folder (groups lists within a space)
   | "tsk" // task
   | "cmt" // comment
   | "act" // activity entry
