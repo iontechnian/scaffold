@@ -8,6 +8,7 @@ import { normalizeActorId } from "../actor/actor-id.js";
 import type { ActorKind } from "../actor/actor-kind.js";
 import type { ActorScope } from "../actor/actor-scope.js";
 import type { Actor } from "../actor/actor.dto.js";
+import type { ActorRepository } from "../actor/actor.repository.js";
 import { ROLES, toRole, type Role } from "../actor/role.js";
 import { requireAdmin } from "../../shared/permissions.js";
 import { hashToken } from "./token-hash.js";
@@ -29,6 +30,7 @@ export class TokenService {
   constructor(
     private readonly db: Db,
     private readonly scope: ActorScope,
+    private readonly actors: ActorRepository,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
@@ -78,7 +80,18 @@ export class TokenService {
     const ts = this.clock.now();
     const owner = await this.db.transaction().execute(async (trx) => {
       const existing = await trx.selectFrom("actors").selectAll().where("id", "=", actorId).executeTakeFirst();
-      if (ownAgentOnly && existing && !(existing.kind === "agent" && existing.owner_id === forHuman)) {
+      const shared = this.actors.isShared(actorId);
+      if (forHuman !== undefined && shared) {
+        throw new ScaffoldError(
+          ownAgentOnly ? "FORBIDDEN" : "CONFLICT",
+          `"${actorId}" is a shared persona; nobody can own it, so no agent token can work for a human as it.`,
+          `Choose another id for the agent, e.g. ${forHuman}-claude${ownAgentOnly ? ", or ask an admin" : ""}.`,
+        );
+      }
+      // The agent's current owner, as the persona checks see it (decisions.md D48 (5)).
+      const current = existing?.kind === "agent" && !shared ? existing.owner_id : null;
+      const currentHuman = current ? await this.actors.principalOf(trx, current) : null;
+      if (ownAgentOnly && existing && !(existing.kind === "agent" && currentHuman === forHuman)) {
         throw new ScaffoldError("FORBIDDEN", `"${actorId}" already exists and isn't one of your agents.`, `Choose another id for your agent, e.g. ${forHuman}-claude, or ask an admin.`);
       }
       if (existing && existing.kind !== kind && existing.last_seen_at !== null) {
@@ -88,9 +101,16 @@ export class TokenService {
           `Pass kind "${existing.kind}" to issue a token for it, or choose another id.`,
         );
       }
-      const current = existing?.kind === "agent" ? existing.owner_id : null;
-      if (forHuman !== undefined) await this.checkOwner(trx, actorId, forHuman, current);
+      if (forHuman !== undefined) await this.checkOwner(trx, actorId, forHuman, currentHuman);
+      // An agent works for a human only when that was confirmed with --for (or createAgentToken). An
+      // agent that already holds a token keeps the human it was linked to; a persona someone
+      // registered but that holds no token yet needs --for, so its registrant can't claim the token.
+      if (forHuman === undefined && current && kind === "agent" && !(await this.actors.holdsToken(trx, actorId))) {
+        const hint = currentHuman && (await this.isHuman(trx, currentHuman)) ? `Pass --for ${currentHuman} to confirm that the agent works for them, or choose another id.` : "Choose another id for the agent.";
+        throw new ScaffoldError("CONFLICT", `Agent persona "${actorId}" belongs to ${current}; a token for it would work for ${currentHuman ?? current}.`, hint);
+      }
       const owner = kind === "agent" ? (forHuman ?? current) : null;
+      const previous = existing?.owner_id ?? null;
       if (existing) {
         await trx
           .updateTable("actors")
@@ -110,14 +130,17 @@ export class TokenService {
       await this.activity.log(trx, {
         action: "token_created",
         summary: `${this.scope.who} issued ${role === "admin" ? "an admin" : "a member"} access token for ${input.display_name || actorId}${input.label ? ` (${input.label})` : ""}${owner ? `, an agent working for ${owner}` : ""}`,
-        ...(owner !== current && kind === "agent" ? { changes: { owner: [current, owner] } } : {}),
+        ...(owner !== previous ? { changes: { owner: [previous, owner] } } : {}),
       });
       return owner;
     });
     return { id, actor: actorId, actor_kind: kind, role, owner, label: input.label ?? null, created_at: ts, last_used_at: null, revoked_at: null, token: secret };
   }
 
-  /** The human an agent token works for must be a known human, and an agent that already works for someone keeps them. */
+  /**
+   * The human an agent token works for must be a known human, and an agent that already works for
+   * someone (`current`: its owner's principal) keeps them.
+   */
   private async checkOwner(trx: Db, agent: string, human: string, current: string | null) {
     const row = await trx.selectFrom("actors").select("kind").where("id", "=", human).executeTakeFirst();
     if (!row) throw notFound(`Human "${human}"`, "Issue them a token first (scaffold-admin token create <id>), or check the id with scaffold-admin actors.");
@@ -125,6 +148,10 @@ export class TokenService {
     if (current && current !== human) {
       throw new ScaffoldError("CONFLICT", `Agent "${agent}" already works for ${current}.`, `Choose another id for ${human}'s agent (e.g. ${human}-claude), or leave out the human (--for) to issue another token for ${current}'s agent.`);
     }
+  }
+
+  private async isHuman(trx: Db, id: string): Promise<boolean> {
+    return (await trx.selectFrom("actors").select("kind").where("id", "=", id).executeTakeFirst())?.kind === "human";
   }
 
   async listTokens(opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {

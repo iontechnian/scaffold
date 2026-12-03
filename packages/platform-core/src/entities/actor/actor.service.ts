@@ -5,7 +5,6 @@ import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "./actor-id.js";
 import type { ActorScope } from "./actor-scope.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";
-import { principal } from "./actor-principal.js";
 import type { ActorRepository } from "./actor.repository.js";
 import type { RegisterAgentInput } from "./actor.shapes.js";
 
@@ -16,7 +15,6 @@ export class ActorService {
     private readonly actors: ActorRepository,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
-    private readonly sharedPersonas: ReadonlySet<string> = new Set(),
   ) {}
 
   /** Record the calling actor as active. */
@@ -43,11 +41,14 @@ export class ActorService {
     if (converting && existing.last_seen_at !== null) {
       throw new ScaffoldError("CONFLICT", `"${id}" is already a ${existing.kind}.`, "Choose a different id for the agent.");
     }
-    if (converting && this.scope.role !== "admin" && (await this.db.selectFrom("api_tokens").select("id").where("actor_id", "=", id).executeTakeFirst())) {
+    const withToken = converting && (await this.actors.holdsToken(this.db, id));
+    if (withToken && this.scope.role !== "admin") {
       throw new ScaffoldError("FORBIDDEN", `"${id}" is a ${existing.kind} with an access token; only an admin can turn it into an agent persona.`, "Choose a different id for the agent, or ask an admin.");
     }
     const me = await this.actors.principalOf(this.db, this.caller);
-    const owner = existing && !converting ? this.ownerOf(existing) : this.isShared(id) || opts.shared ? null : me;
+    // An actor with an access token works for a human only through `--for` (decisions.md D48 (5)),
+    // so turning one into a persona gives it no owner; it then belongs to itself (`ownerOf`).
+    const owner = existing && !converting ? await this.actors.ownerOf(this.db, existing) : this.actors.isShared(id) || opts.shared || withToken ? null : me;
     if (owner && this.scope.role !== "admin" && (await this.actors.principalOf(this.db, owner)) !== me) {
       throw new ScaffoldError("FORBIDDEN", `Agent persona "${id}" belongs to ${owner}; only its owner or an admin can change it.`, `Register your own persona under another id, or ask ${owner} or an admin to change it.`);
     }
@@ -74,22 +75,12 @@ export class ActorService {
     return (await this.listActors()).find((a) => a.id === id)!;
   }
 
-  /** The modules' shared personas never have an owner, whatever an older row recorded. */
-  private isShared(id: string): boolean {
-    return this.sharedPersonas.has(id);
-  }
-
-  private ownerOf(row: { id: string; owner_id: string | null }): string | null {
-    return this.isShared(row.id) ? null : row.owner_id;
-  }
-
   /**
    * The human the real connection works for, when it is an agent whose token was created for one
-   * (decisions.md D48 (5)); null otherwise.
+   * (decisions.md D48 (5)); null otherwise. Always a human.
    */
-  async callerWorksFor(): Promise<string | null> {
-    const human = await this.actors.principalOf(this.db, this.caller);
-    return human === this.caller ? null : human;
+  callerWorksFor(): Promise<string | null> {
+    return this.actors.worksFor(this.db, this.caller);
   }
 
   /** The real connection's actor id: the caller, or the one behind a persona. */
@@ -116,17 +107,15 @@ export class ActorService {
         `Register it first with register_agent. Known agents: ${agents.join(", ") || "none"}.`,
       );
     }
-    const owner = this.ownerOf(row);
+    const owner = await this.actors.ownerOf(this.db, row);
     const me = owner && this.scope.role !== "admin" ? await this.actors.principalOf(this.db, this.caller) : null;
     if (owner && me !== null && (await this.actors.principalOf(this.db, owner)) !== me) {
-      const agents = await this.db.selectFrom("actors").select(["id", "kind", "owner_id"]).where("kind", "=", "agent").orderBy("id").execute();
-      const byId = new Map(agents.map((a) => [a.id, a]));
-      const usable = agents
-        .filter((a) => {
-          const o = this.ownerOf(a);
-          return o === null || principal(o, byId.get(o)) === me;
-        })
-        .map((a) => a.id);
+      const usable: string[] = [];
+      const agents = await this.db.selectFrom("actors").select(["id", "owner_id"]).where("kind", "=", "agent").orderBy("id").execute();
+      for (const a of agents) {
+        const o = await this.actors.ownerOf(this.db, a);
+        if (o === null || (await this.actors.principalOf(this.db, o)) === me) usable.push(a.id);
+      }
       throw new ScaffoldError(
         "FORBIDDEN",
         `Agent persona "${id}" belongs to ${owner}; members can act only as shared personas and their own.`,
