@@ -179,12 +179,74 @@ describe("persona ownership", () => {
     await expectForbidden((await dave.actingAs("helper")).actingAs("bob-bot"));
   });
 
-  it("keeps personas registered by agents, or as shared, ownerless and usable by everyone", async () => {
-    const ci = await login("ci-bot", "member", "agent");
-    expect((await ci.services.actors.registerAgent({ id: "builder", display_name: "Builder" })).owner).toBeNull();
-    expect((await dave.actingAs("builder")).actor.id).toBe("builder");
-    expect((await bob.services.actors.registerAgent({ id: "planner", display_name: "Planner" }, { shared: true })).owner).toBeNull();
-    expect((await dave.actingAs("planner")).actor.id).toBe("planner");
+  it("keeps personas registered as shared ownerless and usable by everyone", async () => {
+    expect((await bob.services.actors.registerAgent({ id: "helper", display_name: "Helper" }, { shared: true })).owner).toBeNull();
+    expect((await dave.actingAs("helper")).actor.id).toBe("helper");
+  });
+
+  // Review finding 1: whoever registers a built-in prompt's persona first must not own it.
+  it("never gives the built-in prompts' personas an owner, whoever registers them first", async () => {
+    const p = await bob.services.actors.registerAgent({ id: "reviewer", display_name: "Bob's reviewer" });
+    expect(p.owner).toBeNull();
+    expect((await dave.actingAs("reviewer")).actor.id).toBe("reviewer");
+    expect((await dave.services.actors.registerAgent({ id: "Planner", display_name: "Planner" })).owner).toBeNull();
+    expect((await bob.actingAs("planner")).actor.id).toBe("planner");
+  });
+
+  it("treats a built-in persona as shared even if an older row recorded an owner", async () => {
+    await root.services.actors.registerAgent({ id: "reviewer", display_name: "Reviewer" });
+    await root.db.updateTable("actors").set({ owner_id: "bob" }).where("id", "=", "reviewer").execute();
+    expect((await dave.actingAs("reviewer")).actor.id).toBe("reviewer");
+    await dave.services.actors.registerAgent({ id: "reviewer", display_name: "Reviewer" });
+  });
+
+  // Review finding 2: a persona belongs to the connection that registered it, agents included.
+  it("gives a persona registered from an agent token to that agent, which can then act as it", async () => {
+    const bobClaude = await login("bob-claude", "member", "agent");
+    const p = await bobClaude.services.actors.registerAgent({ id: "bob-tester", display_name: "Bob's tester" });
+    expect(p.owner).toBe("bob-claude");
+    expect((await bobClaude.actingAs("bob-tester")).via).toBe("bob-claude");
+    await expectForbidden(dave.actingAs("bob-tester"));
+    await expectForbidden(dave.services.actors.registerAgent({ id: "bob-tester", display_name: "Mine now" }));
+    // Owned personas belong to the actor that registered them, not to a human behind its token
+    // (agent tokens aren't linked to their human yet; decisions.md D48, follow-up task).
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    await expectForbidden(bobClaude.actingAs("bob-bot"));
+  });
+
+  it("records the real connection as owner when a persona handle registers one", async () => {
+    await root.services.actors.registerAgent({ id: "helper", display_name: "Helper" }, { shared: true });
+    const asHelper = await bob.actingAs("helper");
+    expect((await asHelper.services.actors.registerAgent({ id: "bob-scout", display_name: "Scout" })).owner).toBe("bob");
+  });
+
+  // Review finding 3: converting a never-seen human row gives the persona an owner too.
+  it("sets the owner when it turns a never-seen human into a persona", async () => {
+    await root.services.taskWrites.updateTask({ task: "WEB-1", assignees: ["eve"] });
+    expect((await root.services.actors.listActors()).find((a) => a.id === "eve")?.kind).toBe("human");
+    const p = await bob.services.actors.registerAgent({ id: "eve", display_name: "Eve bot" });
+    expect(p).toMatchObject({ kind: "agent", owner: "bob" });
+    await expectForbidden(dave.actingAs("eve"));
+  });
+
+  // Review finding 4: a human who has a token but hasn't signed in yet can't be taken over by a member.
+  it("lets only admins turn a human with an access token into a persona", async () => {
+    await root.services.tokens.createToken({ actor: "frank", kind: "human" });
+    const err = await expectForbidden(dave.services.actors.registerAgent({ id: "frank", display_name: "Frank bot" }));
+    expect(err.message).toContain("access token");
+    expect((await root.services.actors.listActors()).find((a) => a.id === "frank")?.kind).toBe("human");
+    expect((await carol.services.actors.registerAgent({ id: "frank", display_name: "Frank bot" })).owner).toBe("carol");
+  });
+
+  // Review finding 6: the activity entry names the owner.
+  it("records the owner in the registration's activity entry", async () => {
+    await bob.services.actors.registerAgent({ id: "bob-bot", display_name: "Bob's bot" });
+    await bob.services.actors.registerAgent({ id: "reviewer", display_name: "Reviewer" });
+    const entries = (await root.services.activity.getActivity({ limit: 10 })).entries.filter((e) => e.action === "agent_registered");
+    const summaries = entries.map((e) => e.summary);
+    expect(summaries).toContainEqual(expect.stringContaining("(bob-bot), owned by bob"));
+    expect(summaries).toContainEqual(expect.stringContaining("(reviewer), shared"));
+    expect(entries.find((e) => e.summary.includes("bob-bot"))?.changes).toEqual({ owner: [null, "bob"] });
   });
 
   it("lets only the owner or an admin change an owned persona, and never changes its owner", async () => {

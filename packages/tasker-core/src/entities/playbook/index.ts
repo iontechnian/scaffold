@@ -1,3 +1,4 @@
+export * from "./builtin-personas.js";
 export * from "./builtin-playbooks.js";
 export * from "./playbook.dto.js";
 export * from "./process-settings.js";

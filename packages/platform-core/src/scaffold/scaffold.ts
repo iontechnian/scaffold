@@ -50,6 +50,8 @@ interface Opened {
   modules: readonly ComposableModule[];
   subjects: ActivitySubjectResolver;
   links: LinkRegistry;
+  /** Every module's `sharedPersonas`. */
+  sharedPersonas: ReadonlySet<string>;
 }
 
 function toActor(a: ActorInput): Actor {
@@ -70,8 +72,8 @@ export class Scaffold<S extends object = PlatformServices> {
     private readonly opened: Opened,
     private readonly scope: ActorScope,
   ) {
-    const { root, modules, subjects, links } = opened;
-    const platform = createPlatformServices(root, scope, subjects, links);
+    const { root, modules, subjects, links, sharedPersonas } = opened;
+    const platform = createPlatformServices(root, scope, subjects, links, sharedPersonas);
     const parts = [{ name: "platform", services: platform as object }];
     for (const m of modules) parts.push({ name: `module "${m.name}"`, services: m.createServices(root, scope, {}, platform) });
     this.services = mergeServices(parts) as S;
@@ -90,14 +92,14 @@ export class Scaffold<S extends object = PlatformServices> {
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const offline = new Kysely<any>({ dialect: new OfflineDialect() });
     const probe: Root<any> = { db: offline, location: "(not opened)", database: config, clock: systemClock, ids: defaultIdGenerator };
-    const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules) };
+    const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules), sharedPersonas: sharedPersonasOf(opts.modules) };
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor), null, "admin"));
 
     refuseNewDatabaseWithoutPlatformTables(config, passes);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), database: config, clock: systemClock, ids: defaultIdGenerator };
-      const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules), links: new LinkRegistry(db, opts.modules) };
+      const opened: Opened = { root, modules: opts.modules, subjects: activitySubjects(root, opts.modules), links: new LinkRegistry(db, opts.modules), sharedPersonas: sharedPersonasOf(opts.modules) };
       const scaffold = new Scaffold<ComposedServices<M>>(opened, new ActorScope(toActor(opts.actor), null, "admin"));
       await migrateToLatest(db, sources);
       if (opts.register !== false) {
@@ -178,6 +180,10 @@ export class Scaffold<S extends object = PlatformServices> {
 }
 
 /** The one module that labels activity with tasks and spaces (Tasker), or none. PLAT-4 generalises this. */
+function sharedPersonasOf(modules: readonly ComposableModule[]): ReadonlySet<string> {
+  return new Set(modules.flatMap((m) => m.sharedPersonas ?? []).map(normalizeActorId));
+}
+
 function activitySubjects(root: Root<any>, modules: readonly ComposableModule[]): ActivitySubjectResolver {
   const providers = modules.filter((m) => m.activitySubjects);
   if (providers.length > 1) {

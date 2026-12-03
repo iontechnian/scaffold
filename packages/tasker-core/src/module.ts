@@ -1,6 +1,7 @@
 import type { ScaffoldModule } from "@scaffold/platform-core";
 import { createServices, type Root, type TaskerServices } from "./container.js";
 import { migrations } from "./db/migrations/index.js";
+import { BUILTIN_PERSONAS } from "./entities/playbook/builtin-personas.js";
 import { SpaceLinkResolver } from "./entities/space/space.links.js";
 import { SpaceRepository } from "./entities/space/space.repository.js";
 import { TaskActivitySubjects } from "./entities/task/task.extensions.js";
@@ -11,7 +12,8 @@ import type { TaskerNeeds } from "./needs.js";
 /**
  * Tasker as a scaffold module (docs/suite/platform.md §3): its migrations (which also create the
  * platform's tables, so it is always loaded), the resolvers for the `task://` and `space://` links
- * it owns (§5), the activity subjects it labels entries with, and its composition root. What it
+ * it owns (§5), the activity subjects it labels entries with, the personas its built-in prompts
+ * share (decisions.md D48), and its composition root. What it
  * takes from other modules (Docs' attachment enrichers) is `TaskerNeeds`, all optional, which the
  * server supplies with `withNeeds`.
  */
@@ -20,5 +22,6 @@ export const taskerModule: ScaffoldModule<TaskerServices, TaskerNeeds> = {
   migrations,
   links: [new TaskLinkResolver(), new SpaceLinkResolver()],
   activitySubjects: (root) => new TaskActivitySubjects((root as Root).db, new TaskRepository(), new SpaceRepository()),
+  sharedPersonas: Object.values(BUILTIN_PERSONAS).map((p) => p.id),
   createServices: (root, scope, needs, platform) => createServices(root as Root, scope, platform, needs),
 };

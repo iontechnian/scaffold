@@ -14,14 +14,15 @@ import type { Root } from "./root.js";
  * `container.ts`. They sit beside every module's services in `scaffold.services`, and each module's
  * `createServices` receives them so it can depend on them (Tasker's overview lists actors; its task
  * detail reads activity). `subjects` comes from the module that labels activity (Tasker); `links` is
- * the registry `Scaffold.open` built from every module's resolvers, the same object in every scope.
+ * the registry `Scaffold.open` built from every module's resolvers, the same object in every scope;
+ * `sharedPersonas` are every module's `sharedPersonas`.
  */
-export function createPlatformServices(root: Root<any>, scope: ActorScope, subjects: ActivitySubjectResolver, links: LinkRegistry) {
+export function createPlatformServices(root: Root<any>, scope: ActorScope, subjects: ActivitySubjectResolver, links: LinkRegistry, sharedPersonas: ReadonlySet<string> = new Set()) {
   const db = asPlatformDb(root.db);
   const { clock, ids } = root;
   const activity = new ActivityLogger(scope, clock, ids, links);
   return {
-    actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock),
+    actors: new ActorService(db, scope, new ActorRepository(clock), activity, clock, sharedPersonas),
     tokens: new TokenService(db, scope, activity, clock, ids),
     activity: new ActivityService(db, scope, subjects, links),
     links,

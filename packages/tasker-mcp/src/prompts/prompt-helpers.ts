@@ -10,12 +10,13 @@ export const completeTask = (svc: TaskerHandle) => async (value: string) => {
 };
 
 /**
- * Make sure the persona a prompt asks the agent to use exists, so its first call doesn't fail. It is
- * shared (no owner), since every user's agents run these prompts (decisions.md D48).
+ * Make sure the persona a prompt asks the agent to use exists, so its first call doesn't fail. The
+ * built-in personas are `taskerModule.sharedPersonas`, so they never get an owner, whoever registers
+ * them first (decisions.md D48).
  */
-export async function ensurePersona(svc: TaskerHandle, id: string, display_name: string, description: string) {
-  if ((await svc.services.actors.listActors()).some((a) => a.id === id)) return;
-  await svc.services.actors.registerAgent({ id, display_name, description }, { shared: true }).catch(() => {});
+export async function ensurePersona(svc: TaskerHandle, persona: { id: string; display_name: string; description: string }) {
+  if ((await svc.services.actors.listActors()).some((a) => a.id === persona.id)) return;
+  await svc.services.actors.registerAgent(persona).catch(() => {});
 }
 
 /** Prompts have no isError channel either: put the hint in the thrown message. */
