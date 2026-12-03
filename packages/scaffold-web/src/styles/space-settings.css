@@ -56,3 +56,23 @@
 .process-setting { margin: 0 0 12px; }
 .process-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; cursor: pointer; }
 .process-toggle input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
+/* playbooks (TASKER-22), inside the Process section */
+.playbooks { margin-top: 20px; }
+.playbooks h3 { font-size: 13px; font-weight: 650; margin: 0 0 4px; }
+.playbook { margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.playbook-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.playbook-source { font-size: 11.5px; font-weight: 550; padding: 1px 7px; border-radius: 10px; background: var(--panel-2); color: var(--text-3); }
+.playbook-source.space { background: var(--accent-soft); color: var(--accent-text); }
+.playbook-text { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--border); border-radius: 7px; padding: 8px; outline: 0; color: var(--text); background: var(--panel); font: 12.5px/1.5 var(--mono); resize: vertical; box-sizing: border-box; }
+.playbook-text:focus { border-color: var(--accent); }
+.playbook-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.playbook-stale { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 14%, var(--panel)); color: var(--text); }
+.playbook-history { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.playbook-history-empty { margin-top: 10px; }
+.playbook-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.playbook-version { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 5px 8px; border-radius: 6px; font-size: 12.5px; color: var(--text-2); text-align: left; }
+.playbook-version:hover { background: var(--panel-2); }
+.playbook-version.on { background: var(--panel-2); color: var(--text); font-weight: 550; }
+.playbook-version-when { color: var(--text-3); white-space: nowrap; }
+.playbook-compare { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.playbook-compare .diff { width: 100%; box-sizing: border-box; }

@@ -17,6 +17,7 @@ import { registerEvidenceTools } from "./tools/evidence.js";
 import { registerFolderTools } from "./tools/folders.js";
 import { registerListTools } from "./tools/lists.js";
 import { registerOverviewTools } from "./tools/overview.js";
+import { registerPlaybookTools } from "./tools/playbooks.js";
 import { registerSpaceTools } from "./tools/spaces.js";
 import { registerTaskTools } from "./tools/tasks.js";
 
@@ -42,6 +43,7 @@ export const taskerMcp: McpModule<Services> = {
     registerChecklistTools,
     registerCustomFieldTools,
     registerEvidenceTools,
+    registerPlaybookTools,
   ],
   // Attachable context for clients (read-only, as this connection's identity)
   resources: [registerTaskResource, registerSpaceResource],
