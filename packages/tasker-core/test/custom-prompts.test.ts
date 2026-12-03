@@ -86,7 +86,23 @@ describe("custom prompts", () => {
     expect(log[1]!.changes?.body).toEqual([triage.body, "Triage {{task}} quickly."]);
     expect(log[1]!.changes?.arguments?.[1]).toEqual([{ name: "task", description: "Task ref", required: true }]);
     expect(log[1]!.changes?.title).toBeUndefined();
-    expect(log[2]!.changes?.body).toEqual(["Triage {{task}} quickly.", null]);
+    expect(log[2]!.changes).toMatchObject({
+      body: ["Triage {{task}} quickly.", null],
+      arguments: [[{ name: "task", description: "Task ref", required: true }], null],
+      title: [triage.title, null],
+      description: [triage.description, null],
+    });
+  });
+
+  it("settles concurrent creates of one name as a create and an update", async () => {
+    const results = await Promise.all([
+      admin.services.customPrompts.setPrompt(triage),
+      admin.services.customPrompts.setPrompt({ ...triage, body: "Triage {{task}} now. {{notes}}" }),
+    ]);
+    expect(results.map((r) => r.name)).toEqual(["triage_bug", "triage_bug"]);
+    expect(await admin.services.customPrompts.listPrompts()).toHaveLength(1);
+    const log = (await admin.getActivity({ limit: 10 })).entries.filter((e) => e.action === "prompt_updated");
+    expect(log.map((e) => e.summary).sort()).toEqual([expect.stringContaining("created the custom prompt"), expect.stringContaining("updated the custom prompt")]);
   });
 
   it("refuses invalid definitions with hints and writes nothing", async () => {

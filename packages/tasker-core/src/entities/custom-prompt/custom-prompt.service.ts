@@ -46,9 +46,24 @@ export class CustomPromptService {
     return { name: p.name, text: renderTemplate(p.body, values) };
   }
 
-  /** Create or replace a custom prompt by name. The previous definition is kept in the activity log. */
+  /**
+   * Create or replace a custom prompt by name. The previous definition is kept in the activity log.
+   * Two creates of the same new name at once: the second insert hits the unique index on `name`,
+   * so it runs once more and updates the row the first one wrote.
+   */
   async setPrompt(input: SetCustomPromptInput): Promise<CustomPromptDTO> {
     const p = checkCustomPrompt(input);
+    try {
+      await this.write(p);
+    } catch (err) {
+      // Dialect-neutral check for a lost insert race: the name exists now, so retry as an update.
+      if (!(await this.prompts.findByName(this.db, p.name))) throw err;
+      await this.write(p);
+    }
+    return this.getPrompt(p.name);
+  }
+
+  private async write(p: ReturnType<typeof checkCustomPrompt>): Promise<void> {
     const values = { title: p.title, description: p.description, arguments: JSON.stringify(p.arguments), body: p.body, updated_by: this.scope.actor.id, updated_at: this.clock.now() };
     await this.db.transaction().execute(async (trx) => {
       const before = await this.prompts.findByName(trx, p.name);
@@ -65,7 +80,6 @@ export class CustomPromptService {
         },
       });
     });
-    return this.getPrompt(p.name);
   }
 
   /** Remove a custom prompt. Its last definition is kept in the activity log. */
@@ -77,7 +91,7 @@ export class CustomPromptService {
       await this.activity.log(trx, {
         action: "prompt_deleted",
         summary: `${this.scope.who} deleted the custom prompt ${before.name}`,
-        changes: { body: [before.body, null], arguments: [before.arguments, null] },
+        changes: { body: [before.body, null], arguments: [before.arguments, null], title: [before.title, null], description: [before.description, null] },
       });
       return before;
     });
