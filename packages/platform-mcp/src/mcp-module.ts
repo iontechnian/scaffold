@@ -1,7 +1,11 @@
 import type { McpContext } from "./mcp-context.js";
 
-/** Registers one group of tools, one resource or one prompt on the server. */
-export type McpRegistration<S extends object> = (ctx: McpContext<S>) => void;
+/**
+ * Registers one group of tools, one resource or one prompt on the server. It may be async when what
+ * it registers comes from the database (Tasker's custom prompts); `createMcpServer` awaits each one
+ * in turn, so the client order stays the listed order (decisions.md D46).
+ */
+export type McpRegistration<S extends object> = (ctx: McpContext<S>) => void | Promise<void>;
 
 /**
  * One tool's MCP contribution (docs/suite/platform.md §7): a plain object, like `ScaffoldModule`.

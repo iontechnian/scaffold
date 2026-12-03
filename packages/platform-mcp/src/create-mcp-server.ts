@@ -15,17 +15,19 @@ import { SCAFFOLD_SERVER_INFO, type McpServerInfo } from "./server-info.js";
  * section. Throws a `ScaffoldError` when a module name is given twice or no `tasker` module is given
  * (the preamble names its tools, D23); a tool name used by two modules makes the MCP SDK throw here.
  * `info` defaults to `SCAFFOLD_SERVER_INFO`, the one name every entry point serves under (D40).
+ * Async because a registration may read the database (D46): each is awaited in order before the
+ * server is returned, so it is complete when it connects.
  */
-export function createMcpServer<S extends object>(
+export async function createMcpServer<S extends object>(
   scaffold: McpHandle<S>,
   modules: readonly McpModule<NoInfer<S>>[],
   info: McpServerInfo = SCAFFOLD_SERVER_INFO,
-): McpServer {
+): Promise<McpServer> {
   checkModules(modules);
   const server = new McpServer(info, { instructions: composeInstructions(modules) });
   const ctx: McpContext<S> = { server, svc: scaffold, run: createRun(scaffold) };
-  for (const m of modules) for (const register of m.tools) register(ctx);
-  for (const m of modules) for (const register of m.resources ?? []) register(ctx);
-  for (const m of modules) for (const register of m.prompts ?? []) register(ctx);
+  for (const m of modules) for (const register of m.tools) await register(ctx);
+  for (const m of modules) for (const register of m.resources ?? []) await register(ctx);
+  for (const m of modules) for (const register of m.prompts ?? []) await register(ctx);
   return server;
 }
