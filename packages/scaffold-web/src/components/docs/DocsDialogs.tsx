@@ -1,6 +1,7 @@
 import { api } from "../../api";
 import type { Route } from "../../route";
 import { Modal } from "../Modal";
+import { collectionKey } from "./collection-key";
 
 /** Which Docs creation dialog is open: a new collection, or a new page (at the top level or under a parent doc id). */
 export type DocsModal = null | { kind: "collection" } | { kind: "page"; collection: string; parent?: { id: string; title: string } };
@@ -20,13 +21,23 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
         title="New collection"
         fields={[
           { name: "name", label: "Name", placeholder: "Architecture" },
-          { name: "key", label: "Key (used in links: doc://key/page)", placeholder: "arch" },
+          {
+            name: "key",
+            label: "Key (used in links: doc://key/page)",
+            placeholder: "arch",
+            note: (v) => {
+              if (!v.key?.trim() && !v.name?.trim()) return null;
+              const k = collectionKey(v.key, v.name);
+              return "key" in k ? `Links will read doc://${k.key}/page.` : k.error;
+            },
+          },
           { name: "description", label: "Description", placeholder: "What belongs in this collection", multiline: true },
         ]}
         onClose={onClose}
         onSubmit={async (v) => {
-          const key = (v.key || v.name!).trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 20);
-          const c = await api.createCollection({ key, name: v.name!.trim(), description: v.description?.trim() || undefined });
+          const k = collectionKey(v.key, v.name);
+          if ("error" in k) throw new Error(k.error);
+          const c = await api.createCollection({ key: k.key, name: v.name!.trim(), description: v.description?.trim() || undefined });
           onChanged();
           navigate({ view: "docs", collection: c.key, doc: undefined, section: undefined, asset: undefined });
         }}

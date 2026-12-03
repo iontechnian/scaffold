@@ -6,6 +6,8 @@ interface Field {
   label: string;
   placeholder?: string;
   multiline?: boolean;
+  /** A line under the field, worked out from what's typed so far (e.g. the key a name gives). */
+  note?: (values: Record<string, string>) => string | null;
 }
 
 export function Modal({
@@ -56,6 +58,7 @@ export function Modal({
             ) : (
               <input autoFocus={i === 0} placeholder={f.placeholder} value={values[f.name] ?? ""} onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} />
             )}
+            {f.note?.(values) && <small className="muted small">{f.note(values)}</small>}
           </label>
         ))}
         {error && <div className="banner error">{error}</div>}
