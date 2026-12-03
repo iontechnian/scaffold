@@ -45,7 +45,8 @@ export function EvidenceCard({ record, actors, onWithdraw }: Props) {
         <Avatar id={record.created_by} kind={author?.kind} name={author?.display_name} size={16} />
         <span>{author?.display_name || record.created_by}</span>
         <span>· {timeAgo(record.created_at)}</span>
-        {record.updated_at !== record.created_at && <span>· edited {timeAgo(record.updated_at)}</span>}
+        {/* Superseding or withdrawing a record also moves its updated_at; only a current one was edited. */}
+        {record.status === "current" && record.updated_at !== record.created_at && <span>· edited {timeAgo(record.updated_at)}</span>}
       </div>
       {withdrawing && onWithdraw && <WithdrawForm onWithdraw={onWithdraw} onCancel={() => setWithdrawing(false)} />}
       {record.status === "withdrawn" && record.withdrawn_reason && (
