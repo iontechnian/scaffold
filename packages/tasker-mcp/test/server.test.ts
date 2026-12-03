@@ -45,6 +45,8 @@ const TOOLS = [
   "register_agent", "edit_checklist", "create_field", "update_field",
   // Added after the split (TASKER-37).
   "add_evidence", "update_evidence", "withdraw_evidence",
+  // Added with playbook editing (TASKER-22).
+  "get_playbook", "set_playbook", "reset_playbook",
 ];
 const TEMPLATES = ["task://{ref}", "space://{key}"];
 const PROMPTS = ["plan_goal", "review_task"];

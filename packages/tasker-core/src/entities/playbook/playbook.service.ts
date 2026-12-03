@@ -1,11 +1,15 @@
-import { type Clock, invalid, notFound, type IdGenerator, type ActivityLogger, type ActorScope, requireAdmin } from "@scaffold/platform-core";
+import { type Clock, invalid, notFound, type IdGenerator, type ActivityLogger, type ActorScope, parseJson, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import { BUILTIN_PLAYBOOKS, PLAYBOOK_NAMES, type PlaybookName } from "./builtin-playbooks.js";
 import { playbookName } from "./playbook-name.js";
-import type { PlaybookDTO } from "./playbook.dto.js";
+import type { PlaybookDTO, PlaybooksDTO, PlaybookHistoryDTO, PlaybookVersionDTO } from "./playbook.dto.js";
 import type { PlaybookRepository } from "./playbook.repository.js";
+import type { PlaybookHistoryInput } from "./playbook.shapes.js";
+
+/** The activity actions that change a playbook; their `changes.body` holds the text before and after. */
+const PLAYBOOK_ACTIONS = ["playbook_updated", "playbook_reset"] as const;
 
 /**
  * Playbooks: user-editable process text for MCP prompts. Reads are open to everyone; writes reach
@@ -33,10 +37,41 @@ export class PlaybookService {
       .where("scope", "in", sp ? [sp.id, INSTANCE_SCOPE] : [INSTANCE_SCOPE])
       .execute();
     const row = (sp && rows.find((r) => r.scope === sp.id)) || rows.find((r) => r.scope === INSTANCE_SCOPE);
-    const base = { name: pb, title: BUILTIN_PLAYBOOKS[pb].title };
+    const base = { name: pb, title: BUILTIN_PLAYBOOKS[pb].title, description: BUILTIN_PLAYBOOKS[pb].description };
     if (!row) return { ...base, space: null, source: "builtin", body: BUILTIN_PLAYBOOKS[pb].body, updated_by: null, updated_at: null };
     const isSpace = row.scope !== INSTANCE_SCOPE;
     return { ...base, space: isSpace ? sp!.key : null, source: isSpace ? "space" : "instance", body: row.body, updated_by: row.updated_by, updated_at: row.updated_at };
+  }
+
+  /** Every playbook as it applies to a space (or the instance), with where its text comes from: Space settings' Process section. */
+  async getPlaybooks(space?: string | null): Promise<PlaybooksDTO> {
+    const sp = space ? await this.spaces.resolve(this.db, space) : null;
+    const playbooks = [];
+    for (const name of PLAYBOOK_NAMES) playbooks.push(await this.getPlaybook(name, sp?.key));
+    return { space: sp?.key ?? null, playbooks };
+  }
+
+  /**
+   * The changes made to a playbook at one level (a space's override, or the instance-wide one),
+   * newest first, from the activity log: every set and reset logs the text before and after. The
+   * entries name the playbook only in their summary ("... updated the review playbook for WEB"), so
+   * that is what tells `plan` and `review` apart, older entries included.
+   */
+  async playbookHistory(input: PlaybookHistoryInput): Promise<PlaybookHistoryDTO> {
+    const pb = playbookName(input.name);
+    const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
+    let q = this.db
+      .selectFrom("activity")
+      .select(["id", "actor_id", "via", "action", "summary", "changes", "created_at"])
+      .where("action", "in", [...PLAYBOOK_ACTIONS])
+      .where("summary", "like", `% the ${pb} playbook for %`);
+    q = sp ? q.where("space_id", "=", sp.id) : q.where("space_id", "is", null);
+    const rows = await q.orderBy("id", "desc").limit(input.limit ?? 20).execute();
+    const versions = rows.map((r): PlaybookVersionDTO => {
+      const [before, after] = (parseJson<Record<string, [unknown, unknown]>>(r.changes)?.body ?? ["", ""]).map((b) => (typeof b === "string" ? b : ""));
+      return { id: r.id, action: r.action as PlaybookVersionDTO["action"], actor: r.actor_id, via: r.via, summary: r.summary, created_at: r.created_at, before: before!, after: after! };
+    });
+    return { name: pb, space: sp?.key ?? null, versions };
   }
 
   /** Every override that exists, plus the built-in names, for admin listings. */
@@ -56,6 +91,7 @@ export class PlaybookService {
         return {
           name: pb,
           title: BUILTIN_PLAYBOOKS[pb]?.title ?? pb,
+          description: BUILTIN_PLAYBOOKS[pb]?.description ?? "",
           scope: isSpace ? (r.key ?? r.scope) : "instance",
           space: isSpace ? (r.key ?? null) : null,
           source: isSpace ? "space" : "instance",
