@@ -22,12 +22,13 @@ export const updateListShape = {
   archived: z.boolean().optional().describe("Archive (hide from overviews) or restore the list. Its tasks are untouched."),
 };
 
+// Used by GET /api/spaces/:space/lists (the web sidebar); no MCP tool lists lists yet (TASKER-44).
 export const listListsShape = {
   space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
   archived: z
     .boolean()
     .optional()
-    .describe("true lists only the archived lists (to restore one with update_list); omitted or false lists the open ones, including those in an archived folder."),
+    .describe("true: only the archived lists; omitted or false: only the open ones, including those in an archived folder."),
 };
 
 export type CreateListInput = z.infer<z.ZodObject<typeof createListShape>>;

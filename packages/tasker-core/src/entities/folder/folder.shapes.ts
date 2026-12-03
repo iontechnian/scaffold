@@ -20,12 +20,13 @@ export const updateFolderShape = {
     .describe("Archive (hide the folder and its lists from overviews) or restore it. Tasks are untouched and stay reachable by ref and filters."),
 };
 
+// Used by GET /api/spaces/:space/folders (the web sidebar); no MCP tool lists folders yet (TASKER-44).
 export const listFoldersShape = {
   space: z.string().describe('Space key (e.g. "WEB"), name, or id.'),
   archived: z
     .boolean()
     .optional()
-    .describe("true lists only the archived folders (to restore one with update_folder); omitted or false lists the open ones."),
+    .describe("true: only the archived folders; omitted or false: only the open ones."),
 };
 
 export type CreateFolderInput = z.infer<z.ZodObject<typeof createFolderShape>>;
