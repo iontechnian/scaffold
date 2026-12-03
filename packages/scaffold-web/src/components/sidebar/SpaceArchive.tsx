@@ -1,34 +1,40 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api, type FolderDTO, type ListDTO, type SpaceDTO } from "../../api";
 import { Icon } from "../../util";
 import type { FolderActions } from "./folder-actions";
 
 /**
  * A space's "Archived" toggle and, when open, its archived folders and lists, each with Restore
- * (TASKER-44). Shown only for spaces with folders, so a space without any looks unchanged.
+ * (TASKER-44). Shown only for spaces with folders or archived lists, so other spaces look unchanged.
  */
 export function SpaceArchive({ space, actions }: { space: SpaceDTO; actions: FolderActions }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<{ folders: FolderDTO[]; lists: ListDTO[] } | null>(null);
   // `space` is a new object after every overview refresh, so a restore here (or elsewhere) refetches.
+  // A newer fetch supersedes an older one still in flight, so a late answer can't show stale items.
   useEffect(() => {
     if (!open) return;
-    Promise.all([api.folders(space.key, true), api.lists(space.key, true)]).then(
-      ([folders, lists]) => setItems({ folders, lists }),
-      () => setItems({ folders: [], lists: [] }),
+    let ignore = false;
+    Promise.all([space.folders ? api.folders(space.key, true) : Promise.resolve([]), api.lists(space.key, true)]).then(
+      ([folders, lists]) => !ignore && setItems({ folders, lists }),
+      () => !ignore && setItems({ folders: [], lists: [] }),
     );
+    return () => {
+      ignore = true;
+    };
   }, [open, space]);
 
   const archivedFolder = new Set(items?.folders.map((f) => f.id));
-  const restore = (label: string, onClick: () => void) => (
-    <button className="btn small restore" title={`Restore ${label}`} aria-label={`Restore ${label}`} onClick={onClick}>
+  const restore = (title: string, onClick: () => void) => (
+    <button className="btn small restore" title={title} aria-label={title} onClick={onClick}>
       Restore
     </button>
   );
+  const label = space.folders ? "Archived folders and lists" : "Archived lists";
   return (
     <>
       <button className="nav-item archived-toggle in-space" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <Icon name="archive" size={13} /> {open ? "Hide archived" : "Archived folders and lists"}
+        <Icon name="archive" size={13} /> {open ? "Hide archived" : label}
       </button>
       {open && items && !items.folders.length && !items.lists.length && <div className="nav-empty in-folder">None</div>}
       {open &&
@@ -38,17 +44,26 @@ export function SpaceArchive({ space, actions }: { space: SpaceDTO; actions: Fol
             <span className="truncate" title={[f.description, f.lists.length === 1 ? "1 list" : `${f.lists.length} lists`].filter(Boolean).join(" · ")}>
               {f.name}
             </span>
-            {restore(`folder ${f.name}`, () => actions.restore(f))}
+            {restore(`Restore folder ${f.name}`, () => actions.restore(f))}
           </div>
         ))}
-      {open &&
-        items?.lists.map((l) => (
-          <div key={l.id} className="nav-item archived-row" title={l.folder && archivedFolder.has(l.folder.id) ? `Its folder ${l.folder.name} is archived too` : undefined}>
-            <Icon name="list" size={13} />
-            <span className="truncate">{l.folder ? `${l.folder.name} / ${l.name}` : l.name}</span>
-            {restore(`list ${l.name}`, () => actions.restoreList(l))}
-          </div>
-        ))}
+      {open && items?.lists.map((l) => <ArchivedList key={l.id} list={l} folderArchived={!!l.folder && archivedFolder.has(l.folder.id)} restore={restore} actions={actions} />)}
     </>
+  );
+}
+
+/** An archived list. If its folder is archived too, Restore also moves it out of the folder, or it would stay hidden. */
+function ArchivedList({ list: l, folderArchived, restore, actions }: { list: ListDTO; folderArchived: boolean; restore: (title: string, onClick: () => void) => ReactNode; actions: FolderActions }) {
+  return (
+    <div className="nav-item archived-row">
+      <Icon name="list" size={13} />
+      <span className="truncate">{l.folder ? `${l.folder.name} / ${l.name}` : l.name}</span>
+      {folderArchived && (
+        <span className="archived-note" title={`Its folder ${l.folder!.name} is archived; restoring moves the list out of it, directly into the space`}>
+          moves out
+        </span>
+      )}
+      {restore(folderArchived ? `Restore list ${l.name} and move it out of archived folder ${l.folder!.name}` : `Restore list ${l.name}`, () => actions.restoreList(l, folderArchived))}
+    </div>
   );
 }
