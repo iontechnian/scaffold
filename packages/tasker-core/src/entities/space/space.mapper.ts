@@ -25,9 +25,7 @@ export class SpaceMapper {
       .where("st.category", "not in", [...CLOSED_CATEGORIES])
       .groupBy("t.list_id")
       .execute();
-    const extra: Partial<SpaceDTO> = {};
-    for (const p of this.parts) Object.assign(extra, await p.part(db, s));
-    return {
+    const dto = {
       id: s.id,
       key: s.key,
       name: s.name,
@@ -41,7 +39,8 @@ export class SpaceMapper {
         description: l.description,
         open_tasks: Number(open.find((o) => o.list_id === l.id)?.n ?? 0),
       })),
-      ...extra,
     } as SpaceDTO;
+    for (const p of this.parts) Object.assign(dto, await p.part(db, s, dto));
+    return dto;
   }
 }

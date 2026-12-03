@@ -6,7 +6,7 @@ import { DeleteViewDialog, RenameViewDialog, SaveViewDialog } from "../ViewDialo
 /** Which saved-view dialog is open. */
 export type ViewDialog = null | { kind: "save" } | { kind: "rename" | "delete"; view: ViewDTO };
 /** Which creation modal is open. */
-export type WorkspaceModal = null | { kind: "space" } | { kind: "list"; space: string };
+export type WorkspaceModal = null | { kind: "space" } | { kind: "list"; space: string; folder?: { id: string; name: string } } | { kind: "folder"; space: string };
 
 interface Props {
   viewDialog: ViewDialog;
@@ -23,7 +23,7 @@ interface Props {
   refresh: () => void;
 }
 
-/** The workspace's dialogs: save/rename/delete a saved view, and the new space and new list modals. */
+/** The workspace's dialogs: save/rename/delete a saved view, and the new space, list and folder modals. */
 export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onCloseModal, spaceKey, filterSummary, saveView, renameView, deleteView, navigate, refresh }: Props) {
   return (
     <>
@@ -49,13 +49,27 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
       )}
       {modal?.kind === "list" && (
         <Modal
-          title={`New list in ${modal.space}`}
+          title={`New list in ${modal.folder ? `${modal.space} / ${modal.folder.name}` : modal.space}`}
           fields={[{ name: "name", label: "Name", placeholder: "Sprint 1" }]}
           onClose={onCloseModal}
           onSubmit={async (v) => {
-            const l = await api.createList({ space: modal.space, name: v.name! });
+            const l = await api.createList({ space: modal.space, name: v.name!, folder: modal.folder?.id });
             refresh();
             navigate({ view: "space", space: modal.space, list: l.id });
+          }}
+        />
+      )}
+      {modal?.kind === "folder" && (
+        <Modal
+          title={`New folder in ${modal.space}`}
+          fields={[
+            { name: "name", label: "Name", placeholder: "Releases" },
+            { name: "description", label: "Description", placeholder: "What the folder groups", multiline: true },
+          ]}
+          onClose={onCloseModal}
+          onSubmit={async (v) => {
+            await api.createFolder(modal.space, { name: v.name!, description: v.description || undefined });
+            refresh();
           }}
         />
       )}

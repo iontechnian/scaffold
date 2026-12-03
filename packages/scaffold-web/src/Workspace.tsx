@@ -19,6 +19,7 @@ import { useRoute } from "./hooks/useRoute";
 import { useSavedViews } from "./hooks/useSavedViews";
 import { useSearch } from "./hooks/useSearch";
 import { useTasks } from "./hooks/useTasks";
+import { allLists } from "./space-lists";
 
 /** The signed-in app: sidebar, then Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
 export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
@@ -40,7 +41,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
     () => (route.space ? overview?.spaces.find((s) => s.key === route.space) : undefined),
     [overview, route.space],
   );
-  const list = space?.lists.find((l) => l.id === route.list);
+  const list = allLists(space).find((l) => l.id === route.list);
   const inSpace = route.view === "space" ? space : undefined;
 
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
@@ -72,7 +73,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
             route={route}
             navigate={navigateClean}
             onNewSpace={() => setModal({ kind: "space" })}
-            onNewList={(s) => setModal({ kind: "list", space: s })}
+            onNewList={(s, folder) => setModal({ kind: "list", space: s, folder })}
+            onNewFolder={(s) => setModal({ kind: "folder", space: s })}
+            onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, (e) => setError(String(e.message ?? e)))}
             views={saved.views}
             onOpenView={saved.openView}
             onRenameView={(view) => setViewDialog({ kind: "rename", view })}

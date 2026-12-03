@@ -1,6 +1,7 @@
 // Board/list filters (TASKER-6): kept in the URL hash so reload and shared links keep them,
 // and convertible to and from saved views.
 import type { Overview, Priority, QueryTasksInput, SpaceDTO, ViewDTO, ViewFilters } from "./api";
+import { allLists } from "./space-lists";
 
 export interface UiFilters {
   assignee?: string;
@@ -84,7 +85,7 @@ export function routeForView(view: ViewDTO, overview: Overview | null) {
     space = findSpace(overview, key);
     listName = rest.join("/").trim();
   }
-  const list = listName ? space?.lists.find((l) => l.id === listName || l.name.toLowerCase() === listName!.toLowerCase()) : undefined;
+  const list = listName ? allLists(space).find((l) => l.id === listName || l.name.toLowerCase() === listName!.toLowerCase()) : undefined;
   return {
     view: space ? ("space" as const) : ("all" as const),
     space: space?.key,

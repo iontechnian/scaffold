@@ -4,6 +4,7 @@ import { registerCommentRoutes } from "./comments.js";
 import { registerCustomFieldRoutes } from "./custom-fields.js";
 import { registerDependencyRoutes } from "./dependencies.js";
 import { registerEvidenceRoutes } from "./evidence.js";
+import { registerFolderRoutes } from "./folders.js";
 import { registerListRoutes } from "./lists.js";
 import { registerOverviewRoutes } from "./overview.js";
 import { registerProcessSettingRoutes } from "./process-settings.js";
@@ -18,6 +19,7 @@ export function registerTaskerRoutes(app: App) {
   registerSpaceRoutes(app);
   registerStatusRoutes(app);
   registerListRoutes(app);
+  registerFolderRoutes(app);
   registerTaskRoutes(app);
   registerCommentRoutes(app);
   registerDependencyRoutes(app);

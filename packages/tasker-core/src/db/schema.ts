@@ -12,6 +12,7 @@ import type { CustomFieldsTable } from "../entities/custom-field/custom-field.ta
 import type { TaskFieldValuesTable } from "../entities/custom-field/field-value.table.js";
 import type { EvidenceSectionsTable, EvidenceTable } from "../entities/evidence/evidence.table.js";
 import type { TaskDependenciesTable } from "../entities/dependency/dependency.table.js";
+import type { FoldersTable } from "../entities/folder/folder.table.js";
 import type { ListsTable } from "../entities/list/list.table.js";
 import type { PlaybooksTable } from "../entities/playbook/playbook.table.js";
 import type { ProcessSettingsTable } from "../entities/playbook/process-setting.table.js";
@@ -26,6 +27,7 @@ export interface DB extends PlatformDB {
   spaces: SpacesTable;
   statuses: StatusesTable;
   lists: ListsTable;
+  folders: FoldersTable;
   tasks: TasksTable;
   task_assignees: TaskAssigneesTable;
   task_tags: TaskTagsTable;

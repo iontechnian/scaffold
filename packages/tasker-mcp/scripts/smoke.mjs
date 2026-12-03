@@ -115,6 +115,22 @@ const callOn = (mcp, label) => async (name, args = {}, expectError) => {
   else check(!res.isError, `${name} succeeds`);
   return data;
 };
+// Folders (TASKER-15): a list goes into a folder and back out, and query_tasks filters by folder.
+{
+  const strict = callOn(client, "");
+  await strict("create_folder", { space: "SMK", name: "Releases" });
+  const list = await strict("create_list", { space: "SMK", name: "v1", folder: "Releases" });
+  check(list.folder?.name === "Releases", "create_list puts the list in the folder");
+  await strict("create_tasks", { space: "SMK", list: "v1", tasks: [{ title: "Tag v1" }] });
+  const inFolder = await strict("query_tasks", { space: "SMK", folder: "Releases" });
+  check(inFolder.tasks.map((t) => t.title).join() === "Tag v1", "query_tasks({folder}) returns only that folder's tasks");
+  const smk = (await strict("get_overview")).spaces.find((s) => s.key === "SMK");
+  check(smk.folders[0].lists[0].name === "v1" && !smk.lists.some((l) => l.name === "v1"), "get_overview shows the list under its folder");
+  const out = await strict("update_list", { space: "SMK", list: "v1", folder: null });
+  check(out.folder === undefined, "update_list moves the list out of the folder");
+  await strict("create_folder", { space: "SMK", name: "releases" }, "CONFLICT");
+}
+
 const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "request_upload", "attach", "detach"];
 const toolNames = tools.tools.map((t) => t.name);
 check(client.getServerVersion()?.name === "scaffold", "\nthe stdio server is named scaffold");

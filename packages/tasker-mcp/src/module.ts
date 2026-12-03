@@ -14,6 +14,7 @@ import { registerCommentTools } from "./tools/comments.js";
 import { registerCustomFieldTools } from "./tools/custom-fields.js";
 import { registerDependencyTools } from "./tools/dependencies.js";
 import { registerEvidenceTools } from "./tools/evidence.js";
+import { registerFolderTools } from "./tools/folders.js";
 import { registerListTools } from "./tools/lists.js";
 import { registerOverviewTools } from "./tools/overview.js";
 import { registerSpaceTools } from "./tools/spaces.js";
@@ -36,6 +37,7 @@ export const taskerMcp: McpModule<Services> = {
     registerActivityTools,
     registerSpaceTools,
     registerListTools,
+    registerFolderTools,
     registerActorTools,
     registerChecklistTools,
     registerCustomFieldTools,
