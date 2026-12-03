@@ -1,4 +1,4 @@
-import { type Clock, invalid, type IdGenerator, parseJson, type ActivityLogger, describeChanges, type ActorScope } from "@scaffold/platform-core";
+import { type Clock, invalid, type IdGenerator, parseJson, type ActivityLogger, describeChanges, type ActorScope, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { FieldDTO } from "./custom-field.dto.js";
@@ -135,6 +135,7 @@ export class CustomFieldService {
         changes.position = [field.position, input.position];
       }
       if (input.archived !== undefined && input.archived !== (field.archived_at !== null)) {
+        requireAdmin(this.scope, `${input.archived ? "Archiving" : "Unarchiving"} a custom field`);
         patch.archived_at = input.archived ? this.clock.now() : null;
         changes.archived = [field.archived_at !== null, input.archived];
       }

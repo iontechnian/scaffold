@@ -1,4 +1,4 @@
-import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope } from "@scaffold/platform-core";
+import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { DEFAULT_STATUSES } from "../status/default-statuses.js";
 import { isClosed } from "../status/is-closed.js";
@@ -86,7 +86,10 @@ export class SpaceService {
     return this.getSpace(space.id);
   }
 
-  /** Space settings (TASKER-5): rename, describe, archive or unarchive. The key never changes. */
+  /**
+   * Space settings (TASKER-5): rename, describe, archive or unarchive. The key never changes.
+   * Archiving and unarchiving are admin-only (decisions.md D48).
+   */
   async updateSpace(input: UpdateSpaceInput): Promise<SpaceDTO> {
     const id = await this.db.transaction().execute(async (trx) => {
       const space = await this.spaces.resolve(trx, input.space);
@@ -105,6 +108,7 @@ export class SpaceService {
         }
       }
       if (input.archived !== undefined && input.archived !== (space.archived_at !== null)) {
+        requireAdmin(this.scope, `${input.archived ? "Archiving" : "Unarchiving"} a space`);
         patch.archived_at = input.archived ? this.clock.now() : null;
         changes.archived = [space.archived_at !== null, input.archived];
       }

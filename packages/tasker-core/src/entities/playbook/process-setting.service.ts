@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
@@ -11,8 +11,9 @@ const label = (name: ProcessSettingName) => name.replace(/_/g, " ");
 
 /**
  * Process settings (decisions.md D46): switches on a team's process, instance-wide or per space,
- * resolved like playbooks. Anyone reads them; only humans change them, because a setting such as
- * `evidence_required_for_review` exists to hold agents to a rule.
+ * resolved like playbooks. Anyone reads them; only human admins change them, instance-wide and per
+ * space (decisions.md D48), because a setting such as `evidence_required_for_review` exists to hold
+ * agents to a rule.
  */
 export class ProcessSettingService {
   constructor(
@@ -36,8 +37,9 @@ export class ProcessSettingService {
     return { space: sp?.key ?? null, settings };
   }
 
-  /** Sets one setting for a space or the instance; null removes that level's value. Humans only. */
+  /** Sets one setting for a space or the instance; null removes that level's value. Human admins only. */
   async setProcessSetting(input: SetProcessSettingInput): Promise<ProcessSettingsDTO> {
+    requireAdmin(this.scope, "Changing a process setting", "scaffold-admin process set");
     const name = input.name as ProcessSettingName;
     if (!PROCESS_SETTING_NAMES.includes(name)) throw invalid(`Unknown process setting "${input.name}".`, `Valid settings: ${PROCESS_SETTING_NAMES.join(", ")}.`);
     if (this.scope.actor.kind !== "human") {

@@ -1,4 +1,4 @@
-import { normalizeActorId, type Actor, Scaffold, type ScaffoldOpenOptions } from "@scaffold/platform-core";
+import { normalizeActorId, type Actor, type Role, Scaffold, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import type { Services } from "./container.js";
 import { taskerModule } from "./module.js";
 import type { Db } from "./shared/db.js";
@@ -45,6 +45,10 @@ export class TaskerService {
   get who(): string {
     return this.scaffold.who;
   }
+  /** What the caller may do (decisions.md D48). */
+  get role(): Role {
+    return this.scaffold.role;
+  }
 
   static async open(opts: OpenOptions): Promise<TaskerService> {
     return new TaskerService(await Scaffold.open({ ...opts, modules: [taskerModule] }));
@@ -76,7 +80,7 @@ export class TaskerService {
   }
 
   // Actors and tokens
-  registerAgent: S["actors"]["registerAgent"] = (input) => this.services.actors.registerAgent(input);
+  registerAgent: S["actors"]["registerAgent"] = (input, opts) => this.services.actors.registerAgent(input, opts);
   listActors: S["actors"]["listActors"] = () => this.services.actors.listActors();
   createToken: S["tokens"]["createToken"] = (input) => this.services.tokens.createToken(input);
   listTokens: S["tokens"]["listTokens"] = (opts) => this.services.tokens.listTokens(opts);

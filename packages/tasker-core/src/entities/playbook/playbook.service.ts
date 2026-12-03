@@ -1,4 +1,4 @@
-import { type Clock, invalid, notFound, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
+import { type Clock, invalid, notFound, type IdGenerator, type ActivityLogger, type ActorScope, requireAdmin } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { SpaceRepository } from "../space/space.repository.js";
@@ -9,7 +9,7 @@ import type { PlaybookRepository } from "./playbook.repository.js";
 
 /**
  * Playbooks: user-editable process text for MCP prompts. Reads are open to everyone; writes reach
- * other users' agents, so only trusted callers (scaffold-admin) use them for now.
+ * other users' agents, so they are admin-only (decisions.md D48).
  */
 export class PlaybookService {
   constructor(
@@ -69,6 +69,7 @@ export class PlaybookService {
 
   /** Override a playbook instance-wide or for one space. The previous text is kept in the activity log. */
   async setPlaybook(input: { name: string; space?: string | null; body: string }): Promise<PlaybookDTO> {
+    requireAdmin(this.scope, "Changing a playbook", "scaffold-admin playbook set");
     const pb = playbookName(input.name);
     const body = input.body.trim();
     if (!body) throw invalid("Playbook body is empty.", "To go back to the default, reset the playbook instead.");
@@ -95,6 +96,7 @@ export class PlaybookService {
 
   /** Remove an override so the next level (instance, then built-in) applies again. */
   async resetPlaybook(input: { name: string; space?: string | null }): Promise<PlaybookDTO> {
+    requireAdmin(this.scope, "Resetting a playbook", "scaffold-admin playbook reset");
     const pb = playbookName(input.name);
     const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
     const scope = sp?.id ?? INSTANCE_SCOPE;
