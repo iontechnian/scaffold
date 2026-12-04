@@ -39,6 +39,15 @@ describe("DiagramCanvas", () => {
     expect(html).toContain("Routes");
   });
 
+  it("lets clicks inside a frame through to the pane, overriding React Flow's inline pointer-events on the wrapper", () => {
+    const wrappers = canvas().match(/<div class="react-flow__node react-flow__node-(frame|card)[^>]*>/g) ?? [];
+    const frames = wrappers.filter((w) => w.includes("react-flow__node-frame"));
+    const cards = wrappers.filter((w) => w.includes("react-flow__node-card"));
+    expect(frames).toHaveLength(2);
+    for (const w of frames) expect(w).toMatch(/pointer-events:none/);
+    for (const w of cards) expect(w).toMatch(/pointer-events:all/);
+  });
+
   it("marks nodes that have a description or links, and the selected one", () => {
     const html = canvas({ kind: "node", id: "db" });
     // web and api (links), and the server group (description).

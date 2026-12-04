@@ -29,7 +29,6 @@
   font-family: var(--font, system-ui, sans-serif);
 }
 .dg-canvas .react-flow__node { cursor: pointer; }
-.dg-canvas .react-flow__node-frame { pointer-events: none; }
 .dg-canvas .react-flow__edge-textbg { fill: var(--panel, #fff); }
 .dg-canvas .react-flow__edge-text { font-size: 11px; fill: var(--text-2, #5b5b6b); }
 .dg-canvas .react-flow__edge.selected .react-flow__edge-text { fill: var(--accent-text, #5b3df0); }
@@ -50,7 +49,7 @@
 .dg-kind { align-self: flex-start; font-size: 10px; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3, #8c8c9c); }
 .dg-more { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #7c5cff); }
 
-/* A group: a labelled frame. Only its label takes clicks, so clicks inside reach its members and the pane. */
+/* A group: a labelled frame. Only its label takes clicks (the frame node gets `pointer-events: none` in toFlow), so clicks inside reach its members and the pane. */
 .dg-frame {
   box-sizing: border-box; width: 100%; height: 100%;
   border: 1px dashed var(--border-strong, #d6d6de); border-radius: 12px;

@@ -9,7 +9,7 @@ import { toFlowPosition } from "./positions.js";
 /**
  * A placed diagram as React Flow's nodes and edges: groups as frames (parents before children, as
  * React Flow requires), nodes as cards sized as layout sized them (`nodeSize`, D52 (2)), arrows
- * between the facing sides of their nodes. Something still without a position is left out.
+ * between the facing sides of their nodes. Frames take clicks only on their label. Something still without a position is left out.
  */
 export function toFlow(doc: DiagramDocument, selection: DiagramSelection | null): { nodes: DiagramFlowNode[]; edges: ArrowEdge[] } {
   const { layout } = doc;
@@ -28,6 +28,10 @@ export function toFlow(doc: DiagramDocument, selection: DiagramSelection | null)
         ...(parent ? { parentId: parent } : {}),
         width: at.w,
         height: at.h,
+        // React Flow puts an inline `pointer-events: all` on a selectable node's wrapper, which a class
+        // rule can't override; its `style` is spread after that. Only the frame's label takes clicks
+        // (`.dg-frame-label`), so a click inside a frame reaches its members and the pane.
+        style: { pointerEvents: "none" },
         selected: isSelected("group", g.id),
         data: { label: g.label, more: !!g.description },
       },

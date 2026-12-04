@@ -23,6 +23,11 @@ describe("toFlow", () => {
     expect(nodes.filter((n) => n.type === "frame").map((n) => n.id)).toEqual(["server", "routes"]);
   });
 
+  it("lets clicks through frames (only their label takes them) but not through cards", () => {
+    for (const id of ["server", "routes"]) expect(byId.get(id)!.style).toEqual({ pointerEvents: "none" });
+    expect(byId.get("api")!.style).toBeUndefined();
+  });
+
   it("converts absolute layout positions to positions relative to the parent frame", () => {
     expect(byId.get("server")).toMatchObject({ position: { x: 100, y: 120 }, width: 420, height: 200 });
     expect(byId.get("server")!.parentId).toBeUndefined();
