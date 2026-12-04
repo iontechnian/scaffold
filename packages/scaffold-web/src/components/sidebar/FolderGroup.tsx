@@ -1,26 +1,26 @@
-import { useState } from "react";
-import type { FolderDTO, ListDTO } from "../../api";
+import { type ReactNode, useState } from "react";
+import type { FolderDTO } from "../../api";
+import type { TreeFolder, TreeLeaf } from "../../space-tree";
 import { Icon } from "../../util";
+import { AddMenu } from "./AddMenu";
 import { readCollapsed, writeCollapsed } from "./collapsed-folders";
 import type { FolderActions } from "./folder-actions";
 import { FolderMenu } from "./FolderMenu";
-import { ListRow } from "./ListRow";
 
 interface Props {
-  folder: FolderDTO;
-  folders: FolderDTO[];
-  activeList: string | undefined;
-  onOpenList: (listId: string) => void;
-  onMove: (list: ListDTO, folderId: string | null) => void;
+  entry: TreeFolder;
+  /** Whether a leaf is what the main area shows (the open list or collection), which keeps the folder open. */
+  isActive: (leaf: TreeLeaf) => boolean;
+  renderLeaf: (leaf: TreeLeaf) => ReactNode;
   onNewList: (folder: FolderDTO) => void;
+  onNewCollection: (folder: FolderDTO) => void;
   actions: FolderActions;
 }
 
-/** A collapsible folder in the sidebar with its lists (TASKER-15). It stays open while one of its lists is shown. */
-export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, onNewList, actions }: Props) {
+/** A collapsible folder in the sidebar with its lists and collections (TASKER-15, SCAFF-6). It stays open while one of them is shown. */
+export function FolderGroup({ entry: { folder, leaves }, isActive, renderLeaf, onNewList, onNewCollection, actions }: Props) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed().has(folder.id));
-  const holdsActive = folder.lists.some((l) => l.id === activeList);
-  const open = !collapsed || holdsActive;
+  const open = !collapsed || leaves.some(isActive);
   const toggle = () => {
     const ids = readCollapsed();
     if (collapsed) ids.delete(folder.id);
@@ -36,20 +36,21 @@ export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, o
           <span className="folder-chevron">
             <Icon name="chevron" size={12} />
           </span>
-          <Icon name="folder" size={14} />
+          <Icon name="folder" size={13} />
           <span className="truncate">{folder.name}</span>
           {!open && openTasks > 0 && <span className="count">{openTasks}</span>}
         </button>
-        <button className="icon-btn reveal" title="New list in this folder" aria-label={`New list in ${folder.name}`} onClick={() => onNewList(folder)}>
-          <Icon name="plus" size={13} />
-        </button>
+        <AddMenu
+          title={`Add to ${folder.name}`}
+          items={[
+            { label: "New list", icon: "list", onClick: () => onNewList(folder) },
+            { label: "New collection", icon: "book", onClick: () => onNewCollection(folder) },
+          ]}
+        />
         <FolderMenu folder={folder} actions={actions} />
       </div>
-      {open &&
-        folder.lists.map((l) => (
-          <ListRow key={l.id} list={l} inFolder active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMove} onSetMilestone={actions.setMilestone} />
-        ))}
-      {open && !folder.lists.length && <div className="nav-empty in-folder">No lists yet</div>}
+      {open && leaves.map(renderLeaf)}
+      {open && !leaves.length && <div className="nav-empty in-folder">Empty</div>}
     </>
   );
 }

@@ -13,6 +13,8 @@ interface Props {
   onNewChild: (node: DocNode, kind: NewDocKind) => void;
   /** Applies a drop's moves; the tree reloads afterwards. */
   onMove: (moves: DocMove[]) => void;
+  /** Left padding of the top-level rows, in pixels, so the tree sits under its collection's row. */
+  indent?: number;
 }
 
 const kindIcon = (kind: string) => (kind === "file" ? "image" : kind === "diagram" ? "diagram" : "doc");
@@ -25,7 +27,7 @@ function zoneOf(e: DragEvent<HTMLElement>): DropZone {
 }
 
 /** A collection's page tree in the sidebar: click to open, drag a page onto another to reorder or nest it. */
-export function DocTree({ tree, active, onOpen, onNewChild, onMove }: Props) {
+export function DocTree({ tree, active, onOpen, onNewChild, onMove, indent = 8 }: Props) {
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; zone: DropZone } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -38,7 +40,7 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove }: Props) {
       <div key={node.id} role="treeitem" aria-expanded={node.children.length ? expanded : undefined} aria-selected={isActive}>
         <div
           className={`nav-item doc-row ${isActive ? "active" : ""} ${drop} ${dragged === node.id ? "dragging" : ""}`}
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={{ paddingLeft: indent + depth * 14 }}
           draggable
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = "move";
@@ -90,7 +92,7 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove }: Props) {
 
   return (
     <div className="doc-tree" role="tree">
-      {tree.length ? tree.map((n) => row(n, 0)) : <div className="muted small doc-tree-empty">No pages yet.</div>}
+      {tree.length ? tree.map((n) => row(n, 0)) : <div className="muted small doc-tree-empty" style={{ paddingLeft: indent + 22 }}>No pages yet.</div>}
     </div>
   );
 }

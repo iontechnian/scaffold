@@ -41,10 +41,11 @@
 .nav-item.folder:hover .reveal, .nav-item.folder:focus-within .reveal { opacity: 1; }
 .list-menu > summary { list-style: none; cursor: pointer; }
 .list-menu > summary::-webkit-details-marker { display: none; }
-.dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; } /* beats saved-views.css, imported later */
-/* "New folder" on a space row takes no width until the row is hovered or focused, so names don't truncate more. */
-.nav-item.space .folder-add { width: 0; margin-left: -9px; overflow: hidden; }
-.nav-item.space:hover .folder-add, .nav-item.space:focus-within .folder-add { width: 26px; margin-left: 0; }
+.dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; font-weight: 400; } /* beats saved-views.css, imported later; not bold in an active row */
+/* the space tree (SCAFF-6): collections beside lists, the add menus, the "No space" group */
+.nav-item.list.collection .icon-btn { width: 22px; height: 22px; }
+.nav-item.space .add-menu > summary { width: 26px; height: 26px; }
+.nav-item.no-space { color: var(--text-3); font-size: 12.5px; min-height: 28px; }
 /* folder menu and a space's archived folders and lists (TASKER-44) */
 .nav-item.archived-toggle.in-space { padding-left: 37px; margin-top: 0; min-height: 26px; }
 .nav-item.archived-row { padding: 2px 2px 2px 37px; font-size: 12.5px; min-height: 28px; gap: 6px; color: var(--text-3); }
