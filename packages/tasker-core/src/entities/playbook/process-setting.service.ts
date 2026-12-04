@@ -29,11 +29,11 @@ export class ProcessSettingService {
   /** Every setting as it applies to a space (or the instance), with where each value comes from. */
   async getProcessSettings(input: GetProcessSettingsInput = {}): Promise<ProcessSettingsDTO> {
     const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
-    const settings = [];
-    for (const name of PROCESS_SETTING_NAMES) {
-      const e = await this.settings.effective(this.db, name, sp?.id);
-      settings.push({ name, value: e.value, source: e.source, description: PROCESS_SETTINGS[name].description, updated_by: e.row?.updated_by ?? null, updated_at: e.row?.updated_at ?? null });
-    }
+    const all = await this.settings.effectiveAll(this.db, sp?.id);
+    const settings = PROCESS_SETTING_NAMES.map((name) => {
+      const e = all[name];
+      return { name, value: e.value, source: e.source, description: PROCESS_SETTINGS[name].description, updated_by: e.row?.updated_by ?? null, updated_at: e.row?.updated_at ?? null };
+    });
     return { space: sp?.key ?? null, settings };
   }
 

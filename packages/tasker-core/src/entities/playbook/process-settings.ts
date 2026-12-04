@@ -9,7 +9,7 @@ export const PROCESS_SETTINGS = {
   },
   new_tasks_start_in_backlog: {
     default: false,
-    description: "Tasks created without a status start in the space's first backlog status instead of To Do. An explicit status is always kept.",
+    description: "Tasks created without a status start in the space's first backlog status instead of its first todo status. An explicit status is always kept. Spaces without a backlog status are unaffected.",
   },
 } as const;
 

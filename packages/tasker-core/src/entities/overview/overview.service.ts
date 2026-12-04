@@ -3,6 +3,7 @@ import { INSTANCE_SCOPE } from "../../shared/instance-scope.js";
 import type { ActorScope, ActorService } from "@scaffold/platform-core";
 import type { PlaybookRepository } from "../playbook/playbook.repository.js";
 import type { ProcessSettingRepository } from "../playbook/process-setting.repository.js";
+import { spaceProcessSettings } from "../playbook/process-view.js";
 import type { SpaceService } from "../space/space.service.js";
 import { STATUS_CATEGORIES, type StatusCategory } from "../status/status-category.js";
 import type { TaskQueryService } from "../task/task-query.service.js";
@@ -33,7 +34,12 @@ export class OverviewService {
     const mine = await this.query.queryTasks({ assignee: "me", limit: 25 });
     const ready = await this.query.queryTasks({ ready_only: true, limit: 1 });
     const custom = new Map<string, object>(await this.playbooks.customByScope(this.db));
-    for (const [scope, set] of await this.settings.customByScope(this.db)) custom.set(scope, { ...custom.get(scope), ...set });
+    // A space shows its settings by the same rule as get_task's `process` (`spaceProcessSettings`).
+    const hasBacklog = new Map(spaces.map((s) => [s.id, s.statuses.some((st) => st.category === "backlog")]));
+    for (const [scope, set] of await this.settings.customByScope(this.db)) {
+      const shown = scope === INSTANCE_SCOPE ? set : spaceProcessSettings(set, hasBacklog.get(scope) ?? false);
+      if (Object.keys(shown).length) custom.set(scope, { ...custom.get(scope), ...shown });
+    }
 
     return {
       // `role` tells clients whether to offer admin-only operations; `works_for`, on an agent token

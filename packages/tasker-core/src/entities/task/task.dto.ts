@@ -87,9 +87,12 @@ export interface TaskDetail
   recent_activity: ActivityDTO[];
   /**
    * The space's customised process: its review conventions (`review`, with their `source`) when
-   * someone customised them, and `evidence_required_for_review: true` when moving the task to review
-   * needs evidence, and `new_tasks_start_in_backlog: true` when tasks created without a status
-   * start in Backlog. Absent when the built-in defaults apply.
+   * someone customised them, and each process setting someone set for the space or the instance,
+   * with the value that applies (false included, as get_overview shows a stored false):
+   * `evidence_required_for_review` (moving the task to review needs evidence) and
+   * `new_tasks_start_in_backlog` (tasks created without a status start in the first backlog status;
+   * left out in a space without a backlog status, where it has no effect). Absent when the built-in
+   * defaults apply.
    */
-  process?: { review?: string; source?: "space" | "instance"; evidence_required_for_review?: true; new_tasks_start_in_backlog?: true };
+  process?: { review?: string; source?: "space" | "instance"; evidence_required_for_review?: boolean; new_tasks_start_in_backlog?: boolean };
 }

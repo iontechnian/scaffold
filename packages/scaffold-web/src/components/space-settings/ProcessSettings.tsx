@@ -11,7 +11,7 @@ const LABELS: Record<string, { label: string; help: string }> = {
   },
   new_tasks_start_in_backlog: {
     label: "New tasks start in Backlog",
-    help: "Tasks created without a status (by agents, from the board's new-task box, or as subtasks) start in this space's first backlog status instead of To Do. A status chosen when creating the task is kept. Spaces without a backlog status are unaffected.",
+    help: "Tasks created without a status (by agents, from the board's new-task box, or as subtasks) start in this space's first backlog status instead of its first todo status. A status chosen when creating the task is kept. Spaces without a backlog status are unaffected.",
   },
 };
 
