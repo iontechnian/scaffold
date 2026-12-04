@@ -8,7 +8,7 @@ import { waypointPath } from "./waypoint-path.js";
 import { Waypoints } from "./Waypoints.js";
 
 /**
- * An arrow (Q8, decisions.md D56): React Flow's smooth-step route, or straight segments through the
+ * An arrow (Q8, decisions.md D58): React Flow's smooth-step route, or straight segments through the
  * waypoints the person added; its label on it, or its kind in muted text when it has no label.
  * While editing, a double-click edits the label in place and a selected arrow's waypoints drag.
  */

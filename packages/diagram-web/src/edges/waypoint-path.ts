@@ -1,7 +1,7 @@
 import type { DiagramPoint } from "@scaffold/diagram-core";
 
 /**
- * The SVG path of an arrow routed through the person's waypoints (Q8, D56): straight segments from
+ * The SVG path of an arrow routed through the person's waypoints (Q8, D58): straight segments from
  * the source handle through each point to the target handle, with the label at the middle of the
  * route's length.
  */

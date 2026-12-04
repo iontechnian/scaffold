@@ -7,7 +7,7 @@ import { LinkEditor } from "./LinkEditor.js";
 
 /**
  * An arrow while editing: label, kind, both ways, description, links; its direction can be swapped,
- * and bends added or removed (Q8, D56: waypoints the person places, dragged on the canvas).
+ * and bends added or removed (Q8, D58: waypoints the person places, dragged on the canvas).
  */
 export function EdgeForm({ doc, env, id, edit, onSelect, onClose }: FormProps) {
   const e = doc.edges.find((x) => x.id === id);

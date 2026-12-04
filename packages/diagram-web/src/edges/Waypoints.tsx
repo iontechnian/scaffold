@@ -3,7 +3,7 @@ import { useReactFlow } from "@xyflow/react";
 import { useState, type PointerEvent } from "react";
 
 /**
- * The draggable waypoints of a selected arrow while editing (Q8, D56): drag one to reroute the
+ * The draggable waypoints of a selected arrow while editing (Q8, D58): drag one to reroute the
  * arrow, double-click it to remove it. `onChange` gets the points once a drag ends; `onDrag` the
  * points while dragging, so the arrow follows the pointer.
  */

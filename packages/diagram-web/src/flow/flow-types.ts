@@ -17,6 +17,6 @@ export type FrameNode = Node<FrameData, "frame">;
 
 export type DiagramFlowNode = CardNode | FrameNode;
 
-/** An arrow's data: its label, else its kind in muted text, and the waypoints the person added (Q8, D56). */
+/** An arrow's data: its label, else its kind in muted text, and the waypoints the person added (Q8, D58). */
 export type ArrowData = { label: string | null; kind: string | null; points: DiagramPoint[] | null };
 export type ArrowEdge = Edge<ArrowData, "arrow">;

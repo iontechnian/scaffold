@@ -63,7 +63,7 @@ export function toFlow(doc: DiagramDocument, selection: DiagramSelection | null)
     const from = boxes.get(e.from);
     const to = boxes.get(e.to);
     if (!from || !to) return [];
-    // With waypoints (Q8, D56), the arrow leaves towards its first and arrives from its last.
+    // With waypoints (Q8, D58), the arrow leaves towards its first and arrives from its last.
     const points = layout.edges[e.id]?.points;
     const dot = (p: { x: number; y: number }): Box => ({ x: p.x, y: p.y, w: 0, h: 0 });
     const sides = points?.length ? { source: edgeSides(from, dot(points[0]!)).source, target: edgeSides(dot(points.at(-1)!), to).target } : edgeSides(from, to);
