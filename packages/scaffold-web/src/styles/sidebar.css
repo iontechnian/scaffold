@@ -13,7 +13,7 @@
 .space-badge { width: 20px; height: 20px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--border); font-size: 9.5px; font-weight: 700; display: grid; place-items: center; color: var(--text-2); flex: none; }
 .nav-item.active .space-badge { background: var(--accent); color: white; border-color: transparent; }
 .nav-item.space .reveal { opacity: 0; }
-.nav-item.space:hover .reveal { opacity: 1; }
+.nav-item.space:hover .reveal, .nav-item.space:focus-within .reveal { opacity: 1; }
 .nav-item.space .count { margin-left: 0; }
 .nav-item.list { padding-left: 37px; font-size: 13px; min-height: 28px; }
 .icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--text-3); flex: none; }
