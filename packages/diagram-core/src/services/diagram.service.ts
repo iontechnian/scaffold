@@ -1,4 +1,5 @@
 import { type ActivityLogger, type ActorScope, type Clock, type Db, invalid, ScaffoldError } from "@scaffold/platform-core";
+import { placeNew } from "../layout/place-new.js";
 import { parseDiagram } from "../model/diagram.parse.js";
 import type { DiagramDocument } from "../model/diagram.types.js";
 import { applyOps } from "../ops/apply-ops.js";
@@ -41,13 +42,20 @@ export class DiagramService {
    * which validates the result), stores the canonical document with the version bumped, and logs one
    * activity entry that says what changed by label. Ops that change nothing write and log nothing.
    *
-   * Nodes the ops add have no position; placing them (`place-new`, DIAG-3) belongs between applying
-   * and storing, here.
+   * Between applying and storing, `placeNew` (DIAG-3, decisions.md D52) gives a position to every
+   * node and group the layout lacks, without moving anything that has one (D53). The summary
+   * describes the ops only, not that placement.
    */
   async applyOps(input: ApplyDiagramOpsInput): Promise<DiagramEditDTO> {
     const docs = this.docs;
     if (!docs) {
       throw invalid("Diagram editing isn't wired on this server: Diagram was loaded without Docs' content port.", "Load Diagram with withNeeds(diagramModule, { docs: new DocsContentPort() }), as scaffold-server's modules.ts does.");
+    }
+    if (input.doc.includes("#")) {
+      throw invalid(
+        `"${input.doc}" points into a diagram (the part after #); ops apply to the whole diagram.`,
+        "Drop the #node=... (or #edge=...) part from doc and name the node, edge or group by id in each op.",
+      );
     }
     return this.db.transaction().execute(async (trx) => {
       const row = await docs.read(trx, input.doc);
@@ -56,11 +64,12 @@ export class DiagramService {
         throw invalid(`${row.uri} is a ${row.kind} doc, not a diagram.`, 'Pass a diagram doc: list_docs shows each doc\'s kind, and create_doc with kind "diagram" makes one.');
       }
       if (input.expected_version !== undefined && input.expected_version !== row.version) throw this.conflict(shown, row.version, input.expected_version);
-      const before = parseDiagram(row.content ?? "");
+      const before = this.stored(row, shown);
       const applied = applyOps(before, input.ops);
       if (!applied.ok) throw applied.error;
-      const content = JSON.stringify(applied.document);
-      if (content === row.content) return this.dto(row, false, null, applied.document);
+      if (JSON.stringify(applied.document) === row.content) return this.dto(row, false, null, applied.document);
+      const document = await placeNew(applied.document);
+      const content = JSON.stringify(document);
 
       const at = this.clock.now();
       const written = await docs.writeContent(trx, { id: row.id, version: row.version, content, updated_by: this.scope.actor.id, updated_at: at });
@@ -70,10 +79,24 @@ export class DiagramService {
         subject: row.stable_uri,
         action: "diagram_edited",
         summary: `${this.scope.who} edited diagram ${shown}: ${summary}`,
-        changes: counts(before, applied.document, row.content?.length ?? 0, content.length),
+        changes: counts(before, document, row.content?.length ?? 0, content.length),
       });
-      return this.dto({ ...row, version: row.version + 1, updated_at: at, content }, true, summary, applied.document);
+      return this.dto({ ...row, version: row.version + 1, updated_at: at, content }, true, summary, document);
     });
+  }
+
+  /** The stored diagram, or VALIDATION saying how to repair it when it can't be read (PR #62 review). */
+  private stored(row: DiagramDocRow, shown: string): DiagramDocument {
+    try {
+      return parseDiagram(row.content ?? "");
+    } catch (e) {
+      if (!(e instanceof ScaffoldError)) throw e;
+      throw new ScaffoldError(
+        e.code,
+        `The stored diagram ${shown} can't be read: ${e.message}`,
+        "Nothing was applied. Repair it with update_doc (content: the whole diagram document as JSON), then send the ops again.",
+      );
+    }
   }
 
   private conflict(shown: string, read: number, expected?: number) {

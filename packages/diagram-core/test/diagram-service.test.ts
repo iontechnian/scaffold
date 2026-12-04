@@ -1,6 +1,6 @@
 // DIAG-2: DiagramService.applyOps through Docs, on in-memory SQLite (or Postgres with
 // SCAFFOLD_TEST_DATABASE_URL): one transaction, the version bumped, one activity entry by label,
-// and CONFLICT for a stale version.
+// CONFLICT for a stale version, and new nodes placed by placeNew (DIAG-3) before saving.
 import { DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
@@ -42,6 +42,14 @@ async function rejects(p: Promise<unknown>, code: string) {
 }
 
 describe("DiagramService.applyOps", () => {
+  it("says to repair a stored diagram it can't read with update_doc", async () => {
+    const { svc, created } = await open();
+    await svc.db.updateTable("docs").set({ content: "{not json" }).where("id", "=", created.id).execute();
+    const err = await rejects(svc.services.diagrams.applyOps({ doc: created.id, ops: [{ op: "add_node", id: "a", label: "A" }] }), "VALIDATION");
+    expect(err.message).toMatch(/^The stored diagram arch\/system-overview can't be read: /);
+    expect(err.hint).toMatch(/update_doc/);
+  });
+
   it("applies ops, bumps the version and logs one entry by label", async () => {
     const { svc, created } = await open();
     const ops = [
@@ -52,8 +60,9 @@ describe("DiagramService.applyOps", () => {
     const edit = await svc.services.diagrams.applyOps({ doc: "doc://arch/system-overview", ops, expected_version: created.version });
     expect(edit).toMatchObject({ uri: "doc://arch/system-overview", version: created.version + 1, changed: true, summary: "added nodes Auth service, Token store; connected API to Auth service" });
     expect(edit.document.nodes.map((n) => n.id)).toEqual(["api", "auth", "tokens"]);
-    // New nodes have no position yet; the existing one keeps its own.
-    expect(edit.document.layout.nodes).toEqual({ api: { x: 0, y: 0 } });
+    // New nodes are placed (placeNew); the existing one keeps its own position.
+    expect(Object.keys(edit.document.layout.nodes).sort()).toEqual(["api", "auth", "tokens"]);
+    expect(edit.document.layout.nodes.api).toEqual({ x: 0, y: 0 });
 
     const read = await svc.services.docs.getDoc("doc://arch/system-overview");
     expect(read.version).toBe(edit.version);
@@ -66,6 +75,30 @@ describe("DiagramService.applyOps", () => {
     expect(entry.subject).toBe(created.stable_uri);
     expect(entry.changes).toMatchObject({ nodes: [1, 3], edges: [0, 1] });
     expect(log.entries.filter((e) => e.action === "diagram_edited")).toHaveLength(1);
+  });
+
+  it("places added nodes and groups without moving existing ones", async () => {
+    const { svc, created } = await open();
+    await svc.services.diagrams.applyOps({ doc: created.id, ops: [{ op: "add_node", id: "web", label: "Web" }, { op: "move", id: "web", x: 300, y: 40, w: 150 }] });
+    const before = (await svc.services.docs.getDoc(created.id)).document as { layout: { nodes: Record<string, unknown> } };
+    const edit = await svc.services.diagrams.applyOps({
+      doc: created.id,
+      ops: [
+        { op: "add_group", id: "backend", label: "Backend" },
+        { op: "add_node", id: "auth", label: "Auth service", group: "backend" },
+        { op: "add_node", id: "store", label: "Token store", group: "backend" },
+        { op: "add_edge", id: "api-auth", from: "api", to: "auth" },
+        { op: "add_edge", id: "auth-store", from: "auth", to: "store" },
+      ],
+    });
+    const { nodes, groups } = edit.document.layout;
+    expect(nodes.api).toEqual(before.layout.nodes.api);
+    expect(nodes.web).toEqual(before.layout.nodes.web);
+    for (const id of ["auth", "store"]) expect(nodes[id]).toMatchObject({ x: expect.any(Number), y: expect.any(Number) });
+    expect(groups.backend).toMatchObject({ x: expect.any(Number), y: expect.any(Number), w: expect.any(Number), h: expect.any(Number) });
+    // The summary is about the ops; placement isn't reported as a layout change.
+    expect(edit.summary).toBe("added group Backend; added nodes Auth service, Token store; connected API to Auth service, Auth service to Token store");
+    expect((await svc.services.docs.getDoc(created.id)).document).toEqual(edit.document);
   });
 
   it("works without expected_version, and by id or key/slug", async () => {
@@ -102,6 +135,9 @@ describe("DiagramService.applyOps", () => {
     await svc.services.docs.createDoc({ collection: "arch", title: "Notes", content: "# Notes" });
     expect((await rejects(svc.services.diagrams.applyOps({ doc: "arch/notes", ops: [{ op: "add_node", id: "a", label: "A" }] }), "VALIDATION")).message).toMatch(/is a markdown doc, not a diagram/);
     await rejects(svc.services.diagrams.applyOps({ doc: "arch/nope", ops: [{ op: "add_node", id: "a", label: "A" }] }), "NOT_FOUND");
+
+    const fragment = await rejects(svc.services.diagrams.applyOps({ doc: "doc://arch/notes#node=api", ops: [{ op: "remove_node", id: "api" }] }), "VALIDATION");
+    expect(fragment.hint).toMatch(/Drop the #node=/);
 
     const bare = await open(diagramModule);
     await rejects(bare.svc.services.diagrams.applyOps({ doc: bare.created.id, ops: [{ op: "add_node", id: "a", label: "A" }] }), "VALIDATION");
