@@ -41,3 +41,9 @@ export function toggleAllSpaces(collapsed: Set<string>, spaceIds: string[]): Set
   }
   return next;
 }
+
+/** The collapsed ids of the spaces still listed, so deleted (or archived) spaces don't stay in storage. */
+export function pruneSpaces(collapsed: Set<string>, spaceIds: string[]): Set<string> {
+  const known = new Set(spaceIds);
+  return new Set([...collapsed].filter((id) => known.has(id)));
+}

@@ -8,6 +8,8 @@ interface Props {
   /** Its settings are shown. */
   settings: boolean;
   collapsed: boolean;
+  /** It has lists, folders or views to hide (or is the open space); without any, no chevron is shown. */
+  collapsible: boolean;
   onToggle: () => void;
   onOpen: () => void;
   onNewList: () => void;
@@ -16,23 +18,25 @@ interface Props {
 }
 
 /** A space's row in the sidebar: its collapse chevron (SCAFF-1), badge and name (opening the board), open-task count and hover buttons. */
-export function SpaceRow({ space: s, active, settings, collapsed, onToggle, onOpen, onNewList, onNewFolder, onSettings }: Props) {
+export function SpaceRow({ space: s, active, settings, collapsed, collapsible, onToggle, onOpen, onNewList, onNewFolder, onSettings }: Props) {
   const open = Object.entries(s.task_counts)
     .filter(([c]) => c !== "done" && c !== "cancelled")
     .reduce((n, [, v]) => n + (v ?? 0), 0);
   return (
     <div className={`nav-item space ${active ? "active" : ""} ${collapsed ? "" : "open"}`}>
-      <button
-        className="space-chevron"
-        onClick={onToggle}
-        aria-expanded={!collapsed}
-        title={collapsed ? "Expand space" : "Collapse space"}
-        aria-label={`${collapsed ? "Expand" : "Collapse"} ${s.name}`}
-      >
-        <span className="folder-chevron">
-          <Icon name="chevron" size={12} />
-        </span>
-      </button>
+      {collapsible && (
+        <button
+          className="space-chevron"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          title={collapsed ? "Expand space" : "Collapse space"}
+          aria-label={`${collapsed ? "Expand" : "Collapse"} ${s.name}`}
+        >
+          <span className="folder-chevron">
+            <Icon name="chevron" size={12} />
+          </span>
+        </button>
+      )}
       <button className="space-link" onClick={onOpen}>
         <span className="space-badge">{s.key.slice(0, 2)}</span>
         <span className="truncate">{s.name}</span>

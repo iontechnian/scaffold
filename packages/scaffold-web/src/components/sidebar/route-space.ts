@@ -11,10 +11,8 @@ const TASK_REF = /^([A-Za-z][A-Za-z0-9]*)-\d+$/;
 export function routeSpace(route: Route, views: ViewDTO[]): string | undefined {
   const ref = route.task?.match(TASK_REF);
   if (ref) return ref[1]!.toUpperCase();
-  if (route.saved) {
-    const view = views.find((v) => v.id === route.saved);
-    if (view?.space) return view.space;
-  }
+  // A saved view decides alone: an instance-wide one (or one not loaded yet) expands no space, whatever list it filters.
+  if (route.saved) return views.find((v) => v.id === route.saved)?.space ?? undefined;
   if (route.view === "space" && route.space && route.list) return route.space;
   return undefined;
 }

@@ -1,7 +1,7 @@
 // SCAFF-1: which sidebar spaces are collapsed, kept per browser, and which space a route expands.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ViewDTO } from "../src/api";
-import { allCollapsed, readCollapsedSpaces, toggleAllSpaces, toggleSpace, writeCollapsedSpaces } from "../src/components/sidebar/collapsed-spaces";
+import { allCollapsed, pruneSpaces, readCollapsedSpaces, toggleAllSpaces, toggleSpace, writeCollapsedSpaces } from "../src/components/sidebar/collapsed-spaces";
 import { routeSpace } from "../src/components/sidebar/route-space";
 import { defaultFilters } from "../src/filters";
 import type { Route } from "../src/route";
@@ -56,6 +56,11 @@ describe("collapsed spaces", () => {
     // An id of a space no longer listed (deleted, archived) is left alone.
     expect(toggleAllSpaces(new Set(["spc_a", "spc_b", "spc_gone"]), ids)).toEqual(new Set(["spc_gone"]));
   });
+
+  it("prunes the ids of spaces no longer listed", () => {
+    expect(pruneSpaces(new Set(["spc_a", "spc_gone"]), ["spc_a", "spc_b"])).toEqual(new Set(["spc_a"]));
+    expect(pruneSpaces(new Set(["spc_a"]), [])).toEqual(new Set());
+  });
 });
 
 describe("the space a route expands", () => {
@@ -81,5 +86,7 @@ describe("the space a route expands", () => {
     expect(routeSpace(route({ view: "space", space: "WEB", saved: "view_web" }), views)).toBe("WEB");
     expect(routeSpace(route({ view: "all", saved: "view_all" }), views)).toBeUndefined();
     expect(routeSpace(route({ view: "all", saved: "view_unknown" }), views)).toBeUndefined();
+    // An instance-wide view filtering one list still expands no space.
+    expect(routeSpace(route({ view: "space", space: "WEB", list: "lst_1", saved: "view_all" }), views)).toBeUndefined();
   });
 });

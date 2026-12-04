@@ -47,7 +47,7 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
   );
   const instanceViews = views.filter((v) => !v.space);
   const spaces = overview?.spaces ?? [];
-  const collapse = useCollapsedSpaces(spaces, route, views);
+  const collapse = useCollapsedSpaces(overview?.spaces, route, views);
   const allLabel = collapse.allCollapsed ? "Expand all spaces" : "Collapse all spaces";
 
   return (
@@ -90,6 +90,8 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
       <nav className="nav spaces">
         {spaces.map((s) => {
           const collapsed = collapse.isCollapsed(s.id);
+          const spaceViews = views.filter((v) => v.space === s.key);
+          const showLists = route.space === s.key || allLists(s).length > 1 || !!s.folders?.length;
           return (
             <div key={s.id} className="space-group">
               <SpaceRow
@@ -97,13 +99,14 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
                 active={!!active("space", s.key, undefined)}
                 settings={route.view === "settings" && route.space === s.key}
                 collapsed={collapsed}
+                collapsible={showLists || spaceViews.length > 0}
                 onToggle={() => collapse.toggle(s.id)}
                 onOpen={() => navigate({ view: "space", space: s.key, list: undefined })}
                 onNewList={() => onNewList(s.key)}
                 onNewFolder={() => onNewFolder(s.key)}
                 onSettings={() => navigate({ view: "settings", space: s.key, list: undefined })}
               />
-              {!collapsed && (route.space === s.key || allLists(s).length > 1 || !!s.folders?.length) && (
+              {!collapsed && showLists && (
                 <SpaceLists
                   space={s}
                   activeList={!route.saved && route.view === "space" && route.space === s.key ? route.list : undefined}
@@ -114,7 +117,7 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
                 />
               )}
               {!collapsed && route.space === s.key && (!!s.folders || !!s.archived_lists) && <SpaceArchive space={s} actions={folderActions} />}
-              {!collapsed && views.filter((v) => v.space === s.key).map(viewItem)}
+              {!collapsed && spaceViews.map(viewItem)}
             </div>
           );
         })}
