@@ -1,3 +1,4 @@
+import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
 import { AttachmentDetail, AttachmentSummary, DocsAssetPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
@@ -11,12 +12,15 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * any), its MCP module, and, when it has stdio-only tools, the MCP module the stdio entry point
  * serves instead (`mcpStdio`: Docs' adds `upload_file`, which reads the agent's own disk). This is
  * the only place that knows every module, so cross-module ports are wired here. Adding a module is
- * one line here plus one line in `routes/index.ts`.
+ * one line here plus one line in `routes/index.ts`. A module without agent tools yet (Diagram,
+ * until diagram-mcp) has no `mcp` part.
  *
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskActivityColumns` into Docs' needs
  * (attach and detach entries in the task's history). Each side matches the other's interface
- * structurally, so this is where the compiler checks that they fit. Docs' `DocsAssetPort` is Tasker's
+ * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
+ * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
+ * diagram-core (decisions.md D51). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
@@ -32,7 +36,8 @@ export const serverModules = [
     }),
     mcp: taskerMcp,
   },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }), mcp: docsMcp, mcpStdio: docsMcpStdio },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
+  { core: diagramModule },
 ] as const;
 
 type ServerModules = typeof serverModules;
@@ -40,23 +45,30 @@ type ServerModules = typeof serverModules;
 // also map its methods, and `coreModules.map` would be `never`).
 type CoresOf<T extends readonly unknown[]> = { readonly [K in keyof T]: T[K] extends { core: infer C } ? C : never };
 type CoreModules = CoresOf<ServerModules>;
+type ServerModule = ServerModules[number];
+/** A module with agent tools (Diagram has none until diagram-mcp). */
+const hasMcp = (m: ServerModule): m is Extract<ServerModule, { mcp: unknown }> => "mcp" in m;
 
 /** Every loaded module's core part, in load order: what `Scaffold.open` takes. */
 export const coreModules = serverModules.map((m) => m.core) as unknown as CoreModules;
 /** Every loaded module's MCP part, in client order: what `/mcp`'s `createMcpServer` takes, unfiltered. */
-export const mcpModules = serverModules.map((m) => m.mcp);
+export const mcpModules = serverModules.filter(hasMcp).map((m) => m.mcp);
 /** The same for the stdio entry point: each module's stdio variant where it has one. */
-export const stdioMcpModules = serverModules.map((m) => ("mcpStdio" in m ? m.mcpStdio : m.mcp));
+export const stdioMcpModules = serverModules.filter(hasMcp).map((m) => ("mcpStdio" in m ? m.mcpStdio : m.mcp));
+/** Loaded modules with no MCP part: `SCAFFOLD_MCP_MODULES` may name them, and they serve nothing. */
+const toollessModules = serverModules.filter((m) => !hasMcp(m)).map((m) => m.core.name);
 
 /**
  * The MCP modules one transport serves, after the optional `SCAFFOLD_MCP_MODULES` filter
  * (comma-separated module names; unset serves every module). Every module stays loaded in
  * `Scaffold` either way (links, activity and attachments need them); only the MCP surface is
- * filtered. Throws a `ScaffoldError` for an unknown name or a filter without `tasker`, so the entry
- * points call it once at startup (decisions.md D40).
+ * filtered. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves
+ * nothing, so a list of every module the server reports still starts. Throws a `ScaffoldError` for
+ * an unknown name or a filter without `tasker`, so the entry points call it once at startup
+ * (decisions.md D40).
  */
 export function servedMcpModules(transport: "http" | "stdio", env: NodeJS.ProcessEnv = process.env) {
-  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env));
+  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env), toollessModules);
 }
 
 /** The name and version MCP clients see, on stdio and /mcp alike: `scaffold` (decisions.md D40). */

@@ -62,7 +62,7 @@ The table interfaces for `PlatformDB` moved to `platform-core/src/entities/{acto
 
 Exception (PLAT-2, D22): `ActivityLogger.log` and `ActorRepository.ensure`, which modules call inside their own transactions (Tasker does so in about 25 places), take any `Db<D>` and call `asPlatformDb` on it themselves as their first step. The generic is only on the parameter; the queries still run on the plain `Db`, so the problem above with generic table maps doesn't arise, and module code passes `trx` as it is.
 
-Diagram's MCP tools live in `docs-mcp` or a `diagram-mcp` package (Q3). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
+Diagram's MCP tools live in their own `diagram-mcp` package (Q3, decided in D51). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
 
 The repo's code layout rules from `CLAUDE.md` apply inside every new package: one file per unit, grouped by entity, a `container.ts` composition root, services taking their dependencies through constructors, `*.shapes.ts` with `.describe()` on every field, snake_case DTOs, dialect-neutral SQL, and an activity entry for every mutation.
 
@@ -174,7 +174,7 @@ Built in PLAT-6 (decisions.md D26):
 Built in DOCS-11 (decisions.md D40):
 
 - **One server, `scaffold`, on both transports.** scaffold-server's `mcp-stdio.ts` (bin `scaffold-mcp`, `npm run mcp`; `.mcp.json` points at it) opens `openServer` with every module and serves `createMcpServer(svc, modules, mcpServerInfo)` over stdio; tasker-mcp's Tasker-only stdio entry point is gone. A module with stdio-only tools gives its stdio variant as `mcpStdio` in `serverModules` (Docs: `docsMcpStdio`, which adds `upload_file`).
-- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules.
+- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves nothing (D51).
 
 ## 8. Server and web app
 

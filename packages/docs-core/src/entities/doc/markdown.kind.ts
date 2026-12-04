@@ -34,4 +34,12 @@ export const markdownKind: DocKind = {
     };
   },
   replaceSection,
+  /** A fragment is a heading slug from the page's outline, matched in any case and shown lowercase. */
+  fragments(content) {
+    const slugs = new Set(parseSections(content ?? "").map((s) => s.slug));
+    return (fragment) => {
+      const slug = fragment.toLowerCase();
+      return slugs.has(slug) ? { fragment: slug } : null;
+    };
+  },
 };

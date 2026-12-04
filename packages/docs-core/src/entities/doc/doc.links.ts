@@ -1,7 +1,8 @@
 import { chunk, type LinkResolver, type LinkTarget, type ParsedLink } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { collectionUri } from "../collection/collection-key.js";
-import { parseSections } from "../markdown/sections.js";
+import type { DocFragment, DocKind, DocKindRegistry } from "./doc-kind.js";
+import { docKinds, NO_KINDS } from "./doc-kinds.js";
 import { type DocTarget, parseDocLink } from "./doc-link.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 
@@ -13,16 +14,22 @@ import { docStableUri, docUri } from "./doc-uri.js";
  * - `doc://KEY/SLUG`, `doc://KEY/doc_...` and `doc://doc_...`: a doc. Readable as
  *   `doc://KEY/SLUG`, stable as `doc://KEY/doc_...` (decisions.md D35), so a slug change doesn't
  *   break a stored link and the collection's prefix covers its docs.
- * - A `#fragment` on a doc is kept on both forms. On a markdown page it names a section and is
- *   checked against the page's outline (any case, shown lowercase): a link to a missing heading is a
- *   missing object. On other kinds (a diagram's `node=id`) it is kept unchecked.
+ * - A `#fragment` on a doc is kept on both forms and checked by the doc's kind (`DocKind.fragments`):
+ *   on a markdown page it names a section (any case, shown lowercase), on a diagram a node or edge
+ *   (`node=api`, described by the node's label). A fragment the doc lacks is a missing object. On a
+ *   kind that doesn't check fragments (a file, or a kind whose module isn't loaded) it is unchecked.
  *
  * A collection key without its "/" (`doc://arch`) is refused, which also keeps `get_activity`'s
  * prefix filter `doc://arch/` matching as written. Describes a batch in two queries, plus one for
- * the content of markdown pages linked with a fragment.
+ * the content of docs linked with a fragment their kind checks.
+ *
+ * Built with the kinds other modules contribute (`docsModule.linksWith`, from `DocsNeeds.kinds`;
+ * decisions.md D51), so their fragments resolve without docs-core importing them.
  */
 export class DocLinkResolver implements LinkResolver {
   readonly schemes = ["doc"] as const;
+
+  constructor(private readonly contributed: readonly DocKind[] = NO_KINDS) {}
 
   parse(uri: string): ParsedLink {
     return parseDocLink(uri).link;
@@ -58,9 +65,12 @@ export class DocLinkResolver implements LinkResolver {
         const doc = t.type === "path" ? docByPath.get(`${t.key}/${t.slug}`) : docById.get(t.id);
         return !doc || (t.type === "path-id" && doc.key !== t.key) ? undefined : doc;
       };
-      const headings = await this.headings(
+      const kinds = docKinds(this.contributed);
+      const checksFragments = (kind: string) => kinds.names().includes(kind) && kinds.get(kind).fragments !== undefined;
+      const fragmentsOf = await this.fragments(
         db,
-        part.flatMap(({ target: t }) => (t.type === "collection" || t.fragment === null ? [] : [docOf(t)])).filter((d) => d?.kind === "markdown").map((d) => d!.id),
+        kinds,
+        part.flatMap(({ target: t }) => (t.type === "collection" || t.fragment === null ? [] : [docOf(t)])).filter((d) => d !== undefined && checksFragments(d.kind)).map((d) => d!.id),
       );
       for (const { uri, target: t } of part) {
         if (t.type === "collection") {
@@ -70,23 +80,29 @@ export class DocLinkResolver implements LinkResolver {
         }
         const doc = docOf(t);
         if (!doc) continue;
-        let fragment = t.fragment;
-        const slugs = headings.get(doc.id);
-        if (fragment !== null && slugs) {
-          fragment = fragment.toLowerCase();
-          if (!slugs.has(fragment)) continue;
+        let found: DocFragment | null = t.fragment === null ? null : { fragment: t.fragment };
+        const check = fragmentsOf.get(doc.id);
+        if (t.fragment !== null && check) {
+          found = check(t.fragment);
+          if (!found) continue;
         }
-        out.set(uri, { kind: "doc", title: doc.title, stable: withFragment(docStableUri(doc.key, doc.id), fragment), readable: withFragment(docUri(doc.key, doc.slug), fragment) });
+        const fragment = found?.fragment ?? null;
+        out.set(uri, {
+          kind: found?.kind ?? "doc",
+          title: found?.title ?? doc.title,
+          stable: withFragment(docStableUri(doc.key, doc.id), fragment),
+          readable: withFragment(docUri(doc.key, doc.slug), fragment),
+        });
       }
     }
     return out;
   }
 
-  /** The heading slugs of these markdown pages, for checking `#fragment`s. */
-  private async headings(db: Db, ids: string[]): Promise<Map<string, Set<string>>> {
+  /** For each of these docs, its kind's fragment check over its content. */
+  private async fragments(db: Db, kinds: DocKindRegistry, ids: string[]): Promise<Map<string, (fragment: string) => DocFragment | null>> {
     const unique = [...new Set(ids)];
     if (!unique.length) return new Map();
-    const rows = await db.selectFrom("docs").select(["id", "content"]).where("id", "in", unique).execute();
-    return new Map(rows.map((r) => [r.id, new Set(parseSections(r.content ?? "").map((s) => s.slug))]));
+    const rows = await db.selectFrom("docs").select(["id", "kind", "content"]).where("id", "in", unique).execute();
+    return new Map(rows.map((r) => [r.id, kinds.get(r.kind).fragments!(r.content)]));
   }
 }

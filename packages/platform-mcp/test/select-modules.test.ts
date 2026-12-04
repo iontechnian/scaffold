@@ -48,6 +48,13 @@ describe("selectMcpModules", () => {
     expect(err.hint).toContain('"tasker,docs"');
   });
 
+  it("accepts loaded modules without an MCP part, serving nothing for them, but still requires tasker", () => {
+    const served = [{ name: "tasker" }, { name: "docs" }];
+    expect(selectMcpModules(served, "tasker,docs, Diagram", "SCAFFOLD_MCP_MODULES", ["diagram"]).map((m) => m.name)).toEqual(["tasker", "docs"]);
+    expect(error(() => selectMcpModules(served, "diagram", "SCAFFOLD_MCP_MODULES", ["diagram"])).message).toBe('SCAFFOLD_MCP_MODULES leaves out "tasker".');
+    expect(error(() => selectMcpModules(served, "tasker,nope", "SCAFFOLD_MCP_MODULES", ["diagram"])).hint).toContain("Valid modules: tasker, docs (diagram also accepted, with no MCP tools yet).");
+  });
+
   it("refuses a module list that createMcpServer would refuse, even unfiltered", () => {
     expect(error(() => selectMcpModules([{ name: "docs" }], undefined)).code).toBe("VALIDATION");
     expect(error(() => selectMcpModules([{ name: "tasker" }, { name: "tasker" }], "tasker")).code).toBe("CONFLICT");

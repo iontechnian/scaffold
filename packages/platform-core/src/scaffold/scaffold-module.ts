@@ -24,6 +24,13 @@ export interface ScaffoldModule<S extends object, Needs extends object = {}> {
   /** Resolvers for the URI schemes it owns (platform.md §5); `Scaffold.open` builds the link registry from them. */
   links?: readonly LinkResolver[];
   /**
+   * Resolvers that depend on the module's needs, used in place of `links` once `withNeeds` supplies
+   * them (Docs' `doc://` resolver checks a link's `#fragment` with the doc kind that owns it, and
+   * other modules' kinds arrive through its needs; decisions.md D51). A module passed bare keeps
+   * `links`. Called once per `withNeeds`, so it must not do I/O.
+   */
+  linksWith?: (needs: Needs) => readonly LinkResolver[];
+  /**
    * Labels activity entries with the task and space they are about and resolves `get_activity`'s
    * task and space filters. Built once per `open`. At most one module provides it for now (Tasker);
    * PLAT-4 generalises activity subjects.

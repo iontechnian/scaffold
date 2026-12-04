@@ -13,6 +13,7 @@
     "packages/tasker-mcp",
     "packages/docs-core",
     "packages/docs-mcp",
+    "packages/diagram-core",
     "packages/scaffold-server",
     "packages/scaffold-web"
   ],

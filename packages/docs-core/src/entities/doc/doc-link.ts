@@ -5,7 +5,7 @@ import { DOC_ID } from "./doc-uri.js";
 const KEY = /^[A-Za-z][A-Za-z0-9-]{1,19}$/;
 /** A slug as written in a link: any case, matched lowercase. */
 const SLUG = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
-/** A fragment: a heading slug, or a diagram's `node=id` (DIAG). The resolver checks heading slugs against the page's outline. */
+/** A fragment: a heading slug, or a diagram's `node=id`. The resolver has the doc's kind check it (`DocKind.fragments`). */
 const FRAGMENT = /^\S+$/;
 
 /** What a `doc://` link points at. Keys and slugs are lowercased; ids are as given. */

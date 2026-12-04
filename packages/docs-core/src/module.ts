@@ -11,11 +11,13 @@ import type { DocsNeeds } from "./needs.js";
  * (`docs/...`, run after Tasker's and the platform's) and its composition root. It reaches
  * Tasker's spaces through the platform's link registry, not through its needs. The
  * `doc://` resolver covers collections and docs, `asset://` stored files. Other
- * modules' doc kinds come in through its needs (`DocsNeeds`).
+ * modules' doc kinds come in through its needs (`DocsNeeds`), and the `doc://` resolver uses them too.
  */
 export const docsModule: ScaffoldModule<DocsServices, DocsNeeds> = {
   name: "docs",
   migrations,
   links: [new DocLinkResolver(), new AssetLinkResolver()],
+  // Other modules' kinds check their own `#fragment`s (a diagram's `#node=api`; decisions.md D51).
+  linksWith: (needs) => [new DocLinkResolver(needs.kinds), new AssetLinkResolver()],
   createServices: (root, scope, needs, platform) => createDocsServices(docsRoot(root), scope, platform, needs),
 };
