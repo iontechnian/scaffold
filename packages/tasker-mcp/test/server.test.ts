@@ -71,7 +71,12 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
   {
     // SCAFF-4.
     after: "Evidence gate:",
-    text: `New tasks in Backlog: when new_tasks_start_in_backlog is true in a space's "process" (get_overview, get_task), tasks created there without a status (create_tasks, subtasks included) start in the space's first backlog status instead of To Do. Pass status to start a task elsewhere. claim_task picks up backlog tasks as before.`,
+    text: `New tasks in Backlog: when new_tasks_start_in_backlog is true in a space's "process" (get_overview, get_task), tasks created there without a status (create_tasks, subtasks included) start in the space's first backlog status instead of its first todo status. Pass status to start a task elsewhere. It does nothing in a space without a backlog status, so get_task and that space's get_overview entry leave it out there (an instance-wide value still shows at the top of get_overview). claim_task picks up backlog tasks as before.`,
+  },
+  {
+    // SCAFF-8.
+    after: "New tasks in Backlog:",
+    text: `Process settings in "process": a setting appears wherever someone set it, with the value that applies, false included (get_overview lists the instance-wide values at the top and each space's own values on the space; get_task shows the values that apply to the task's space). A setting that doesn't appear is off.`,
   },
 ];
 

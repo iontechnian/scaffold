@@ -83,7 +83,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
   const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new FoldersSpacePart(folderRepo), new ArchivedListsSpacePart(listRepo)];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
-  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
+  const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo, statusRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
   const reviewGate = new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity);
   const createHooks: TaskCreateHook[] = [new ChecklistOnCreate(scope, checklistRepo), fieldValuesOnWrite, reviewGate];
   const updateHooks: TaskUpdateHook[] = [fieldValuesOnWrite, reviewGate];
