@@ -254,6 +254,14 @@ describe("describeOps", () => {
     expect(say(many)).toBe("added nodes N0, N1, N2, N3, N4 and 2 more");
   });
 
+  it("counts an edge between two removed nodes once", () => {
+    expect(say([{ op: "remove_node", id: "auth" }, { op: "remove_node", id: "db" }])).toBe("removed nodes Auth service (and 2 edges), Database");
+  });
+
+  it("doesn't call something the same ops remove moved", () => {
+    expect(say([{ op: "move", id: "api", x: 1, y: 1 }, { op: "remove_node", id: "api" }])).toBe("removed node API (and 1 edge)");
+  });
+
   it("leaves out updates to things the same ops added, and changes to nothing", () => {
     expect(say([{ op: "add_node", id: "x", label: "X" }, { op: "update_node", id: "x", label: "Y" }])).toBe("added node Y");
     expect(say([{ op: "update_node", id: "api", label: "API" }, { op: "move", id: "api", x: 0 }])).toBe("");

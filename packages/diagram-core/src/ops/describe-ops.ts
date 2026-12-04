@@ -34,6 +34,8 @@ export function describeOps(before: DiagramDocument, after: DiagramDocument, ops
   const groupName = (id: string) => now.groups.get(id)?.label ?? was.groups.get(id)?.label ?? id;
   const moved = new Set<string>();
   // Edges removed by their own op are described there, not again as a removed node's.
+  // A node's edges are counted with the first removed node they touch, so an edge between two
+  // removed nodes counts once.
   const removedEdges = new Set(ops.filter((op) => op.op === "remove_edge").map((op) => op.id));
 
   for (const op of ops) {
@@ -83,7 +85,9 @@ export function describeOps(before: DiagramDocument, after: DiagramDocument, ops
       case "remove_node": {
         const node = was.nodes.get(op.id);
         if (!node || now.nodes.has(op.id)) break;
-        const edges = before.edges.filter((e) => (e.from === op.id || e.to === op.id) && !now.edges.has(e.id) && !removedEdges.has(e.id)).length;
+        const gone = before.edges.filter((e) => (e.from === op.id || e.to === op.id) && !now.edges.has(e.id) && !removedEdges.has(e.id));
+        for (const e of gone) removedEdges.add(e.id);
+        const edges = gone.length;
         add("remove_node", "removed node", "removed nodes", edges ? `${node.label} (and ${edges} ${edges === 1 ? "edge" : "edges"})` : node.label);
         break;
       }
@@ -93,13 +97,15 @@ export function describeOps(before: DiagramDocument, after: DiagramDocument, ops
         break;
       }
       case "move":
-        if (JSON.stringify(layoutOf(before, op.id)) !== JSON.stringify(layoutOf(after, op.id))) moved.add(op.id);
+        // Something the same ops remove is described by its removal, not as moved.
+        if (layoutOf(after, op.id) !== null && JSON.stringify(layoutOf(before, op.id)) !== JSON.stringify(layoutOf(after, op.id))) moved.add(op.id);
         break;
     }
   }
 
   const phrases = [...parts.values()].map((p) => `${p.items.length === 1 ? p.one : p.many} ${names(p.items)}`);
-  if (moved.size) phrases.push(`rearranged the layout (${counted(moved, after)})`);
+  const rearranged = counted(moved, after);
+  if (rearranged) phrases.push(`rearranged the layout (${rearranged})`);
   return phrases.join("; ");
 }
 
