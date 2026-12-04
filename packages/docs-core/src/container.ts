@@ -45,7 +45,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
 
   // Services.
   const collections = new CollectionService(db, scope, collectionRepo, links, activity, clock, ids);
-  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo);
+  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo, links);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
   const uploads = new UploadService(db, scope, assetRepo, uploadRepo, assets, activity, activityFor, clock, ids);

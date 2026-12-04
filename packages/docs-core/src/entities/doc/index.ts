@@ -7,7 +7,7 @@ export { fileKind } from "./file.kind.js";
 export { DocLinkResolver } from "./doc.links.js";
 export { DOC_ID, docUri, docStableUri } from "./doc-uri.js";
 export { slugify } from "./slug.js";
-export type { DocFragment, DocView } from "./doc-kind.js";
+export type { DocFragment, DocReadContext, DocView } from "./doc-kind.js";
 export { docKinds } from "./doc-kinds.js";
 export * from "./doc-search.dto.js";
 export * from "./doc-search.shapes.js";

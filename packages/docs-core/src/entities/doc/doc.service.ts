@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, type LinkRegistry, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { toAssetDto } from "../asset/asset-view.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
@@ -34,6 +34,7 @@ export class DocService {
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
     private readonly assets: AssetRepository,
+    private readonly links: LinkRegistry,
   ) {}
 
   /** A collection's docs as a tree: titles, slugs, kinds and child counts, no content. */
@@ -279,7 +280,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
-      ...kind.read(row, view),
+      ...(await kind.read(row, view, { uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }

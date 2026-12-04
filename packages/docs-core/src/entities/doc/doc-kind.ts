@@ -1,4 +1,4 @@
-import { invalid, ScaffoldError } from "@scaffold/platform-core";
+import { type Db, invalid, type LinkRegistry, ScaffoldError } from "@scaffold/platform-core";
 import type { DocsTable } from "./doc.table.js";
 
 /**
@@ -31,9 +31,11 @@ export interface DocKind {
   /**
    * The kind's own fields on `get_doc` (markdown: its outline and content); a wrapped asset is
    * added by the service. `view` asks for part of the content (`section`) or all of it (`full`); a
-   * kind without sections ignores it.
+   * kind without sections ignores it. `context` gives what a kind needs to describe its content
+   * further, such as the link registry (a diagram's outline shows its links' readable form and flags
+   * missing targets); a kind may then answer asynchronously. Must not write.
    */
-  read(row: DocsTable, view?: DocView): Record<string, unknown>;
+  read(row: DocsTable, view: DocView | undefined, context: DocReadContext): Record<string, unknown> | Promise<Record<string, unknown>>;
   /**
    * For kinds whose content has sections (markdown): the content with one section replaced
    * (`update_doc` `section` + `section_content`). Kinds without it refuse `section`.
@@ -56,6 +58,16 @@ export interface DocFragment {
   kind?: string;
   /** Its title (a node's label); the doc's title otherwise. */
   title?: string;
+}
+
+/** What `DocKind.read` is given besides the row: where the doc is and how to describe its links. */
+export interface DocReadContext {
+  /** The doc's readable link, `doc://arch/system-overview`. */
+  uri: string;
+  /** The scope's link registry (platform.md §5), for describing links the content holds. */
+  links: LinkRegistry;
+  /** The executor the doc was read on (`trx` inside a transaction). */
+  db: Db<any>;
 }
 
 /** What part of a doc `get_doc` returns: by default an outline, plus the content when it is short. */
