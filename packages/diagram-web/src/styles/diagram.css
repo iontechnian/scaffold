@@ -1,0 +1,95 @@
+/*
+ * Diagram's canvas and inspector (diagram.md §6). The app imports this file in its cascade order;
+ * it brings React Flow's own styles with it. Colours come from the app's tokens (--panel, --text,
+ * --accent, ...) with fallbacks, so the canvas follows the app's light and dark themes.
+ */
+@import "@xyflow/react/dist/style.css";
+
+.dg-viewer { display: flex; flex: 1; min-height: 0; height: 100%; border-top: 1px solid var(--border, #e6e6eb); }
+.dg-stage { position: relative; flex: 1; min-width: 0; }
+.dg-loading, .dg-empty-diagram { padding: 24px 32px; color: var(--text-3, #8c8c9c); }
+.dg-empty-diagram { position: absolute; z-index: 5; pointer-events: none; }
+.dg-problem { margin: 16px 32px; padding: 10px 14px; border-radius: 8px; background: var(--danger-soft, #fdecec); color: var(--danger, #e5484d); }
+.dg-problem.floating { position: absolute; z-index: 5; top: 12px; left: 12px; margin: 0; }
+
+/* React Flow's variables, set from the app's tokens. */
+.dg-canvas {
+  --xy-background-color: var(--bg, #f7f7f9);
+  --xy-background-pattern-dots-color: var(--border-strong, #d6d6de);
+  --xy-edge-stroke: var(--text-3, #8c8c9c);
+  --xy-edge-stroke-width: 1.5;
+  --xy-edge-stroke-selected: var(--accent, #7c5cff);
+  --xy-edge-label-background-color: var(--panel, #fff);
+  --xy-edge-label-color: var(--text-2, #5b5b6b);
+  --xy-minimap-background-color: var(--panel, #fff);
+  --xy-controls-button-background-color: var(--panel, #fff);
+  --xy-controls-button-background-color-hover: var(--panel-2, #f1f1f4);
+  --xy-controls-button-color: var(--text-2, #5b5b6b);
+  --xy-controls-button-border-color: var(--border, #e6e6eb);
+  font-family: var(--font, system-ui, sans-serif);
+}
+.dg-canvas .react-flow__node { cursor: pointer; }
+.dg-canvas .react-flow__node-frame { pointer-events: none; }
+.dg-canvas .react-flow__edge-textbg { fill: var(--panel, #fff); }
+.dg-canvas .react-flow__edge-text { font-size: 11px; fill: var(--text-2, #5b5b6b); }
+.dg-canvas .react-flow__edge.selected .react-flow__edge-text { fill: var(--accent-text, #5b3df0); }
+.dg-canvas .react-flow__minimap { border: 1px solid var(--border, #e6e6eb); border-radius: 6px; overflow: hidden; }
+.dg-mini-card { fill: var(--text-3, #8c8c9c); }
+.dg-mini-frame { fill: transparent; stroke: var(--border-strong, #d6d6de); stroke-width: 4; }
+.dg-handle { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
+
+/* A node: a card with its label, kind badge and the "more to read" dot. */
+.dg-card {
+  position: relative; box-sizing: border-box; width: 100%; height: 100%;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 6px 12px; border: 1px solid var(--border-strong, #d6d6de); border-radius: 8px;
+  background: var(--panel, #fff); color: var(--text, #1d1d24); box-shadow: var(--shadow, none);
+}
+.dg-card.selected { border-color: var(--accent, #7c5cff); box-shadow: 0 0 0 2px var(--accent-soft, #efeaff); }
+.dg-label { font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-kind { align-self: flex-start; font-size: 10px; line-height: 1.4; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3, #8c8c9c); }
+.dg-more { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent, #7c5cff); }
+
+/* A group: a labelled frame. Only its label takes clicks, so clicks inside reach its members and the pane. */
+.dg-frame {
+  box-sizing: border-box; width: 100%; height: 100%;
+  border: 1px dashed var(--border-strong, #d6d6de); border-radius: 12px;
+  background: color-mix(in srgb, var(--panel-2, #f1f1f4) 45%, transparent);
+}
+.dg-frame.selected { border-color: var(--accent, #7c5cff); border-style: solid; }
+.dg-frame-label {
+  position: relative; display: inline-block; margin: 9px 12px; padding-right: 12px;
+  font-size: 12px; font-weight: 600; color: var(--text-2, #5b5b6b); pointer-events: all; cursor: pointer;
+}
+.dg-frame-label .dg-more { top: 4px; right: 0; }
+
+/* The inspector beside the canvas. */
+.dg-inspector {
+  width: 340px; flex-shrink: 0; overflow-y: auto; padding: 16px 18px 32px;
+  border-left: 1px solid var(--border, #e6e6eb); background: var(--panel, #fff); color: var(--text, #1d1d24);
+}
+.dg-inspector-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.dg-inspector-head h3 { margin: 0 0 4px; font-size: 17px; }
+.dg-inspector h4 { margin: 18px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3, #8c8c9c); }
+.dg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; color: var(--text-2, #5b5b6b); font-size: 13px; }
+.dg-meta code, .dg-link-uri { font: 11px var(--mono, monospace); background: var(--panel-2, #f1f1f4); padding: 1px 5px; border-radius: 4px; color: var(--text-2, #5b5b6b); }
+.dg-close { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--text-3, #8c8c9c); cursor: pointer; padding: 2px 4px; }
+.dg-close:hover { color: var(--text, #1d1d24); }
+.dg-ref { border: 0; background: none; padding: 0; font: inherit; color: var(--accent-text, #5b3df0); cursor: pointer; }
+.dg-ref:hover { text-decoration: underline; }
+.dg-ref.muted { color: var(--text-3, #8c8c9c); font-style: italic; }
+.dg-description { font-size: 14px; line-height: 1.55; }
+.dg-empty { color: var(--text-3, #8c8c9c); font-size: 13px; }
+.dg-links ul, .dg-arrows ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.dg-links a, .dg-link-text { display: flex; flex-direction: column; gap: 2px; text-decoration: none; color: inherit; }
+.dg-links a .dg-link-title { color: var(--accent-text, #5b3df0); }
+.dg-links a:hover .dg-link-title { text-decoration: underline; }
+.dg-link-uri { align-self: flex-start; word-break: break-all; }
+.dg-link-missing { align-self: flex-start; font-size: 11px; color: var(--danger, #e5484d); }
+.dg-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.dg-tags span { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--panel-2, #f1f1f4); color: var(--text-2, #5b5b6b); }
+
+@media (max-width: 760px) {
+  .dg-viewer { flex-direction: column; }
+  .dg-inspector { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--border, #e6e6eb); }
+}

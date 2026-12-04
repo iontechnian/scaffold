@@ -1,0 +1,65 @@
+import { useEffect, useState, type MouseEvent } from "react";
+import type { DiagramEnv, LinkInfo } from "../env.js";
+import { describeLinks } from "./describe-links.js";
+
+/**
+ * A node's or edge's links, titled by what they point at and opened through the app's link table:
+ * tasks, docs and the rest open in the app, web links in a new tab, file paths show as text.
+ */
+export function LinkList({ uris, env }: { uris: readonly string[]; env: DiagramEnv }) {
+  const [info, setInfo] = useState<Record<string, LinkInfo>>({});
+  const key = uris.join("\n");
+  useEffect(() => {
+    let live = true;
+    setInfo({});
+    void describeLinks(env.links, uris).then((d) => live && setInfo(d));
+    return () => {
+      live = false;
+    };
+  }, [key]);
+
+  if (!uris.length) return null;
+  return (
+    <section className="dg-links">
+      <h4>Links</h4>
+      <ul>
+        {uris.map((uri) => (
+          <li key={uri}>
+            <LinkItem uri={uri} info={info[uri]} env={env} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function LinkItem({ uri, info, env }: { uri: string; info: LinkInfo | undefined; env: DiagramEnv }) {
+  const title = info?.title ?? null;
+  const body = (
+    <>
+      <span className="dg-link-title">{title ?? uri}</span>
+      {title && <code className="dg-link-uri">{uri}</code>}
+      {info?.exists === false && <span className="dg-link-missing">missing</span>}
+    </>
+  );
+  const href = env.links.href(uri);
+  if (href) {
+    const open = (e: MouseEvent) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (env.links.follow(uri)) e.preventDefault();
+    };
+    return (
+      <a href={href} onClick={open} title={uri}>
+        {body}
+      </a>
+    );
+  }
+  if (/^https?:\/\//i.test(uri)) {
+    return (
+      <a href={uri} target="_blank" rel="noopener noreferrer" title={uri}>
+        {body}
+      </a>
+    );
+  }
+  return <span className="dg-link-text">{body}</span>;
+}

@@ -1,0 +1,8 @@
+/* ---------- docs: a diagram doc fills the main area, its canvas below the doc's header ---------- */
+.doc-scroll:has(> .doc-view.diagram) { display: flex; flex-direction: column; overflow: hidden; }
+.doc-view.diagram { max-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 0 0; }
+.doc-view.diagram > .doc-head { padding: 0 32px; margin-bottom: 12px; }
+.doc-view.diagram > .banner, .doc-view.diagram > .doc-loading { margin: 0 32px; }
+@media (max-width: 760px) {
+  .doc-view.diagram > .doc-head { padding: 0 16px; }
+}

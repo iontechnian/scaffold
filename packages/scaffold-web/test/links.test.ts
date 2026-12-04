@@ -108,6 +108,15 @@ describe("doc and asset links", () => {
     expect(linkRoute("doc://arch/overview")?.task).toBeUndefined();
   });
 
+  // DIAG-6: a diagram's node or arrow, selected and centred when the diagram opens.
+  it("keeps a diagram's #node= and #edge= fragments as the section, case and all", () => {
+    expect(linkRoute("doc://arch/system#node=apiServer")).toMatchObject({ view: "docs", collection: "arch", doc: "system", section: "node=apiServer" });
+    expect(linkHref("doc://arch/system#edge=web-api")).toBe("#/view=docs&coll=arch&doc=system&sec=edge%3Dweb-api");
+    expect(linkRoute("doc://arch/system#node=a b")).toBeNull();
+    expect(linkRoute("doc://arch/system#group=server")).toMatchObject({ doc: "system", section: undefined });
+    expect(links(render("see doc://arch/system#node=api."))).toEqual(["doc://arch/system#node=api"]);
+  });
+
   it("has no screen for malformed forms", () => {
     for (const uri of ["doc://arch", "doc://arch/a/b", "doc://a/x", "doc://arch/Bad_Slug", "asset://doc_1", "asset://ast_1#x"]) expect(linkRoute(uri), uri).toBeNull();
   });
