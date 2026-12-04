@@ -6,6 +6,8 @@ import { ArchivedSpaces } from "./ArchivedSpaces";
 import type { FolderActions } from "./folder-actions";
 import { SpaceArchive } from "./SpaceArchive";
 import { SpaceLists } from "./SpaceLists";
+import { SpaceRow } from "./SpaceRow";
+import { useCollapsedSpaces } from "./useCollapsedSpaces";
 
 interface Props {
   overview: Overview | null;
@@ -44,6 +46,9 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
     </div>
   );
   const instanceViews = views.filter((v) => !v.space);
+  const spaces = overview?.spaces ?? [];
+  const collapse = useCollapsedSpaces(overview?.spaces, route, views);
+  const allLabel = collapse.allCollapsed ? "Expand all spaces" : "Collapse all spaces";
 
   return (
     <>
@@ -71,38 +76,37 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
 
       <div className="nav-heading">
         <span>Spaces</span>
-        <button className="icon-btn" title="New space" onClick={onNewSpace}>
-          <Icon name="plus" size={14} />
-        </button>
+        <span className="nav-heading-actions">
+          {spaces.length > 0 && (
+            <button className="icon-btn" title={allLabel} aria-label={allLabel} onClick={collapse.toggleAll}>
+              <Icon name={collapse.allCollapsed ? "expand-all" : "collapse-all"} size={14} />
+            </button>
+          )}
+          <button className="icon-btn" title="New space" onClick={onNewSpace}>
+            <Icon name="plus" size={14} />
+          </button>
+        </span>
       </div>
       <nav className="nav spaces">
-        {overview?.spaces.map((s) => {
-          const open = Object.entries(s.task_counts)
-            .filter(([c]) => c !== "done" && c !== "cancelled")
-            .reduce((n, [, v]) => n + (v ?? 0), 0);
+        {spaces.map((s) => {
+          const collapsed = collapse.isCollapsed(s.id);
+          const spaceViews = views.filter((v) => v.space === s.key);
+          const showLists = route.space === s.key || allLists(s).length > 1 || !!s.folders?.length;
           return (
             <div key={s.id} className="space-group">
-              <div className={`nav-item space ${active("space", s.key, undefined)}`}>
-                <button className="space-link" onClick={() => navigate({ view: "space", space: s.key, list: undefined })}>
-                  <span className="space-badge">{s.key.slice(0, 2)}</span>
-                  <span className="truncate">{s.name}</span>
-                </button>
-                {open > 0 && <span className="count">{open}</span>}
-                <button className="icon-btn reveal" title="New list" onClick={() => onNewList(s.key)}>
-                  <Icon name="plus" size={13} />
-                </button>
-                <button className="icon-btn reveal folder-add" title="New folder" aria-label={`New folder in ${s.name}`} onClick={() => onNewFolder(s.key)}>
-                  <Icon name="folder" size={13} />
-                </button>
-                <button
-                  className={`icon-btn ${route.view === "settings" && route.space === s.key ? "on" : "reveal"}`}
-                  title="Space settings"
-                  onClick={() => navigate({ view: "settings", space: s.key, list: undefined })}
-                >
-                  <Icon name="gear" size={13} />
-                </button>
-              </div>
-              {(route.space === s.key || allLists(s).length > 1 || !!s.folders?.length) && (
+              <SpaceRow
+                space={s}
+                active={!!active("space", s.key, undefined)}
+                settings={route.view === "settings" && route.space === s.key}
+                collapsed={collapsed}
+                collapsible={showLists || spaceViews.length > 0}
+                onToggle={() => collapse.toggle(s.id)}
+                onOpen={() => navigate({ view: "space", space: s.key, list: undefined })}
+                onNewList={() => onNewList(s.key)}
+                onNewFolder={() => onNewFolder(s.key)}
+                onSettings={() => navigate({ view: "settings", space: s.key, list: undefined })}
+              />
+              {!collapsed && showLists && (
                 <SpaceLists
                   space={s}
                   activeList={!route.saved && route.view === "space" && route.space === s.key ? route.list : undefined}
@@ -112,8 +116,8 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
                   folderActions={folderActions}
                 />
               )}
-              {route.space === s.key && (!!s.folders || !!s.archived_lists) && <SpaceArchive space={s} actions={folderActions} />}
-              {views.filter((v) => v.space === s.key).map(viewItem)}
+              {!collapsed && route.space === s.key && (!!s.folders || !!s.archived_lists) && <SpaceArchive space={s} actions={folderActions} />}
+              {!collapsed && spaceViews.map(viewItem)}
             </div>
           );
         })}

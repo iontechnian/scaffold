@@ -53,3 +53,11 @@
 .nav-item.archived-row > svg { flex: none; }
 .nav-item.archived-row .archived-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .nav-item.archived-row .archived-note { font-size: 11px; color: var(--text-3); font-style: italic; }
+/* collapsible spaces (SCAFF-1): the chevron sits in the row's left padding (out of the flow, reaching into the sidebar's
+   padding), so the badge and name stay where they were and folders and lists still line up under the name */
+.nav-heading-actions { display: flex; align-items: center; gap: 2px; }
+.space-group > .nav-item.space { position: relative; }
+.space-chevron { position: absolute; left: -6px; top: 50%; transform: translateY(-50%); display: inline-grid; place-items: center; width: 14px; height: 26px; border-radius: 5px; color: var(--text-3); }
+.space-chevron:hover { color: var(--text); }
+.space-chevron .folder-chevron { margin-left: 0; }
+.space-group > .nav-item.space.open .folder-chevron { transform: rotate(90deg); }
