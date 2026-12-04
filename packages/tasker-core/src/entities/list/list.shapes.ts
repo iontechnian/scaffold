@@ -29,7 +29,7 @@ export const updateListShape = {
   milestone: z
     .boolean()
     .optional()
-    .describe("true makes the list a milestone (a header with its description, due date and progress); false makes it a plain list again. Its tasks are untouched."),
+    .describe("true makes the list a milestone (a header with its description, due date and progress); false makes it a plain list again; its tasks are untouched and its due date is kept (pass due_at: null to clear it)."),
   due_at: isoDate.nullable().optional().describe('The milestone\'s due date, ISO-8601, e.g. "2026-12-20"; null clears it.'),
 };
 
