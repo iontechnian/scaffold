@@ -13,7 +13,7 @@ import type { McpModule } from "./mcp-module.js";
  * module list without it (`checkModules`; the preamble names its tools, D23). `setting` names where
  * the filter came from, for the error message.
  *
- * `toolless` names modules that are loaded but have no MCP part yet (Diagram until diagram-mcp):
+ * `toolless` names modules that are loaded but have no MCP part yet:
  * the filter may name them, so a list of every loaded module works, and they simply serve nothing.
  * They are dropped after the blank check, so a filter naming only them is still refused for
  * leaving out `tasker`.
