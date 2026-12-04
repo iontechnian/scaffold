@@ -8,7 +8,7 @@ import type { DiagramNeeds } from "./needs.js";
  * diagram-core adds the kind (`diagramDocKinds`, which the composition passes to Docs' needs, along
  * with the `#node=`/`#edge=` fragments it checks). Its services (`diagrams`: `applyOps`; layout from
  * DIAG-3) read and write diagram docs through Docs' content port, which the composition passes as
- * `DiagramNeeds.docs` (decisions.md D52).
+ * `DiagramNeeds.docs` (decisions.md D53).
  */
 export const diagramModule: ScaffoldModule<DiagramServices, DiagramNeeds> = {
   name: "diagram",

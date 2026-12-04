@@ -24,7 +24,7 @@ export interface DiagramEditDTO {
 /**
  * Diagram's behaviour on top of Docs (docs/suite/diagram.md §1, §3). A diagram is a doc of kind
  * `diagram`; this service reads and writes its content through the `DiagramDocsPort` Docs provides
- * (decisions.md D52), so docs-core stays unaware of diagrams beyond their kind.
+ * (decisions.md D53), so docs-core stays unaware of diagrams beyond their kind.
  */
 export class DiagramService {
   constructor(

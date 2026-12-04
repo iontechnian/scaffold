@@ -10,3 +10,4 @@ export { createDiagramServices, type DiagramServices } from "./container.js";
 export * from "./ops/index.js";
 export { DiagramService, type DiagramEditDTO } from "./services/diagram.service.js";
 export type { DiagramDocRow, DiagramDocsPort } from "./services/diagram-docs.port.js";
+export * from "./layout/index.js";

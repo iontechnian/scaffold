@@ -19,7 +19,7 @@ export interface DiagramDocRow {
 
 /**
  * What Diagram needs from Docs to edit a diagram's content (docs/suite/diagram.md §1: "it reaches
- * Docs through `needs`"; decisions.md D5, D52). Declared here, by the module that needs it; docs-core's
+ * Docs through `needs`"; decisions.md D5, D53). Declared here, by the module that needs it; docs-core's
  * `DocsContentPort` matches it structurally and the server's composition passes it in through
  * `DiagramNeeds.docs`. Stateless, so one instance serves every scope; both methods run on the
  * caller's executor, so `DiagramService` reads, checks and writes in one transaction and logs its own

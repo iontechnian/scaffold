@@ -83,13 +83,14 @@ Why operations rather than "send the whole document": an agent adding three node
 
 `apply-ops.ts` is pure, shared by the server (authoritative) and the canvas (optimistic local apply).
 
-Built in DIAG-2 (decisions.md D52): `DiagramService.applyOps` (`svc.services.diagrams`) reads and writes the doc through `DiagramDocsPort`, a port in Diagram's needs that docs-core's `DocsContentPort` implements, in one transaction; `describe-ops.ts` writes the activity summary.
+Built in DIAG-2 (decisions.md D53): `DiagramService.applyOps` (`svc.services.diagrams`) reads and writes the doc through `DiagramDocsPort`, a port in Diagram's needs that docs-core's `DocsContentPort` implements, in one transaction; `describe-ops.ts` writes the activity summary.
 
 ## 4. Layout
 
 - Nodes an agent adds have no position. The server places them with `place-new.ts`: run ELK's layered algorithm with existing nodes pinned, and keep only the new nodes' positions, so the person's arrangement never moves under them.
 - The canvas has an "Auto-arrange" action that runs the full layout, which the person can undo.
 - `elkjs` runs in Node and the browser, so both sides lay out identically. It is a dependency of diagram-core only.
+- Both are pure functions over a `DiagramDocument` (`placeNew`, `autoLayout`, async because ELK is). Coordinates are absolute top-left corners; sizes, the placement rules and what Auto-arrange keeps are in decisions.md D52.
 
 ## 5. What agents see
 

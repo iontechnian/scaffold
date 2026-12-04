@@ -21,7 +21,7 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
  * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
  * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content
- * is read and written through it, D52). Docs' `DocsAssetPort` is Tasker's
+ * is read and written through it, D53). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *

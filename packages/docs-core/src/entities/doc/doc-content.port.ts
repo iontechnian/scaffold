@@ -6,7 +6,7 @@ import { DocRepository } from "./doc.repository.js";
 
 /**
  * Docs' side of Diagram's `DiagramDocsPort` (diagram-core's `services/diagram-docs.port.ts`;
- * decisions.md D52): how a module whose doc kind Docs stores reads such a doc and replaces its
+ * decisions.md D53): how a module whose doc kind Docs stores reads such a doc and replaces its
  * content under a version guard, inside its own transaction, without importing docs-core's
  * services. The port's interface is declared by the module that needs it; this class matches it
  * structurally, and the server's composition (`scaffold-server/src/modules.ts`) passes an instance
