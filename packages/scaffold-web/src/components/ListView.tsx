@@ -1,5 +1,6 @@
 import type { FieldDTO, FieldValue, Overview, SpaceDTO, TaskSummary } from "../api";
-import { Avatar, Icon, PriorityFlag, formatDue, timeAgo } from "../util";
+import { Avatar, Icon, PriorityFlag, timeAgo } from "../util";
+import { taskDueDay } from "../due-day";
 import { columnsFor } from "./Board";
 
 interface Props {
@@ -46,7 +47,7 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
             </thead>
             <tbody>
               {g.items.map((t) => {
-                const due = t.due_at ? formatDue(t.due_at) : null;
+                const due = taskDueDay(t);
                 return (
                   <tr key={t.id} onClick={() => onOpen(t.ref)}>
                     <td className="ref">{t.ref}</td>
@@ -87,7 +88,7 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
                     <td>
                       <PriorityFlag priority={t.priority} showLabel />
                     </td>
-                    <td className={due?.overdue ? "overdue" : ""}>{due?.label ?? ""}</td>
+                    <td className={due?.overdue ? "overdue" : ""} title={due ? `Due ${due.title}` : undefined}>{due?.label ?? ""}</td>
                     {fields.map((f) => (
                       <td key={f.id} className={`field-cell${f.type === "number" ? " num" : ""}`}>
                         {formatFieldValue(f, t.fields?.[f.name])}
