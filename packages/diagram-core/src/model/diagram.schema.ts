@@ -94,3 +94,6 @@ export const diagramSchema = z.strictObject({
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const _sameShape: Same<z.output<typeof diagramSchema>, DiagramDocument> = true;
 void _sameShape;
+
+/** The field schemas the document is built from, reused by the operations' shapes (`ops/op.shapes.ts`) so an op accepts exactly what the document stores. */
+export const diagramFieldSchemas = { id, label, kind: text(50), description: text(20_000), links, tags, coord, size, point, color: text(50) } as const;

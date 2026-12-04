@@ -11,3 +11,4 @@ export type { DocFragment, DocView } from "./doc-kind.js";
 export { docKinds } from "./doc-kinds.js";
 export * from "./doc-search.dto.js";
 export * from "./doc-search.shapes.js";
+export { DocsContentPort } from "./doc-content.port.js";
