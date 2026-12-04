@@ -153,9 +153,3 @@ export function EditorCanvas({ doc, selected, onSelected, onOps, onAddAt, onDoub
     </div>
   );
 }
-
-/** The absolute position of a frame on the canvas, as React Flow has it after a resize. */
-export function framePosition(flow: Flow | null, id: string): { x: number; y: number } | null {
-  const at = flow?.getInternalNode(id)?.internals.positionAbsolute;
-  return at ? { x: Math.round(at.x), y: Math.round(at.y) } : null;
-}

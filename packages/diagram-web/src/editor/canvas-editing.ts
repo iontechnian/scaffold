@@ -1,7 +1,7 @@
 import type { DiagramDocument, DiagramOp } from "@scaffold/diagram-core";
 import { selectionOf } from "../selection.js";
 import type { CanvasEditing } from "./edit-context.js";
-import { framePosition, type Flow } from "./EditorCanvas.js";
+import type { Flow } from "./EditorCanvas.js";
 
 /**
  * What the canvas's nodes, frames and arrows may do while editing (`EditContext`), as ops: a label
@@ -37,4 +37,10 @@ export function canvasEditing(
       if (at) run([{ op: "move", id, ...at, ...size }]);
     },
   };
+}
+
+/** The absolute position of a frame on the canvas, as React Flow has it after a resize. */
+function framePosition(flow: Flow | null, id: string): { x: number; y: number } | null {
+  const at = flow?.getInternalNode(id)?.internals.positionAbsolute;
+  return at ? { x: Math.round(at.x), y: Math.round(at.y) } : null;
 }
