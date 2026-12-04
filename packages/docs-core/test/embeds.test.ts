@@ -49,6 +49,27 @@ describe("embeddedDocLinks", () => {
     ].join("\n");
     expect(embeddedDocLinks(md)).toEqual(["doc://arch/after"]);
   });
+  it("skips what the web shows as code or as a link: indented blocks, fences in lists and quotes, images inside links", () => {
+    const md = [
+      "Para.",
+      "",
+      "    ![indented](doc://arch/indented)",
+      "",
+      "- ```md",
+      "  ![listed](doc://arch/listed)",
+      "  ```",
+      "",
+      "> ```",
+      "> ![quoted](doc://arch/quoted)",
+      "> ```",
+      "",
+      "[![linked](doc://arch/linked)](https://example.com)",
+      "",
+      "- item ![in a list](doc://arch/item)",
+      "> ![in a quote](doc://arch/quote)",
+    ].join("\n");
+    expect(embeddedDocLinks(md)).toEqual(["doc://arch/item", "doc://arch/quote"]);
+  });
 });
 
 describe("get_doc on a page with embeds", () => {

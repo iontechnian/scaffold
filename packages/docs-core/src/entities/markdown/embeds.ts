@@ -1,40 +1,38 @@
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-/** `![alt](doc://...)`, with an optional `<...>` around the link and an optional title after it. */
-const EMBED = /!\[(?:[^\]\\]|\\.)*\]\(\s*<?(doc:\/\/[^\s)>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
-/** An inline code span: a run of backticks, then anything up to the same run. */
-const CODE_SPAN = /(`+)[\s\S]*?\1/g;
+import { Lexer, type Token } from "marked";
+
+/** Tokens a container holds: a block's or inline's `tokens`, a list's `items`, a table's cells. */
+function children(token: Token): Token[] {
+  const t = token as Token & { tokens?: Token[]; items?: Token[]; header?: { tokens: Token[] }[]; rows?: { tokens: Token[] }[][] };
+  return [
+    ...(t.tokens ?? []),
+    ...(t.items ?? []),
+    ...(t.header ?? []).flatMap((c) => c.tokens),
+    ...(t.rows ?? []).flat().flatMap((c) => c.tokens),
+  ];
+}
 
 /**
  * The docs a markdown page embeds, as written: `![caption](doc://arch/system-overview)`, the form
  * the web app draws a diagram for (diagram.md §6), in the order they first appear, each once.
- * Fenced code blocks and inline code spans are skipped, as the renderer shows them as code; an
- * embed of a collection (`doc://arch/`) is left out, since only a doc can be embedded. The links
- * are not checked here: `describeEmbeds` does that.
+ * The text is read with the parser the web app renders it with (marked, GFM), so what it shows as
+ * code (fenced or indented blocks, code spans, also inside lists and blockquotes) is skipped, and
+ * so is an image inside a link, which the web shows as the link's text rather than embedding it.
+ * An embed of a collection (`doc://arch/`) is left out, since only a doc can be embedded. The
+ * links are not checked here: `describeEmbeds` does that.
  */
 export function embeddedDocLinks(md: string): string[] {
   const found = new Set<string>();
-  let fence: { char: string; length: number } | null = null;
-  let paragraph: string[] = [];
-  const flush = () => {
-    const text = paragraph.join("\n").replace(CODE_SPAN, "");
-    for (const m of text.matchAll(EMBED)) if (!m[1]!.endsWith("/")) found.add(m[1]!);
-    paragraph = [];
+  const walk = (tokens: Token[]) => {
+    for (const token of tokens) {
+      if (token.type === "link") continue;
+      if (token.type === "image") {
+        const href = (token as Token & { href: string }).href.trim();
+        if (href.startsWith("doc://") && !href.endsWith("/")) found.add(href);
+        continue;
+      }
+      walk(children(token));
+    }
   };
-  for (const line of md.split(/\r\n|\r|\n/)) {
-    if (fence) {
-      const close = FENCE.exec(line);
-      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length && close[2]!.trim() === "") fence = null;
-      continue;
-    }
-    const open = FENCE.exec(line);
-    if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
-      flush();
-      fence = { char: open[1]![0]!, length: open[1]!.length };
-      continue;
-    }
-    if (line.trim() === "") flush();
-    else paragraph.push(line);
-  }
-  flush();
+  walk(Lexer.lex(md, { gfm: true }));
   return [...found];
 }
