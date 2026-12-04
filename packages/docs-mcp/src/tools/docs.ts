@@ -30,7 +30,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Read a doc",
       description:
-        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent and version. A markdown page comes with its outline (each heading's section slug, level and size in characters) and, when it is at most 8000 characters, its content; for a longer page, read the sections you need with `section` (or a link ending in #slug, e.g. from search_docs) rather than `full: true`. A file doc comes with its `asset` (media type, size, content_url); docs of other kinds with their own fields (a diagram: its `outline`, as get_diagram returns it, and its `document`). Pass `version` back to update_doc as `expected_version`.",
+        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent and version. A markdown page comes with its outline (each heading's section slug, level and size in characters) and, when it is at most 8000 characters, its content; for a longer page, read the sections you need with `section` (or a link ending in #slug, e.g. from search_docs) rather than `full: true`. When the page (or section) embeds other docs with ![caption](doc://...), such as a diagram the web UI draws inline, `embeds` lists each with its `uri`, `kind` and `title` (or `missing: true`); read those with get_doc (a diagram with get_diagram). A file doc comes with its `asset` (media type, size, content_url); docs of other kinds with their own fields (a diagram: its `outline`, as get_diagram returns it, and its `document`). Pass `version` back to update_doc as `expected_version`.",
       inputSchema: { ...getDocShape, ...actingAsShape },
       annotations: read,
     },
