@@ -199,6 +199,42 @@ check(attachedTask.recent_activity.some((e) => e.action === "attached" && e.subj
 await callDocs("detach", { subject: "SMK-1", target: asset.uri });
 check((await callDocs("get_task", { task: "SMK-1" })).attachments.length === 1, "detach removes the attachment");
 
+// Diagrams (DIAG-4): create one with nodes and an edge, add to it with ops, read it back as an outline.
+const DIAGRAM_TOOLS = ["get_diagram", "create_diagram", "edit_diagram"];
+check(DIAGRAM_TOOLS.every((n) => toolNames.includes(n)), "stdio lists Diagram's tools");
+const diagram = await callDocs("create_diagram", {
+  collection: "smk",
+  title: "Smoke system",
+  nodes: [
+    { id: "api", label: "API", kind: "service", links: ["task://SMK-1", "file://packages/scaffold-server"] },
+    { id: "db", label: "Database", kind: "database" },
+  ],
+  edges: [{ id: "api-db", from: "api", to: "db", label: "SQL", kind: "writes" }],
+});
+check(diagram.uri === "doc://smk/smoke-system" && diagram.version === 1, "create_diagram creates a diagram doc");
+const diagramEdit = await callDocs("edit_diagram", {
+  doc: diagram.uri,
+  expected_version: 1,
+  ops: [
+    { op: "add_node", id: "web", label: "Web app", kind: "ui", links: ["task://SMK-404"] },
+    { op: "add_edge", id: "web-api", from: "web", to: "api", label: "HTTP /api", kind: "calls" },
+  ],
+});
+check(diagramEdit.version === 2 && diagramEdit.summary === "added node Web app; connected Web app to API", "edit_diagram applies ops and says what changed");
+await callDocs("edit_diagram", { doc: diagram.uri, expected_version: 1, ops: [{ op: "remove_node", id: "db" }] }, "CONFLICT");
+const outlineRes = await client.callTool({ name: "get_diagram", arguments: { doc: diagram.uri } });
+const outlineText = outlineRes.content[0].text;
+console.log(`\n▶ get_diagram\n${outlineText}`);
+check(
+  !outlineRes.isError &&
+    outlineText.startsWith("Diagram: Smoke system (doc://smk/smoke-system), version 2, 3 nodes, 2 edges") &&
+    outlineText.includes("api (service): API links: task://SMK-1, file://packages/scaffold-server") &&
+    outlineText.includes("web (ui): Web app links: task://SMK-404 (missing)") &&
+    outlineText.includes("web -> api : HTTP /api (calls) [edge web-api]"),
+  "get_diagram returns the outline, with links readable and missing ones flagged",
+);
+check((await callDocs("get_doc", { doc: diagram.uri })).outline === outlineText, "get_doc on a diagram includes the same outline");
+
 await client.close();
 
 // The HTTP server on the same database, for what only it does: /mcp for agents on other machines,
@@ -248,7 +284,7 @@ try {
     const remote = await connectHttp(base);
     const remoteTools = (await remote.listTools()).tools.map((t) => t.name);
     check(remote.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold too");
-    check([...DOCS_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs and tasker tools, without stdio's upload_file");
+    check([...DOCS_TOOLS, ...DIAGRAM_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs, diagram and tasker tools, without stdio's upload_file");
     const callHttp = callOn(remote, "/mcp ");
     // Custom prompts (TASKER-21): defined with scaffold-admin, listed by /mcp on the next request
     // (a server per request) and rendered with the given arguments.
@@ -323,7 +359,7 @@ try {
   await withHttpServer({ SCAFFOLD_MCP_MODULES: "tasker" }, async (base) => {
     const remote = await connectHttp(base);
     const names = (await remote.listTools()).tools.map((t) => t.name);
-    check(names.includes("get_overview") && !names.some((n) => DOCS_TOOLS.includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' tools on /mcp");
+    check(names.includes("get_overview") && !names.some((n) => [...DOCS_TOOLS, ...DIAGRAM_TOOLS].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' and Diagram's tools on /mcp");
     await remote.close();
   });
 } finally {
@@ -334,7 +370,7 @@ try {
 const filtered = new Client({ name: "smoke-filtered", version: "0.0.0" });
 await filtered.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker" }, stderr: "inherit" }));
 const filteredNames = (await filtered.listTools()).tools.map((t) => t.name);
-check(filteredNames.includes("get_overview") && !filteredNames.some((n) => [...DOCS_TOOLS, "upload_file"].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' tools on stdio");
+check(filteredNames.includes("get_overview") && !filteredNames.some((n) => [...DOCS_TOOLS, "upload_file", ...DIAGRAM_TOOLS].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' and Diagram's tools on stdio");
 const filteredTask = JSON.parse((await filtered.callTool({ name: "get_task", arguments: { task: "SMK-1" } })).content[0].text);
 check(filteredTask.attachments?.length === 1, "with Docs still loaded, get_task shows the task's attachment");
 await filtered.close();
@@ -342,4 +378,4 @@ await filtered.close();
 // An unknown module name stops the stdio server at startup, naming the valid modules.
 const { spawnSync } = await import("node:child_process");
 const bad = spawnSync(process.execPath, [server], { env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker,dcos" }, encoding: "utf8", input: "" });
-check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs (diagram also accepted, with no MCP tools yet)."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");
+check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs, diagram."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");
