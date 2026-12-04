@@ -29,6 +29,14 @@ export interface DocKind {
    */
   content(content: string | undefined): string | null;
   /**
+   * For kinds whose content holds links (a diagram's nodes and edges): checks them through the link
+   * registry and returns the content with each in the form to store (platform.md §5), after `content`
+   * and inside the write's transaction, on `create_doc` and on every `update_doc` that changes the
+   * content. Throws VALIDATION for a link that can't be stored (an unknown scheme). Without it,
+   * content is stored as `content` returns it.
+   */
+  storeLinks?(content: string, context: DocWriteContext): Promise<string>;
+  /**
    * The kind's own fields on `get_doc` (markdown: its outline and content); a wrapped asset is
    * added by the service. `view` asks for part of the content (`section`) or all of it (`full`); a
    * kind without sections ignores it. `context` gives what a kind needs to describe its content
@@ -67,6 +75,13 @@ export interface DocReadContext {
   /** The scope's link registry (platform.md §5), for describing links the content holds. */
   links: LinkRegistry;
   /** The executor the doc was read on (`trx` inside a transaction). */
+  db: Db<any>;
+}
+
+/** What `DocKind.storeLinks` is given: the scope's link registry and the write's executor. */
+export interface DocWriteContext {
+  links: LinkRegistry;
+  /** The write's transaction. */
   db: Db<any>;
 }
 
