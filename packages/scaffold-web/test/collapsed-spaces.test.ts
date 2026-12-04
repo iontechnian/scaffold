@@ -1,6 +1,6 @@
 // SCAFF-1: which sidebar spaces are collapsed, kept per browser, and which space a route expands.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ViewDTO } from "../src/api";
+import type { CollectionDTO, ViewDTO } from "../src/api";
 import { allCollapsed, pruneSpaces, readCollapsedSpaces, toggleAllSpaces, toggleSpace, writeCollapsedSpaces } from "../src/components/sidebar/collapsed-spaces";
 import { routeSpace } from "../src/components/sidebar/route-space";
 import { defaultFilters } from "../src/filters";
@@ -88,5 +88,16 @@ describe("the space a route expands", () => {
     expect(routeSpace(route({ view: "all", saved: "view_unknown" }), views)).toBeUndefined();
     // An instance-wide view filtering one list still expands no space.
     expect(routeSpace(route({ view: "space", space: "WEB", list: "lst_1", saved: "view_all" }), views)).toBeUndefined();
+  });
+
+  it("is the space of an open collection, and none for a collection without one (SCAFF-6)", () => {
+    const collections = [
+      { key: "arch", space: "space://WEB" },
+      { key: "loose", space: null },
+    ] as unknown as CollectionDTO[];
+    expect(routeSpace(route({ view: "docs", collection: "Arch", doc: "intro" }), views, collections)).toBe("WEB");
+    expect(routeSpace(route({ view: "docs", collection: "loose" }), views, collections)).toBeUndefined();
+    expect(routeSpace(route({ view: "docs", collection: "unknown" }), views, collections)).toBeUndefined();
+    expect(routeSpace(route({ view: "docs" }), views, collections)).toBeUndefined();
   });
 });

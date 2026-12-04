@@ -1,19 +1,33 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, AuthRequired, type CollectionDTO } from "../api";
 
-/** Docs' collections while Docs is open (`enabled`), reloaded on every live tick (agents add them too). */
-export function useCollections(enabled: boolean, tick: number, onError: (message: string) => void, onAuthRequired: () => void) {
+/**
+ * Docs' collections, which the sidebar shows in their spaces on every screen (SCAFF-6), reloaded on every live tick
+ * (agents add them too). A failure is reported once, not again on each tick while it keeps failing the same way.
+ */
+export function useCollections(tick: number, onError: (message: string) => void, onAuthRequired: () => void) {
   const [collections, setCollections] = useState<CollectionDTO[] | null>(null);
+  const reported = useRef<string | null>(null);
   useEffect(() => {
-    if (!enabled) return;
     let live = true;
     api.collections().then(
-      (c) => live && setCollections(c),
-      (e) => live && (e instanceof AuthRequired ? onAuthRequired() : onError(String(e.message ?? e))),
+      (c) => {
+        if (!live) return;
+        reported.current = null;
+        setCollections(c);
+      },
+      (e) => {
+        if (!live) return;
+        if (e instanceof AuthRequired) return onAuthRequired();
+        const message = String(e.message ?? e);
+        if (message === reported.current) return;
+        reported.current = message;
+        onError(message);
+      },
     );
     return () => {
       live = false;
     };
-  }, [enabled, tick]);
+  }, [tick]);
   return collections;
 }

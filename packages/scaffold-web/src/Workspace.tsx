@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, AuthRequired, type Overview, type SpaceDTO } from "./api";
+import { DocsDialogs } from "./components/docs/DocsDialogs";
 import { DocsMain } from "./components/docs/DocsMain";
-import { DocsNav } from "./components/docs/DocsNav";
 import { FilterBar } from "./components/FilterBar";
 import { QuickAdd } from "./components/QuickAdd";
 import { Sidebar } from "./components/Sidebar";
@@ -20,10 +20,11 @@ import { useLiveTick } from "./hooks/useLiveTick";
 import { useRoute } from "./hooks/useRoute";
 import { useSavedViews } from "./hooks/useSavedViews";
 import { useSearch } from "./hooks/useSearch";
+import { useSidebarDocs } from "./hooks/useSidebarDocs";
 import { useTasks } from "./hooks/useTasks";
 import { allLists } from "./space-lists";
 
-/** The signed-in app: sidebar, then Access tokens, Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
+/** The signed-in app: sidebar (spaces with their lists and collections), then Access tokens, Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
 export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
   const { route, navigate, replaceRoute, setFilters, navigateClean } = useRoute();
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -48,9 +49,10 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
 
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
-  // Docs' collections and the open collection's tree, loaded once here for the sidebar and the main area.
-  const collections = useCollections(route.view === "docs", tick, setError, onAuthRequired);
+  // Every collection (each sits in its space's tree, SCAFF-6) and the open collection's tree, loaded once here for the sidebar and the main area.
+  const collections = useCollections(tick, setError, onAuthRequired);
   const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, tick, setError, onAuthRequired);
+  const sidebarDocs = useSidebarDocs({ route, tree: docTree, navigate: navigateClean, onChanged: refresh, onError: setError, onAuthRequired });
   const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
 
   const quickAdd = async (title: string) => {
@@ -61,30 +63,27 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   };
 
   const openTask = (ref: string) => navigate({ task: ref });
-  const onApiError = (m: string) => setError(m);
   const banner = error && <div className="banner error" onClick={() => setError(null)}>{error}</div>;
 
   return (
     <div className="app">
       <Sidebar overview={overview} route={route} navigate={navigateClean} onSignOut={onSignOut}>
-        {route.view === "docs" ? (
-          <DocsNav collections={collections} tree={docTree} route={route} navigate={navigate} onChanged={refresh} onError={onApiError} onAuthRequired={onAuthRequired} />
-        ) : (
-          <TasksNav
-            overview={overview}
-            route={route}
-            navigate={navigateClean}
-            onNewSpace={() => setModal({ kind: "space" })}
-            onNewList={(s, folder) => setModal({ kind: "list", space: s, folder })}
-            onNewFolder={(s) => setModal({ kind: "folder", space: s })}
-            onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, (e) => setError(String(e.message ?? e)))}
-            folderActions={folderActions((folder) => setModal({ kind: "rename-folder", folder }), refresh, setError)}
-            views={saved.views}
-            onOpenView={saved.openView}
-            onRenameView={(view) => setViewDialog({ kind: "rename", view })}
-            onDeleteView={(view) => setViewDialog({ kind: "delete", view })}
-          />
-        )}
+        <TasksNav
+          overview={overview}
+          route={route}
+          navigate={navigateClean}
+          onNewSpace={() => setModal({ kind: "space" })}
+          onNewList={(s, folder) => setModal({ kind: "list", space: s, folder })}
+          onNewFolder={(s) => setModal({ kind: "folder", space: s })}
+          onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, (e) => setError(String(e.message ?? e)))}
+          folderActions={folderActions((folder) => setModal({ kind: "rename-folder", folder }), refresh, setError)}
+          views={saved.views}
+          onOpenView={saved.openView}
+          onRenameView={(view) => setViewDialog({ kind: "rename", view })}
+          onDeleteView={(view) => setViewDialog({ kind: "delete", view })}
+          collections={collections}
+          docs={sidebarDocs.docs}
+        />
       </Sidebar>
       <main className="main">
         {route.view === "tokens" ? (
@@ -92,7 +91,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         ) : route.view === "docs" ? (
           <>
             {banner}
-            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} />
+            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} onNewCollection={() => sidebarDocs.docs.newCollection()} />
           </>
         ) : (
           <>
@@ -153,6 +152,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         navigate={navigate}
         refresh={refresh}
       />
+      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} />
     </div>
   );
 }

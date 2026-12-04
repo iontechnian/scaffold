@@ -6,8 +6,8 @@ import { collectionKey } from "./collection-key";
 /** What a new doc in the tree is: a markdown page, or a diagram (diagram.md §6). */
 export type NewDocKind = "markdown" | "diagram";
 
-/** Which Docs creation dialog is open: a new collection, or a new page or diagram (at the top level or under a parent doc id). */
-export type DocsModal = null | { kind: "collection" } | { kind: "page"; docKind?: NewDocKind; collection: string; parent?: { id: string; title: string } };
+/** Which Docs creation dialog is open: a new collection (in a space and folder, or neither), or a new page or diagram (at the top level or under a parent doc id). */
+export type DocsModal = null | { kind: "collection"; space?: string; folder?: { id: string; name: string } } | { kind: "page"; docKind?: NewDocKind; collection: string; parent?: { id: string; title: string } };
 
 interface Props {
   modal: DocsModal;
@@ -21,7 +21,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
   if (modal?.kind === "collection") {
     return (
       <Modal
-        title="New collection"
+        title={modal.space ? `New collection in ${modal.folder ? `${modal.space} / ${modal.folder.name}` : modal.space}` : "New collection"}
         fields={[
           { name: "name", label: "Name", placeholder: "Architecture" },
           {
@@ -40,7 +40,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
         onSubmit={async (v) => {
           const k = collectionKey(v.key, v.name);
           if ("error" in k) throw new Error(k.error);
-          const c = await api.createCollection({ key: k.key, name: v.name!.trim(), description: v.description?.trim() || undefined });
+          const c = await api.createCollection({ key: k.key, name: v.name!.trim(), description: v.description?.trim() || undefined, space: modal.space, folder: modal.folder?.id });
           onChanged();
           navigate({ view: "docs", collection: c.key, doc: undefined, section: undefined, asset: undefined });
         }}

@@ -27,10 +27,12 @@ export interface Route {
 
 export function readRoute(): Route {
   const p = new URLSearchParams(location.hash.replace(/^#\/?/, ""));
+  const view = (p.get("view") as ViewKind) || (p.get("space") ? "space" : "all");
+  const tasks = carriesSpace(view);
   return {
-    view: (p.get("view") as ViewKind) || (p.get("space") ? "space" : "all"),
-    space: p.get("space") ?? undefined,
-    list: p.get("list") ?? undefined,
+    view,
+    space: tasks ? (p.get("space") ?? undefined) : undefined,
+    list: tasks ? (p.get("list") ?? undefined) : undefined,
     task: p.get("task") ?? undefined,
     mode: p.get("mode") === "list" ? "list" : "board",
     saved: p.get("sv") ?? undefined,
@@ -42,12 +44,18 @@ export function readRoute(): Route {
   };
 }
 
+/**
+ * Docs carries no space or list (SCAFF-6): a collection's space comes from the collection, so a space left over
+ * from the tasks screen before (or in an old `view=docs` URL) would expand the wrong space's tree in the sidebar.
+ */
+export const carriesSpace = (view: ViewKind) => view !== "docs";
+
 /** The URL hash for a route, e.g. for a link's href. */
 export function routeHash(r: Route): string {
   const p = new URLSearchParams();
   p.set("view", r.view);
-  if (r.space) p.set("space", r.space);
-  if (r.list) p.set("list", r.list);
+  if (r.space && carriesSpace(r.view)) p.set("space", r.space);
+  if (r.list && carriesSpace(r.view)) p.set("list", r.list);
   if (r.mode !== "board") p.set("mode", r.mode);
   if (r.saved) p.set("sv", r.saved);
   writeFilters(p, r.filters);
