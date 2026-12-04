@@ -56,6 +56,23 @@ describe("/api/collections", () => {
     expect((await send("GET", "/api/collections?include_archived=true")).body).toHaveLength(1);
   });
 
+  it("puts a collection in a folder of its space and takes it out, and lists one space's collections (SCAFF-5)", async () => {
+    await svc.services.spaces.createSpace({ name: "Mobile", key: "MOB" });
+    await svc.services.folders.createFolder({ space: "WEB", name: "Design" });
+    await send("POST", "/api/collections", { key: "arch", name: "Architecture", space: "WEB", folder: "Design" });
+    await send("POST", "/api/collections", { key: "mob", name: "Mobile", space: "MOB" });
+    expect((await send("GET", "/api/collections/arch")).body.folder).toBe("folder://WEB/Design");
+    const web = await send("GET", "/api/collections?space=WEB");
+    expect(web.body.map((c: { key: string; folder: string | null }) => [c.key, c.folder])).toEqual([["arch", "folder://WEB/Design"]]);
+    expect((await send("GET", "/api/collections?space=NOPE")).status).toBe(404);
+
+    expect((await send("PATCH", "/api/collections/arch", { folder: null })).body.folder).toBeNull();
+    expect((await send("PATCH", "/api/collections/arch", { folder: "folder://WEB/Design" })).body.folder).toBe("folder://WEB/Design");
+    const wrong = await send("PATCH", "/api/collections/mob", { folder: "folder://WEB/Design" });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.hint).toContain("MOB");
+  });
+
   it("refuses invalid bodies, used keys and unknown collections", async () => {
     const bad = await send("POST", "/api/collections", { key: "x", name: "Too short" });
     expect(bad.status).toBe(400);

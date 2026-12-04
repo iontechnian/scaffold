@@ -56,7 +56,7 @@ afterEach(async () => {
 describe("task:// and space:// links", () => {
   it("is the same registry the scope serves as services.links", () => {
     expect(links).toBe(scaffold.services.links);
-    expect(links.schemes()).toEqual(["file", "https", "space", "task"]);
+    expect(links.schemes()).toEqual(["file", "folder", "https", "space", "task"]);
   });
 
   it("parses refs, ids and keys, and refuses malformed task and space links with a hint", () => {

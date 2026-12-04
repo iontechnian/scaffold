@@ -94,7 +94,7 @@ describe("the server's composition", () => {
 
     const composed = await surface(await connect(createMcpServer(svc, mcpModules, mcpServerInfo)));
     const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
-    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "request_upload", "attach", "detach"];
+    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"];
     const diagramTools = ["get_diagram", "create_diagram", "edit_diagram"];
     expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools, ...diagramTools]);
     expect(composed.templates.map((t) => t.uriTemplate)).toEqual([...taskerOnly.templates.map((t) => t.uriTemplate), "doc://{collection}/{slug}"]);

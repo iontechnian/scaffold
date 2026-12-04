@@ -49,7 +49,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-10)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "request_upload", "attach", "detach"]);
+    expect(names.slice(-11)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -82,6 +82,21 @@ describe("docs over MCP", () => {
 
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
     expect(entries.map((e) => [e.actor, e.via, e.action])).toEqual([["writer", "tester", "collection_created"]]);
+  });
+
+  it("moves a collection into a folder of its space and out again with update_collection (SCAFF-5)", async () => {
+    const { call } = await connect();
+    await call("create_space", { name: "Website", key: "WEB" });
+    await call("create_folder", { space: "WEB", name: "Design" });
+    await call("create_collection", { key: "arch", name: "Architecture", space: "WEB" });
+    expect((await call("update_collection", { collection: "arch", folder: "Design" })).data.folder).toBe("folder://WEB/Design");
+    expect((await call("list_docs", { space: "WEB" })).data.collections.map((c: { key: string }) => c.key)).toEqual(["arch"]);
+    const missing = await call("update_collection", { collection: "arch", folder: "Nope" });
+    expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND", hint: expect.stringContaining("create_folder") } });
+    expect((await call("update_collection", { collection: "arch", folder: null })).data.folder).toBeUndefined(); // nulls are dropped
+    // `space` filters the collections; with `collection` (the page tree) it is refused, not ignored.
+    const both = await call("list_docs", { collection: "arch", space: "WEB" });
+    expect(both).toMatchObject({ isError: true, data: { error: "VALIDATION", hint: expect.stringContaining("Drop `space`") } });
   });
 
   it("creates, nests, edits and reads pages, with conflicts reported and docs readable as resources", async () => {

@@ -118,5 +118,15 @@ function describeOne(link: ParsedLink, target: LinkTarget | undefined): LinkDesc
   const unchecked = UNCHECKED_SCHEMES.get(link.scheme);
   if (unchecked) return { ...base, checked: false, exists: null, kind: unchecked, title: null, stable: link.uri, readable: link.uri };
   if (!target) return { ...base, checked: true, exists: false, kind: null, title: null, stable: null, readable: null };
-  return { ...base, checked: true, exists: true, kind: target.kind, title: target.title, stable: target.stable, readable: target.readable };
+  return {
+    ...base,
+    checked: true,
+    exists: true,
+    kind: target.kind,
+    title: target.title,
+    stable: target.stable,
+    readable: target.readable,
+    ...(target.parent !== undefined ? { parent: target.parent } : {}),
+    ...(target.archived ? { archived: true } : {}),
+  };
 }

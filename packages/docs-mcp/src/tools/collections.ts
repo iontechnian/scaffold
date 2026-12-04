@@ -1,8 +1,7 @@
-import { createCollectionShape } from "@scaffold/docs-core";
+import { createCollectionShape, updateCollectionShape } from "@scaffold/docs-core";
 import { actingAsShape } from "@scaffold/platform-core";
 import { write, type McpContext } from "../context.js";
 
-// Renaming, linking and archiving collections is web-UI only for now (PATCH /api/collections/:key), like space settings.
 export function registerCollectionTools({ server, run }: McpContext) {
   server.registerTool(
     "create_collection",
@@ -14,5 +13,17 @@ export function registerCollectionTools({ server, run }: McpContext) {
       annotations: write,
     },
     run((s, a) => s.services.collections.createCollection(a)),
+  );
+
+  server.registerTool(
+    "update_collection",
+    {
+      title: "Update a docs collection",
+      description:
+        "Change a collection: rename it, rewrite its description, link it to a Tasker space, put it in a folder of that space (shown beside the space's lists) or take it out with folder: null, archive or restore it. Its key never changes. Only the fields you pass change.",
+      inputSchema: { ...updateCollectionShape, ...actingAsShape },
+      annotations: write,
+    },
+    run((s, a) => s.services.collections.updateCollection(a)),
   );
 }

@@ -131,7 +131,7 @@ const callOn = (mcp, label) => async (name, args = {}, expectError) => {
   await strict("create_folder", { space: "SMK", name: "releases" }, "CONFLICT");
 }
 
-const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "create_asset", "request_upload", "attach", "detach"];
+const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"];
 const toolNames = tools.tools.map((t) => t.name);
 check(client.getServerVersion()?.name === "scaffold", "\nthe stdio server is named scaffold");
 check([...DOCS_TOOLS, "upload_file", "get_overview"].every((n) => toolNames.includes(n)), "stdio lists Tasker's and Docs' tools, with upload_file");
@@ -159,6 +159,12 @@ const pageResource = await client.readResource({ uri: page.uri });
 check(JSON.parse(pageResource.contents[0].text).version === 2, "the page is readable as a doc:// resource");
 const pageHistory = await callDocs("get_activity", { subject: "doc://smk/" });
 check(pageHistory.entries.map((e) => e.action).join(",") === "collection_created,doc_created,doc_created,doc_updated", "page activity under the collection's prefix");
+// SCAFF-5: a collection goes into a folder of its space (Releases, from the folder block above) and back out.
+const placed = await callDocs("update_collection", { collection: "smk", folder: "Releases" });
+check(placed.folder === "folder://SMK/Releases", "update_collection puts the collection in a folder of its space");
+check((await callDocs("list_docs", { space: "SMK" })).collections.map((c) => c.key).join(",") === "smk", "list_docs lists one space's collections");
+await callDocs("update_collection", { collection: "smk", folder: "folder://SMK/Nope" }, "NOT_FOUND");
+check((await callDocs("update_collection", { collection: "smk", folder: null })).folder === undefined, "update_collection takes it out to the space's root");
 // DOCS-5: search, outline, one section read and replaced.
 const runbook = await callDocs("create_doc", { collection: "smk", title: "Runbook", content: "# Runbook\n\n```sh\n# not a heading\n```\n\n## Rollback\n\nRevert it.\n\n## Rollback\n\nAgain.\n" });
 check(runbook.outline.map((o) => o.slug).join(",") === "runbook,rollback,rollback-2", "get_doc outlines a page, skipping code fences and numbering repeated headings");
