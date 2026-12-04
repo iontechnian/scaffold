@@ -190,3 +190,121 @@ describe("round trip", () => {
     expect(diagramMermaid(second)).toBe(exported);
   });
 });
+
+/** Import, export, import: the second import means the same as the first, and exports to the same text. */
+function roundTrip(source: string): DiagramDocument {
+  const first = toDoc(source);
+  const exported = diagramMermaid(first);
+  const second = toDoc(exported);
+  expect(meaning(second)).toEqual(meaning(first));
+  expect(diagramMermaid(second)).toBe(exported);
+  return second;
+}
+
+/** A diagram document from its parts, for exports. */
+function docOf(parts: Pick<DiagramDocument, "nodes" | "edges" | "groups">): DiagramDocument {
+  return parseDiagram(JSON.stringify({ format: "scaffold-diagram", version: 1, ...parts }));
+}
+
+describe("round trips the PR #65 review found", () => {
+  it("exports ids the import reads as title or accessibility lines so they import back", () => {
+    const doc = docOf({
+      groups: [{ id: "title", label: "Title group" }],
+      nodes: [
+        { id: "accTitle", label: "A", group: "title" },
+        { id: "accDescr", label: "B" },
+      ],
+      edges: [{ id: "e1", from: "accTitle", to: "accDescr" }],
+    });
+    const exported = diagramMermaid(doc);
+    expect(exported).toContain('subgraph title_["Title group"]');
+    expect(exported).toContain("accTitle_ --> accDescr_");
+    const back = toDoc(exported);
+    expect(back.groups.map((g) => g.id)).toEqual(["title_"]);
+    expect(meaning(back).nodes).toEqual([
+      { id: "accDescr_", label: "B", kind: undefined, group: undefined },
+      { id: "accTitle_", label: "A", kind: undefined, group: "title_" },
+    ]);
+    expect(back.edges.map(({ from, to }) => [from, to])).toEqual([["accTitle_", "accDescr_"]]);
+  });
+
+  it("keeps a renamed id that needs a suffix within 64 characters", () => {
+    const readable = `${"a".repeat(62)}_b`;
+    const mangled = `${"a".repeat(62)}-b`;
+    const doc = docOf({
+      groups: [],
+      nodes: [
+        { id: readable, label: "Readable" },
+        { id: mangled, label: "Mangled" },
+      ],
+      edges: [{ id: "e1", from: readable, to: mangled }],
+    });
+    const back = toDoc(diagramMermaid(doc));
+    const ids = back.nodes.map((n) => n.id);
+    expect(ids).toEqual([readable, `${"a".repeat(62)}_2`]);
+    for (const id of ids) expect(id.length).toBeLessThanOrEqual(64);
+    expect(back.edges.map(({ from, to }) => [from, to])).toEqual([ids]);
+  });
+
+  it("gives a title-only subgraph an id no node uses, however late the node comes", () => {
+    const source = `flowchart TD
+  subgraph "API"
+    handler[Handler]
+  end
+  subgraph API Layer
+    subgraph "Inner"
+      x
+    end
+  end
+  API[API node] --> handler
+  Inner --> x`;
+    const doc = toDoc(source);
+    expect(doc.groups).toEqual([
+      { id: "API-2", label: "API" },
+      { id: "API-Layer", label: "API Layer" },
+      { id: "Inner-2", label: "Inner", parent: "API-Layer" },
+    ]);
+    expect(doc.nodes.find((n) => n.id === "handler")!.group).toBe("API-2");
+    expect(doc.nodes.find((n) => n.id === "x")!.group).toBe("Inner-2");
+    expect(doc.nodes.find((n) => n.id === "API")!.label).toBe("API node");
+    // The export writes "API-2" as API_2 (Mermaid ids hold no "-"), which then round-trips as it is.
+    const back = roundTrip(diagramMermaid(doc));
+    expect(back.groups).toEqual([
+      { id: "API_2", label: "API" },
+      { id: "API_Layer", label: "API Layer" },
+      { id: "Inner_2", label: "Inner", parent: "API_Layer" },
+    ]);
+    expect(back.nodes.find((n) => n.id === "handler")!.group).toBe("API_2");
+  });
+
+  it("keeps a literal <br> in a label as text, not a line break", () => {
+    const doc = docOf({ groups: [], nodes: [{ id: "a", label: "use <br> tags" }, { id: "b", label: "two\nlines" }], edges: [{ id: "e1", from: "a", to: "b", label: "a < b" }] });
+    const exported = diagramMermaid(doc);
+    expect(exported).toContain('a["use #lt;br> tags"]');
+    const back = toDoc(exported);
+    expect(back.nodes.map((n) => n.label)).toEqual(["use <br> tags", "two\nlines"]);
+    expect(back.edges[0]!.label).toBe("a < b");
+    roundTrip(exported);
+  });
+
+  it("reads an inline label with an arrow inside quotes", () => {
+    const doc = roundTrip(`flowchart TD
+  a -- "x --> y" --> b
+  b == "p ==> q" ==> c`);
+    expect(doc.edges.map(({ from, to, label }) => [from, to, label])).toEqual([
+      ["a", "b", "x --> y"],
+      ["b", "c", "p ==> q"],
+    ]);
+  });
+
+  it("reads a semicolon inside an unquoted inline label as part of the label", () => {
+    const doc = roundTrip(`flowchart TD
+  a -- uses #quot;x#quot; --> b; b -. one; two .-> c
+  c <-- both; ways --> a`);
+    expect(doc.edges.map(({ from, to, label, bidirectional }) => [from, to, label, bidirectional ?? false])).toEqual([
+      ["a", "b", 'uses "x"', false],
+      ["b", "c", "one; two", false],
+      ["c", "a", "both; ways", true],
+    ]);
+  });
+});
