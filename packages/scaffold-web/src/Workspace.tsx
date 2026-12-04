@@ -50,7 +50,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
   // Every collection (each sits in its space's tree, SCAFF-6) and the open collection's tree, loaded once here for the sidebar and the main area.
-  const collections = useCollections(true, tick, setError, onAuthRequired);
+  const collections = useCollections(tick, setError, onAuthRequired);
   const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, tick, setError, onAuthRequired);
   const sidebarDocs = useSidebarDocs({ route, tree: docTree, navigate: navigateClean, onChanged: refresh, onError: setError, onAuthRequired });
   const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
