@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Overview, SpaceDTO, StatusCategory, TaskSummary } from "../api";
-import { Avatar, CATEGORY_COLOR, CATEGORY_LABEL, Icon, PriorityFlag, formatDue } from "../util";
+import { Avatar, CATEGORY_COLOR, CATEGORY_LABEL, Icon, PriorityFlag } from "../util";
+import { dueDay } from "../due-day";
 
 export interface Column {
   key: string;
@@ -82,7 +83,7 @@ export function Board({ tasks, space, actors, onOpen, onMove }: Props) {
 }
 
 function Card({ task: t, kinds, onOpen }: { task: TaskSummary; kinds: Map<string, Overview["actors"][number]>; onOpen: (ref: string) => void }) {
-  const due = t.due_at ? formatDue(t.due_at) : null;
+  const due = t.due_at ? dueDay(t.due_at) : null;
   const closed = t.status_category === "done" || t.status_category === "cancelled";
   return (
     <article
@@ -123,7 +124,7 @@ function Card({ task: t, kinds, onOpen }: { task: TaskSummary; kinds: Map<string
             ☑ {t.checklist.done}/{t.checklist.total}
           </span>
         )}
-        {due && <span className={`chip ${due.overdue && !closed ? "overdue" : ""}`}>{due.label}</span>}
+        {due && <span className={`chip ${due.overdue && !closed ? "overdue" : ""}`} title={`Due ${due.title}`}>{due.label}</span>}
         {t.tags.slice(0, 3).map((tag) => (
           <span key={tag} className="chip tag">
             {tag}

@@ -55,17 +55,6 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function formatDue(iso: string): { label: string; overdue: boolean } {
-  const d = new Date(iso);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const due = new Date(d);
-  due.setHours(0, 0, 0, 0);
-  const days = Math.round((due.getTime() - today.getTime()) / 86_400_000);
-  const label = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return { label, overdue: days < 0 };
-}
-
 export const CATEGORY_LABEL: Record<StatusCategory, string> = {
   backlog: "Backlog",
   todo: "To do",
