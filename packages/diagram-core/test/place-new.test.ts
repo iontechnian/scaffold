@@ -127,6 +127,96 @@ describe("placeNew", () => {
     expectClearOfOtherFrames(out);
   });
 
+  it("frames a new group around an existing member inside an existing group, growing the outer frame to hold it", async () => {
+    // caching is new, inside server, and takes db (laid out) with no new nodes; server must hold caching's padded frame.
+    // server's frame is drawn by hand 10 around its members, tighter than the padding caching gets.
+    const doc = withAdded(arranged(), { groups: [{ id: "caching", label: "Caching", parent: "server" }] });
+    doc.nodes[2] = { ...doc.nodes[2]!, group: "caching" };
+    doc.layout.groups.server = { x: 290, y: 190, w: 200, h: 216 };
+    const out = await placeNew(doc);
+    for (const id of ["web", "api", "db"]) expect(out.layout.nodes[id]).toEqual(doc.layout.nodes[id]);
+    expectGroupsHoldMembers(out);
+    expect(inside(doc.layout.groups.server!, groupBox(out, "server"))).toBe(true);
+  });
+
+  it("grows a boxed-in group's frame over as little as it can, not down past everything", async () => {
+    // box holds a, padded tightly; eight nodes surround it 20 clear of its frame, and a far row lies below.
+    const ring = { n: [0, -136], s: [0, 96], w: [-160, 0], e: [160, 0], nw: [-160, -136], ne: [160, -136], sw: [-160, 96], se: [160, 96] } as const;
+    const far = Array.from({ length: 4 }, (_, i) => [`far${i}`, [i * 200 - 300, 700]] as const);
+    const placedAt = Object.fromEntries([["a", { x: 0, y: 0 }], ...[...Object.entries(ring), ...far].map(([id, [x, y]]) => [id, { x, y }])]);
+    const doc = diagram({
+      nodes: [node("a", "box"), ...Object.keys(ring).map((id) => node(id)), ...far.map(([id]) => node(id)), node("b", "box")],
+      groups: [{ id: "box", label: "Box" }],
+      edges: [edge("a", "b")],
+      layout: { nodes: placedAt, groups: { box: { x: -20, y: -40, w: 160, h: 116 } } },
+    });
+    const out = await placeNew(doc);
+    for (const [id, at] of Object.entries(placedAt)) expect(out.layout.nodes[id]).toEqual(at);
+    expectNoOverlaps(out, PLACEMENT_GAP - 1);
+    expectGroupsHoldMembers(out);
+    const frame = groupBox(out, "box");
+    const covered = doc.nodes.filter((n) => n.group !== "box" && overlap(frame, nodeBox(out, n.id)));
+    expect(covered.length, `covers ${covered.map((n) => n.id).join(", ")}`).toBeLessThanOrEqual(1);
+    for (const [id] of far) expect(overlap(frame, nodeBox(out, id))).toBe(false);
+  });
+
+  it("keeps a nested group's outer frame clear of outsiders, counting both groups' padding", async () => {
+    // inner sits in outer; a new member of inner goes beside a, and outer must grow by inner's padding and its own.
+    const doc = diagram({
+      nodes: [node("a", "inner"), node("o"), node("p"), node("q"), node("b", "inner")],
+      groups: [{ id: "outer", label: "Outer" }, { id: "inner", label: "Inner", parent: "outer" }],
+      edges: [edge("a", "b")],
+      layout: {
+        nodes: { a: { x: 0, y: 0 }, o: { x: 260, y: 0 }, p: { x: 0, y: 220 }, q: { x: -220, y: 0 } },
+        groups: { inner: { x: -20, y: -40, w: 160, h: 116 }, outer: { x: -40, y: -80, w: 200, h: 176 } },
+      },
+    });
+    const out = await placeNew(doc);
+    expectNoOverlaps(out, PLACEMENT_GAP - 1);
+    expectGroupsHoldMembers(out);
+    expectClearOfOtherFrames(out);
+    for (const id of ["o", "p", "q"]) expect(overlap(groupBox(out, "outer"), nodeBox(out, id), PLACEMENT_GAP - 1), `outer clear of ${id}`).toBe(false);
+  });
+
+  it("returns a document that shares nothing with the input", async () => {
+    const doc = withAdded(arranged(), { nodes: [node("queue")], edges: [edge("api", "queue")] });
+    const before = structuredClone(doc);
+    const out = await placeNew(doc);
+    out.layout.viewport!.zoom = 3;
+    out.layout.edges["web-api"]!.label_at = 0.9;
+    out.layout.nodes.web!.color = "#000";
+    out.layout.groups.server!.w = 1;
+    out.nodes[0]!.label = "changed";
+    out.edges[0]!.label = "changed";
+    out.groups[0]!.label = "changed";
+    expect(doc).toEqual(before);
+  });
+
+  it("places dozens of new nodes among a few hundred in reasonable time", async () => {
+    // 300 laid-out nodes on a 12-wide grid. Columns 1 to 10 of the first 24 rows are six groups of four
+    // rows, with frames fitted around them; the outer columns and the last row are outsiders, so each
+    // frame is boxed in on every side and no new member fits without growing over something. Then 60
+    // new nodes, a third of them in those groups, wired at random to each other and the rest.
+    let seed = 11;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const groups = Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, label: `G${i}` }));
+    const groupOf = (i: number) => (i % 12 === 0 || i % 12 === 11 || i >= 288 ? undefined : `g${Math.floor(i / 48)}`);
+    const old = Array.from({ length: 300 }, (_, i) => node(`n${i}`, groupOf(i)));
+    const fresh = Array.from({ length: 60 }, (_, i) => node(`new${i}`, i % 3 === 0 ? `g${i % 6}` : undefined));
+    const all = [...old, ...fresh];
+    const edges = Array.from({ length: 200 }, (_, i) => ({ id: `e${i}`, from: all[next(all.length)]!.id, to: all[next(all.length)]!.id }));
+    const nodes = Object.fromEntries(old.map((n, i) => [n.id, { x: (i % 12) * 200, y: Math.floor(i / 12) * 150 }]));
+    const frames = Object.fromEntries(groups.map((g, k) => [g.id, { x: 180, y: k * 600 - 40, w: 1960, h: 566 }]));
+    const doc = diagram({ nodes: all, edges, groups, layout: { nodes, groups: frames } });
+    const started = performance.now();
+    const out = await placeNew(doc);
+    const ms = performance.now() - started;
+    expect(ms, `took ${Math.round(ms)} ms`).toBeLessThan(15_000); // about 2 s here, ELK included (about 7 s before the growth check was prepared once per unit)
+    for (const [id, at] of Object.entries(nodes)) expect(out.layout.nodes[id]).toEqual(at);
+    expectNoOverlaps(out, PLACEMENT_GAP - 1);
+    expectGroupsHoldMembers(out);
+  }, 60_000);
+
   it("frames a new group around members that already have positions, without moving them", async () => {
     const doc = withAdded(arranged(), { groups: [{ id: "edge", label: "Edge" }] });
     doc.nodes[0] = { ...doc.nodes[0]!, group: "edge" };
