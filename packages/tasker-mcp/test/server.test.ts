@@ -66,17 +66,17 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
   },
   {
     after: "Team conventions:",
-    text: `Evidence gate: when evidence_required_for_review is true in a space's "process" (get_overview, get_task), moving a task to a review status (update_task, release_task) fails with BLOCKED until it has at least one current evidence record whose uploads have all finished, and so does creating a task in a review status. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).`,
+    text: `Evidence gate: when evidence_required_for_review is true for a space (get_task's "process" shows the value that applies; in get_overview, the space's own value, else the instance-wide one at the top), moving a task to a review status (update_task, release_task) fails with BLOCKED until it has at least one current evidence record whose uploads have all finished, and so does creating a task in a review status. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).`,
   },
   {
     // SCAFF-4.
     after: "Evidence gate:",
-    text: `New tasks in Backlog: when new_tasks_start_in_backlog is true in a space's "process" (get_overview, get_task), tasks created there without a status (create_tasks, subtasks included) start in the space's first backlog status instead of its first todo status. Pass status to start a task elsewhere. It does nothing in a space without a backlog status, so get_task and that space's get_overview entry leave it out there (an instance-wide value still shows at the top of get_overview). claim_task picks up backlog tasks as before.`,
+    text: `New tasks in Backlog: when new_tasks_start_in_backlog is true for a space (read as for the evidence gate), tasks created there without a status (create_tasks, subtasks included) start in the space's first backlog status instead of its first todo status. Pass status to start a task elsewhere. It does nothing in a space without a backlog status, so get_task and that space's get_overview entry leave it out there (an instance-wide value still shows at the top of get_overview). claim_task picks up backlog tasks as before.`,
   },
   {
     // SCAFF-8.
     after: "New tasks in Backlog:",
-    text: `Process settings in "process": a setting appears wherever someone set it, with the value that applies, false included (get_overview lists the instance-wide values at the top and each space's own values on the space; get_task shows the values that apply to the task's space). A setting that doesn't appear is off.`,
+    text: `Process settings in "process": a setting appears wherever someone set it, false included. get_overview lists the instance-wide values at the top and each space's own values on the space; a space without its own value takes the instance-wide one, and a setting set at neither level is off. get_task shows the values that apply to the task's space, so read it to know what applies to a task.`,
   },
 ];
 

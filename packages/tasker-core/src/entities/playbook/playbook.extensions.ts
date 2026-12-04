@@ -8,7 +8,8 @@ import { type ProcessSettingValues, spaceProcessSettings } from "./process-view.
 /**
  * Adds the space's customised process to get_task (`process`): its review conventions and the
  * process settings someone set (at the space or instance level), with the value that applies, as
- * get_overview shows them (`spaceProcessSettings`). All settings are read in one query.
+ * get_overview shows them (`spaceProcessSettings`). All settings are read in one query, plus one
+ * for the space's statuses when new_tasks_start_in_backlog is set (it shows only with a backlog status).
  */
 export class ReviewProcessDetail implements TaskDetailEnricher {
   constructor(

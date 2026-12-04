@@ -1,5 +1,6 @@
 // SCAFF-8: get_overview and get_task show process settings the same way, the backlog flag only
-// where it has an effect, and get_task reads all of a space's settings in one query.
+// where it has an effect, and get_task reads all of a space's settings in one query (plus the
+// space's statuses when the backlog flag is set).
 import { Scaffold } from "@scaffold/platform-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { taskerModule } from "../src/index.js";
@@ -88,7 +89,7 @@ describe("process settings in get_overview and get_task", () => {
     expect(await taskProcess("OPS-1")).toEqual({ new_tasks_start_in_backlog: false });
   });
 
-  it("get_task reads all of the space's settings in one query", async () => {
+  it("get_task reads all of the space's settings in one effectiveAll call", async () => {
     const { set, taskProcess } = await open();
     await set("evidence_required_for_review", true, "WEB");
     await set("new_tasks_start_in_backlog", true);
@@ -108,6 +109,12 @@ describe("process settings in get_overview and get_task", () => {
 });
 
 describe("ProcessSettingRepository.effectiveAll", () => {
+  it("returns nothing for an empty list of names, without querying", async () => {
+    const db = { selectFrom: vi.fn() } as unknown as Parameters<ProcessSettingRepository["effectiveAll"]>[0];
+    expect(await new ProcessSettingRepository().effectiveAll(db, null, [])).toEqual({});
+    expect(db.selectFrom).not.toHaveBeenCalled();
+  });
+
   it("resolves each setting like effective: space, then instance, then default (through getProcessSettings)", async () => {
     const { human, set } = await open();
     await set("evidence_required_for_review", true);

@@ -16,8 +16,12 @@ export class ProcessSettingRepository {
     return (await this.effectiveAll(db, spaceId, [name]))[name];
   }
 
-  /** Every setting (or the ones named) as it applies to a space or the instance, in one query. */
+  /**
+   * Every setting (or the ones named) as it applies to a space or the instance, in one query (none
+   * when no names are given: the result is then empty).
+   */
   async effectiveAll(db: Db, spaceId?: string | null, names: readonly ProcessSettingName[] = PROCESS_SETTING_NAMES): Promise<Record<ProcessSettingName, EffectiveSetting>> {
+    if (names.length === 0) return {} as Record<ProcessSettingName, EffectiveSetting>;
     const rows = await db
       .selectFrom("process_settings")
       .selectAll()
