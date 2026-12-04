@@ -29,33 +29,36 @@ const summaries = async () => (await human.getActivity({ space: "WEB" })).entrie
 describe("migration tasker/0013_list_milestones", () => {
   it("leaves lists created before it plain, without a due date", async () => {
     const shared = await sharedTestDatabase();
-    const db: Kysely<any> = await createDatabase<any>(resolveDatabaseUrl(shared.url));
     try {
-      const before = Object.fromEntries(Object.entries(migrations).filter(([name]) => name !== "tasker/0013_list_milestones"));
-      const migrator = new Migrator({
-        db,
-        provider: { getMigrations: async () => before },
-        migrationTableName: "tasker_migrations",
-        migrationLockTableName: "tasker_migrations_lock",
-        allowUnorderedMigrations: true,
-      });
-      const { error } = await migrator.migrateToLatest();
-      if (error) throw error;
-      const ts = "2026-12-01T12:00:00.000Z";
-      await db.insertInto("spaces").values({ id: "spc_old", key: "OLD", name: "Old", description: null, next_task_number: 1, created_at: ts, updated_at: ts, archived_at: null }).execute();
-      await db.insertInto("lists").values({ id: "lst_old", space_id: "spc_old", name: "General", description: null, position: 0, created_at: ts, updated_at: ts, archived_at: null }).execute();
+      const db: Kysely<any> = await createDatabase<any>(resolveDatabaseUrl(shared.url));
+      try {
+        const before = Object.fromEntries(Object.entries(migrations).filter(([name]) => name !== "tasker/0013_list_milestones"));
+        const migrator = new Migrator({
+          db,
+          provider: { getMigrations: async () => before },
+          migrationTableName: "tasker_migrations",
+          migrationLockTableName: "tasker_migrations_lock",
+          allowUnorderedMigrations: true,
+        });
+        const { error } = await migrator.migrateToLatest();
+        if (error) throw error;
+        const ts = "2026-12-01T12:00:00.000Z";
+        await db.insertInto("spaces").values({ id: "spc_old", key: "OLD", name: "Old", description: null, next_task_number: 1, created_at: ts, updated_at: ts, archived_at: null }).execute();
+        await db.insertInto("lists").values({ id: "lst_old", space_id: "spc_old", name: "General", description: null, position: 0, created_at: ts, updated_at: ts, archived_at: null }).execute();
+      } finally {
+        await db.destroy();
+      }
+      const svc = await TaskerService.open({ databaseUrl: shared.url, actor: { id: "elly", kind: "human" } });
+      try {
+        const space = await svc.getSpace("OLD");
+        expect(space.lists[0]).toMatchObject({ id: "lst_old", milestone: false, due_at: null });
+        expect(space.lists[0]).not.toHaveProperty("progress");
+        const made = await svc.services.lists.updateList({ list: "lst_old", milestone: true, due_at: "2026-12-20" });
+        expect(made).toMatchObject({ milestone: true, due_at: "2026-12-20T00:00:00.000Z", progress: { done: 0, total: 0 } });
+      } finally {
+        await svc.close();
+      }
     } finally {
-      await db.destroy();
-    }
-    const svc = await TaskerService.open({ databaseUrl: shared.url, actor: { id: "elly", kind: "human" } });
-    try {
-      const space = await svc.getSpace("OLD");
-      expect(space.lists[0]).toMatchObject({ id: "lst_old", milestone: false, due_at: null });
-      expect(space.lists[0]).not.toHaveProperty("progress");
-      const made = await svc.services.lists.updateList({ list: "lst_old", milestone: true, due_at: "2026-12-20" });
-      expect(made).toMatchObject({ milestone: true, due_at: "2026-12-20T00:00:00.000Z", progress: { done: 0, total: 0 } });
-    } finally {
-      await svc.close();
       await shared.drop();
     }
   });
