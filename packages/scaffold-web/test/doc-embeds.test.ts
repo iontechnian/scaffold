@@ -32,6 +32,12 @@ describe("markdown with an embedded doc", () => {
     expect(render("`![x](doc://arch/flow)`")).not.toContain("data-embed");
   });
 
+  it("shows an embed inside a link as its caption, so the canvas never sits in an <a>", () => {
+    const html = render("[![The flow](doc://arch/flow)](https://example.com)");
+    expect(html).not.toContain("data-embed");
+    expect(html).toContain('<a href="https://example.com">The flow</a>');
+  });
+
   it("escapes the caption", () => {
     expect(render('![a "b" <c>](doc://arch/flow)')).toContain('data-caption="a &quot;b&quot; &lt;c&gt;"');
   });
