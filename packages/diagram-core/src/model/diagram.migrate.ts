@@ -26,7 +26,7 @@ export function migrateDiagram(raw: unknown): unknown {
     throw invalid(`A diagram document's "version" must be a whole number from 1; got ${JSON.stringify(version) ?? "none"}.`, `Add "version": ${DIAGRAM_VERSION}.`);
   }
   if (version > DIAGRAM_VERSION) {
-    throw invalid(`This diagram is version ${version}; this server reads up to version ${DIAGRAM_VERSION}.`, "Update the server, or write the diagram as version 1.");
+    throw invalid(`This diagram is version ${version}; this server reads up to version ${DIAGRAM_VERSION}.`, `Update the server, or write the diagram as version ${DIAGRAM_VERSION}.`);
   }
   for (let v = version; v < DIAGRAM_VERSION; v++) {
     const step = STEPS[v];

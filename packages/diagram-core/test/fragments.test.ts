@@ -13,6 +13,7 @@ const doc = parseDiagram(
     edges: [
       { id: "api-db", from: "api", to: "db" },
       { id: "named", from: "db", to: "api", label: "replicates" },
+      { id: "blank", from: "api", to: "db", label: "   " },
     ],
     groups: [{ id: "server", label: "Server" }],
   }),
@@ -25,6 +26,7 @@ describe("diagramFragments", () => {
     expect(resolve("node=api")).toEqual({ fragment: "node=api", kind: "diagram-node", title: "API" });
     expect(resolve("edge=named")).toEqual({ fragment: "edge=named", kind: "diagram-edge", title: "replicates" });
     expect(resolve("edge=api-db")).toEqual({ fragment: "edge=api-db", kind: "diagram-edge", title: "API -> Database" });
+    expect(resolve("edge=blank")?.title).toBe("API -> Database");
   });
 
   it("treats missing ids, other case and other forms as missing", () => {
