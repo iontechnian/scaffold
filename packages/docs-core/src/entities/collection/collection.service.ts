@@ -10,6 +10,7 @@ import {
   splitLink,
 } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
+import { CollectionFolders } from "./collection-folders.js";
 import { COLLECTION_KEY, collectionUri } from "./collection-key.js";
 import type { CollectionDTO } from "./collection.dto.js";
 import type { CollectionRepository } from "./collection.repository.js";
@@ -26,6 +27,7 @@ export class CollectionService {
     private readonly db: Db,
     private readonly scope: ActorScope,
     private readonly collections: CollectionRepository,
+    private readonly folders: CollectionFolders,
     private readonly links: LinkRegistry,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
@@ -35,6 +37,7 @@ export class CollectionService {
   async listCollections(opts: ListCollectionsInput = {}): Promise<CollectionDTO[]> {
     let q = this.db.selectFrom("collections").selectAll();
     if (!opts.include_archived) q = q.where("archived_at", "is", null);
+    if (opts.space !== undefined) q = q.where("space", "=", await this.stableSpace(this.db, opts.space));
     return this.toDtos(this.db, await q.orderBy("key").execute());
   }
 
@@ -55,12 +58,14 @@ export class CollectionService {
         throw new ScaffoldError("CONFLICT", `Collection key "${key}" is already used${clash.archived_at ? " (by an archived collection)" : ""}.`, `Pick another \`key\`; "${key}" is ${clash.name} (${clash.id}).`);
       }
       const ts = this.clock.now();
+      const space = input.space === undefined ? null : await this.stableSpace(trx, input.space);
       const row: CollectionsTable = {
         id: this.ids.newId("col"),
         key,
         name,
         description: input.description?.trim() || null,
-        space: input.space === undefined ? null : await this.stableSpace(trx, input.space),
+        space,
+        folder: input.folder === undefined ? null : await this.folders.stable(trx, input.folder, space, key),
         created_by: this.scope.actor.id,
         created_at: ts,
         updated_at: ts,
@@ -70,14 +75,14 @@ export class CollectionService {
       await this.activity.log(trx, {
         subject: collectionUri(key),
         action: "collection_created",
-        summary: `${this.scope.who} created collection ${key} (${name})`,
+        summary: `${this.scope.who} created collection ${key} (${name})${row.folder ? ` in folder ${(await this.folders.describe(trx, [row.folder])).get(row.folder)!.readable}` : ""}`,
       });
       return row;
     });
     return (await this.toDtos(this.db, [row]))[0]!;
   }
 
-  /** Rename, describe, link to a space or unlink, archive or unarchive. The key never changes. */
+  /** Rename, describe, link to a space or unlink, put in a folder or take out, archive or unarchive. The key never changes. */
   async updateCollection(input: UpdateCollectionInput): Promise<CollectionDTO> {
     const id = await this.db.transaction().execute(async (trx) => {
       const col = await this.collections.resolve(trx, input.collection);
@@ -95,13 +100,30 @@ export class CollectionService {
           changes.description = [col.description, desc];
         }
       }
+      let space = col.space;
       if (input.space !== undefined) {
-        const space = input.space === null ? null : await this.stableSpace(trx, input.space);
+        space = input.space === null ? null : await this.stableSpace(trx, input.space);
         if (space !== col.space) {
           patch.space = space;
           const shown = await this.readable(trx, [col.space, space]);
           changes.space = [col.space && shown.get(col.space)!, space && shown.get(space)!];
         }
+      }
+      // A folder belongs to one space: moving the collection to another space takes it out of its
+      // folder, unless the same update names a folder of the new space (decisions.md D59).
+      const folder =
+        input.folder !== undefined
+          ? input.folder === null
+            ? null
+            : await this.folders.stable(trx, input.folder, space, col.key)
+          : space !== col.space
+            ? null
+            : col.folder;
+      if (folder !== col.folder) {
+        patch.folder = folder;
+        const shown = await this.folders.describe(trx, [col.folder, folder]);
+        const show = (f: string | null) => f && (shown.get(f)?.readable ?? f);
+        changes.folder = [show(col.folder), show(folder)];
       }
       if (input.archived !== undefined && input.archived !== (col.archived_at !== null)) {
         patch.archived_at = input.archived ? this.clock.now() : null;
@@ -111,9 +133,12 @@ export class CollectionService {
       await trx.updateTable("collections").set({ ...patch, updated_at: this.clock.now() }).where("id", "=", col.id).execute();
       // Archiving alone is its own action; with anything else it is an update whose changes include `archived`.
       const archivedOnly = changes.archived !== undefined && Object.keys(changes).length === 1;
+      const folderOnly = changes.folder !== undefined && Object.keys(changes).length === 1;
       const what = archivedOnly
         ? `${input.archived ? "archived" : "unarchived"} collection ${col.key}`
-        : `updated collection ${col.key}: ${describeChanges(changes)}`;
+        : folderOnly
+          ? CollectionFolders.moveSummary(col.key, changes.folder as [string | null, string | null])
+          : `updated collection ${col.key}: ${describeChanges(changes)}`;
       await this.activity.log(trx, {
         subject: collectionUri(col.key),
         action: archivedOnly ? (input.archived ? "collection_archived" : "collection_unarchived") : "collection_updated",
@@ -147,6 +172,7 @@ export class CollectionService {
 
   private async toDtos(db: Db, rows: readonly CollectionsTable[]): Promise<CollectionDTO[]> {
     const spaces = await this.readable(db, rows.map((r) => r.space));
+    const folders = await this.folders.describe(db, rows.map((r) => r.folder));
     return rows.map((r) => ({
       id: r.id,
       key: r.key,
@@ -154,6 +180,7 @@ export class CollectionService {
       description: r.description,
       uri: collectionUri(r.key),
       space: r.space && (spaces.get(r.space) ?? r.space),
+      folder: CollectionFolders.shown(r.folder, r.space, folders),
       created_by: r.created_by,
       created_at: r.created_at,
       updated_at: r.updated_at,

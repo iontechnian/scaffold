@@ -8,6 +8,7 @@ import { UploadRepository } from "./entities/upload/upload.repository.js";
 import { UploadService } from "./entities/upload/upload.service.js";
 import { AttachmentRepository } from "./entities/attachment/attachment.repository.js";
 import { AttachmentService } from "./entities/attachment/attachment.service.js";
+import { CollectionFolders } from "./entities/collection/collection-folders.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { docKinds, NO_KINDS } from "./entities/doc/doc-kinds.js";
@@ -44,7 +45,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const activity = new ActivityLogger(scope, clock, ids, links);
 
   // Services.
-  const collections = new CollectionService(db, scope, collectionRepo, links, activity, clock, ids);
+  const collections = new CollectionService(db, scope, collectionRepo, new CollectionFolders(links), links, activity, clock, ids);
   const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo, links);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo);
