@@ -8,7 +8,7 @@ export function registerDiagramTools({ server, run }: McpContext) {
     {
       title: "Read a diagram",
       description:
-        "Read an architecture diagram. By default its outline: a header with its link and version, then groups with their nodes (`id (kind): label. first sentence of the description. links: ...`), nodes in no group, and edges (`from -> to : label (kind) [edge id]`); links show their readable form and \"(missing)\" when what they point at doesn't exist. `node` returns one node in full (whole description, links with their titles, edges in and out). `format: \"json\"` returns the nodes, edges and groups as JSON, without the canvas layout. Pass `version` back to edit_diagram as `expected_version`.",
+        "Read an architecture diagram. By default its outline: a header with its link and version, then groups with their nodes (`id (kind): label. first sentence of the description. links: ...`), nodes in no group, and edges (`from -> to : label (kind) [edge id]`); links show their readable form and \"(missing)\" when what they point at doesn't exist. `node` returns one node in full (whole description, links with their titles, edges in and out). `format: \"json\"` returns the nodes, edges and groups as JSON, without the canvas layout; `format: \"mermaid\"` a Mermaid flowchart of the whole diagram, for a PR or a markdown page (kinds, descriptions and links as %% comments). Pass `version` back to edit_diagram as `expected_version`.",
       inputSchema: { ...getDiagramShape, ...actingAsShape },
       annotations: read,
     },
@@ -23,7 +23,7 @@ export function registerDiagramTools({ server, run }: McpContext) {
     {
       title: "Create a diagram",
       description:
-        "Create a diagram doc in a docs collection, optionally under a parent doc, with the groups, nodes and edges it starts with (each as edit_diagram's add_group, add_node and add_edge take them, without `op`). Nodes are placed on the canvas for you. Returns its link, version and a summary of what it holds; read it back with get_diagram. Check list_docs first so you don't duplicate an existing diagram.",
+        "Create a diagram doc in a docs collection, optionally under a parent doc, with the groups, nodes and edges it starts with (each as edit_diagram's add_group, add_node and add_edge take them, without `op`), or with `mermaid`, a Mermaid flowchart to import (a line it can't read is refused, naming the line). Nodes are placed on the canvas for you. Returns its link, version and a summary of what it holds; read it back with get_diagram. Check list_docs first so you don't duplicate an existing diagram.",
       inputSchema: { ...createDiagramShape, ...actingAsShape },
       annotations: write,
     },
