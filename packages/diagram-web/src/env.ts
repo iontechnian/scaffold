@@ -55,4 +55,12 @@ export interface DiagramSaver {
   isConflict(error: unknown): boolean;
   /** A failed save in words, for the status line (and to ask the person to sign in). */
   describeError(error: unknown): string;
+  /**
+   * Whether the server refused a save for a reason sending it again won't fix (signed out, an op it
+   * rejects): the editor then stops saving and offers to try again or take the latest. Anything else
+   * (offline, a server error) is tried again after a growing delay. Without it, every failure is retried.
+   */
+  isRefused?(error: unknown): boolean;
+  /** Told when the editor closed (Done, or the page left) with edits it couldn't save, and why. */
+  onUnsaved?(problem: string): void;
 }

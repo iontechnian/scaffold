@@ -116,5 +116,41 @@ describe("editor state", () => {
     const s = S.saveFailed(S.startSave(S.edit(S.initialState(stored()), [rename("api", "API")])), "offline");
     expect(s.pending).toEqual([rename("api", "API")]);
     expect(s.problem).toBe("offline");
+    expect(S.dirty(s)).toBe(true);
+  });
+
+  it("stops saving after a refused save until the person tries again (review of PR #67)", () => {
+    let s = S.saveFailed(S.startSave(S.edit(S.initialState(stored()), [rename("api", "API")])), "Unknown link scheme", true);
+    expect(s.status).toBe("failed");
+    expect(S.dirty(s)).toBe(false);
+    expect(S.unsaved(s)).toBe(true);
+    s = S.edit(s, [rename("db", "DB")]); // still editable, and the reason stays on show
+    expect(s.problem).toBe("Unknown link scheme");
+    expect(S.dirty(s)).toBe(false);
+    expect(S.remote(s, stored(systemDiagram(), 9))).toBe(s);
+    s = S.retry(s);
+    expect(s.status).toBe("saved");
+    expect(S.dirty(s)).toBe(true);
+  });
+
+  it("keeps a conflict's reason when more edits are made (review of PR #67)", () => {
+    let s = S.startSave(S.edit(S.initialState(stored()), [rename("db", "DB")]));
+    const theirs = structuredClone(systemDiagram());
+    theirs.nodes = theirs.nodes.filter((n) => n.id !== "db");
+    theirs.edges = theirs.edges.filter((e) => e.to !== "db");
+    delete theirs.layout.nodes.db;
+    s = S.edit(S.conflicted(s, stored(theirs, 4)), [rename("web", "Web")]);
+    expect(s.problem).toMatch(/no longer fit/);
+  });
+
+  it("saves an edit whose way back the ops can't express: placing an unplaced node (review of PR #67)", () => {
+    const doc = systemDiagram();
+    delete doc.layout.nodes.db; // written whole, never placed on the server
+    let s = S.edit(S.initialState(stored(doc)), [{ op: "move", id: "db", x: 300, y: 500 }]);
+    expect(s.local.layout.nodes.db).toEqual({ x: 300, y: 500 });
+    expect(s.pending).toEqual([{ op: "move", id: "db", x: 300, y: 500 }]);
+    expect(s.undo).toEqual([]); // nothing to undo it with, but it is saved
+    s = S.edit(s, [{ op: "move", id: "db", x: 320, y: 500 }]); // and once placed, moves undo as usual
+    expect(s.undo).toHaveLength(1);
   });
 });

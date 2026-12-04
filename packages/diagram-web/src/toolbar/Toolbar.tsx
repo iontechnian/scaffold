@@ -13,6 +13,7 @@ interface Props {
   onRedo(): void;
   onArrange(): void;
   onDiscard(): void;
+  onRetry(): void;
 }
 
 /** The editor's toolbar: add, group, delete, undo and redo, Auto-arrange, and the save status. */
@@ -41,17 +42,29 @@ export function Toolbar(p: Props) {
       <button onClick={p.onArrange} disabled={p.arranging} title="Lay out the whole diagram again (undoable)">
         {p.arranging ? "Arranging…" : "Auto-arrange"}
       </button>
-      <SaveStatus state={state} onDiscard={p.onDiscard} />
+      <SaveStatus state={state} onDiscard={p.onDiscard} onRetry={p.onRetry} />
     </div>
   );
 }
 
-function SaveStatus({ state, onDiscard }: { state: EditorState; onDiscard(): void }) {
+function SaveStatus({ state, onDiscard, onRetry }: { state: EditorState; onDiscard(): void; onRetry(): void }) {
   if (state.status === "conflict") {
     return (
       <span className="dg-save conflict" role="status">
         <span title={state.problem ?? undefined}>Conflict: {state.problem}</span>
         <button onClick={onDiscard}>Take the latest</button>
+      </span>
+    );
+  }
+  if (state.status === "failed") {
+    // The server refused the save: nothing more is sent until the person tries again or gives up the edits.
+    return (
+      <span className="dg-save conflict" role="status">
+        <span title={state.problem ?? undefined}>Not saved: {state.problem}</span>
+        <button onClick={onRetry}>Try again</button>
+        <button onClick={onDiscard} title="Drop the unsaved changes and show the diagram as it is stored">
+          Take the latest
+        </button>
       </span>
     );
   }
