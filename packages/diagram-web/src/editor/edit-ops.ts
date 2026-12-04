@@ -69,8 +69,15 @@ export function duplicateOps(doc: DiagramDocument, ids: readonly string[]): { id
  * in the group they share, if they all share one.
  */
 export function groupOps(doc: DiagramDocument, ids: readonly string[], label = "Group"): { id: string; ops: DiagramOp[] } | null {
-  const nodes = doc.nodes.filter((n) => ids.includes(n.id));
-  const groups = doc.groups.filter((g) => ids.includes(g.id));
+  // Something whose group (or a group above it) is selected too goes into the new group with it.
+  const chosen = new Set(ids);
+  const parentOf = (id: string | undefined) => doc.groups.find((g) => g.id === id)?.parent;
+  const within = (group: string | undefined) => {
+    for (let g = group, seen = 0; g && seen <= doc.groups.length; g = parentOf(g), seen++) if (chosen.has(g)) return true;
+    return false;
+  };
+  const nodes = doc.nodes.filter((n) => chosen.has(n.id) && !within(n.group));
+  const groups = doc.groups.filter((g) => chosen.has(g.id) && !within(g.parent));
   if (!nodes.length && !groups.length) return null;
   const outer = new Set([...nodes.map((n) => n.group), ...groups.map((g) => g.parent)]);
   const parent = outer.size === 1 ? [...outer][0] : undefined;

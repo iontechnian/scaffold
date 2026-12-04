@@ -9,7 +9,8 @@ import { useState, type PointerEvent } from "react";
  */
 export function Waypoints({ points, onDrag, onChange }: { points: readonly DiagramPoint[]; onDrag: (p: DiagramPoint[] | null) => void; onChange: (p: DiagramPoint[] | null) => void }) {
   const flow = useReactFlow();
-  const [dragging, setDragging] = useState<number | null>(null);
+  // The bend being dragged, and whether the pointer has moved since it went down: a click alone moves nothing.
+  const [dragging, setDragging] = useState<{ i: number; moved: boolean } | null>(null);
   const at = (e: PointerEvent, i: number) => {
     const p = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     return points.map((q, j) => (j === i ? { x: Math.round(p.x), y: Math.round(p.y) } : q));
@@ -26,14 +27,18 @@ export function Waypoints({ points, onDrag, onChange }: { points: readonly Diagr
           onPointerDown={(e) => {
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
-            setDragging(i);
+            setDragging({ i, moved: false });
           }}
-          onPointerMove={(e) => dragging === i && onDrag(at(e, i))}
+          onPointerMove={(e) => {
+            if (dragging?.i !== i) return;
+            if (!dragging.moved) setDragging({ i, moved: true });
+            onDrag(at(e, i));
+          }}
           onPointerUp={(e) => {
-            if (dragging !== i) return;
+            if (dragging?.i !== i) return;
             setDragging(null);
             onDrag(null);
-            onChange(at(e, i));
+            if (dragging.moved) onChange(at(e, i));
           }}
           // React events bubble up to React Flow's pane, whose click would clear the selection.
           onMouseDown={(e) => e.stopPropagation()}

@@ -88,6 +88,15 @@ describe("canvas ops", () => {
     expect(groupOps(doc, ["web-api"])).toBeNull();
   });
 
+  it("groups a group with a node inside it without taking the node out (review of PR #67)", () => {
+    const doc = systemDiagram();
+    const after = apply(doc, groupOps(doc, ["server", "mcp", "api"], "Backend")!.ops);
+    expect(after.groups.find((g) => g.id === "server")?.parent).toBe("backend");
+    expect(after.nodes.find((n) => n.id === "mcp")?.group).toBe("server");
+    expect(after.nodes.find((n) => n.id === "api")?.group).toBe("routes");
+    expect(after.groups.find((g) => g.id === "backend")?.parent).toBeUndefined();
+  });
+
   it("duplicates nodes with the arrows between them, offset", () => {
     const doc = systemDiagram();
     const made = duplicateOps(doc, ["web", "api"]);

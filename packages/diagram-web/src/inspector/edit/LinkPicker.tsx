@@ -8,13 +8,18 @@ import type { DiagramEnv, LinkOption } from "../../env.js";
  */
 export function LinkPicker({ env, onAdd }: { env: DiagramEnv; onAdd: (uri: string) => void }) {
   const [text, setText] = useState("");
-  const [options, setOptions] = useState<LinkOption[]>([]);
+  // The options and the query they were found for: Enter picks the first only when it answers what is typed now.
+  const [found, setFound] = useState<{ query: string; options: LinkOption[] }>({ query: "", options: [] });
+  const [enterPending, setEnterPending] = useState(false);
   const query = text.trim();
+  const searchable = Boolean(env.links.search) && query.length >= 2 && !query.includes("://") && !query.includes("/");
+  const options = found.query === query ? found.options : [];
   useEffect(() => {
     const search = env.links.search;
-    if (!search || query.length < 2 || query.includes("://")) return setOptions([]);
+    if (!search || query.length < 2 || query.includes("://")) return setFound({ query, options: [] });
     let live = true;
-    const t = setTimeout(() => search(query).then((o) => live && setOptions(o), () => live && setOptions([])), 250);
+    const done = (o: LinkOption[]) => live && setFound({ query, options: o });
+    const t = setTimeout(() => search(query).then(done, () => done([])), 250);
     return () => {
       live = false;
       clearTimeout(t);
@@ -23,18 +28,30 @@ export function LinkPicker({ env, onAdd }: { env: DiagramEnv; onAdd: (uri: strin
   const add = (uri: string) => {
     onAdd(uri);
     setText("");
-    setOptions([]);
+    setFound({ query: "", options: [] });
+    setEnterPending(false);
   };
   const typed = query.includes("://") ? query : `file://${query.replace(/^\.?\/+/, "")}`;
+  // Enter pressed before the search for this text came back: decide once it has.
+  useEffect(() => {
+    if (enterPending && found.query === query) add(options[0]?.uri ?? typed);
+  }, [enterPending, found]);
   return (
     <div className="dg-link-picker">
       <input
         value={text}
         placeholder={env.links.search ? "Search tasks and docs, or a file path" : "A link or a file path"}
         aria-label="Add a link"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setEnterPending(false);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && query) add(options[0] && !query.includes("://") && !query.includes("/") ? options[0].uri : typed);
+          if (e.key === "Enter" && query) {
+            if (!searchable) add(typed);
+            else if (found.query === query) add(options[0]?.uri ?? typed);
+            else setEnterPending(true);
+          }
           if (e.key === "Escape") setText("");
         }}
       />

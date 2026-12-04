@@ -40,8 +40,19 @@ export function diffOps(from: DiagramDocument, to: DiagramDocument): DiagramOp[]
       if (Object.keys(changed).length) ops.push({ op: `update_${what}`, id: x.id, ...changed } as DiagramOp);
     }
   }
-  ops.push(...layoutMoves(from.layout, to.layout, appliedRemovals(from, to)));
+  ops.push(...layoutMoves(from.layout, to.layout, appliedRemovals(from, to), rerouted(from, to)));
   return ops;
+}
+
+/** Edges kept whose ends change: `update_edge` drops their bends, so `to`'s are moved back in. */
+function rerouted(from: DiagramDocument, to: DiagramDocument): Set<string> {
+  const before = new Map(from.edges.map((e) => [e.id, e]));
+  const out = new Set<string>();
+  for (const e of to.edges) {
+    const old = before.get(e.id);
+    if (old && (old.from !== e.from || old.to !== e.to)) out.add(e.id);
+  }
+  return out;
 }
 
 /** The fields of `b` that differ from `a`'s, with null for those `b` lacks. */
@@ -64,7 +75,7 @@ function appliedRemovals(from: DiagramDocument, to: DiagramDocument): Set<string
   return gone;
 }
 
-function layoutMoves(a: DiagramLayout, b: DiagramLayout, gone: Set<string>): MoveOp[] {
+function layoutMoves(a: DiagramLayout, b: DiagramLayout, gone: Set<string>, rerouted: Set<string>): MoveOp[] {
   const moves: MoveOp[] = [];
   const entries = [
     [a.groups, b.groups],
@@ -75,11 +86,11 @@ function layoutMoves(a: DiagramLayout, b: DiagramLayout, gone: Set<string>): Mov
     const before = was as Record<string, Record<string, unknown>>;
     const after = now as Record<string, Record<string, unknown>>;
     for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      const old = gone.has(id) ? undefined : before[id];
+      const old = gone.has(id) ? undefined : rerouted.has(id) && now === b.edges ? withoutPoints(before[id]) : before[id];
       const next = after[id];
       if (!next) {
         // Only an edge's entry can be cleared, field by field; a position can't be taken away.
-        if (old && now === b.edges) moves.push({ op: "move", id, ...Object.fromEntries(Object.keys(old).map((k) => [k, null])) });
+        if (old && Object.keys(old).length && now === b.edges) moves.push({ op: "move", id, ...Object.fromEntries(Object.keys(old).map((k) => [k, null])) });
         continue;
       }
       const changed = old ? fieldChanges({ id, ...old }, { id, ...next }) : { ...next };
@@ -87,6 +98,12 @@ function layoutMoves(a: DiagramLayout, b: DiagramLayout, gone: Set<string>): Mov
     }
   }
   return moves;
+}
+
+function withoutPoints(entry: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!entry || !("points" in entry)) return entry;
+  const { points: _points, ...rest } = entry;
+  return rest;
 }
 
 function same(a: unknown, b: unknown): boolean {

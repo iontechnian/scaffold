@@ -103,6 +103,16 @@ describe("diffOps", () => {
     roundTrip(a, edit(a, [{ op: "update_edge", id: "api-auth", to: "db" }]));
   });
 
+  it("keeps the target's bends on an edge whose ends change (review of PR #67)", () => {
+    const a = base();
+    const b = structuredClone(a);
+    b.edges[0] = { ...b.edges[0]!, to: "db" };
+    b.layout.edges["api-auth"] = { points: [{ x: 100, y: 0 }], label_at: 0.5 }; // same bends as before
+    expect(sorted(edit(a, diffOps(a, b)))).toEqual(sorted(b));
+    const c = edit(a, [{ op: "update_edge", id: "api-auth", to: "db" }]); // the bends dropped, label_at kept
+    expect(diffOps(a, c).filter((o) => o.op === "move")).toEqual([]);
+  });
+
   it("moves only what an arrangement moved, and never clears a position", () => {
     const a = base();
     const b = structuredClone(a);
