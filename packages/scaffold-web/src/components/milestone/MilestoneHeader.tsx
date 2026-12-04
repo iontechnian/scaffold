@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type ListDTO, type UpdateListInput } from "../../api";
-import { formatDue, Icon } from "../../util";
+import { milestoneDue } from "../../milestone-due";
+import { Icon } from "../../util";
 import { MilestonePanel } from "./MilestonePanel";
 import { MilestoneProgressBar } from "./MilestoneProgressBar";
 
@@ -17,7 +18,7 @@ interface Props {
 export function MilestoneHeader({ list, onChanged }: Props) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const due = list.due_at ? formatDue(list.due_at) : null;
+  const due = list.due_at ? milestoneDue(list.due_at) : null;
   const save = (patch: Omit<UpdateListInput, "list">) => {
     setError(null);
     api.updateList(list.id, patch).then(onChanged, (e) => setError(String(e.hint ? `${e.message} ${e.hint}` : (e.message ?? e))));
@@ -33,7 +34,7 @@ export function MilestoneHeader({ list, onChanged }: Props) {
           <span className="milestone-name truncate">{list.name}</span>
         </button>
         {due ? (
-          <span className={`milestone-due ${due.overdue ? "overdue" : ""}`} title={new Date(list.due_at!).toLocaleDateString()}>
+          <span className={`milestone-due ${due.overdue ? "overdue" : ""}`} title={due.title}>
             {due.overdue ? "Overdue · " : "Due "}
             {due.label}
           </span>
