@@ -16,7 +16,10 @@ export interface Route {
   collection?: string;
   /** ... the open doc in it (its slug, or a doc_ id), ... */
   doc?: string;
-  /** ... the section of a markdown page to scroll to (a heading slug), ... */
+  /**
+   * ... the part of it to show: a markdown page's section to scroll to (a heading slug), or a
+   * diagram's node or arrow to select and centre (`node=api`, `edge=web-api`), ...
+   */
   section?: string;
   /** ... or an asset shown on its own (an `asset://` link), by id. */
   asset?: string;

@@ -10,6 +10,7 @@ import { docSearchApi } from "./doc-search";
 import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
 import { folderApi } from "./folders";
+import { linkApi } from "./links";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
 import { playbookApi } from "./playbooks";
@@ -49,4 +50,5 @@ export const api = {
   ...processSettingApi,
   ...playbookApi,
   ...tokenApi,
+  ...linkApi,
 };

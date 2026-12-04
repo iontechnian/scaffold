@@ -15,6 +15,7 @@ COPY packages/tasker-mcp/package.json packages/tasker-mcp/
 COPY packages/docs-core/package.json packages/docs-core/
 COPY packages/docs-mcp/package.json packages/docs-mcp/
 COPY packages/diagram-core/package.json packages/diagram-core/
+COPY packages/diagram-web/package.json packages/diagram-web/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
 RUN npm ci --no-audit --no-fund
@@ -52,6 +53,7 @@ COPY --from=build /app/packages/diagram-core/package.json packages/diagram-core/
 COPY --from=build /app/packages/diagram-core/dist packages/diagram-core/dist
 COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-server/
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
+# diagram-web needs no runtime COPY: Vite bundles it into scaffold-web's dist.
 COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist
 # scaffold-admin, plus tasker-admin as the old name for it.
 RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
