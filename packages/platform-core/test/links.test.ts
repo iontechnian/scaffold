@@ -2,7 +2,7 @@
 // scheme conflicts, batching per scheme, missing objects and both forms. Tasker's own resolvers are
 // tested against real data in tasker-core/test/links.test.ts.
 import { describe, expect, it } from "vitest";
-import { ActivityLogger, ActorScope, defaultIdGenerator, LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, systemClock, type ScaffoldModule } from "../src/index.js";
+import { ActivityLogger, ActorScope, defaultIdGenerator, LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, systemClock, type ScaffoldModule, withNeeds } from "../src/index.js";
 import { platformTables } from "./platform-tables.js";
 
 const actor = { id: "elly", kind: "human" as const };
@@ -123,6 +123,27 @@ describe("the registry in Scaffold.open", () => {
       expect((await scaffold.services.links.describe(["note://n1"])).get("note://n1")?.title).toBe("First");
     } finally {
       await scaffold.close();
+    }
+  });
+
+  it("uses the resolvers a module builds from its needs (linksWith) once withNeeds supplies them", async () => {
+    // DIAG-1 (decisions.md D51): Docs' doc:// resolver checks fragments with kinds other modules supply.
+    const notes: ScaffoldModule<{}, { titles: Record<string, string> }> = {
+      name: "notes",
+      migrations: {},
+      links: [noteResolver({ n1: "Bare" })],
+      linksWith: (needs) => [noteResolver(needs.titles)],
+      createServices: () => ({}),
+    };
+    const bare = await Scaffold.open({ ...base, modules: [platformTables, notes as ScaffoldModule<{}>] });
+    const supplied = await Scaffold.open({ ...base, modules: [platformTables, withNeeds(notes, { titles: { n1: "Supplied" } })] });
+    try {
+      expect((await bare.services.links.describe(["note://n1"])).get("note://n1")?.title).toBe("Bare");
+      expect((await supplied.services.links.describe(["note://n1"])).get("note://n1")?.title).toBe("Supplied");
+      expect("linksWith" in withNeeds(notes, { titles: {} })).toBe(false);
+    } finally {
+      await bare.close();
+      await supplied.close();
     }
   });
 
