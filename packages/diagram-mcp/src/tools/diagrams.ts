@@ -27,13 +27,8 @@ export function registerDiagramTools({ server, run }: McpContext) {
       inputSchema: { ...createDiagramShape, ...actingAsShape },
       annotations: write,
     },
-    // A diagram is a doc: Diagram builds and checks its content, Docs creates it (decisions.md D55).
-    run(async (s, a) => {
-      const { collection, title, parent, slug, ...parts } = a;
-      const { content, summary } = await s.services.diagrams.newContent(parts);
-      const doc = await s.services.docs.createDoc({ collection, title, parent, slug, kind: "diagram", content });
-      return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary };
-    }),
+    // A diagram is a doc: Diagram builds its content, Docs' service creates it (decisions.md D55).
+    run((s, a) => s.services.diagrams.createDiagram(a, s.services.docs)),
   );
 
   server.registerTool(

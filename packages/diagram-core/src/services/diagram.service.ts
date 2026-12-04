@@ -10,7 +10,8 @@ import { describeDiagramLinks, diagramLinks } from "../text/diagram-links.js";
 import { diagramJson, type DiagramJson } from "../text/diagram-json.js";
 import { diagramOutline, nodeOutline, type OutlineHeader } from "../text/outline.js";
 import type { DiagramDocRow, DiagramDocsPort } from "./diagram-docs.port.js";
-import type { DiagramContentInput, GetDiagramInput } from "./diagram.shapes.js";
+import type { DiagramDocCreator } from "./diagram-doc-creator.port.js";
+import type { CreateDiagramInput, DiagramContentInput, GetDiagramInput } from "./diagram.shapes.js";
 import { normalizeOpLinks } from "./op-links.js";
 
 /** What `applyOps` returns: the diagram after the ops, and what they changed. */
@@ -53,6 +54,17 @@ export interface NewDiagramContent {
   /** The diagram document as JSON, checked, with links in their stored form and every node placed. */
   content: string;
   /** What it starts with, by label ("added nodes API, Database; connected API to Database"); null when empty. */
+  summary: string | null;
+}
+
+/** What `createDiagram` returns: where the new diagram is, and what it holds. */
+export interface DiagramCreatedDTO {
+  uri: string;
+  stable_uri: string;
+  title: string;
+  /** Pass as `expected_version` to `edit_diagram`. */
+  version: number;
+  /** What it starts with, by label; null when empty. */
   summary: string | null;
 }
 
@@ -106,10 +118,21 @@ export class DiagramService {
   }
 
   /**
-   * The content of a new diagram (`create_diagram`): the given groups, nodes and edges applied to an
-   * empty diagram as add ops (so they are checked exactly as \`edit_diagram\`'s are, links included),
-   * then placed. The caller creates the doc with it through Docs (\`create_doc\` with kind
-   * "diagram"), which logs the creation (decisions.md D55).
+   * Creates a diagram doc (`create_diagram`): its content from `newContent`, the doc from Docs'
+   * `createDoc` with kind "diagram" (passed in as `docs`, the scope's `svc.services.docs`), which picks
+   * the slug and position and logs `doc_created`. One write (decisions.md D55).
+   */
+  async createDiagram(input: CreateDiagramInput, docs: DiagramDocCreator): Promise<DiagramCreatedDTO> {
+    const { collection, title, parent, slug, ...parts } = input;
+    const { content, summary } = await this.newContent(parts);
+    const doc = await docs.createDoc({ collection, title, parent, slug, kind: "diagram", content });
+    return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary };
+  }
+
+  /**
+   * The content of a new diagram (`createDiagram`): the given groups, nodes and edges applied to an
+   * empty diagram as add ops (so they are checked exactly as `edit_diagram`'s are, links included),
+   * then placed.
    */
   async newContent(input: DiagramContentInput): Promise<NewDiagramContent> {
     const ops: DiagramOp[] = [
