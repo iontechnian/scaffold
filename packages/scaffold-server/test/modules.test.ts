@@ -53,11 +53,13 @@ async function surface(client: Client) {
 
 describe("the server's composition", () => {
   it("lists each module once, Tasker first, with its core and MCP parts named alike", () => {
-    expect(serverModules.map((m) => [m.core.name, m.mcp.name])).toEqual([
+    expect(serverModules.map((m) => [m.core.name, "mcp" in m ? m.mcp.name : null])).toEqual([
       ["tasker", "tasker"],
       ["docs", "docs"],
+      // DIAG-1: Diagram has no agent tools yet (diagram-mcp, DIAG-4).
+      ["diagram", null],
     ]);
-    expect(coreModules.map((m) => m.name)).toEqual(mcpModules.map((m) => m.name));
+    expect(coreModules.map((m) => m.name)).toEqual([...mcpModules.map((m) => m.name), "diagram"]);
   });
 
   it("opens the database with every module and serves the platform's and every module's services", async () => {
@@ -70,6 +72,18 @@ describe("the server's composition", () => {
     expect(links.get("task://WEB-1")).toMatchObject({ exists: true, title: "First", stable: `task://${created[0]!.id}`, readable: "task://WEB-1" });
     expect(links.get("space://WEB")).toMatchObject({ exists: true, readable: "space://WEB" });
     expect(links.get("https://example.com")).toMatchObject({ checked: false, exists: null });
+  });
+
+  it("loads Diagram's doc kind into Docs, so diagram docs are validated and their node links resolve", async () => {
+    const { svc } = await open();
+    await svc.services.collections.createCollection({ key: "arch", name: "Architecture" });
+    const content = JSON.stringify({ format: "scaffold-diagram", version: 1, nodes: [{ id: "api", label: "API" }] });
+    const doc = await svc.services.docs.createDoc({ collection: "arch", title: "Overview", kind: "diagram", content });
+    expect(doc).toMatchObject({ kind: "diagram", viewer: "diagram", document: { nodes: [{ id: "api", label: "API" }] } });
+    await expect(svc.services.docs.createDoc({ collection: "arch", title: "Bad", kind: "diagram", content: "{}" })).rejects.toMatchObject({ code: "VALIDATION" });
+    const links = await svc.services.links.describe(["doc://arch/overview#node=api", "doc://arch/overview#node=web"]);
+    expect(links.get("doc://arch/overview#node=api")).toMatchObject({ exists: true, kind: "diagram-node", title: "API" });
+    expect(links.get("doc://arch/overview#node=web")!.exists).toBe(false);
   });
 
   it("serves Tasker's /mcp surface unchanged, followed by Docs' tools, resource and instructions", async () => {
