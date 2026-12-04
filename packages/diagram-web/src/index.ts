@@ -4,7 +4,7 @@
  */
 export { DiagramViewer, type DiagramViewerProps } from "./DiagramViewer.js";
 export { DiagramCanvas, type DiagramCanvasProps } from "./DiagramCanvas.js";
-export { DiagramEditor, type DiagramEditorProps } from "./DiagramEditor.js";
+export { DiagramEditor, type DiagramEditorHandle, type DiagramEditorProps } from "./DiagramEditor.js";
 export { useDiagramEditor, SAVE_DELAY_MS, type DiagramEditing } from "./editor/useDiagramEditor.js";
 export type { EditorState, Stored } from "./editor/editor-state.js";
 export { Inspector } from "./inspector/Inspector.js";

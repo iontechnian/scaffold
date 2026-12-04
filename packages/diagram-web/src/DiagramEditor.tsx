@@ -1,6 +1,6 @@
 import type { DiagramDocument, DiagramOp } from "@scaffold/diagram-core";
-import { diffOps } from "@scaffold/diagram-core/ops";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { arrangeOps } from "./editor/arrange-ops.js";
 import { canvasEditing } from "./editor/canvas-editing.js";
 import { EditContext } from "./editor/edit-context.js";
 import { addNodeOps, deleteOps, duplicateOps, groupOps } from "./editor/edit-ops.js";
@@ -26,6 +26,13 @@ export interface DiagramEditorProps {
   focus?: DiagramSelection | null;
   focusSeq?: number;
   onSelect?: (sel: DiagramSelection | null) => void;
+  /** Filled with what the app's Done button calls: `finish`, which sends the unsaved edits first. */
+  handle?: Ref<DiagramEditorHandle>;
+}
+
+export interface DiagramEditorHandle {
+  /** Sends what is waiting; the stored diagram once every edit is saved, or null (the toolbar says why). */
+  finish(): Promise<Stored | null>;
 }
 
 type Draft = { at: { x: number; y: number }; screen: { x: number; y: number } };
@@ -35,8 +42,9 @@ type Draft = { at: { x: number; y: number }; screen: { x: number; y: number } };
  * forms. Every change is a list of ops applied at once to the local document and saved in batches
  * (`useDiagramEditor`); undo and redo replay the inverse ops.
  */
-export function DiagramEditor({ stored, env, saver, focus = null, focusSeq = 0, onSelect }: DiagramEditorProps) {
+export function DiagramEditor({ stored, env, saver, focus = null, focusSeq = 0, onSelect, handle }: DiagramEditorProps) {
   const editor = useDiagramEditor(stored, saver);
+  useImperativeHandle(handle, () => ({ finish: editor.finish }), []);
   const { placed, error } = usePlacedDiagram(editor.state.local);
   const { selection, select, selectAndCentre, centre } = useDeepLinkSelection(focus, focusSeq, onSelect);
   const [multi, setMulti] = useState<string[]>([]);
@@ -45,7 +53,10 @@ export function DiagramEditor({ stored, env, saver, focus = null, focusSeq = 0, 
   const [arranging, setArranging] = useState(false);
   const flow = useRef<Flow | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  // The current local document, with positions from the last placement for what has none yet.
   const doc: DiagramDocument = placed ?? editor.state.local;
+  const current = useRef(doc);
+  current.current = doc;
 
   const live = (ids: readonly string[]) => ids.filter((id) => selectionOf(doc, id));
   const selected = live(multi.length > 1 ? multi : selection ? [selection.id] : []);
@@ -78,7 +89,8 @@ export function DiagramEditor({ stored, env, saver, focus = null, focusSeq = 0, 
     import("@scaffold/diagram-core/layout")
       .then((layout) => layout.autoLayout(doc))
       .then((arranged) => {
-        run(diffOps(doc, arranged));
+        // Against the document as it is now: the person may have edited while it was arranging.
+        run(arrangeOps(current.current, arranged));
         // The arrangement starts at the origin, wherever the view was: show all of it.
         setTimeout(() => void flow.current?.fitView({ padding: 40, maxZoom: 1.25, duration: 300 }), 50);
       })
@@ -104,7 +116,7 @@ export function DiagramEditor({ stored, env, saver, focus = null, focusSeq = 0, 
   return (
     <div className="dg-viewer editing" ref={root}>
       <div className="dg-stage">
-        <Toolbar state={editor.state} canGroup={groupable} canDelete={selected.length > 0} arranging={arranging} onAddNode={addAtCentre} onGroup={group} onDelete={remove} onUndo={editor.undo} onRedo={editor.redo} onArrange={arrange} onDiscard={editor.discard} />
+        <Toolbar state={editor.state} canGroup={groupable} canDelete={selected.length > 0} arranging={arranging} onAddNode={addAtCentre} onGroup={group} onDelete={remove} onUndo={editor.undo} onRedo={editor.redo} onArrange={arrange} onDiscard={editor.discard} onRetry={editor.retry} />
         {doc.nodes.length === 0 && !draft && <div className="dg-empty-diagram editing">Double-click the canvas to add a node.</div>}
         {missing && <div className="dg-problem floating">This diagram has no {missing.kind} "{missing.id}".</div>}
         <EditContext.Provider value={editing}>
