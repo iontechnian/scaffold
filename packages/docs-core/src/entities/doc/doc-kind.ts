@@ -4,7 +4,7 @@ import type { DocsTable } from "./doc.table.js";
 /**
  * A kind of doc (docs/suite/docs.md §2): how its content is checked, what `get_doc` returns for it
  * and which viewer the web app opens. Docs registers `markdown` and `file`; another module adds its
- * own through Docs' needs (`withNeeds(docsModule, { kinds: [diagramKind] })`), so docs-core never
+ * own through Docs' needs (`withNeeds(docsModule, { kinds: diagramDocKinds })`), so docs-core never
  * imports it.
  */
 export interface DocKind {
@@ -39,6 +39,23 @@ export interface DocKind {
    * (`update_doc` `section` + `section_content`). Kinds without it refuse `section`.
    */
   replaceSection?(content: string, section: string, replacement: string): string;
+  /**
+   * Checks the `#fragment`s of `doc://` links to a doc of this kind (markdown: a heading slug; a
+   * diagram: `node=id`). Given the doc's stored content once, it returns a function that resolves
+   * each fragment linked: what the link points at, or null when it names nothing in the doc (the
+   * link is then a missing object). Without it, fragments are kept unchecked. Must not throw.
+   */
+  fragments?(content: string | null): (fragment: string) => DocFragment | null;
+}
+
+/** What a `doc://...#fragment` link points at inside a doc. */
+export interface DocFragment {
+  /** The fragment as links show and store it (markdown lowercases a heading slug). */
+  fragment: string;
+  /** What it is, when not the doc itself (e.g. "diagram-node"); the link's kind is "doc" otherwise. */
+  kind?: string;
+  /** Its title (a node's label); the doc's title otherwise. */
+  title?: string;
 }
 
 /** What part of a doc `get_doc` returns: by default an outline, plus the content when it is short. */

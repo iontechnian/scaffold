@@ -10,12 +10,10 @@ import { AttachmentRepository } from "./entities/attachment/attachment.repositor
 import { AttachmentService } from "./entities/attachment/attachment.service.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
-import { type DocKind, DocKindRegistry } from "./entities/doc/doc-kind.js";
+import { docKinds, NO_KINDS } from "./entities/doc/doc-kinds.js";
 import { DocSearchService } from "./entities/doc/doc-search.service.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
 import { DocService } from "./entities/doc/doc.service.js";
-import { fileKind } from "./entities/doc/file.kind.js";
-import { markdownKind } from "./entities/doc/markdown.kind.js";
 import type { DocsNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through Docs' tables. */
@@ -41,7 +39,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   // An upload's PUT and expiry carry no caller of their own, so they are logged as whoever requested the upload.
   const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
   const assetRepo = new AssetRepository(new UploadExpiry(uploadRepo, activityFor, clock));
-  const kinds = kindRegistry(needs.kinds ?? NO_KINDS);
+  const kinds = docKinds(needs.kinds ?? NO_KINDS);
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
 
@@ -61,20 +59,6 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
     uploads,
     attachments,
   };
-}
-
-const NO_KINDS: readonly DocKind[] = [];
-const registries = new WeakMap<readonly DocKind[], DocKindRegistry>();
-
-/**
- * Doc kinds: Docs' own, then those other modules contribute through its needs. Built and checked
- * once per list (the composition passes the same one to every scope), so a bad or duplicate kind
- * fails on the first scope, which `Scaffold.open` creates, and later scopes reuse it.
- */
-function kindRegistry(contributed: readonly DocKind[]): DocKindRegistry {
-  let registry = registries.get(contributed);
-  if (!registry) registries.set(contributed, (registry = new DocKindRegistry([markdownKind, fileKind, ...contributed])));
-  return registry;
 }
 
 /** Docs' own services, as its module contributes them. */
