@@ -114,7 +114,7 @@ describe("DiagramService.applyOps", () => {
     await svc.services.diagrams.applyOps({ doc: created.id, ops: [{ op: "add_node", id: "a", label: "A" }], expected_version: 1 });
     const err = await rejects(svc.services.diagrams.applyOps({ doc: created.id, ops: [{ op: "add_node", id: "b", label: "B" }], expected_version: 1 }), "CONFLICT");
     expect(err.message).toBe("Diagram arch/system-overview has changed (version 2, you expected 1).");
-    expect(err.hint).toMatch(/Re-read it with get_doc.*expected_version 2/);
+    expect(err.hint).toMatch(/Re-read it with get_diagram.*expected_version 2/);
     const read = await svc.services.docs.getDoc(created.id);
     expect(read.version).toBe(2);
     expect((read.document as { nodes: unknown[] }).nodes).toHaveLength(2);

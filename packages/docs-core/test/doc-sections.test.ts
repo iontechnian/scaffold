@@ -257,8 +257,8 @@ describe("sections and kinds from other modules", () => {
     content(content: string | undefined) {
       return this.inner.content(content);
     }
-    read(row: Parameters<DocKind["read"]>[0], view?: DocView) {
-      return this.inner.read(row, view);
+    read(row: Parameters<DocKind["read"]>[0], view: DocView | undefined, context: Parameters<DocKind["read"]>[2]) {
+      return this.inner.read(row, view, context);
     }
     replaceSection(content: string, section: string, replacement: string) {
       return this.inner.replaceSection!(content, section, replacement);

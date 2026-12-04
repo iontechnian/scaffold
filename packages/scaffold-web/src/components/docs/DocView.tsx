@@ -102,7 +102,7 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         </div>
       </header>
       {doc.viewer === "markdown" ? (
-        doc.content ? <MarkdownPage content={doc.content} outline={doc.outline ?? []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>
+        doc.content ? <MarkdownPage content={doc.content} outline={Array.isArray(doc.outline) ? doc.outline : []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>
       ) : doc.viewer === "file" ? (
         doc.asset ? <AssetView asset={doc.asset} /> : <div className="banner error">This file doc's asset no longer exists.</div>
       ) : diagram ? (

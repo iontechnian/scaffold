@@ -14,6 +14,7 @@
     "packages/docs-core",
     "packages/docs-mcp",
     "packages/diagram-core",
+    "packages/diagram-mcp",
     "packages/diagram-web",
     "packages/scaffold-server",
     "packages/scaffold-web"
