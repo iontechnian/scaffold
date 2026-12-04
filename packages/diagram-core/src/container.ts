@@ -12,7 +12,7 @@ export function createDiagramServices(root: Root<any>, scope: ActorScope, platfo
   // Entries carry explicit subjects (the diagram's `doc://` link), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, platform.links);
   return {
-    diagrams: new DiagramService(asPlatformDb(root.db), scope, needs.docs, activity, clock),
+    diagrams: new DiagramService(asPlatformDb(root.db), scope, needs.docs, activity, clock, platform.links),
   };
 }
 
