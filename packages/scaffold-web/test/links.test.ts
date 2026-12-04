@@ -1,7 +1,7 @@
 import { Marked } from "marked";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultFilters } from "../src/filters";
-import { LINK_SCHEMES, linkHref, linkRoute } from "../src/links";
+import { followLink, LINK_SCHEMES, linkHref, linkRoute } from "../src/links";
 import { routeHash } from "../src/route";
 import { markdownLinks } from "../src/markdown-links";
 
@@ -115,6 +115,22 @@ describe("doc and asset links", () => {
     expect(linkRoute("doc://arch/system#node=a b")).toBeNull();
     expect(linkRoute("doc://arch/system#group=server")).toMatchObject({ doc: "system", section: undefined });
     expect(links(render("see doc://arch/system#node=api."))).toEqual(["doc://arch/system#node=api"]);
+  });
+
+  it("counts following a link to the address already shown as a navigation, so the diagram centres again", () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("HashChangeEvent", class extends Event {});
+    vi.stubGlobal("window", { dispatchEvent });
+    location.hash = "#/view=docs&coll=arch&doc=system&sec=node%3Dapi";
+    expect(followLink("doc://arch/system#node=api")).toBe(true);
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+    expect(dispatchEvent.mock.calls[0]![0].type).toBe("hashchange");
+    expect(location.hash).toBe("#/view=docs&coll=arch&doc=system&sec=node%3Dapi");
+    // Anywhere else, the hash changes and the browser sends the event itself.
+    expect(followLink("doc://arch/system#node=web")).toBe(true);
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+    expect(location.hash).toBe("/view=docs&coll=arch&doc=system&sec=node%3Dweb");
+    vi.unstubAllGlobals();
   });
 
   it("has no screen for malformed forms", () => {

@@ -106,6 +106,7 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
               document={doc.document as DiagramDocument}
               section={route.section}
               onSection={(section) => replaceRoute({ section })}
+              onAuthRequired={onAuthRequired}
             />
           </Suspense>
         ) : (

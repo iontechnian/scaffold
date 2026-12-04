@@ -21,8 +21,8 @@ export function NodeInspector({ id, ...p }: InspectorProps & { id: string }) {
       <LinkList uris={node.links ?? []} env={env} />
       {!!node.tags?.length && (
         <p className="dg-tags">
-          {node.tags.map((t) => (
-            <span key={t}>{t}</span>
+          {node.tags.map((t, i) => (
+            <span key={`${i}:${t}`}>{t}</span>
           ))}
         </p>
       )}

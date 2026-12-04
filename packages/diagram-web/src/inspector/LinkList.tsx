@@ -12,7 +12,10 @@ export function LinkList({ uris, env }: { uris: readonly string[]; env: DiagramE
   useEffect(() => {
     let live = true;
     setInfo({});
-    void describeLinks(env.links, uris).then((d) => live && setInfo(d));
+    describeLinks(env.links, uris).then(
+      (d) => live && setInfo(d),
+      (e: unknown) => live && env.links.onError?.(e),
+    );
     return () => {
       live = false;
     };
@@ -23,8 +26,9 @@ export function LinkList({ uris, env }: { uris: readonly string[]; env: DiagramE
     <section className="dg-links">
       <h4>Links</h4>
       <ul>
-        {uris.map((uri) => (
-          <li key={uri}>
+        {uris.map((uri, i) => (
+          // The schema doesn't dedupe links, so the same URI may be listed twice.
+          <li key={`${i}:${uri}`}>
             <LinkItem uri={uri} info={info[uri]} env={env} />
           </li>
         ))}

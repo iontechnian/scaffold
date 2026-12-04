@@ -61,9 +61,15 @@ export function linkHref(uri: string): string | null {
   return patch ? routeHash({ view: "all", mode: "board", filters: defaultFilters(), ...patch }) : null;
 }
 
-/** Opens a link in the app. Computed at click time, so it applies to whatever is on screen now. */
+/**
+ * Opens a link in the app. Computed at click time, so it applies to whatever is on screen now. A link
+ * to what the address already shows still counts as a navigation (the browser fires no `hashchange`
+ * for an unchanged hash, so one is sent): following `#node=api` again centres that node again.
+ */
 export function followLink(uri: string): boolean {
   const route = linkRoute(uri);
-  if (route) writeRoute(route);
-  return !!route;
+  if (!route) return false;
+  if (routeHash(route) === location.hash) window.dispatchEvent(new HashChangeEvent("hashchange"));
+  else writeRoute(route);
+  return true;
 }
