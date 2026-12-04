@@ -13,6 +13,8 @@ Custom fields: a space can define typed fields (text, number, select, date); get
 
 Folders: a space with many lists may group them into folders (Space > Folder > List); lists can also sit directly in the space. get_overview shows each space's folders under \`folders\` (its \`lists\` then holds only the lists outside a folder). query_tasks and claim_task take a \`folder\` filter; create_folder / update_folder manage folders, and update_list moves a list into a folder or out of it (\`folder: null\`).
 
+Milestones: a list can be a milestone, a goal with a description, a due date and progress. In get_overview such lists have \`milestone: true\`, \`due_at\` and \`progress\` ({ done, total } over the list's top-level tasks; cancelled tasks count in neither). Make one, or a plain list again, with update_list \`milestone\`, and set its date with \`due_at\` (null clears).
+
 Recommended workflow:
 1. get_overview once to orient yourself (spaces, lists, statuses, your open tasks).
 2. To pick up work: claim_task (no args = best ready task for you). Claiming leases the task to you, assigns you and moves it to in_progress so other agents skip it. Claim again to renew a long-running lease.

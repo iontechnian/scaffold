@@ -38,6 +38,8 @@ export class SpaceMapper {
         name: l.name,
         description: l.description,
         open_tasks: Number(open.find((o) => o.list_id === l.id)?.n ?? 0),
+        milestone: Number(l.milestone) === 1,
+        due_at: l.due_at,
       })),
     } as SpaceDTO;
     for (const p of this.parts) Object.assign(dto, await p.part(db, s, dto));

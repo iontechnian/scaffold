@@ -5,6 +5,7 @@ import type { SpacesTable } from "../space/space.table.js";
 import { CLOSED_CATEGORIES } from "../status/status-category.js";
 import type { ListDTO } from "./list.dto.js";
 import type { ListsTable } from "./list.table.js";
+import { withMilestoneProgress } from "./milestone-progress.js";
 
 export class ListRepository {
   constructor(
@@ -52,16 +53,18 @@ export class ListRepository {
     throw notFound(`List "${r}"${space ? ` in ${space.key}` : ""}`, options.length ? `Lists: ${options.join(", ")}.` : "Use get_overview to see lists.");
   }
 
-  /** One list as a ListDTO, with its open-task count and folder. */
+  /** One list as a ListDTO, with its open-task count, folder and, for a milestone, its progress. */
   async dto(db: Db, id: string): Promise<ListDTO> {
     const row = await this.dtoRows(db).where("l.id", "=", id).executeTakeFirstOrThrow();
     const open = await this.openCounts(db).where("t.list_id", "=", id).execute();
-    return toDto(row, Number(open[0]?.n ?? 0));
+    const [dto] = await withMilestoneProgress(db, [toDto(row, Number(open[0]?.n ?? 0))]);
+    return dto!;
   }
 
   /**
    * A space's open lists (those in an archived folder included), or with `archived` only its archived
-   * ones, as ListDTOs in position order: two queries however many lists there are (TASKER-44).
+   * ones, as ListDTOs in position order: two queries however many lists there are (TASKER-44), and a
+   * third for milestones' progress when there are any (SCAFF-3).
    */
   async dtosForSpace(db: Db, spaceId: string, archived: boolean): Promise<ListDTO[]> {
     const rows = await this.dtoRows(db)
@@ -73,7 +76,7 @@ export class ListRepository {
     if (!rows.length) return [];
     const open = await this.openCounts(db).where("t.space_id", "=", spaceId).execute();
     const n = new Map(open.map((o) => [o.list_id, Number(o.n)]));
-    return rows.map((r) => toDto(r, n.get(r.id) ?? 0));
+    return withMilestoneProgress(db, rows.map((r) => toDto(r, n.get(r.id) ?? 0)));
   }
 
   /** How many of the space's lists are archived themselves (not counting lists hidden by an archived folder). */
@@ -87,7 +90,7 @@ export class ListRepository {
       .selectFrom("lists as l")
       .innerJoin("spaces as s", "s.id", "l.space_id")
       .leftJoin("folders as f", "f.id", "l.folder_id")
-      .select(["l.id", "l.name", "l.description", "s.key", "f.id as folder_id", "f.name as folder_name"]);
+      .select(["l.id", "l.name", "l.description", "l.milestone", "l.due_at", "s.key", "f.id as folder_id", "f.name as folder_name"]);
   }
 
   /** Open (not closed, not archived) tasks per list. */
@@ -134,6 +137,8 @@ export class ListRepository {
       name,
       description: null,
       folder_id: null,
+      milestone: 0,
+      due_at: null,
       position: Number(max?.p ?? -1) + 1,
       created_at: ts,
       updated_at: ts,
@@ -148,6 +153,8 @@ interface ListDtoRow {
   id: string;
   name: string;
   description: string | null;
+  milestone: number;
+  due_at: string | null;
   key: string;
   folder_id: string | null;
   folder_name: string | null;
@@ -160,6 +167,12 @@ function toDto(row: ListDtoRow, openTasks: number): ListDTO {
     name: row.name,
     description: row.description,
     open_tasks: openTasks,
+    ...milestoneFields(row),
     ...(row.folder_id ? { folder: { id: row.folder_id, name: row.folder_name! } } : {}),
   };
+}
+
+/** ListDTO.milestone and due_at from a list row (SCAFF-3); shared with SpaceMapper. */
+export function milestoneFields(row: { milestone: number; due_at: string | null }): Pick<ListDTO, "milestone" | "due_at"> {
+  return { milestone: Number(row.milestone) === 1, due_at: row.due_at };
 }

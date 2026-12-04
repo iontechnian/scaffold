@@ -1,3 +1,4 @@
+import { isoDate } from "@scaffold/platform-core";
 import { z } from "zod";
 
 export const createListShape = {
@@ -5,6 +6,11 @@ export const createListShape = {
   name: z.string().min(1).max(80),
   description: z.string().optional(),
   folder: z.string().min(1).optional().describe("Create the list inside this folder (name or id, in the same space). Omit to put it directly in the space."),
+  milestone: z
+    .boolean()
+    .optional()
+    .describe("true makes the list a milestone: a goal with a description, a due date and progress (done of its top-level tasks) shown above its board."),
+  due_at: isoDate.optional().describe('The milestone\'s due date, ISO-8601, e.g. "2026-12-20".'),
 };
 
 export const updateListShape = {
@@ -20,6 +26,11 @@ export const updateListShape = {
     .describe("Move the list into this folder (name or id, in the list's space), or null to move it out so it sits directly in the space."),
   position: z.number().int().min(0).optional().describe("Display order among the space's lists."),
   archived: z.boolean().optional().describe("Archive (hide from overviews) or restore the list. Its tasks are untouched."),
+  milestone: z
+    .boolean()
+    .optional()
+    .describe("true makes the list a milestone (a header with its description, due date and progress); false makes it a plain list again. Its tasks are untouched."),
+  due_at: isoDate.nullable().optional().describe('The milestone\'s due date, ISO-8601, e.g. "2026-12-20"; null clears it.'),
 };
 
 // Used by GET /api/spaces/:space/lists (the web sidebar); no MCP tool lists lists yet (TASKER-44).
