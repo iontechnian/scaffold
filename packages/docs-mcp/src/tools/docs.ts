@@ -8,12 +8,13 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "List docs",
       description:
-        "Without `collection`: the docs collections with their keys, descriptions and the Tasker space each belongs to; read the descriptions to decide where a page belongs. With `collection`: that collection's page tree (titles, slugs, links, kinds, child counts, versions), without content; read a page with get_doc.",
+        "Without `collection`: the docs collections with their keys, descriptions, the Tasker space each belongs to and the folder of that space it sits in; read the descriptions to decide where a page belongs. With `collection`: that collection's page tree (titles, slugs, links, kinds, child counts, versions), without content; read a page with get_doc.",
       inputSchema: {
         collection: collectionRef.optional().describe('Collection key (e.g. "arch") or id: list its page tree instead of the collections.'),
         include_archived: listCollectionsShape.include_archived.describe(
           "Without `collection`: include archived collections. With `collection`: include archived pages and their subtrees. Hidden by default.",
         ),
+        space: listCollectionsShape.space.describe('Without `collection`: only the collections of this Tasker space, its key ("WEB") or link ("space://WEB").'),
         ...actingAsShape,
       },
       annotations: read,
