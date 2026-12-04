@@ -1,23 +1,31 @@
-import { api } from "../../api";
+import { api, type SpaceDTO } from "../../api";
 import type { Route } from "../../route";
 import { Modal } from "../Modal";
+import { CollectionDialogs, type CollectionModal } from "./CollectionDialogs";
 import { collectionKey } from "./collection-key";
 
 /** What a new doc in the tree is: a markdown page, or a diagram (diagram.md §6). */
 export type NewDocKind = "markdown" | "diagram";
 
-/** Which Docs creation dialog is open: a new collection (in a space and folder, or neither), or a new page or diagram (at the top level or under a parent doc id). */
-export type DocsModal = null | { kind: "collection"; space?: string; folder?: { id: string; name: string } } | { kind: "page"; docKind?: NewDocKind; collection: string; parent?: { id: string; title: string } };
+/** Which Docs dialog is open: a new collection (in a space and folder, or neither), a new page or diagram (at the top level or under a parent doc id), or renaming or moving a collection (SCAFF-7). */
+export type DocsModal =
+  | null
+  | { kind: "collection"; space?: string; folder?: { id: string; name: string } }
+  | { kind: "page"; docKind?: NewDocKind; collection: string; parent?: { id: string; title: string } }
+  | CollectionModal;
 
 interface Props {
   modal: DocsModal;
   onClose: () => void;
   navigate: (patch: Partial<Route>) => void;
   onChanged: () => void;
+  /** The listed spaces, where a collection can be moved. */
+  spaces: SpaceDTO[];
 }
 
-/** Docs' dialogs: new collection, new page and new diagram. Each opens what it created. */
-export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
+/** Docs' dialogs: new collection, new page and new diagram, each opening what it created; renaming and moving a collection. */
+export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Props) {
+  if (modal?.kind === "rename-collection" || modal?.kind === "move-collection") return <CollectionDialogs modal={modal} spaces={spaces} onClose={onClose} onChanged={onChanged} />;
   if (modal?.kind === "collection") {
     return (
       <Modal

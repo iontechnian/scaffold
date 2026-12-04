@@ -1,4 +1,4 @@
-import type { CollectionDTO, DocNode, DocTreeDTO } from "../../api";
+import type { CollectionChanges, CollectionDTO, DocNode, DocTreeDTO } from "../../api";
 import type { NewDocKind } from "../docs/DocsDialogs";
 import type { DocMove } from "../docs/tree-drop";
 
@@ -18,4 +18,12 @@ export interface SidebarDocs {
   /** A new collection in a space (and folder), or with neither. */
   newCollection: (space?: string, folder?: { id: string; name: string }) => void;
   move: (moves: DocMove[]) => void;
+  /** Move a collection to another folder or space (SCAFF-7); a refusal shows the server's hint. */
+  moveCollection: (c: CollectionDTO, changes: CollectionChanges) => void;
+  /** Open the dialog that moves a collection to another space (and a folder there). */
+  chooseSpace: (c: CollectionDTO) => void;
+  /** Open the rename dialog. */
+  renameCollection: (c: CollectionDTO) => void;
+  /** Archive a collection, after a confirmation. */
+  archiveCollection: (c: CollectionDTO) => void;
 }

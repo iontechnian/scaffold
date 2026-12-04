@@ -27,7 +27,7 @@ export function SpaceLists({ tree, activeList, onOpenList, onMoveList, onNewList
     l.kind === "list" ? (
       <ListRow key={l.list.id} list={l.list} inFolder={inFolder} active={activeList === l.list.id} folders={folders} onOpen={() => onOpenList(l.list.id)} onMove={onMoveList} onSetMilestone={folderActions.setMilestone} />
     ) : (
-      <CollectionRow key={l.collection.id} collection={l.collection} inFolder={inFolder} docs={docs} />
+      <CollectionRow key={l.collection.id} collection={l.collection} inFolder={inFolder} folders={folders} docs={docs} />
     );
   return (
     <>
