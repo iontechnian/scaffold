@@ -235,6 +235,18 @@ check(
 );
 check((await callDocs("get_doc", { doc: diagram.uri })).outline === outlineText, "get_doc on a diagram includes the same outline");
 
+// Mermaid (DIAG-5): import a flowchart with create_diagram, export it with get_diagram.
+const imported = await callDocs("create_diagram", { collection: "smk", title: "Smoke flowchart", mermaid: "flowchart LR\n  subgraph srv[Server]\n    api[API]\n  end\n  web[Web app] -->|HTTP /api| api\n  api --> db[(Database)]" });
+check(imported.uri === "doc://smk/smoke-flowchart" && imported.summary === "added group Server; added nodes API, Web app, Database; connected Web app to API, API to Database", "create_diagram imports a Mermaid flowchart");
+const mermaidRes = await client.callTool({ name: "get_diagram", arguments: { doc: imported.uri, format: "mermaid" } });
+const mermaidText = mermaidRes.content[0].text;
+console.log(`\n▶ get_diagram (mermaid)\n${mermaidText}`);
+check(
+  !mermaidRes.isError && mermaidText.startsWith("flowchart TD\n") && mermaidText.includes('subgraph srv["Server"]') && mermaidText.includes('db[("Database")]') && mermaidText.includes('web -->|"HTTP /api"| api'),
+  "get_diagram exports the diagram as Mermaid",
+);
+await callDocs("create_diagram", { collection: "smk", title: "Bad flowchart", mermaid: "flowchart TD\n  a --> b\n  style a fill:#f00" }, "VALIDATION");
+
 await client.close();
 
 // The HTTP server on the same database, for what only it does: /mcp for agents on other machines,
