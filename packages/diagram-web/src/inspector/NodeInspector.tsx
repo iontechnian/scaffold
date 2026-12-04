@@ -32,8 +32,13 @@ export function NodeInspector({ id, ...p }: InspectorProps & { id: string }) {
           <ul>
             {arrows.map((e) => (
               <li key={e.id}>
-                {e.from === node.id ? <>to {other(e.to)}</> : <>from {other(e.from)}</>}{" "}
-                <Ref sel={{ kind: "edge", id: e.id }} label={e.label ?? e.kind ?? "arrow"} onSelect={onSelect} muted />
+                {e.from === node.id ? <>to {other(e.to)}</> : <>from {other(e.from)}</>}
+                {(e.label ?? e.kind) && (
+                  <>
+                    {" "}
+                    <Ref sel={{ kind: "edge", id: e.id }} label={(e.label ?? e.kind)!} onSelect={onSelect} muted />
+                  </>
+                )}
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 import type { DiagramDocument } from "@scaffold/diagram-core";
 import { Background, ConnectionMode, Controls, MiniMap, ReactFlow, type EdgeTypes, type NodeTypes } from "@xyflow/react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { LabelledEdge } from "./edges/LabelledEdge.js";
 import { FocusOn } from "./FocusOn.js";
 import type { DiagramFlowNode } from "./flow/flow-types.js";
@@ -32,6 +32,7 @@ export interface DiagramCanvasProps {
  * own React Flow store, so it needs no ReactFlowProvider (and renders on the server, for tests).
  */
 export function DiagramCanvas({ doc, selection, onSelectionChange, focus, focusSeq = 0, width, height }: DiagramCanvasProps) {
+  const [started, setStarted] = useState(false);
   const { nodes, edges } = useMemo(() => toFlow(doc, selection), [doc, selection]);
   const edgeEnds = (id: string) => {
     const e = doc.edges.find((x) => x.id === id);
@@ -54,7 +55,8 @@ export function DiagramCanvas({ doc, selection, onSelectionChange, focus, focusS
       onNodeClick={(_, n) => select(n as DiagramFlowNode)}
       onEdgeClick={(_, e) => onSelectionChange({ kind: "edge", id: e.id })}
       onPaneClick={() => onSelectionChange(null)}
-      {...(doc.layout.viewport && !focus ? { defaultViewport: doc.layout.viewport } : { fitView: true, fitViewOptions: { padding: 0.15 } })}
+      onInit={() => setStarted(true)}
+      {...(doc.layout.viewport ? { defaultViewport: doc.layout.viewport } : {})}
       minZoom={0.1}
       maxZoom={2.5}
       {...(width !== undefined ? { width } : {})}
@@ -63,7 +65,7 @@ export function DiagramCanvas({ doc, selection, onSelectionChange, focus, focusS
       <Background gap={20} />
       <Controls showInteractive={false} />
       <MiniMap pannable zoomable nodeClassName={(n) => (n.type === "frame" ? "dg-mini-frame" : "dg-mini-card")} />
-      <FocusOn target={focus ?? null} seq={focusSeq} edgeEnds={edgeEnds} />
+      <FocusOn target={focus ?? null} seq={focusSeq} started={started} keepViewport={!!doc.layout.viewport} edgeEnds={edgeEnds} />
     </ReactFlow>
   );
 }

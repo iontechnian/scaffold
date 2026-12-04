@@ -1,23 +1,43 @@
-import { useNodesInitialized, useReactFlow } from "@xyflow/react";
+import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef } from "react";
 import type { DiagramSelection } from "./selection.js";
 
+interface Props {
+  /** What to centre on; null fits the whole diagram (or keeps the stored viewport) when the canvas opens. */
+  target: DiagramSelection | null;
+  /** Changes whenever the view should centre on `target` again. */
+  seq: number;
+  /**
+   * Whether React Flow has started (its `onInit`): before that, the view can't be moved. Nodes come
+   * with their sizes (`toFlow`), so nothing needs measuring before the view is set.
+   */
+  started: boolean;
+  /** The stored viewport opens as it is (the canvas passes it as the default viewport). */
+  keepViewport: boolean;
+  edgeEnds: (id: string) => [string, string] | null;
+}
+
 /**
- * Centres the view on `target` (a deep link's `#node=`) once the canvas has measured its nodes, and
- * again whenever `seq` changes; zooms in to at least 100% so the node is readable. An arrow is
- * centred between its ends. Rendered inside ReactFlow.
+ * Sets the view once the canvas has started: fits the whole diagram, or centres on
+ * `target` (a deep link's `#node=`), zoomed in to at least 100% so it is readable, and centres again
+ * whenever `seq` changes. An arrow is centred between its ends. Done here rather than with React
+ * Flow's `fitView` prop, whose own fit could land after the centring and undo it. Rendered inside ReactFlow.
  */
-export function FocusOn({ target, seq, edgeEnds }: { target: DiagramSelection | null; seq: number; edgeEnds: (id: string) => [string, string] | null }) {
+export function FocusOn({ target, seq, started, keepViewport, edgeEnds }: Props) {
   const flow = useReactFlow();
-  const ready = useNodesInitialized();
   const done = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!ready || !target || done.current === seq) return;
-    const ids = target.kind === "edge" ? edgeEnds(target.id) : [target.id];
-    const boxes = (ids ?? []).map((id) => flow.getInternalNode(id)).filter((n) => !!n);
-    if (!boxes.length) return;
+    if (!started || done.current === seq) return;
+    const first = done.current === null;
     done.current = seq;
+    const ids = target ? (target.kind === "edge" ? edgeEnds(target.id) : [target.id]) : null;
+    const boxes = (ids ?? []).map((id) => flow.getInternalNode(id)).filter((n) => !!n);
+    if (!boxes.length) {
+      // Padding in pixels (a bare number is pixels since React Flow 13).
+      if (first && !keepViewport) void flow.fitView({ padding: 40, maxZoom: 1.25 });
+      return;
+    }
     const centre = (n: (typeof boxes)[number]) => ({
       x: n.internals.positionAbsolute.x + (n.measured.width ?? n.width ?? 0) / 2,
       y: n.internals.positionAbsolute.y + (n.measured.height ?? n.height ?? 0) / 2,
@@ -25,9 +45,7 @@ export function FocusOn({ target, seq, edgeEnds }: { target: DiagramSelection | 
     const points = boxes.map(centre);
     const x = points.reduce((s, p) => s + p.x, 0) / points.length;
     const y = points.reduce((s, p) => s + p.y, 0) / points.length;
-    // After the initial fit-to-view, which runs when the nodes are measured too.
-    const frame = requestAnimationFrame(() => void flow.setCenter(x, y, { zoom: Math.max(flow.getZoom(), 1), duration: 300 }));
-    return () => cancelAnimationFrame(frame);
-  }, [ready, seq]);
+    void flow.setCenter(x, y, { zoom: Math.max(flow.getZoom(), 1), duration: first ? 0 : 300 });
+  }, [started, seq]);
   return null;
 }
