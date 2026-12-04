@@ -1,3 +1,4 @@
+import type { DiagramPoint } from "@scaffold/diagram-core";
 import type { Edge, Node } from "@xyflow/react";
 
 /** A node card's data: what NodeCard draws. */
@@ -16,6 +17,6 @@ export type FrameNode = Node<FrameData, "frame">;
 
 export type DiagramFlowNode = CardNode | FrameNode;
 
-/** An arrow's data: its label, else its kind in muted text. */
-export type ArrowData = { label: string | null; kind: string | null };
+/** An arrow's data: its label, else its kind in muted text, and the waypoints the person added (Q8, D56). */
+export type ArrowData = { label: string | null; kind: string | null; points: DiagramPoint[] | null };
 export type ArrowEdge = Edge<ArrowData, "arrow">;

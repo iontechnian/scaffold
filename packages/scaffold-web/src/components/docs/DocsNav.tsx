@@ -17,7 +17,7 @@ interface Props {
   onAuthRequired: () => void;
 }
 
-/** The Docs section of the sidebar: collections, and the open collection's page tree with new page / new collection actions. */
+/** The Docs section of the sidebar: collections, and the open collection's page tree with new page, new diagram and new collection actions. */
 export function DocsNav({ collections, tree, route, navigate, onChanged, onError, onAuthRequired }: Props) {
   const [modal, setModal] = useState<DocsModal>(null);
   const open = (patch: Partial<Route>) => navigate({ view: "docs", collection: undefined, doc: undefined, section: undefined, asset: undefined, ...patch });
@@ -52,6 +52,9 @@ export function DocsNav({ collections, tree, route, navigate, onChanged, onError
                   <span className="truncate">{c.name}</span>
                 </button>
                 <span className="count">{c.key}</span>
+                <button className="icon-btn reveal" title="New diagram" aria-label={`New diagram in ${c.name}`} onClick={() => setModal({ kind: "page", docKind: "diagram", collection: c.key })}>
+                  <Icon name="diagram" size={13} />
+                </button>
                 <button className="icon-btn reveal" title="New page" aria-label={`New page in ${c.name}`} onClick={() => setModal({ kind: "page", collection: c.key })}>
                   <Icon name="plus" size={13} />
                 </button>
@@ -61,7 +64,7 @@ export function DocsNav({ collections, tree, route, navigate, onChanged, onError
                   tree={tree.docs}
                   active={route.doc}
                   onOpen={(n) => open({ collection: c.key, doc: n.slug })}
-                  onNewChild={(n) => setModal({ kind: "page", collection: c.key, parent: { id: n.id, title: n.title } })}
+                  onNewChild={(n, docKind) => setModal({ kind: "page", docKind, collection: c.key, parent: { id: n.id, title: n.title } })}
                   onMove={move}
                 />
               )}

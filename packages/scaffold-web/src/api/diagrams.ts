@@ -1,0 +1,20 @@
+import type { DiagramDocument, DiagramOp } from "@scaffold/diagram-web";
+import { enc, req } from "./client";
+
+/** What a diagram edit returns (diagram-core's `DiagramEditDTO`): the diagram after the ops and its new version. */
+export interface DiagramEdit {
+  uri: string;
+  version: number;
+  changed: boolean;
+  summary: string | null;
+  document: DiagramDocument;
+}
+
+export const diagramApi = {
+  /**
+   * Applies the canvas's ops to a diagram doc (by id), all or nothing, against the version they were
+   * made on: a newer version is a CONFLICT (ApiError code), and the editor re-reads and replays.
+   */
+  applyDiagramOps: (doc: string, ops: readonly DiagramOp[], expectedVersion: number) =>
+    req<DiagramEdit>("POST", `/api/diagrams/${enc(doc)}/ops`, { ops, expected_version: expectedVersion }),
+};

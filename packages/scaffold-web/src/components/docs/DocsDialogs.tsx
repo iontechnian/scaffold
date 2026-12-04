@@ -3,8 +3,11 @@ import type { Route } from "../../route";
 import { Modal } from "../Modal";
 import { collectionKey } from "./collection-key";
 
-/** Which Docs creation dialog is open: a new collection, or a new page (at the top level or under a parent doc id). */
-export type DocsModal = null | { kind: "collection" } | { kind: "page"; collection: string; parent?: { id: string; title: string } };
+/** What a new doc in the tree is: a markdown page, or a diagram (diagram.md §6). */
+export type NewDocKind = "markdown" | "diagram";
+
+/** Which Docs creation dialog is open: a new collection, or a new page or diagram (at the top level or under a parent doc id). */
+export type DocsModal = null | { kind: "collection" } | { kind: "page"; docKind?: NewDocKind; collection: string; parent?: { id: string; title: string } };
 
 interface Props {
   modal: DocsModal;
@@ -13,7 +16,7 @@ interface Props {
   onChanged: () => void;
 }
 
-/** Docs' dialogs: new collection and new page. Each opens what it created. */
+/** Docs' dialogs: new collection, new page and new diagram. Each opens what it created. */
 export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
   if (modal?.kind === "collection") {
     return (
@@ -40,6 +43,21 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged }: Props) {
           const c = await api.createCollection({ key: k.key, name: v.name!.trim(), description: v.description?.trim() || undefined });
           onChanged();
           navigate({ view: "docs", collection: c.key, doc: undefined, section: undefined, asset: undefined });
+        }}
+      />
+    );
+  }
+  if (modal?.kind === "page" && modal.docKind === "diagram") {
+    return (
+      <Modal
+        title={modal.parent ? `New diagram in ${modal.parent.title}` : "New diagram"}
+        fields={[{ name: "title", label: "Title", placeholder: "System overview" }]}
+        onClose={onClose}
+        onSubmit={async (v) => {
+          // An empty diagram: the person builds it on the canvas (Edit), agents with edit_diagram.
+          const doc = await api.createDoc(modal.collection, { title: v.title!.trim(), kind: "diagram", parent: modal.parent?.id });
+          onChanged();
+          navigate({ view: "docs", collection: doc.collection, doc: doc.slug, section: undefined, asset: undefined });
         }}
       />
     );

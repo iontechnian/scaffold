@@ -88,6 +88,71 @@
 .dg-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .dg-tags span { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--panel-2, #f1f1f4); color: var(--text-2, #5b5b6b); }
 
+/* ---------- Editing (DIAG-7): toolbar, handles, in-place labels, waypoints, inspector forms ---------- */
+.dg-editor-canvas { position: absolute; inset: 0; }
+.dg-toolbar {
+  position: absolute; z-index: 6; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  pointer-events: none;
+}
+.dg-toolbar > * { pointer-events: auto; }
+.dg-toolbar button, .dg-save button {
+  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border, #e6e6eb); background: var(--panel, #fff); color: var(--text, #1d1d24); box-shadow: var(--shadow, none);
+}
+.dg-toolbar button:hover:not(:disabled) { background: var(--panel-2, #f1f1f4); }
+.dg-toolbar button:disabled { opacity: 0.5; cursor: default; }
+.dg-toolbar-sep { width: 6px; }
+.dg-save { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3, #8c8c9c); background: var(--panel, #fff); padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border, #e6e6eb); max-width: 60%; }
+.dg-save.problem .dg-save-problem, .dg-save.conflict { color: var(--danger, #e5484d); }
+.dg-save-problem, .dg-save.conflict > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-empty-diagram.editing { top: 56px; }
+.dg-canvas.editing .react-flow__node-card { cursor: grab; }
+.dg-canvas.editing .react-flow__node-card.dragging { cursor: grabbing; }
+.dg-handle.editable {
+  opacity: 0; pointer-events: all; width: 10px; height: 10px; min-width: 10px; min-height: 10px;
+  border: 2px solid var(--panel, #fff); background: var(--accent, #7c5cff); transition: opacity 0.1s;
+}
+.dg-canvas.editing .react-flow__node:hover .dg-handle.editable, .dg-canvas.editing .react-flow__node.selected .dg-handle.editable,
+.dg-canvas.editing.react-flow .connectingto .dg-handle.editable { opacity: 1; }
+.dg-canvas .react-flow__connectionline path { stroke: var(--accent, #7c5cff); stroke-width: 1.5; }
+.dg-inline-label {
+  font: inherit; font-size: 13px; font-weight: 600; width: 100%; box-sizing: border-box; padding: 2px 4px;
+  border: 1px solid var(--accent, #7c5cff); border-radius: 4px; background: var(--panel, #fff); color: var(--text, #1d1d24); outline: none;
+}
+.dg-inline-label.frame { pointer-events: all; width: auto; margin: 6px 10px; font-size: 12px; }
+.dg-edge-label-edit { position: absolute; pointer-events: all; width: 160px; }
+.dg-draft { position: absolute; z-index: 7; width: 200px; transform: translate(-50%, -50%); }
+.dg-draft .dg-inline-label { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15); padding: 8px 10px; }
+.dg-waypoint { pointer-events: all; cursor: move; fill: var(--panel, #fff); stroke: var(--accent, #7c5cff); stroke-width: 2; }
+.dg-canvas.editing .react-flow__resize-control.handle.dg-resize-handle { pointer-events: all; width: 8px; height: 8px; background: var(--accent, #7c5cff); border-color: var(--panel, #fff); }
+.dg-canvas.editing .react-flow__resize-control.line.dg-resize-line { pointer-events: all; border-color: var(--accent, #7c5cff); }
+
+.dg-inspector.editing { display: flex; flex-direction: column; gap: 10px; }
+.dg-inspector.editing .dg-inspector-head { margin-bottom: 0; }
+.dg-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2, #5b5b6b); }
+.dg-field-head { display: flex; justify-content: space-between; align-items: center; }
+.dg-field input, .dg-field textarea, .dg-field select, .dg-link-picker input {
+  font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px; box-sizing: border-box; width: 100%;
+  border: 1px solid var(--border-strong, #d6d6de); background: var(--bg, #f7f7f9); color: var(--text, #1d1d24);
+}
+.dg-field textarea { resize: vertical; min-height: 90px; font-family: var(--mono, monospace); font-size: 12px; line-height: 1.5; }
+.dg-field input:focus, .dg-field textarea:focus, .dg-field select:focus, .dg-link-picker input:focus { outline: 2px solid var(--accent-soft, #efeaff); border-color: var(--accent, #7c5cff); }
+.dg-preview { border: 1px solid var(--border, #e6e6eb); border-radius: 6px; padding: 6px 10px; }
+.dg-check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2, #5b5b6b); }
+.dg-bends { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; color: var(--text-3, #8c8c9c); }
+.dg-links.editing h4 { margin-top: 0; }
+.dg-links.editing li { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.dg-remove { border: 0; background: none; color: var(--text-3, #8c8c9c); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.dg-remove:hover { color: var(--danger, #e5484d); }
+.dg-link-picker { position: relative; margin-top: 6px; }
+.dg-link-options {
+  position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 2px); list-style: none; margin: 0; padding: 4px;
+  background: var(--panel, #fff); border: 1px solid var(--border, #e6e6eb); border-radius: 6px; box-shadow: var(--shadow, 0 4px 16px rgba(0,0,0,.12));
+}
+.dg-link-options button { display: flex; align-items: baseline; gap: 6px; width: 100%; text-align: left; border: 0; background: none; padding: 5px 6px; border-radius: 4px; font: inherit; font-size: 13px; color: var(--text, #1d1d24); cursor: pointer; }
+.dg-link-options button:hover { background: var(--panel-2, #f1f1f4); }
+.dg-link-typed code { font: 11px var(--mono, monospace); }
+
 @media (max-width: 760px) {
   .dg-viewer { flex-direction: column; }
   .dg-inspector { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--border, #e6e6eb); }

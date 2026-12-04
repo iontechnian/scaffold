@@ -131,6 +131,7 @@ const ICONS: Record<string, string> = {
   up: "M12 19V5M5 12l7-7 7 7",
   down: "M12 5v14M19 12l-7 7-7-7",
   doc: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  diagram: "M3 4h7v5H3zM14 15h7v5h-7zM6.5 9v4.5a1.5 1.5 0 001.5 1.5h6",
   book: "M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5zM5 19.5A1.5 1.5 0 006.5 21H19v-3",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   video: "M3 6h13v12H3zM16 10l5-3v10l-5-3",

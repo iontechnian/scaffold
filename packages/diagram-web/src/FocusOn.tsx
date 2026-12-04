@@ -34,8 +34,9 @@ export function FocusOn({ target, seq, started, keepViewport, edgeEnds }: Props)
     const ids = target ? (target.kind === "edge" ? edgeEnds(target.id) : [target.id]) : null;
     const boxes = (ids ?? []).map((id) => flow.getInternalNode(id)).filter((n) => !!n);
     if (!boxes.length) {
-      // Padding in pixels (a bare number is pixels since React Flow 13).
-      if (first && !keepViewport) void flow.fitView({ padding: 40, maxZoom: 1.25 });
+      // Padding in pixels (a bare number is pixels since React Flow 13). An empty diagram isn't
+      // fitted: React Flow would keep the fit queued and run it on the first node the editor adds.
+      if (first && !keepViewport && flow.getNodes().length) void flow.fitView({ padding: 40, maxZoom: 1.25 });
       return;
     }
     const centre = (n: (typeof boxes)[number]) => ({

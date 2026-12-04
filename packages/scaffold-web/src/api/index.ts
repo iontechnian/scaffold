@@ -5,6 +5,7 @@ import { checklistApi } from "./checklists";
 import { collectionApi } from "./collections";
 import { commentApi } from "./comments";
 import { dependencyApi } from "./dependencies";
+import { diagramApi } from "./diagrams";
 import { docApi } from "./docs";
 import { docSearchApi } from "./doc-search";
 import { evidenceApi } from "./evidence";
@@ -51,4 +52,5 @@ export const api = {
   ...playbookApi,
   ...tokenApi,
   ...linkApi,
+  ...diagramApi,
 };

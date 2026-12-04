@@ -20,8 +20,9 @@ interface Props {
 }
 
 /**
- * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer; reloaded on
- * every live tick. A page left with unsaved edits opens in the editor again.
+ * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer, a diagram on
+ * its canvas (Edit makes it editable in place); reloaded on every live tick. A page left with unsaved
+ * edits opens in the editor again.
  */
 export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   const [doc, setDoc] = useState<DocPage | null>(null);
@@ -85,6 +86,12 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
               Edit
             </button>
           )}
+          {diagram && doc.document != null && (
+            // A diagram is edited in place on its canvas; Done goes back to viewing (unsaved ops are sent first).
+            <button className={editing === doc.id ? "btn primary" : "btn"} onClick={() => setEditing(editing === doc.id ? null : doc.id)}>
+              {editing === doc.id ? "Done" : "Edit"}
+            </button>
+          )}
         </div>
         <div className="doc-meta muted small">
           <code title="Link to this page: paste it in a task, comment or page">{doc.uri}</code>
@@ -102,8 +109,10 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         doc.document ? (
           <Suspense fallback={<div className="muted doc-loading">Loading the canvas…</div>}>
             <DiagramDoc
-              docKey={`${doc.id}:${doc.version}`}
+              docId={doc.id}
+              version={doc.version}
               document={doc.document as DiagramDocument}
+              editing={editing === doc.id}
               section={route.section}
               onSection={(section) => replaceRoute({ section })}
               onAuthRequired={onAuthRequired}
