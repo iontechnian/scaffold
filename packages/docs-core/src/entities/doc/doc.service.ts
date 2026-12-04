@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, type Clock, describeChanges, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, type LinkRegistry, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { toAssetDto } from "../asset/asset-view.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
@@ -34,6 +34,7 @@ export class DocService {
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
     private readonly assets: AssetRepository,
+    private readonly links: LinkRegistry,
   ) {}
 
   /** A collection's docs as a tree: titles, slugs, kinds and child counts, no content. */
@@ -87,6 +88,7 @@ export class DocService {
         parentId = parent.doc.id;
       }
       const assetId = await this.wrappedAsset(trx, kind, input.asset);
+      const stored = await this.storeLinks(trx, kind, content);
       const slug = input.slug !== undefined ? await this.freeSlug(trx, col, input.slug) : uniqueSlug(slugify(title), await this.docs.slugsLike(trx, col.id, slugify(title)));
       const ts = this.clock.now();
       const row: DocsTable = {
@@ -97,7 +99,7 @@ export class DocService {
         slug,
         kind: kind.name,
         title,
-        content,
+        content: stored,
         asset_id: assetId,
         version: 1,
         created_by: this.scope.actor.id,
@@ -166,6 +168,7 @@ export class DocService {
         } else {
           next = kind.content(input.content);
         }
+        next = await this.storeLinks(trx, kind, next);
         if (next !== doc.content) [patch.content, changes.content_length] = [next, [doc.content?.length ?? 0, next?.length ?? 0]];
       }
       if (input.archived !== undefined && input.archived !== (doc.archived_at !== null)) {
@@ -194,6 +197,11 @@ export class DocService {
       });
       return this.toDto(trx, col, row);
     });
+  }
+
+  /** The content with its links in stored form, for a kind that holds links (`DocKind.storeLinks`). */
+  private async storeLinks(trx: Db, kind: DocKind, content: string | null): Promise<string | null> {
+    return content !== null && kind.storeLinks ? kind.storeLinks(content, { links: this.links, db: asPlatformDb(trx) }) : content;
   }
 
   private conflict(shown: string, read: number, expected?: number) {
@@ -279,7 +287,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
-      ...kind.read(row, view),
+      ...(await kind.read(row, view, { uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }

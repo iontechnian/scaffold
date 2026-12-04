@@ -46,5 +46,8 @@ export type EditChecklistOps = Omit<EditChecklistInput, "task">;
 /** Docs' DTO types, from docs-core. */
 export type { AssetDTO, AttachmentDTO, CollectionDTO, DocDTO, DocNode, DocSearchHit, DocTreeDTO, OutlineEntry, RequestUploadsDTO, UploadTicketDTO } from "@scaffold/docs-core";
 
-/** A doc as the web reads it (`full=true`): markdown pages carry `content` and `outline`, file docs `asset`. */
-export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[]; asset?: AssetDTO | null };
+/**
+ * A doc as the web reads it (`full=true`): markdown pages carry `content` and `outline` (their
+ * headings), file docs `asset`, diagrams `document` and `outline` (the text agents read, a string).
+ */
+export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[] | string; asset?: AssetDTO | null; document?: unknown };
