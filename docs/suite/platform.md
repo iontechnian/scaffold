@@ -62,7 +62,7 @@ The table interfaces for `PlatformDB` moved to `platform-core/src/entities/{acto
 
 Exception (PLAT-2, D22): `ActivityLogger.log` and `ActorRepository.ensure`, which modules call inside their own transactions (Tasker does so in about 25 places), take any `Db<D>` and call `asPlatformDb` on it themselves as their first step. The generic is only on the parameter; the queries still run on the plain `Db`, so the problem above with generic table maps doesn't arise, and module code passes `trx` as it is.
 
-Diagram's MCP tools live in `docs-mcp` or a `diagram-mcp` package (Q3). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
+Diagram's MCP tools live in their own `diagram-mcp` package (Q3, decided in D51). The workspaces order in the root `package.json` becomes: platform-core, platform-mcp, each tool's core, each tool's mcp, diagram-web, then the server and the web app.
 
 The repo's code layout rules from `CLAUDE.md` apply inside every new package: one file per unit, grouped by entity, a `container.ts` composition root, services taking their dependencies through constructors, `*.shapes.ts` with `.describe()` on every field, snake_case DTOs, dialect-neutral SQL, and an activity entry for every mutation.
 

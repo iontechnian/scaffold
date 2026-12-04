@@ -71,7 +71,7 @@ interface Layout {       // the canvas's part; agents never need to read it
 }
 ```
 
-Validation rejects duplicate ids, edges to missing nodes, and group cycles. It does not reject a node missing from `layout`: that node gets placed (§4).
+Validation rejects duplicate ids, edges to missing nodes, and group cycles. It does not reject a node missing from `layout`: that node gets placed (§4). The details (strict fields, the id rule, ids unique across nodes, edges and groups, layout entries for missing ids refused, how a diagram doc is stored and read) are in decisions.md D51.
 
 ## 3. Edits are operations
 
