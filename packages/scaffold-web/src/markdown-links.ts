@@ -1,4 +1,5 @@
 import type { MarkedExtension, Tokens } from "marked";
+import { EMBED_ATTR, embedTarget } from "./doc-embeds";
 import { LINK_SCHEMES, linkHref } from "./links";
 
 const escapeAttr = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -30,6 +31,8 @@ export const assetIdOfLink = (href: string) => /^asset:\/\/(ast_[0-9a-z]+)$/.exe
  * Schemes come from the table in `links.ts`; unknown ones, and URIs in code, stay as written.
  * Embedded assets (`![alt](asset://ast_...)`) become `<img data-asset>` placeholders without a
  * source: their content needs a signed URL from the server, which `useAssetEmbeds` fills in.
+ * Embedded docs (`![caption](doc://...)`) become a `<span data-embed>` holding a link to the doc,
+ * where `useDocEmbeds` draws a diagram.
  */
 export const markdownLinks: MarkedExtension = {
   extensions: LINK_SCHEMES.length
@@ -56,6 +59,11 @@ export const markdownLinks: MarkedExtension = {
     image(token: Tokens.Image) {
       // The doc editor's stand-in for a file still uploading (components/docs/editor/markdown-insert.ts).
       if (token.href.startsWith("uploading:")) return `<span class="asset-missing uploading">${escapeAttr(token.text)}</span>`;
+      // An embedded doc (a diagram, drawn by useDocEmbeds): a link to it until then, or for good on another kind.
+      if (embedTarget(token.href) && linkHref(token.href)) {
+        const link = anchor(token.href, linkHref(token.href)!, escapeAttr(token.text || token.href), token.title);
+        return `<span class="doc-embed" ${EMBED_ATTR}="${escapeAttr(token.href.trim())}" data-caption="${escapeAttr(token.text)}">${link}</span>`;
+      }
       const id = assetIdOfLink(token.href);
       if (!id) return false;
       const title = token.title ? ` title="${escapeAttr(token.title)}"` : "";

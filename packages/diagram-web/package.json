@@ -14,7 +14,8 @@
       "types": "./dist/fragment.d.ts",
       "default": "./dist/fragment.js"
     },
-    "./diagram.css": "./src/styles/diagram.css"
+    "./diagram.css": "./src/styles/diagram.css",
+    "./embed.css": "./src/styles/embed.css"
   },
   "files": [
     "dist",
