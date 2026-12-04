@@ -16,7 +16,7 @@ import { EvidenceRepository } from "./entities/evidence/evidence.repository.js";
 import { EvidenceService } from "./entities/evidence/evidence.service.js";
 import { EvidenceViews } from "./entities/evidence/evidence-views.js";
 import { FolderQueryFilter, FoldersSpacePart } from "./entities/folder/folder.extensions.js";
-import { ArchivedListsSpacePart } from "./entities/list/list.extensions.js";
+import { ArchivedListsSpacePart, MilestoneProgressSpacePart } from "./entities/list/list.extensions.js";
 import { FolderRepository } from "./entities/folder/folder.repository.js";
 import { FolderService } from "./entities/folder/folder.service.js";
 import { ListRepository } from "./entities/list/list.repository.js";
@@ -81,7 +81,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
-  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new FoldersSpacePart(folderRepo), new ArchivedListsSpacePart(listRepo)];
+  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new MilestoneProgressSpacePart(), new FoldersSpacePart(folderRepo), new ArchivedListsSpacePart(listRepo)];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
   const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
   const reviewGate = new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity);

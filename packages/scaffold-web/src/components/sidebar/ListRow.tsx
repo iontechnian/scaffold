@@ -1,4 +1,5 @@
 import type { FolderDTO, ListDTO } from "../../api";
+import { Icon } from "../../util";
 import { ListMenu } from "./ListMenu";
 
 interface Props {
@@ -11,32 +12,26 @@ interface Props {
   onOpen: () => void;
   /** Move the list into a folder, or out of its folder with null (TASKER-15). */
   onMove: (list: ListDTO, folderId: string | null) => void;
+  /** Make the list a milestone, or a plain list again (SCAFF-3). */
+  onSetMilestone: (list: ListDTO, milestone: boolean) => void;
 }
 
-/** One list in the sidebar; with folders in the space, a small menu moves it into or out of one. */
-export function ListRow({ list, active, folders, inFolder, onOpen, onMove }: Props) {
+/** One list in the sidebar, flagged when it's a milestone, with a menu to make it one (or not) and to move it between folders. */
+export function ListRow({ list, active, folders, inFolder, onOpen, onMove, onSetMilestone }: Props) {
   const targets = folders.filter((f) => f.id !== list.folder?.id);
-  const cls = `nav-item list ${inFolder ? "in-folder" : ""} ${active ? "active" : ""}`;
-  const label = (
-    <>
-      <span className="truncate">{list.name}</span>
-      {!!list.open_tasks && <span className="count">{list.open_tasks}</span>}
-    </>
-  );
-  // A space without folders keeps the plain row it always had.
-  if (!targets.length && !list.folder) {
-    return (
-      <button className={cls} onClick={onOpen}>
-        {label}
-      </button>
-    );
-  }
+  const cls = `nav-item list has-menu ${inFolder ? "in-folder" : ""} ${active ? "active" : ""} ${list.milestone ? "milestone-list" : ""}`;
   return (
-    <div className={`${cls} has-menu`}>
-      <button className="list-link" onClick={onOpen}>
-        {label}
+    <div className={cls}>
+      <button className="list-link" onClick={onOpen} title={list.milestone ? `Milestone ${list.name}` : undefined}>
+        {list.milestone && (
+          <span className="milestone-flag" aria-label="Milestone">
+            <Icon name="flag" size={12} />
+          </span>
+        )}
+        <span className="truncate">{list.name}</span>
+        {!!list.open_tasks && <span className="count">{list.open_tasks}</span>}
       </button>
-      <ListMenu list={list} targets={targets} onMove={onMove} />
+      <ListMenu list={list} targets={targets} onMove={onMove} onSetMilestone={onSetMilestone} />
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { type Clock, describeChanges, invalid, TaskerError, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
+import { type Clock, invalid, normalizeDate, TaskerError, type IdGenerator, type ActivityLogger, type ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { FolderRepository } from "../folder/folder.repository.js";
 import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";
+import { describeListCreate, describeListUpdate } from "./list-activity.js";
 import type { ListDTO } from "./list.dto.js";
 import type { ListRepository } from "./list.repository.js";
 import type { CreateListInput, ListListsInput, UpdateListInput } from "./list.shapes.js";
@@ -29,6 +30,8 @@ export class ListService {
       const max = await trx.selectFrom("lists").select((eb) => eb.fn.max("position").as("p")).where("space_id", "=", space.id).executeTakeFirst();
       const ts = this.clock.now();
       const id = this.ids.newId("lst");
+      const milestone = input.milestone ?? false;
+      const dueAt = normalizeDate(input.due_at, "due_at") ?? null;
       await trx
         .insertInto("lists")
         .values({
@@ -37,6 +40,8 @@ export class ListService {
           name: input.name.trim(),
           description: input.description ?? null,
           folder_id: folder?.id ?? null,
+          milestone: milestone ? 1 : 0,
+          due_at: dueAt,
           position: Number(max?.p ?? -1) + 1,
           created_at: ts,
           updated_at: ts,
@@ -46,14 +51,17 @@ export class ListService {
       await this.activity.log(trx, {
         space_id: space.id,
         action: "list_created",
-        summary: `${this.scope.who} created list "${input.name}" in ${space.key}${folder ? ` (folder "${folder.name}")` : ""}`,
+        summary: `${this.scope.who} ${describeListCreate(input.name, space.key, milestone, dueAt, folder?.name ?? null)}`,
       });
       return id;
     });
     return this.lists.dto(this.db, id);
   }
 
-  /** Rename, describe, reorder, archive or restore a list, or move it into or out of a folder (TASKER-15). */
+  /**
+   * Rename, describe, reorder, archive or restore a list, move it into or out of a folder (TASKER-15),
+   * or make it a milestone or a plain list and set its due date (SCAFF-3).
+   */
   async updateList(input: UpdateListInput): Promise<ListDTO> {
     const id = await this.db.transaction().execute(async (trx) => {
       const list = await this.lists.resolve(trx, input.space ? await this.spaces.resolve(trx, input.space) : null, input.list);
@@ -90,6 +98,17 @@ export class ListService {
         patch.position = input.position;
         changes.position = [list.position, input.position];
       }
+      if (input.milestone !== undefined && input.milestone !== (list.milestone === 1)) {
+        patch.milestone = input.milestone ? 1 : 0;
+        changes.milestone = [list.milestone === 1, input.milestone];
+      }
+      if (input.due_at !== undefined) {
+        const due = normalizeDate(input.due_at, "due_at") ?? null;
+        if (due !== list.due_at) {
+          patch.due_at = due;
+          changes.due_at = [list.due_at, due];
+        }
+      }
       if (input.archived !== undefined && input.archived !== (list.archived_at !== null)) {
         patch.archived_at = input.archived ? this.clock.now() : null;
         changes.archived = [list.archived_at !== null, input.archived];
@@ -100,7 +119,7 @@ export class ListService {
         await this.activity.log(trx, {
           space_id: space.id,
           action: changes.folder && Object.keys(changes).length === 1 ? "list_moved" : "list_updated",
-          summary: `${this.scope.who} ${this.describe(list.name, space.key, changes)}`,
+          summary: `${this.scope.who} ${describeListUpdate(list.name, space.key, changes)}`,
           changes,
         });
       }
@@ -116,14 +135,6 @@ export class ListService {
   async listLists(input: ListListsInput): Promise<ListDTO[]> {
     const space = await this.spaces.resolve(this.db, input.space);
     return this.lists.dtosForSpace(this.db, space.id, !!input.archived);
-  }
-
-  private describe(name: string, key: string, changes: Record<string, [unknown, unknown]>) {
-    if (changes.folder && Object.keys(changes).length === 1) {
-      const [, to] = changes.folder;
-      return to ? `moved list "${name}" in ${key} into folder "${to}"` : `moved list "${name}" in ${key} out of folder "${changes.folder[0]}"`;
-    }
-    return `updated list "${name}" in ${key}: ${describeChanges(changes)}`;
   }
 
   private async assertNameFree(db: Db, space: SpacesTable, name: string) {

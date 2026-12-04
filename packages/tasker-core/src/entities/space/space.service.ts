@@ -77,7 +77,7 @@ export class SpaceService {
       for (const [i, name] of lists.entries()) {
         await trx
           .insertInto("lists")
-          .values({ id: this.ids.newId("lst"), space_id: row.id, name: name.trim(), description: null, position: i, created_at: ts, updated_at: ts, archived_at: null })
+          .values({ id: this.ids.newId("lst"), space_id: row.id, name: name.trim(), description: null, milestone: 0, due_at: null, position: i, created_at: ts, updated_at: ts, archived_at: null })
           .execute();
       }
       await this.activity.log(trx, { space_id: row.id, action: "space_created", summary: `${this.scope.who} created space ${key} (${row.name})` });

@@ -21,6 +21,7 @@ export type {
   FolderDTO,
   IssueTokenInput,
   ListDTO,
+  MilestoneProgress,
   PlaybookDTO,
   PlaybooksDTO,
   PlaybookVersionDTO,
@@ -36,6 +37,7 @@ export type {
   TaskDetail,
   TaskLink,
   TaskSummary,
+  UpdateListInput,
   ViewDTO,
   ViewFilters,
 } from "@scaffold/tasker-core";

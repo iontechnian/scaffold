@@ -2,6 +2,7 @@ import type { Db } from "../../shared/db.js";
 import { CLOSED_CATEGORIES, type StatusCategory } from "../status/status-category.js";
 import type { StatusDTO } from "../status/status.dto.js";
 import type { StatusRepository } from "../status/status.repository.js";
+import { milestoneFields } from "../list/list.repository.js";
 import type { SpaceDtoPart } from "./space-extensions.js";
 import type { SpaceDTO } from "./space.dto.js";
 import type { SpacesTable } from "./space.table.js";
@@ -38,6 +39,7 @@ export class SpaceMapper {
         name: l.name,
         description: l.description,
         open_tasks: Number(open.find((o) => o.list_id === l.id)?.n ?? 0),
+        ...milestoneFields(l),
       })),
     } as SpaceDTO;
     for (const p of this.parts) Object.assign(dto, await p.part(db, s, dto));

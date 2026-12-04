@@ -11,6 +11,7 @@ import { m0009_evidence } from "./0009_evidence.js";
 import { m0010_process_settings } from "./0010_process_settings.js";
 import { m0011_folders } from "./0011_folders.js";
 import { m0012_custom_prompts } from "./0012_custom_prompts.js";
+import { m0013_list_milestones } from "./0013_list_milestones.js";
 
 /**
  * Every migration, keyed by the name the database records, so a name never changes. Migrations
@@ -41,4 +42,5 @@ export const migrations: Record<string, Migration> = {
   "tasker/0010_process_settings": m0010_process_settings,
   "tasker/0011_folders": m0011_folders,
   "tasker/0012_custom_prompts": m0012_custom_prompts,
+  "tasker/0013_list_milestones": m0013_list_milestones,
 };
