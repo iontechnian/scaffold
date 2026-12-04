@@ -19,16 +19,26 @@ export function decodeMermaidText(text: string): string {
     });
 }
 
-/** Plain text as the inside of a quoted Mermaid label. */
+/**
+ * Plain text as the inside of a quoted Mermaid label. "<" is written as `#lt;`, so a literal `<br>`
+ * in a label comes back as text rather than as a line break.
+ */
 export function encodeMermaidText(text: string): string {
   return text
     .replace(/#(?=\d+;|[A-Za-z]+;)/g, "#35;")
     .replace(/"/g, "#quot;")
+    .replace(/</g, "#lt;")
     .replace(/\r?\n/g, "<br>");
 }
 
-/** Words Mermaid reads as syntax, so they can't be a node or subgraph id as written. */
-const RESERVED = new Set(["end", "graph", "flowchart", "subgraph", "direction", "style", "classDef", "class", "click", "linkStyle", "default"]);
+/**
+ * Words Mermaid (or the import, which refuses title and accessibility lines) reads as syntax at the
+ * start of a statement, so they can't be a node or subgraph id as written.
+ */
+const RESERVED = new Set(["end", "graph", "flowchart", "subgraph", "direction", "style", "classDef", "class", "click", "linkStyle", "default", "title", "accTitle", "accDescr"]);
+
+/** The longest diagram id (`DIAGRAM_ID`), which an exported id must stay within to import back. */
+const MAX_ID = 64;
 
 /** An id Mermaid reads as an id: letters, digits and "_", and not one of its keywords. */
 export const MERMAID_ID = /^[A-Za-z0-9_]+$/;
@@ -39,13 +49,18 @@ export function isMermaidId(id: string): boolean {
 
 /**
  * A diagram id as a Mermaid id: as it is when Mermaid can read it, else with every other character
- * as "_" (and "_" added after a keyword), made unique against `taken`, which it is added to.
+ * as "_" (and "_" added after a keyword), made unique against `taken`, which it is added to. The
+ * result stays within a diagram id's 64 characters (a "_2" suffix shortens the id before it), so
+ * the import reads it back.
  */
 export function toMermaidId(id: string, taken: Set<string>): string {
   let base = isMermaidId(id) ? id : id.replace(/[^A-Za-z0-9_]/g, "_");
   if (RESERVED.has(base)) base += "_";
   let out = base;
-  for (let n = 2; taken.has(out); n++) out = `${base}_${n}`;
+  for (let n = 2; taken.has(out); n++) {
+    const suffix = `_${n}`;
+    out = `${base.slice(0, MAX_ID - suffix.length)}${suffix}`;
+  }
   taken.add(out);
   return out;
 }
