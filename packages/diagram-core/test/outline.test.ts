@@ -109,6 +109,33 @@ describe("firstSentence", () => {
     expect(firstSentence("  ")).toBe("");
     expect(firstSentence("x".repeat(300))).toBe(`${"x".repeat(200)}…`);
   });
+
+  it("doesn't end a sentence at an abbreviation or before a lowercase word", () => {
+    expect(firstSentence("Talks to the queue, e.g. Redis or SQS. Retries twice.")).toBe("Talks to the queue, e.g. Redis or SQS.…");
+    expect(firstSentence("Postgres vs. SQLite (i.e. both). More.")).toBe("Postgres vs. SQLite (i.e. both).…");
+    expect(firstSentence("Queues, workers, etc. and more. Then this.")).toBe("Queues, workers, etc. and more.…");
+    expect(firstSentence("Queues, workers, etc. Then this.")).toBe("Queues, workers, etc.…");
+    expect(firstSentence("Is it up? Yes.")).toBe("Is it up?…");
+  });
+});
+
+describe("a stored group cycle", () => {
+  it("writes the groups in it at the top level rather than leaving them out", () => {
+    // Validation refuses a cycle, so build the document by hand, as a damaged stored one would be.
+    const doc = {
+      format: "scaffold-diagram",
+      version: 1,
+      groups: [
+        { id: "a", label: "A", parent: "b" },
+        { id: "b", label: "B", parent: "a" },
+      ],
+      nodes: [{ id: "n", label: "N", group: "a" }],
+      edges: [],
+      layout: { nodes: {}, groups: {} },
+    } as unknown as Parameters<typeof diagramOutline>[0];
+    const text = diagramOutline(doc, { title: "T", uri: "doc://arch/t", version: 1 });
+    expect(text).toContain("[group a] A\n  n: N\n  [group b] B");
+  });
 });
 
 describe("diagramJson", () => {

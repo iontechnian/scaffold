@@ -68,6 +68,9 @@ export function diagramOutline(doc: DiagramDocument, header: OutlineHeader, link
   };
   const seen = new Set<string>();
   for (const group of groupsIn.get(null) ?? []) writeGroup(group, 0, seen);
+  // Groups in a stored cycle (validation refuses one) have no root: write them at the top level
+  // rather than leave them and their nodes out.
+  for (const group of doc.groups) if (!seen.has(group.id)) writeGroup(group, 0, seen);
   for (const node of nodesIn.get(null) ?? []) body.push(nodeLine(node, links));
   lines.push("", ...body);
 
@@ -97,16 +100,36 @@ export function nodeOutline(doc: DiagramDocument, node: DiagramNode, header: Out
 
 /**
  * The first sentence of a markdown description, on one line: up to the first line break, then up to
- * the first sentence end (". ", "! ", "? "), and at most 200 characters; "…" marks a cut.
+ * the first sentence end (".", "!" or "?" before a space), and at most 200 characters; "…" marks a
+ * cut. A period after a common abbreviation ("e.g.", "i.e.", "vs.") or before a lowercase word
+ * ("etc. and more") doesn't end the sentence.
  */
 export function firstSentence(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return "";
   const line = trimmed.split(/\r?\n/, 1)[0]!.trim();
-  const end = /[.!?](\s|$)/.exec(line);
-  let sentence = end ? line.slice(0, end.index + 1) : line;
+  let sentence = line;
+  for (const end of line.matchAll(/[.!?](?=\s|$)/g)) {
+    if (end[0] === "." && !endsSentence(line, end.index)) continue;
+    sentence = line.slice(0, end.index + 1);
+    break;
+  }
   if (sentence.length > MAX_SUMMARY) sentence = sentence.slice(0, MAX_SUMMARY).trimEnd();
   return sentence.length < trimmed.length ? `${sentence}…` : sentence;
+}
+
+/**
+ * Abbreviations whose period never ends a sentence, lowercase, without their last period. "etc." often
+ * does, so it is left to the lowercase rule.
+ */
+const ABBREVIATIONS = new Set(["e.g", "i.e", "vs", "cf", "approx", "incl", "esp", "fig", "mr", "ms", "mrs", "dr"]);
+
+/** true when the period at `at` ends a sentence: not after an abbreviation, nor before a lowercase word. */
+function endsSentence(line: string, at: number): boolean {
+  const word = /\S*$/.exec(line.slice(0, at))![0].replace(/^[("'\[]+/, "").toLowerCase();
+  if (ABBREVIATIONS.has(word)) return false;
+  const next = /^\s+(\S)/.exec(line.slice(at + 1));
+  return !next || !/\p{Ll}/u.test(next[1]!);
 }
 
 function headerLine(doc: DiagramDocument, header: OutlineHeader): string {

@@ -92,6 +92,50 @@ describe("links in ops", () => {
   });
 });
 
+describe("links in content written whole", () => {
+  const content = (links: string[]) => JSON.stringify({ format: "scaffold-diagram", version: 1, nodes: [{ id: "api", label: "API", links }], edges: [{ id: "e", from: "api", to: "api", links }] });
+  const linksOf = (doc: { document?: unknown }) => {
+    const d = doc.document as { nodes: { links: string[] }[]; edges: { links: string[] }[] };
+    return [d.nodes[0]!.links, d.edges[0]!.links];
+  };
+
+  it("are checked and stored stable on create_doc and update_doc, as ops' links are", async () => {
+    const { svc, taskId } = await open();
+    const created = await svc.services.docs.createDoc({ collection: "arch", title: "Map", kind: "diagram", content: content(["task://WEB-1", "task://WEB-99"]) });
+    const full = await svc.services.docs.getDoc(created.uri, undefined, { full: true });
+    expect(linksOf(full)).toEqual([[`task://${taskId}`, "task://WEB-99"], [`task://${taskId}`, "task://WEB-99"]]);
+
+    const err = await rejects(svc.services.docs.updateDoc({ doc: created.uri, content: content(["jira://X-1"]) }), "VALIDATION");
+    expect(err.message).toBe('Node "api": Unknown link scheme "jira" in "jira://X-1".');
+    await rejects(svc.services.docs.createDoc({ collection: "arch", title: "Bad", kind: "diagram", content: content(["jira://X-1"]) }), "VALIDATION");
+
+    await svc.services.docs.updateDoc({ doc: created.uri, content: content(["task://WEB-1", `task://${taskId}`]) });
+    expect(linksOf(await svc.services.docs.getDoc(created.uri, undefined, { full: true }))).toEqual([[`task://${taskId}`], [`task://${taskId}`]]);
+  });
+
+  it("drops a link an op gives twice in two forms", async () => {
+    const { svc, taskId } = await open();
+    const { doc } = await create(svc, { nodes: [{ id: "api", label: "API", links: ["task://WEB-1", `task://${taskId}`] }] });
+    expect((doc.document as { nodes: { links: string[] }[] }).nodes[0]!.links).toEqual([`task://${taskId}`]);
+    const edit = await svc.services.diagrams.applyOps({ doc: doc.uri, ops: [{ op: "update_node", id: "api", links: [`task://${taskId}`, "task://WEB-1", "file://a", "file://a"] }] });
+    expect(edit.document.nodes[0]!.links).toEqual([`task://${taskId}`, "file://a"]);
+  });
+});
+
+describe("DiagramService.createDiagram", () => {
+  it("builds the content and creates the doc through Docs' service, logging doc_created", async () => {
+    const { svc } = await open();
+    const created = await svc.services.diagrams.createDiagram(
+      { collection: "arch", title: "Payments", nodes: [{ id: "api", label: "API" }, { id: "db", label: "DB" }], edges: [{ id: "e", from: "api", to: "db" }] },
+      svc.services.docs,
+    );
+    expect(created).toMatchObject({ uri: "doc://arch/payments", title: "Payments", version: 1, summary: "added nodes API, DB; connected API to DB" });
+    expect(created.stable_uri).toMatch(/^doc:\/\/arch\/doc_/);
+    const log = await svc.services.activity.getActivity({ subject: created.stable_uri });
+    expect(log.entries.map((e) => e.action)).toEqual(["doc_created"]);
+  });
+});
+
 describe("DiagramService.getDiagram", () => {
   it("returns one node in full, by `node` or a #node= link, as outline or JSON", async () => {
     const { svc } = await open();
