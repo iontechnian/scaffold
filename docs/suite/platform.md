@@ -174,7 +174,7 @@ Built in PLAT-6 (decisions.md D26):
 Built in DOCS-11 (decisions.md D40):
 
 - **One server, `scaffold`, on both transports.** scaffold-server's `mcp-stdio.ts` (bin `scaffold-mcp`, `npm run mcp`; `.mcp.json` points at it) opens `openServer` with every module and serves `createMcpServer(svc, modules, mcpServerInfo)` over stdio; tasker-mcp's Tasker-only stdio entry point is gone. A module with stdio-only tools gives its stdio variant as `mcpStdio` in `serverModules` (Docs: `docsMcpStdio`, which adds `upload_file`).
-- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules.
+- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves nothing (D51).
 
 ## 8. Server and web app
 
