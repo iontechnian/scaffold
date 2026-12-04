@@ -1,3 +1,5 @@
+import { inlineLinkEnd } from "./mermaid-links.js";
+
 /** One Mermaid statement and the line it is on (1-based), for errors that name the line. */
 export interface MermaidStatement {
   line: number;
@@ -6,7 +8,7 @@ export interface MermaidStatement {
 
 /**
  * Splits Mermaid text into statements: one per line, or several on a line separated by ";"
- * (outside quotes, brackets and `|edge labels|`). Blank lines and `%%` comments (directives such
+ * (outside quotes, brackets, `|edge labels|` and inline `-- edge labels -->`). Blank lines and `%%` comments (directives such
  * as `%%{init: ...}%%` included) are left out; the text of each statement is trimmed.
  */
 export function mermaidStatements(text: string): MermaidStatement[] {
@@ -38,7 +40,11 @@ function splitOnSemicolons(line: string): string[] {
     else if (piped) continue;
     else if (c in OPENERS) depth++;
     else if (depth > 0 && Object.values(OPENERS).includes(c)) depth--;
-    else if (c === ";" && depth === 0) {
+    else if (depth === 0 && "-=<".includes(c)) {
+      // An inline label (`-- uses #quot;x#quot; -->`) may hold ";": skip to the end of its link.
+      const end = inlineLinkEnd(line, i);
+      if (end !== null) i = end - 1;
+    } else if (c === ";" && depth === 0) {
       parts.push(line.slice(start, i));
       start = i + 1;
     }

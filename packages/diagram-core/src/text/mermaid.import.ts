@@ -1,6 +1,7 @@
 import { invalid, type ScaffoldError } from "@scaffold/platform-core";
 import { DIAGRAM_ID, DIAGRAM_ID_RULE } from "../model/diagram-id.js";
 import { MAX_DIAGRAM_OPS } from "../ops/op.shapes.js";
+import { findInlineClose, PLAIN_LINK, TEXT_LINKS } from "./mermaid-links.js";
 import { MERMAID_SHAPES } from "./mermaid-shapes.js";
 import { mermaidStatements, type MermaidStatement } from "./mermaid-statements.js";
 import { decodeMermaidText } from "./mermaid-text.js";
@@ -34,7 +35,8 @@ const SUPPORTED =
  *   claim it, so a flowchart that draws its edges first and fills its subgraphs later imports as drawn.
  * - Edges take their label from `|label|` or `-- label -->`. `<-->` is a two-way edge; the line's
  *   style (dotted, thick, no arrowhead) isn't stored. Edge ids are "from-to" ("-2", "-3" on repeats).
- * - A subgraph without an id takes one made from its title.
+ * - A subgraph without an id takes one made from its title, picked once every node id is known so
+ *   it never takes a node's id.
  */
 export function importMermaid(text: string): MermaidImport {
   if (text.length > MAX_MERMAID) {
@@ -66,7 +68,8 @@ interface NodeSeen {
 
 class FlowchartReader {
   private readonly nodes = new Map<string, NodeSeen>();
-  private readonly groups: (MermaidImport["groups"][number] & { at: MermaidStatement })[] = [];
+  /** `titled`: written by title alone, so its id is a placeholder until `finish` picks one. */
+  private readonly groups: (MermaidImport["groups"][number] & { at: MermaidStatement; titled?: boolean })[] = [];
   private readonly edges: { from: string; to: string; label?: string; bidirectional?: boolean }[] = [];
   /** The open subgraphs, innermost last. */
   private readonly open: string[] = [];
@@ -92,15 +95,16 @@ class FlowchartReader {
   finish(header: MermaidStatement): Omit<MermaidImport, "direction"> {
     if (this.open.length) {
       const g = this.groups.find((x) => x.id === this.open[this.open.length - 1])!;
-      throw lineError(g.at, `subgraph "${g.id}" is never closed.`, 'Add an "end" line after its last node.');
+      throw lineError(g.at, `subgraph "${g.titled ? g.label : g.id}" is never closed.`, 'Add an "end" line after its last node.');
     }
-    const groupIds = new Set(this.groups.map((g) => g.id));
+    const groupIds = new Set(this.groups.filter((g) => !g.titled).map((g) => g.id));
     for (const node of this.nodes.values()) {
       if (groupIds.has(node.id)) {
         throw lineError(node.at, `"${node.id}" is a subgraph; a diagram's edges and nodes can't be subgraphs.`, "Connect a node inside the subgraph instead, or rename the node.");
       }
     }
     const used = new Set([...this.nodes.keys(), ...groupIds]);
+    this.nameTitledGroups(used);
     const edges = this.edges.map((e) => ({ id: uniqueId(`${e.from}-${e.to}`, used), ...e }));
     const nodes = [...this.nodes.values()].map(({ id, label, kind, group }) => ({ id, label: label || id, ...(kind ? { kind } : {}), ...(group ? { group } : {}) }));
     const groups = this.groups.map(({ id, label, parent }) => ({ id, label, ...(parent ? { parent } : {}) }));
@@ -112,28 +116,47 @@ class FlowchartReader {
   }
 
   private subgraph(st: MermaidStatement, rest: string) {
-    let id: string;
+    let id: string | undefined;
     let label: string;
     const bracketed = /^(\S+?)\s*\[(.*)\]$/.exec(rest);
     if (bracketed) {
       id = bracketed[1]!;
       label = labelText(st, bracketed[2]!);
-    } else if (/^"[^"]*"$/.test(rest)) {
-      label = labelText(st, rest);
-      id = uniqueId(slug(label), this.takenIds());
     } else if (rest && DIAGRAM_ID.test(rest)) {
       id = label = rest;
     } else if (rest) {
+      // Title alone (`subgraph "API"`, `subgraph API Layer`): Mermaid gives it an id of its own, so
+      // `finish` picks one once every node id is known; until then a placeholder no id can match.
       label = labelText(st, rest);
-      id = uniqueId(slug(label), this.takenIds());
     } else {
       throw lineError(st, "a subgraph needs an id or a title: subgraph id[Title].");
     }
+    const parent = this.open[this.open.length - 1];
+    if (id === undefined) {
+      const placeholder = ` titled ${this.groups.length}`;
+      this.groups.push({ id: placeholder, label, ...(parent ? { parent } : {}), at: st, titled: true });
+      this.open.push(placeholder);
+      return;
+    }
     checkId(st, id, "subgraph");
     if (this.groups.some((g) => g.id === id)) throw lineError(st, `subgraph "${id}" is defined twice.`, "Give each subgraph its own id.");
-    const parent = this.open[this.open.length - 1];
     this.groups.push({ id, label: label || id, ...(parent ? { parent } : {}), at: st });
     this.open.push(id);
+  }
+
+  /** Gives each title-only subgraph an id from its title, unique against `used` (every node and subgraph id), which it is added to. */
+  private nameTitledGroups(used: Set<string>) {
+    const names = new Map<string, string>();
+    for (const g of this.groups) {
+      if (!g.titled) continue;
+      const id = uniqueId(slug(g.label), used);
+      names.set(g.id, id);
+      g.id = id;
+      g.label ||= id;
+    }
+    if (!names.size) return;
+    for (const g of this.groups) if (g.parent !== undefined) g.parent = names.get(g.parent) ?? g.parent;
+    for (const n of this.nodes.values()) if (n.group !== undefined) n.group = names.get(n.group) ?? n.group;
   }
 
   /** A statement of nodes and edges: `a`, `a[Label]`, `a --> b --> c`, `a & b -->|x| c`. */
@@ -191,9 +214,6 @@ class FlowchartReader {
     return id;
   }
 
-  private takenIds(): Set<string> {
-    return new Set([...this.nodes.keys(), ...this.groups.map((g) => g.id)]);
-  }
 }
 
 interface Cursor {
@@ -206,16 +226,6 @@ interface Link {
   bidirectional: boolean;
 }
 
-/** An end marker after a line of dashes or equals: an arrowhead, or a circle/cross not followed by more of an id. */
-const END = "(>|[xo](?![A-Za-z0-9_]))?";
-const PLAIN_LINK = new RegExp(`^(<)?(?:-{2,}|={2,}|-\\.+-)${END}`);
-/** The opening of a link with its label inline (`-- label -->`), and what closes it. */
-const TEXT_LINKS: { open: RegExp; close: RegExp }[] = [
-  { open: /^(<)?--(?=\s)/, close: new RegExp(`-{2,}${END}`) },
-  { open: /^(<)?==(?=\s)/, close: new RegExp(`={2,}${END}`) },
-  { open: /^(<)?-\.(?=\s)/, close: new RegExp(`\\.+-${END}`) },
-];
-
 /** The link at the cursor (`-->`, `-- label -->`, `<-->|label|`, ...), with its label. */
 function readLink(st: MermaidStatement, cur: Cursor): Link {
   const rest = cur.s.slice(cur.i);
@@ -224,12 +234,12 @@ function readLink(st: MermaidStatement, cur: Cursor): Link {
   let bidirectional: boolean;
   const text = TEXT_LINKS.map((t) => ({ t, m: t.open.exec(rest) })).find((x) => x.m);
   const after = text ? cur.i + text.m![0].length : 0;
-  // `-- label -->` only when it closes; otherwise read it as a plain link, which says what's wrong.
-  const close = text ? text.t.close.exec(cur.s.slice(after)) : null;
+  // `-- label -->` only when it closes (outside quotes); otherwise read it as a plain link, which says what's wrong.
+  const close = text ? findInlineClose(cur.s, after, text.t.close) : null;
   if (text && close) {
-    label = labelText(st, cur.s.slice(after, after + close.index).trim());
-    bidirectional = checkEnds(st, !!text.m![1], close[1]);
-    cur.i = after + close.index + close[0].length;
+    label = labelText(st, cur.s.slice(after, close.index).trim());
+    bidirectional = checkEnds(st, !!text.m![1], close.marker);
+    cur.i = close.end;
   } else {
     const plain = PLAIN_LINK.exec(rest);
     if (!plain) throw unreadable(st, cur, "a link such as --> or a node");
