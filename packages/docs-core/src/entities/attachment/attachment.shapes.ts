@@ -6,7 +6,9 @@ export const MAX_ATTACHMENTS_PER_SUBJECT = 500;
 const subject = z
   .string()
   .min(1)
-  .describe('The task to attach to: its ref ("TASKER-12") or link ("task://TASKER-12"). Tasks are the only subjects for now.');
+  .describe(
+    'What the attachment is on: a task, by its ref ("TASKER-12") or link ("task://TASKER-12"), or a list such as a milestone, by its link ("list://TASKER/Beta launch" or "list://lst_...").',
+  );
 
 const target = z
   .string()
