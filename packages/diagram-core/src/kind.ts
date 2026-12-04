@@ -1,0 +1,50 @@
+import type { DocKind } from "@scaffold/docs-core";
+import { diagramFragments } from "./links/diagram-fragments.js";
+import { emptyDiagram, parseDiagram } from "./model/diagram.parse.js";
+import { DIAGRAM_FORMAT, DIAGRAM_VERSION, type DiagramDocument } from "./model/diagram.types.js";
+
+/**
+ * The `diagram` doc kind (docs/suite/diagram.md §1): a doc whose content is a diagram document as
+ * JSON. Docs stores it (slug, tree position, version, activity, attachments); this kind checks it.
+ * Content given to `create_doc` or `update_doc` is parsed, migrated and validated (`parseDiagram`),
+ * and stored in its canonical form with defaults filled in; a diagram created without content is
+ * empty. `get_doc` returns it as `document`. Links to one node or edge (`#node=api`) are checked
+ * against it.
+ *
+ * Registered through Docs' needs (`withNeeds(docsModule, { kinds: diagramDocKinds })`), so
+ * docs-core never imports diagram-core (decisions.md D51).
+ */
+export const diagramKind: DocKind = {
+  name: "diagram",
+  viewer: "diagram",
+  description: `A diagram: nodes, edges and groups, with their descriptions and links. Its content is a JSON document {"format": "${DIAGRAM_FORMAT}", "version": ${DIAGRAM_VERSION}, "nodes": [...], "edges": [...], "groups": [...]}.`,
+  appendable: false,
+  creatable: true,
+  content(content) {
+    return JSON.stringify(content === undefined ? emptyDiagram() : parseDiagram(content));
+  },
+  read(row) {
+    const content = row.content ?? "";
+    const doc = readStored(content);
+    if (doc instanceof Error) {
+      return { size: content.length, content, content_problem: `${doc.message} Replace the content with update_doc to repair it.` };
+    }
+    return { size: content.length, document: doc };
+  },
+  fragments(content) {
+    const doc = readStored(content ?? "");
+    return diagramFragments(doc instanceof Error ? null : doc);
+  },
+};
+
+/** The kinds diagram-core adds to Docs: one list, passed as `DocsNeeds.kinds`. */
+export const diagramDocKinds: readonly DocKind[] = [diagramKind];
+
+/** A stored diagram, upgraded to the current version; the error when it can't be read (written by a newer server, say). */
+function readStored(content: string): DiagramDocument | Error {
+  try {
+    return parseDiagram(content);
+  } catch (e) {
+    return e as Error;
+  }
+}
