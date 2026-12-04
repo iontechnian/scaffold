@@ -7,6 +7,7 @@ import type { SpaceRepository } from "../space/space.repository.js";
 import type { SpacesTable } from "../space/space.table.js";
 import { isClosed } from "../status/is-closed.js";
 import type { StatusRepository } from "../status/status.repository.js";
+import type { ProcessSettingRepository } from "../playbook/process-setting.repository.js";
 import { intToPriority, priorityToInt } from "./priority.js";
 import { normalizeTag } from "./tag.js";
 import type { TaskCreateHook, TaskUpdateHook } from "./task-extensions.js";
@@ -27,6 +28,7 @@ export class TaskWriteService {
     private readonly spaces: SpaceRepository,
     private readonly lists: ListRepository,
     private readonly statuses: StatusRepository,
+    private readonly settings: ProcessSettingRepository,
     private readonly actors: ActorRepository,
     private readonly hydrator: TaskHydrator,
     private readonly query: TaskQueryService,
@@ -57,11 +59,14 @@ export class TaskWriteService {
       }
       if (list.space_id !== space.id) throw invalid(`List "${list.name}" is not in space ${space.key}.`);
       const statuses = await this.statuses.forSpace(trx, space.id);
+      // Where a task without a status starts: resolved once per call, for subtasks too.
+      const preferBacklog = (await this.settings.effective(trx, "new_tasks_start_in_backlog", space.id)).value;
+      const initial = this.statuses.default(statuses, { preferBacklog });
 
       const created: string[] = [];
       const insert = async (node: NewTaskInput, parentId: string | null) => {
         const number = await this.tasks.nextNumber(trx, space.id);
-        const status = node.status ? this.statuses.resolve(statuses, node.status, space.key) : this.statuses.default(statuses);
+        const status = node.status ? this.statuses.resolve(statuses, node.status, space.key) : initial;
         const ts = this.clock.now();
         const id = this.ids.newId("tsk");
         await trx

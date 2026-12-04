@@ -23,9 +23,17 @@ export class StatusRepository {
     );
   }
 
-  /** Where new tasks start: the first todo status, else the first open one. */
-  default(statuses: StatusesTable[]): StatusesTable {
-    return statuses.find((s) => s.category === "todo") ?? statuses.find((s) => !isClosed(s.category)) ?? statuses[0]!;
+  /**
+   * Where new tasks start: the first todo status, else the first open one. With `preferBacklog`
+   * (the space's `new_tasks_start_in_backlog` process setting) the first backlog status comes first.
+   */
+  default(statuses: StatusesTable[], options: { preferBacklog?: boolean } = {}): StatusesTable {
+    return (
+      (options.preferBacklog ? statuses.find((s) => s.category === "backlog") : undefined) ??
+      statuses.find((s) => s.category === "todo") ??
+      statuses.find((s) => !isClosed(s.category)) ??
+      statuses[0]!
+    );
   }
 
   /** For editing statuses: exact (case-insensitive) name or id; categories are deliberately not accepted. */
