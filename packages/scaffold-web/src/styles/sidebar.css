@@ -53,3 +53,10 @@
 .nav-item.archived-row > svg { flex: none; }
 .nav-item.archived-row .archived-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .nav-item.archived-row .archived-note { font-size: 11px; color: var(--text-3); font-style: italic; }
+/* collapsible spaces (SCAFF-1): the chevron sits in the row's left padding, with the folders' icon and turn */
+.nav-heading-actions { display: flex; align-items: center; gap: 2px; }
+.space-group > .nav-item.space { padding-left: 0; }
+.space-chevron { display: inline-grid; place-items: center; width: 16px; height: 26px; margin-right: -5px; border-radius: 5px; color: var(--text-3); flex: none; }
+.space-chevron:hover { color: var(--text); }
+.space-chevron .folder-chevron { margin-left: 0; }
+.space-group > .nav-item.space.open .folder-chevron { transform: rotate(90deg); }

@@ -1,0 +1,52 @@
+import type { Overview } from "../../api";
+import { Icon } from "../../util";
+
+interface Props {
+  space: Overview["spaces"][number];
+  /** The space board is shown. */
+  active: boolean;
+  /** Its settings are shown. */
+  settings: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+  onNewList: () => void;
+  onNewFolder: () => void;
+  onSettings: () => void;
+}
+
+/** A space's row in the sidebar: its collapse chevron (SCAFF-1), badge and name (opening the board), open-task count and hover buttons. */
+export function SpaceRow({ space: s, active, settings, collapsed, onToggle, onOpen, onNewList, onNewFolder, onSettings }: Props) {
+  const open = Object.entries(s.task_counts)
+    .filter(([c]) => c !== "done" && c !== "cancelled")
+    .reduce((n, [, v]) => n + (v ?? 0), 0);
+  return (
+    <div className={`nav-item space ${active ? "active" : ""} ${collapsed ? "" : "open"}`}>
+      <button
+        className="space-chevron"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        title={collapsed ? "Expand space" : "Collapse space"}
+        aria-label={`${collapsed ? "Expand" : "Collapse"} ${s.name}`}
+      >
+        <span className="folder-chevron">
+          <Icon name="chevron" size={12} />
+        </span>
+      </button>
+      <button className="space-link" onClick={onOpen}>
+        <span className="space-badge">{s.key.slice(0, 2)}</span>
+        <span className="truncate">{s.name}</span>
+      </button>
+      {open > 0 && <span className="count">{open}</span>}
+      <button className="icon-btn reveal" title="New list" onClick={onNewList}>
+        <Icon name="plus" size={13} />
+      </button>
+      <button className="icon-btn reveal folder-add" title="New folder" aria-label={`New folder in ${s.name}`} onClick={onNewFolder}>
+        <Icon name="folder" size={13} />
+      </button>
+      <button className={`icon-btn ${settings ? "on" : "reveal"}`} title="Space settings" onClick={onSettings}>
+        <Icon name="gear" size={13} />
+      </button>
+    </div>
+  );
+}
