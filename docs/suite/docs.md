@@ -44,7 +44,7 @@ scaffold-web/src/
 
 All text and integer columns, ISO timestamps as text, JSON as text.
 
-**collections**: `id` (`col_`), `key` (lowercase, 2 to 20 characters, unique, used in URIs: `arch`; never changes), `name`, `description` (what the collection is for, read by agents like a space description), `space` (optional: the Tasker space it belongs to, stored as its stable link `space://spc_...` and shown as `space://KEY`; decisions.md D33), `created_by`, `created_at`, `updated_at`, `archived_at`.
+**collections**: `id` (`col_`), `key` (lowercase, 2 to 20 characters, unique, used in URIs: `arch`; never changes), `name`, `description` (what the collection is for, read by agents like a space description), `space` (optional: the Tasker space it belongs to, stored as its stable link `space://spc_...` and shown as `space://KEY`; decisions.md D33), `folder` (optional: a Tasker folder of that space it sits in, beside the space's lists, stored as `folder://fol_...` and shown as `folder://KEY/Folder name`; null in the DTO while the folder is archived or gone, so the collection shows at the space's root; changing the space takes it out of its folder; decisions.md D59), `created_by`, `created_at`, `updated_at`, `archived_at`.
 
 **docs**: `id` (`doc_`), `collection_id`, `parent_id` (null for top level; pages nest like ClickUp's), `position` (integer, sparse like task positions), `slug` (unique within the collection), `kind` (`markdown` | `file` | `diagram`), `title`, `content` (text: markdown for pages, JSON for diagrams, null for files), `asset_id` (for `file` docs), `version` (integer, optimistic lock as on tasks), `created_by`, `updated_by`, `created_at`, `updated_at`, `archived_at`.
 
