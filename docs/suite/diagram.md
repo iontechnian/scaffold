@@ -88,6 +88,7 @@ Why operations rather than "send the whole document": an agent adding three node
 - Nodes an agent adds have no position. The server places them with `place-new.ts`: run ELK's layered algorithm with existing nodes pinned, and keep only the new nodes' positions, so the person's arrangement never moves under them.
 - The canvas has an "Auto-arrange" action that runs the full layout, which the person can undo.
 - `elkjs` runs in Node and the browser, so both sides lay out identically. It is a dependency of diagram-core only.
+- Both are pure functions over a `DiagramDocument` (`placeNew`, `autoLayout`, async because ELK is). Coordinates are absolute top-left corners; sizes, the placement rules and what Auto-arrange keeps are in decisions.md D52.
 
 ## 5. What agents see
 
