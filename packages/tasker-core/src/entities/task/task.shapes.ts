@@ -27,7 +27,7 @@ export const newTaskInput: z.ZodType<NewTaskInput> = z.lazy(() =>
   z.object({
     title: z.string().min(1).max(300),
     description: z.string().optional().describe("Markdown. Include context, acceptance criteria and links."),
-    status: z.string().optional().describe('Status name or category (e.g. "To Do", "in_progress"). Defaults to the first "todo" status.'),
+    status: z.string().optional().describe('Status name or category (e.g. "To Do", "in_progress"). Defaults to the first "todo" status, or to the first "backlog" status when the space\'s process setting new_tasks_start_in_backlog is on (get_overview shows it under "process").'),
     priority: priority.optional(),
     assignees: z.array(z.string()).optional().describe('Actor ids. "me" means the caller.'),
     tags: z.array(z.string()).optional(),

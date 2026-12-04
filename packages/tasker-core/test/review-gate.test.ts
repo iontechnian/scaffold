@@ -60,12 +60,12 @@ describe("process settings", () => {
   it("default off, set per space or instance-wide, space value wins, null falls back; humans only, logged", async () => {
     const { human, agent } = await open();
     const ps = human.services.processSettings;
-    expect((await ps.getProcessSettings({ space: "WEB" })).settings).toEqual([expect.objectContaining({ name: "evidence_required_for_review", value: false, source: "default" })]);
+    expect((await ps.getProcessSettings({ space: "WEB" })).settings).toContainEqual(expect.objectContaining({ name: "evidence_required_for_review", value: false, source: "default" }));
 
     await ps.setProcessSetting({ name: "evidence_required_for_review", value: true });
     expect((await ps.getProcessSettings({ space: "WEB" })).settings[0]).toMatchObject({ value: true, source: "instance", updated_by: "alice" });
     const web = await ps.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: false });
-    expect(web).toMatchObject({ space: "WEB", settings: [{ value: false, source: "space" }] });
+    expect(web).toMatchObject({ space: "WEB", settings: [{ value: false, source: "space" }, { name: "new_tasks_start_in_backlog" }] });
     expect((await ps.getProcessSettings({ space: "OPS" })).settings[0]).toMatchObject({ value: true, source: "instance" });
     expect((await ps.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: null })).settings[0]).toMatchObject({ value: true, source: "instance" });
 

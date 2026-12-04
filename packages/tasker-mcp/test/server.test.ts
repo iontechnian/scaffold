@@ -68,6 +68,11 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
     after: "Team conventions:",
     text: `Evidence gate: when evidence_required_for_review is true in a space's "process" (get_overview, get_task), moving a task to a review status (update_task, release_task) fails with BLOCKED until it has at least one current evidence record whose uploads have all finished, and so does creating a task in a review status. Add the evidence with add_evidence (and finish its uploads), then move it again; only a human can move it anyway (override_evidence).`,
   },
+  {
+    // SCAFF-4.
+    after: "Evidence gate:",
+    text: `New tasks in Backlog: when new_tasks_start_in_backlog is true in a space's "process" (get_overview, get_task), tasks created there without a status (create_tasks, subtasks included) start in the space's first backlog status instead of To Do. Pass status to start a task elsewhere. claim_task picks up backlog tasks as before.`,
+  },
 ];
 
 const paragraphs = (text: string) => text.split("\n\n");
