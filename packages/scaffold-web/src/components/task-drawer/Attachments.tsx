@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { api, type TaskDetail } from "../../api";
+import { api, type TaskAttachment } from "../../api";
 import { useAttachmentOrder } from "../../hooks/useAttachmentOrder";
 import { useUploads } from "../../hooks/useUploads";
 import { attachFiles, attachmentUploads } from "../../task-attachments/attachment-uploads";
@@ -10,21 +10,26 @@ import { AttachmentRow } from "./attachments/AttachmentRow";
 import { DocPicker } from "./attachments/DocPicker";
 
 interface Props {
-  task: TaskDetail;
+  /** What they are attached to, as its stable link: `task://tsk_...`, or `list://lst_...` for a milestone. */
+  subject: string;
+  /** Its attachments as last read (a task's from get_task; a milestone's from GET /api/attachments); undefined before Docs is loaded. */
+  attachments: readonly TaskAttachment[] | undefined;
   onChanged: () => void;
   onError: (message: string) => void;
+  /** Shown when there are none; says where files can be dropped. */
+  emptyText?: string;
 }
 
 /**
- * The task's attachments (docs/suite/docs.md §7, §8): docs and files with thumbnails for images,
- * opened in Docs' viewers, removed, reordered by dragging; files uploaded (the button here, or a
- * drop anywhere on the drawer) and attached in one step; existing docs attached through a picker.
- * The list is the task's own (`get_task`), so ones agents add show up with the drawer's live refresh.
+ * A task's or milestone's attachments (docs/suite/docs.md §7, §8, decisions.md D60): docs and files
+ * with thumbnails for images, opened in Docs' viewers, removed, reordered by dragging; files uploaded
+ * (the button here, or a drop on the drawer or panel) and attached in one step; existing docs
+ * attached through a picker. The caller rereads the list on its live refresh, so ones agents add
+ * show up.
  */
-export function Attachments({ task, onChanged, onError }: Props) {
-  const list = useMemo(() => task.attachments ?? [], [task.attachments]);
-  const subject = `task://${task.id}`;
-  const { uploads, dismiss } = useUploads(attachmentUploads(task.id));
+export function Attachments({ subject, attachments, onChanged, onError, emptyText = "No attachments. Drop files here, or attach a doc." }: Props) {
+  const list = useMemo(() => attachments ?? [], [attachments]);
+  const { uploads, dismiss } = useUploads(attachmentUploads(subject));
   const { shown, move: reorder } = useAttachmentOrder(subject, list);
   const [picking, setPicking] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -66,7 +71,7 @@ export function Attachments({ task, onChanged, onError }: Props) {
           multiple
           hidden
           onChange={(e) => {
-            void attachFiles(task.id, [...(e.target.files ?? [])], onChanged);
+            void attachFiles(subject, [...(e.target.files ?? [])], onChanged);
             e.target.value = "";
           }}
         />
@@ -98,7 +103,7 @@ export function Attachments({ task, onChanged, onError }: Props) {
           ))}
         </ul>
       ) : (
-        !uploads.length && <div className="attachments-empty muted small">No attachments. Drop files here, or attach a doc.</div>
+        !uploads.length && <div className="attachments-empty muted small">{emptyText}</div>
       )}
       {preview && <AssetPreview id={preview} onClose={() => setPreview(null)} />}
     </section>
