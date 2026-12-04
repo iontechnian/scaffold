@@ -72,7 +72,7 @@ function SaveStatus({ state, onDiscard, onRetry }: { state: EditorState; onDisca
   return (
     <span className={`dg-save${state.problem ? " problem" : ""}`} role="status">
       {state.problem && <span className="dg-save-problem">{state.problem}</span>}
-      <span>{busy ? "Saving…" : `Saved · v${state.server.version}`}</span>
+      <span>{state.inflight.length ? "Saving…" : busy ? (state.problem ? "Will try again" : "Saving…") : `Saved · v${state.server.version}`}</span>
     </span>
   );
 }

@@ -104,6 +104,7 @@
 .dg-toolbar-sep { width: 6px; }
 .dg-save { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3, #8c8c9c); background: var(--panel, #fff); padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border, #e6e6eb); max-width: 60%; }
 .dg-save.problem .dg-save-problem, .dg-save.conflict { color: var(--danger, #e5484d); }
+.dg-save button { white-space: nowrap; flex: none; }
 .dg-save-problem, .dg-save.conflict > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dg-empty-diagram.editing { top: 56px; }
 .dg-canvas.editing .react-flow__node-card { cursor: grab; }
