@@ -94,6 +94,9 @@ describe("docs over MCP", () => {
     const missing = await call("update_collection", { collection: "arch", folder: "Nope" });
     expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND", hint: expect.stringContaining("create_folder") } });
     expect((await call("update_collection", { collection: "arch", folder: null })).data.folder).toBeUndefined(); // nulls are dropped
+    // `space` filters the collections; with `collection` (the page tree) it is refused, not ignored.
+    const both = await call("list_docs", { collection: "arch", space: "WEB" });
+    expect(both).toMatchObject({ isError: true, data: { error: "VALIDATION", hint: expect.stringContaining("Drop `space`") } });
   });
 
   it("creates, nests, edits and reads pages, with conflicts reported and docs readable as resources", async () => {

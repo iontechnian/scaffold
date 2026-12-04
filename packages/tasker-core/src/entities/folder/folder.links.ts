@@ -35,7 +35,7 @@ export class FolderLinkResolver implements LinkResolver {
       const ids = part.filter((l) => ID.test(l.target)).map((l) => l.target);
       const names = part.flatMap((l) => {
         const m = ID.test(l.target) ? null : NAMED.exec(l.target);
-        return m ? [{ key: m[1]!.toUpperCase(), name: m[2]!.trim().toLowerCase() }] : [];
+        return m ? [{ key: m[1]!.toUpperCase(), name: m[2]!.trim() }] : [];
       });
       const rows = await db
         .selectFrom("folders as f")
@@ -44,7 +44,9 @@ export class FolderLinkResolver implements LinkResolver {
         .where((eb) =>
           eb.or([
             ...(ids.length ? [eb("f.id", "in", ids)] : []),
-            ...names.map((n) => eb.and([eb("s.key", "=", n.key), eb(eb.fn("lower", ["f.name"]), "=", n.name)])),
+            // Both sides lowercased in SQL: SQLite's lower() folds ASCII only, so a JS-lowercased
+            // "équipe" would never meet SQLite's lower("Équipe"); the exact name matches on every dialect.
+            ...names.map((n) => eb.and([eb("s.key", "=", n.key), eb(eb.fn("lower", ["f.name"]), "=", eb.fn("lower", [eb.val(n.name)]))])),
           ]),
         )
         .execute();

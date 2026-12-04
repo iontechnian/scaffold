@@ -1,5 +1,5 @@
 import { collectionRef, createDocShape, getDocShape, listCollectionsShape, updateDocShape } from "@scaffold/docs-core";
-import { actingAsShape } from "@scaffold/platform-core";
+import { actingAsShape, invalid } from "@scaffold/platform-core";
 import { read, write, type McpContext } from "../context.js";
 
 export function registerDocTools({ server, run }: McpContext) {
@@ -19,11 +19,16 @@ export function registerDocTools({ server, run }: McpContext) {
       },
       annotations: read,
     },
-    run(async (s, a) =>
-      a.collection === undefined
-        ? { collections: await s.services.collections.listCollections(a) }
-        : s.services.docs.listTree({ collection: a.collection, include_archived: a.include_archived }),
-    ),
+    run(async (s, a) => {
+      if (a.collection === undefined) return { collections: await s.services.collections.listCollections(a) };
+      if (a.space !== undefined) {
+        throw invalid(
+          "`space` filters the list of collections, so it can't go with `collection`.",
+          "Drop `space` to list the collection's page tree, or drop `collection` to list the space's collections.",
+        );
+      }
+      return s.services.docs.listTree({ collection: a.collection, include_archived: a.include_archived });
+    }),
   );
 
   server.registerTool(

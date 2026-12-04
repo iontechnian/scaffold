@@ -68,6 +68,17 @@ describe("folder:// links", () => {
     expect((await links.describe(["folder://WEB/Releases"])).get("folder://WEB/Releases")).toMatchObject({ exists: true, archived: true });
   });
 
+  it("finds a non-ASCII name by its exact spelling on every dialect", async () => {
+    // SQLite's lower() folds ASCII only; the lookup lowercases both sides in SQL, so the exact name
+    // (and any ASCII case change) matches on SQLite as on Postgres.
+    const id = (await scaffold.services.folders.createFolder({ space: "WEB", name: "Équipe Ops" })).id;
+    const out = await links.describe(["folder://WEB/Équipe Ops", "folder://web/Équipe OPS"]);
+    for (const uri of out.keys()) {
+      expect(out.get(uri), uri).toMatchObject({ exists: true, title: "Équipe Ops", stable: `folder://${id}`, readable: "folder://WEB/Équipe Ops" });
+    }
+    expect((await links.normalize(["folder://WEB/Équipe Ops"], "stable")).get("folder://WEB/Équipe Ops")).toBe(`folder://${id}`);
+  });
+
   it("round-trips readable and stable, and follows a rename", async () => {
     const stable = (await links.normalize(["folder://WEB/Releases"], "stable")).get("folder://WEB/Releases")!;
     expect(stable).toBe(`folder://${releasesId}`);

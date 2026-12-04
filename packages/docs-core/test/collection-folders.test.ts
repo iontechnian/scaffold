@@ -82,6 +82,36 @@ describe("collections in folders", () => {
     expect((await c.listCollections()).map((x) => x.key)).toEqual(["loose", "web"]); // nothing was created
   });
 
+  it("takes a folder as \"KEY/Name\" of the collection's own space, and an id for a name with \"#\"", async () => {
+    const svc = await open();
+    const c = svc.services.collections;
+    await c.createCollection({ key: "web", name: "Website docs", space: "WEB" });
+    expect((await c.updateCollection({ collection: "web", folder: "WEB/Ops" })).folder).toBe("folder://WEB/Ops");
+    expect((await c.updateCollection({ collection: "web", folder: "web / Design" })).folder).toBe("folder://WEB/Design");
+    // Another space's prefix stays part of the name, so it isn't found in WEB.
+    await rejects(c.updateCollection({ collection: "web", folder: "MOB/Releases" }), "NOT_FOUND");
+
+    const hash = await svc.services.folders.createFolder({ space: "WEB", name: "Release #2" });
+    for (const ref of ["Release #2", "WEB/Release #2", "folder://WEB/Release #2"]) {
+      const err = await rejects(c.updateCollection({ collection: "web", folder: ref }), "VALIDATION");
+      expect(err.hint, ref).toContain("fol_");
+    }
+    // By id it works, and the DTO shows the stable link, since the name can't sit in one.
+    expect((await c.updateCollection({ collection: "web", folder: hash.id })).folder).toBe(`folder://${hash.id}`);
+  });
+
+  it("says when a collection's space no longer exists, with a hint to set it again", async () => {
+    const svc = await open();
+    const c = svc.services.collections;
+    await c.createCollection({ key: "web", name: "Website docs", space: "WEB" });
+    // Spaces aren't deleted through the API; a collection can still outlive its space's row.
+    await svc.db.updateTable("collections" as any).set({ space: "space://spc_gone" } as any).where("key" as any, "=", "web").execute();
+    const err = await rejects(c.updateCollection({ collection: "web", folder: "Design" }), "NOT_FOUND");
+    expect(err.message).toContain("no longer exists");
+    expect(err.hint).toContain("`space`");
+    expect((await c.updateCollection({ collection: "web", space: "WEB", folder: "Design" })).folder).toBe("folder://WEB/Design");
+  });
+
   it("shows a collection whose folder is archived at the space's root, and back in the folder when it is restored", async () => {
     const svc = await open();
     const c = svc.services.collections;
