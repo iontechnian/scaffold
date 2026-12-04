@@ -1,60 +1,119 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api, AuthRequired, type DocPage } from "../api";
+import { EmbedBoundary } from "../components/docs/EmbedBoundary";
+import { cachedEmbedDoc } from "../doc-embed-cache";
 import { EMBED_ATTR, embedTarget } from "../doc-embeds";
 
 // Loaded only when a page embeds a diagram, so React Flow and ELK stay out of the main bundle (D54 (3)).
 const EmbeddedDiagram = lazy(() => import("../components/docs/EmbeddedDiagram"));
 
-/** A doc read stays fresh this long, so re-rendering a comment list doesn't read every embed again. */
-const FRESH_MS = 15_000;
-const cache = new Map<string, { page: Promise<DocPage | null>; at: number }>();
-
 /** The doc an embedded link names, or null when it doesn't exist or can't be read (the link stays). A 401 rejects. */
 function loadDoc(uri: string): Promise<DocPage | null> {
-  const hit = cache.get(uri);
-  if (hit && Date.now() - hit.at < FRESH_MS) return hit.page;
-  const target = embedTarget(uri)!;
-  const page = api.doc(target.doc, target.collection).catch((e: unknown) => {
-    cache.delete(uri);
-    if (e instanceof AuthRequired) throw e;
-    return null;
+  return cachedEmbedDoc(uri, () => {
+    const target = embedTarget(uri)!;
+    return api.doc(target.doc, target.collection).catch((e: unknown) => {
+      if (e instanceof AuthRequired) throw e;
+      return null;
+    });
   });
-  cache.set(uri, { page, at: Date.now() });
-  return page;
 }
 
-interface Drawn {
-  host: HTMLElement;
+/**
+ * A drawn diagram. `el` is the element its portal renders into; it belongs to the hook, not to the
+ * rendered html, and moves into each new placeholder, so the diagram stays mounted when the html
+ * is replaced.
+ */
+interface Slot {
+  key: string;
+  el: HTMLDivElement;
   uri: string;
   caption: string;
   page: DocPage;
 }
 
+interface Placeholder {
+  host: HTMLElement;
+  key: string;
+  uri: string;
+  caption: string;
+}
+
+/** The placeholders in the rendered html, each keyed by its link and its count among the same link. */
+function placeholders(root: HTMLElement | null): Placeholder[] {
+  const seen = new Map<string, number>();
+  return [...(root?.querySelectorAll<HTMLElement>(`span[${EMBED_ATTR}]`) ?? [])].map((host) => {
+    const uri = host.getAttribute(EMBED_ATTR)!;
+    const n = seen.get(uri) ?? 0;
+    seen.set(uri, n + 1);
+    return { host, key: `${uri} ${n}`, uri, caption: host.dataset.caption ?? "" };
+  });
+}
+
+/** Shows `el` in the placeholder in place of its link (hidden, not removed, so `detach` can bring it back). */
+function attach(host: HTMLElement, el: HTMLElement) {
+  if (el.parentElement === host) return;
+  for (const child of host.children) (child as HTMLElement).hidden = true;
+  host.append(el);
+  host.style.display = "block";
+}
+
+function detach(el: HTMLElement) {
+  const host = el.parentElement;
+  if (!host) return;
+  el.remove();
+  for (const child of host.children) (child as HTMLElement).hidden = false;
+  host.style.display = "";
+}
+
 /**
  * Draws the diagrams a rendered markdown block embeds (`![caption](doc://...)`, a `<span data-embed>`
- * placeholder from markdown-links.ts): reads each doc once and, for a diagram, replaces the
- * placeholder's link with the read-only canvas (a portal, so it lives in this React tree). Embeds
- * of other kinds, and docs that are missing, keep their link. Runs again when the rendered `html`
- * changes; a 401 is rethrown unhandled, which App turns into the sign-in screen.
+ * placeholder from markdown-links.ts): reads each doc and, for a diagram, shows the read-only
+ * canvas in the placeholder instead of its link (a portal, so it lives in this React tree). Embeds
+ * of other kinds, and docs that are missing, keep their link; one that fails to load or draw falls
+ * back to it (`EmbedBoundary`). When the html changes (the doc editor's live preview, on every
+ * keystroke), the diagrams already drawn move into the new placeholders before the browser paints,
+ * keyed by link, so they stay mounted rather than flashing back to "Laying out…"; a doc whose
+ * read is still fresh isn't read again, and a page of the same version doesn't redraw. A 401 is
+ * rethrown unhandled, which App turns into the sign-in screen.
  */
 export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: string): ReactNode {
-  const [drawn, setDrawn] = useState<{ html: string; embeds: Drawn[] } | null>(null);
-  useEffect(() => {
-    const hosts = [...(container.current?.querySelectorAll<HTMLElement>(`span[${EMBED_ATTR}]`) ?? [])];
-    if (!hosts.length) return;
+  const slots = useRef(new Map<string, Slot>());
+  const [shown, setShown] = useState<Slot[]>([]);
+  useLayoutEffect(() => {
+    const found = placeholders(container.current);
+    for (const p of found) {
+      const slot = slots.current.get(p.key);
+      if (slot) attach(p.host, slot.el);
+    }
+    if (!found.length) {
+      if (slots.current.size) {
+        slots.current = new Map();
+        setShown([]);
+      }
+      return;
+    }
     let live = true;
-    Promise.all(hosts.map((host) => loadDoc(host.getAttribute(EMBED_ATTR)!))).then(
+    Promise.all(found.map((p) => loadDoc(p.uri))).then(
       (pages) => {
         if (!live) return;
-        const embeds = hosts.flatMap((host, i) => {
+        const next = new Map<string, Slot>();
+        found.forEach((p, i) => {
           const page = pages[i];
-          if (page?.kind !== "diagram" || !page.document) return [];
-          host.replaceChildren();
-          host.style.display = "block";
-          return [{ host, uri: host.getAttribute(EMBED_ATTR)!, caption: host.dataset.caption ?? "", page }];
+          const old = slots.current.get(p.key);
+          if (page?.kind !== "diagram" || !page.document) {
+            if (old) detach(old.el);
+            return;
+          }
+          const slot: Slot = old
+            ? { ...old, caption: p.caption, page: old.page.version === page.version && old.page.title === page.title ? old.page : page }
+            : { key: p.key, el: document.createElement("div"), uri: p.uri, caption: p.caption, page };
+          attach(p.host, slot.el);
+          next.set(p.key, slot);
         });
-        setDrawn({ html, embeds });
+        const changed = next.size !== slots.current.size || [...next].some(([k, s]) => !sameSlot(slots.current.get(k), s));
+        slots.current = next;
+        if (changed) setShown([...next.values()]);
       },
       (e: unknown) => {
         if (live && e instanceof AuthRequired) throw e;
@@ -64,14 +123,17 @@ export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: str
       live = false;
     };
   }, [container, html]);
-  if (drawn?.html !== html) return null;
-  return drawn.embeds.map((d, i) =>
+  return shown.map((s) =>
     createPortal(
-      <Suspense fallback={<div className="muted doc-loading">Loading the diagram…</div>}>
-        <EmbeddedDiagram uri={d.uri} caption={d.caption} page={d.page} />
-      </Suspense>,
-      d.host,
-      `${i}:${d.uri}`,
+      <EmbedBoundary uri={s.uri} caption={s.caption}>
+        <Suspense fallback={<div className="muted doc-loading">Loading the diagram…</div>}>
+          <EmbeddedDiagram uri={s.uri} caption={s.caption} page={s.page} />
+        </Suspense>
+      </EmbedBoundary>,
+      s.el,
+      s.key,
     ),
   );
 }
+
+const sameSlot = (a: Slot | undefined, b: Slot) => !!a && a.el === b.el && a.caption === b.caption && a.page === b.page;
