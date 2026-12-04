@@ -1,9 +1,11 @@
 import type { Overview, SpaceDTO, TaskSummary } from "../../api";
 import type { Route } from "../../route";
+import { allLists } from "../../space-lists";
 import { Icon } from "../../util";
 import { ActivityFeed } from "../ActivityFeed";
 import { Board } from "../Board";
 import { ListView } from "../ListView";
+import { MilestoneHeader } from "../milestone/MilestoneHeader";
 import { SpaceSettings } from "../SpaceSettings";
 
 interface Props {
@@ -36,6 +38,8 @@ export function TaskContent({ route, overview, space, tasks, tick, refresh, onAu
     );
   }
   if (route.view === "activity") return <ActivityFeed tick={tick} actors={actors} openTask={openTask} />;
-  if (route.mode === "board") return <Board tasks={tasks} space={space} actors={actors} onOpen={openTask} onMove={moveTask} />;
-  return <ListView tasks={tasks} space={space} actors={actors} onOpen={openTask} />;
+  const milestone = route.list ? allLists(space).find((l) => l.id === route.list && l.milestone) : undefined;
+  const header = milestone && <MilestoneHeader key={milestone.id} list={milestone} onChanged={refresh} />;
+  if (route.mode === "board") return <>{header}<Board tasks={tasks} space={space} actors={actors} onOpen={openTask} onMove={moveTask} /></>;
+  return <>{header}<ListView tasks={tasks} space={space} actors={actors} onOpen={openTask} /></>;
 }

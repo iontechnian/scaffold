@@ -19,7 +19,7 @@ export function SpaceLists({ space, activeList, onOpenList, onMoveList, onNewLis
   return (
     <>
       {space.lists.map((l) => (
-        <ListRow key={l.id} list={l} active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMoveList} />
+        <ListRow key={l.id} list={l} active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMoveList} onSetMilestone={folderActions.setMilestone} />
       ))}
       {folders.map((f) => (
         <FolderGroup key={f.id} folder={f} folders={folders} activeList={activeList} onOpenList={onOpenList} onMove={onMoveList} onNewList={onNewList} actions={folderActions} />

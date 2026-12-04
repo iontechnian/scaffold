@@ -47,7 +47,7 @@ export function FolderGroup({ folder, folders, activeList, onOpenList, onMove, o
       </div>
       {open &&
         folder.lists.map((l) => (
-          <ListRow key={l.id} list={l} inFolder active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMove} />
+          <ListRow key={l.id} list={l} inFolder active={activeList === l.id} folders={folders} onOpen={() => onOpenList(l.id)} onMove={onMove} onSetMilestone={actions.setMilestone} />
         ))}
       {open && !folder.lists.length && <div className="nav-empty in-folder">No lists yet</div>}
     </>

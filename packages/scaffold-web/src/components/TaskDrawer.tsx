@@ -9,6 +9,7 @@ import { Checklist } from "./Checklist";
 import { AddSubtask } from "./task-drawer/AddSubtask";
 import { Attachments } from "./task-drawer/Attachments";
 import { ChipEditor } from "./task-drawer/ChipEditor";
+import { DateInput } from "./task-drawer/DateInput";
 import { EditableMarkdown } from "./task-drawer/EditableMarkdown";
 import { EditableTitle } from "./task-drawer/EditableTitle";
 import { EvidenceList } from "./task-drawer/evidence/EvidenceList";
@@ -160,12 +161,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
                 <ChipEditor items={task.tags} onAdd={(t) => update({ add_tags: [t] })} onRemove={(t) => update({ remove_tags: [t] })} placeholder="Add tag" />
               </Prop>
               <Prop label="Due">
-                <input
-                  type="date"
-                  className="inline-input"
-                  value={task.due_at?.slice(0, 10) ?? ""}
-                  onChange={(e) => update({ due_at: e.target.value || null })}
-                />
+                <DateInput value={task.due_at} onSave={(due_at) => update({ due_at })} />
               </Prop>
               <Prop label="List">
                 <select className="inline-input" value={task.list_id} onChange={(e) => update({ list: e.target.value })}>

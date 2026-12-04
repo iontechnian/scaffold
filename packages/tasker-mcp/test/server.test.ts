@@ -61,6 +61,11 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
     text: "Folders: a space with many lists may group them into folders (Space > Folder > List); lists can also sit directly in the space. get_overview shows each space's folders under `folders` (its `lists` then holds only the lists outside a folder). query_tasks and claim_task take a `folder` filter; create_folder / update_folder manage folders, and update_list moves a list into a folder or out of it (`folder: null`).",
   },
   {
+    // SCAFF-3.
+    after: "Folders: ",
+    text: "Milestones: a list can be a milestone, a goal with a description, a due date and progress. In get_overview such lists have `milestone: true`, `due_at` and `progress` ({ done, total } over the list's top-level tasks; cancelled tasks count in neither). Make one, or a plain list again, with update_list `milestone`, and set its date with `due_at` (null clears).",
+  },
+  {
     after: "Recommended workflow:",
     text: `Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted), and claim_task's compact result adds the description (read the comments with get_task); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
   },
