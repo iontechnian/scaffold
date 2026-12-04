@@ -1,6 +1,6 @@
 import type { FieldDTO, FieldValue, Overview, SpaceDTO, TaskSummary } from "../api";
 import { Avatar, Icon, PriorityFlag, timeAgo } from "../util";
-import { dueDay } from "../due-day";
+import { taskDueDay } from "../due-day";
 import { columnsFor } from "./Board";
 
 interface Props {
@@ -47,7 +47,7 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
             </thead>
             <tbody>
               {g.items.map((t) => {
-                const due = t.due_at ? dueDay(t.due_at) : null;
+                const due = taskDueDay(t);
                 return (
                   <tr key={t.id} onClick={() => onOpen(t.ref)}>
                     <td className="ref">{t.ref}</td>
