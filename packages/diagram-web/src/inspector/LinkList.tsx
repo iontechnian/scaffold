@@ -4,9 +4,10 @@ import { describeLinks } from "./describe-links.js";
 
 /**
  * A node's or edge's links, titled by what they point at and opened through the app's link table:
- * tasks, docs and the rest open in the app, web links in a new tab, file paths show as text.
+ * tasks, docs and the rest open in the app, web links in a new tab, file paths show as text. While
+ * editing, each has a remove button (`onRemove`).
  */
-export function LinkList({ uris, env }: { uris: readonly string[]; env: DiagramEnv }) {
+export function LinkList({ uris, env, onRemove }: { uris: readonly string[]; env: DiagramEnv; onRemove?: (index: number) => void }) {
   const [info, setInfo] = useState<Record<string, LinkInfo>>({});
   const key = uris.join("\n");
   useEffect(() => {
@@ -30,6 +31,11 @@ export function LinkList({ uris, env }: { uris: readonly string[]; env: DiagramE
           // The schema doesn't dedupe links, so the same URI may be listed twice.
           <li key={`${i}:${uri}`}>
             <LinkItem uri={uri} info={info[uri]} env={env} />
+            {onRemove && (
+              <button className="dg-remove" onClick={() => onRemove(i)} aria-label={`Remove the link ${uri}`} title="Remove this link">
+                ×
+              </button>
+            )}
           </li>
         ))}
       </ul>

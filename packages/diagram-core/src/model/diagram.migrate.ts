@@ -1,4 +1,4 @@
-import { invalid } from "@scaffold/platform-core";
+import { invalid } from "@scaffold/platform-core/errors";
 import { DIAGRAM_FORMAT, DIAGRAM_VERSION } from "./diagram.types.js";
 
 /**

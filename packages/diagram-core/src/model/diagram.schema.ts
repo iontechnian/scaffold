@@ -1,4 +1,4 @@
-import { splitLink } from "@scaffold/platform-core";
+import { splitLink } from "@scaffold/platform-core/links/split";
 import { z } from "zod";
 import { DIAGRAM_ID, DIAGRAM_ID_RULE } from "./diagram-id.js";
 import { DIAGRAM_FORMAT, DIAGRAM_VERSION, type DiagramDocument } from "./diagram.types.js";

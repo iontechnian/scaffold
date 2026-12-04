@@ -21,6 +21,10 @@
     "./model/id": {
       "types": "./dist/model/diagram-id.d.ts",
       "default": "./dist/model/diagram-id.js"
+    },
+    "./ops": {
+      "types": "./dist/ops/index.d.ts",
+      "default": "./dist/ops/index.js"
     }
   },
   "files": [

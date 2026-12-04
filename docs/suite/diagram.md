@@ -10,21 +10,25 @@ A diagram is a doc of kind `diagram` (README vocabulary). Docs stores it, with i
 packages/diagram-core/src/
   model/      diagram.types.ts (DiagramDocument, Node, Edge, Group, Layout), diagram.schema.ts (zod, versioned),
               diagram.validate.ts (ids unique, edges point at nodes, groups acyclic), diagram.migrate.ts
-  ops/        op.types.ts, apply-ops.ts (pure: document + ops -> document or error), op.shapes.ts
+  ops/        op.types.ts, apply-ops.ts (pure: document + ops -> document or error), op.shapes.ts,
+              diff-ops.ts (the ops from one document to another: undo, Auto-arrange)
   layout/     auto-layout.ts (elkjs, layered), place-new.ts (position only nodes without one)
   text/       outline.ts (the agent-readable text form), mermaid.import.ts, mermaid.export.ts
   kind.ts     the `diagram` doc kind for Docs' kind registry
   module.ts   diagramModule: registers the kind, the #node=/#edge= link resolver, the services
   services/   diagram.service.ts (get, create, applyOps on top of DocService)
 packages/diagram-web/src/
-  DiagramViewer.tsx (canvas + inspector), DiagramCanvas.tsx (React Flow wrapper, read-only or editing), FocusOn.tsx,
-  flow/ (to-flow.ts, positions.ts: absolute to parent-relative, edge-sides.ts), nodes/ (NodeCard, GroupFrame), edges/ (LabelledEdge),
-  inspector/ (NodeInspector, EdgeInspector, GroupInspector, LinkList, later LinkPicker), toolbar/ (Toolbar, KindPicker),
-  usePlacedDiagram.ts, useDiagramEditor.ts (local document + op queue + save), fragment.ts, env.ts, styles/diagram.css
-  (local document + op queue + save), styles/diagram.css
+  DiagramViewer.tsx (read-only canvas + inspector), DiagramCanvas.tsx (read-only React Flow), FocusOn.tsx,
+  DiagramEditor.tsx (editing canvas + toolbar + editing inspector), useDeepLinkSelection.ts (shared by both),
+  flow/ (to-flow.ts, positions.ts: absolute to parent-relative, edge-sides.ts), nodes/ (NodeCard, GroupFrame),
+  edges/ (LabelledEdge, Waypoints, waypoint-path.ts), inspector/ (NodeInspector, EdgeInspector, GroupInspector, LinkList;
+  edit/: NodeForm, EdgeForm, GroupForm, fields, LinkEditor, LinkPicker), toolbar/Toolbar.tsx,
+  editor/ (editor-state.ts and useDiagramEditor.ts: local document + op queue + save; EditorCanvas.tsx; the ops the
+  canvas makes: edit-ops.ts, move-ops.ts, frame-fit.ts, geometry.ts, new-id.ts; edit-context.ts, InlineLabel.tsx,
+  useEditorKeys.ts), usePlacedDiagram.ts, fragment.ts, env.ts, styles/diagram.css
 ```
 
-`diagram-core` has no database code of its own: diagrams are rows in Docs' `docs` table, with the JSON document in `content`. It reaches Docs through `needs` (platform.md §3). `diagram-web` is a React library consumed by the web app, built with `tsc` like the others; it imports diagram-core's code only from its browser-safe subpaths (`/layout`, `/layout/sizes`, `/model/id`), since the root reaches platform-core's database code (decisions.md D54).
+`diagram-core` has no database code of its own: diagrams are rows in Docs' `docs` table, with the JSON document in `content`. It reaches Docs through `needs` (platform.md §3). `diagram-web` is a React library consumed by the web app, built with `tsc` like the others; it imports diagram-core's code only from its browser-safe subpaths (`/layout`, `/layout/sizes`, `/model/id`, `/ops`), since the root reaches platform-core's database code (decisions.md D54, D58).
 
 ## 2. The document
 
@@ -130,8 +134,8 @@ Built in DIAG-4 (decisions.md D55), in `packages/diagram-mcp`, with Mermaid from
 Built on **React Flow** (`@xyflow/react`, MIT), which provides the pan/zoom canvas, node dragging, connection handles, selection, minimap and edge routing hooks. Everything specific to us is our components on top.
 
 - **Viewing**: nodes as cards (label, kind badge, a dot when there's a description or links), groups as labelled frames, labelled arrows. Selecting a node or edge opens an inspector panel with its description rendered as markdown and its links resolved to titles (click to open the task, doc or file). A `#node=` (or `#edge=`) link opens the diagram with that node selected and centred, and the address follows the selection, so it can be copied as a deep link (built in DIAG-6, decisions.md D54).
-- **Editing**: double-click the canvas to add a node; drag from a node's handle to another node to connect; double-click a label to edit in place; the inspector edits kind, description (markdown), links (a picker that searches tasks and docs, plus free-text file paths) and group; Delete removes; drag a node into a group frame to group it. Undo/redo over the local op history. Keyboard: arrows nudge, Ctrl+D duplicates.
-- **Saving**: ops are batched and sent after a short idle delay; a status shows saved, saving, or conflict. Two people editing at once each see the other's changes on the next save or poll, not live (live collaboration is an idea for later).
+- **Editing** (built in DIAG-7, decisions.md D58; the doc's Edit button): double-click the canvas to add a node; drag from a node's handle to another node to connect; double-click a label to edit in place; the inspector edits kind, description (markdown), links (a picker that searches tasks and docs, plus free-text file paths) and group; Delete removes; drag a node into a group frame to group it. Undo/redo over the local op history. Keyboard: arrows nudge, Ctrl+D duplicates. Arrows are React Flow's own routes; the person can add bends (waypoints) to one and drag them (Q8). Auto-arrange is one undoable edit.
+- **Saving**: ops are batched and sent after a short idle delay (`POST /api/diagrams/:doc/ops`); a status shows saved, saving, conflict, or not saved. A save the server refuses for another reason (signed out, an op it rejects) stops saving and offers "Try again" and "Take the latest"; a network or server error is tried again after a growing delay. Done waits for the last save and goes back to viewing only once every edit is stored; leaving the page with unsaved edits asks first, and edits that couldn't be saved when the editor went away are reported (`editor-session.ts`). Two people editing at once each see the other's changes on the next save or poll, not live (live collaboration is an idea for later).
 - Diagrams open from the Docs tree like any doc, and "New diagram" sits next to "New page". A markdown page can embed a diagram with `![](doc://arch/system-overview)`, rendered read-only, with a link to open it; a `#node=` on the link centres that node, and the same works in task descriptions and comments. `get_doc` on the page lists what it embeds under `embeds`, so an agent, which sees only the link, knows to read the diagram (built in DIAG-8, decisions.md D57).
 
 ## 7. Testing

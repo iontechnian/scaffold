@@ -1,4 +1,4 @@
-import { invalid } from "@scaffold/platform-core";
+import { invalid } from "@scaffold/platform-core/errors";
 import type { z } from "zod";
 import { migrateDiagram } from "./diagram.migrate.js";
 import { diagramSchema } from "./diagram.schema.js";

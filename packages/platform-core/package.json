@@ -13,6 +13,14 @@
     "./entities": {
       "types": "./dist/entities/index.d.ts",
       "default": "./dist/entities/index.js"
+    },
+    "./errors": {
+      "types": "./dist/shared/errors.d.ts",
+      "default": "./dist/shared/errors.js"
+    },
+    "./links/split": {
+      "types": "./dist/links/parsed-link.d.ts",
+      "default": "./dist/links/parsed-link.js"
     }
   },
   "files": ["dist"],

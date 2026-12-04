@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { DiagramDocument } from "@scaffold/diagram-web";
+import type { DiagramDocument, DiagramEditorHandle } from "@scaffold/diagram-web";
 import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
 import { timeAgo } from "../../util";
@@ -20,8 +20,9 @@ interface Props {
 }
 
 /**
- * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer; reloaded on
- * every live tick. A page left with unsaved edits opens in the editor again.
+ * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer, a diagram on
+ * its canvas (Edit makes it editable in place); reloaded on every live tick. A page left with unsaved
+ * edits opens in the editor again.
  */
 export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   const [doc, setDoc] = useState<DocPage | null>(null);
@@ -30,6 +31,8 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   /** The last doc read and the tick it was read at. */
   const loaded = useRef<{ doc: DocPage; tick: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const diagramEditor = useRef<DiagramEditorHandle | null>(null);
+  const [finishing, setFinishing] = useState(false);
 
   useEffect(() => {
     // A doc opened by id is shown under its collection and slug (replaceRoute below); that route
@@ -75,6 +78,22 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
   }
 
   const diagram = doc.viewer === "diagram";
+  // Done waits for the editor's last save: it goes back to viewing only once every edit is stored
+  // (otherwise the editor stays open with the problem in its toolbar), showing what was saved.
+  const finishDiagram = async () => {
+    const editor = diagramEditor.current;
+    if (!editor) return setEditing(null);
+    setFinishing(true);
+    const saved = await editor.finish().finally(() => setFinishing(false));
+    if (!saved) return;
+    setDoc((d) => {
+      if (!d || d.id !== doc.id || d.version >= saved.version) return d;
+      const next = { ...d, document: saved.document, version: saved.version };
+      loaded.current = { doc: next, tick };
+      return next;
+    });
+    setEditing(null);
+  };
   return (
     <article className={diagram ? "doc-view diagram" : "doc-view"}>
       <header className="doc-head">
@@ -83,6 +102,12 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
           {doc.viewer === "markdown" && (
             <button className="btn" onClick={() => setEditing(doc.id)}>
               Edit
+            </button>
+          )}
+          {diagram && doc.document != null && (
+            // A diagram is edited in place on its canvas; Done goes back to viewing once its edits are saved.
+            <button className={editing === doc.id ? "btn primary" : "btn"} disabled={finishing} onClick={() => (editing === doc.id ? void finishDiagram() : setEditing(doc.id))}>
+              {editing === doc.id ? (finishing ? "Saving…" : "Done") : "Edit"}
             </button>
           )}
         </div>
@@ -102,11 +127,14 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         doc.document ? (
           <Suspense fallback={<div className="muted doc-loading">Loading the canvas…</div>}>
             <DiagramDoc
-              docKey={`${doc.id}:${doc.version}`}
+              docId={doc.id}
+              version={doc.version}
               document={doc.document as DiagramDocument}
+              editing={editing === doc.id}
               section={route.section}
               onSection={(section) => replaceRoute({ section })}
               onAuthRequired={onAuthRequired}
+              editorHandle={diagramEditor}
             />
           </Suspense>
         ) : (

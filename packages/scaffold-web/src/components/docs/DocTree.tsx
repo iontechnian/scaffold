@@ -1,5 +1,6 @@
 import { useState, type DragEvent } from "react";
 import type { DocNode } from "../../api";
+import type { NewDocKind } from "./DocsDialogs";
 import { Icon } from "../../util";
 import { planDrop, type DocMove, type DropZone } from "./tree-drop";
 
@@ -8,12 +9,13 @@ interface Props {
   /** The open doc (its slug or id). */
   active: string | undefined;
   onOpen: (node: DocNode) => void;
-  onNewChild: (node: DocNode) => void;
+  /** A new page or diagram under this one. */
+  onNewChild: (node: DocNode, kind: NewDocKind) => void;
   /** Applies a drop's moves; the tree reloads afterwards. */
   onMove: (moves: DocMove[]) => void;
 }
 
-const kindIcon = (kind: string) => (kind === "file" ? "image" : "doc");
+const kindIcon = (kind: string) => (kind === "file" ? "image" : kind === "diagram" ? "diagram" : "doc");
 
 /** Which part of a row the pointer is over: its top quarter drops before it, its bottom quarter after, the middle inside. */
 function zoneOf(e: DragEvent<HTMLElement>): DropZone {
@@ -74,7 +76,10 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove }: Props) {
             <Icon name={kindIcon(node.kind)} size={14} />
             <span className="truncate">{node.title}</span>
           </button>
-          <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node)}>
+          <button className="icon-btn reveal" title="New diagram inside" aria-label={`New diagram inside ${node.title}`} onClick={() => onNewChild(node, "diagram")}>
+            <Icon name="diagram" size={13} />
+          </button>
+          <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node, "markdown")}>
             <Icon name="plus" size={13} />
           </button>
         </div>

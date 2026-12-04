@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // diagram-core's root also exports its module, whose imports reach platform-core's database code,
 // which a browser bundle can't load. diagram-web takes only types from the root, and code from the
-// browser-safe subpaths (`/layout`, `/layout/sizes`); decisions.md D54.
+// browser-safe subpaths (`/layout`, `/layout/sizes`, `/model/id`, `/ops`); decisions.md D54, D58.
 const SRC = join(import.meta.dirname, "../src");
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
