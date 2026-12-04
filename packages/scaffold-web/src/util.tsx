@@ -2,6 +2,7 @@ import { marked } from "marked";
 import { useRef, type MouseEvent } from "react";
 import type { Priority, StatusCategory } from "./api";
 import { useAssetEmbeds } from "./hooks/useAssetEmbeds";
+import { useDocEmbeds } from "./hooks/useDocEmbeds";
 import { followLink } from "./links";
 import { markdownLinks } from "./markdown-links";
 
@@ -28,12 +29,18 @@ function onLinkClick(e: MouseEvent<HTMLDivElement>) {
   if (followLink(a.getAttribute("data-link")!)) e.preventDefault();
 }
 
-/** Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs. */
+/** Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs; embedded diagrams (`![caption](doc://...)`) draw their canvas. */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   const html = marked.parse(text, { async: false }) as string;
   const ref = useRef<HTMLDivElement>(null);
   useAssetEmbeds(ref, html);
-  return <div ref={ref} className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const diagrams = useDocEmbeds(ref, html);
+  return (
+    <>
+      <div ref={ref} className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />
+      {diagrams}
+    </>
+  );
 }
 
 export function timeAgo(iso: string): string {

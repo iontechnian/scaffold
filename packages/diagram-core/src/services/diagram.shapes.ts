@@ -2,13 +2,14 @@ import { createDocShape } from "@scaffold/docs-core";
 import { z } from "zod";
 import { DIAGRAM_ID_RULE } from "../model/diagram-id.js";
 import { addEdgeOp, addGroupOp, addNodeOp } from "../ops/op.shapes.js";
+import { MAX_MERMAID } from "../text/mermaid.import.js";
 
 /**
  * The read and create inputs of the diagram tools (diagram.md §5), shared by MCP and HTTP. Editing
  * takes `applyDiagramOpsShape` (`ops/op.shapes.ts`). Every field is described for agents.
  */
 
-export const DIAGRAM_FORMATS = ["outline", "json"] as const;
+export const DIAGRAM_FORMATS = ["outline", "json", "mermaid"] as const;
 export type DiagramFormat = (typeof DIAGRAM_FORMATS)[number];
 
 const diagramRef = z
@@ -21,7 +22,7 @@ export const getDiagramShape = {
   format: z
     .enum(DIAGRAM_FORMATS)
     .optional()
-    .describe('"outline" (default): compact text, groups with their nodes, then edges as `from -> to : label (kind)`; cheapest to read. "json": the document\'s nodes, edges and groups without the layout.'),
+    .describe('"outline" (default): compact text, groups with their nodes, then edges as `from -> to : label (kind)`; cheapest to read. "json": the document\'s nodes, edges and groups without the layout. "mermaid": a Mermaid flowchart (nodes, edges, labels, groups as subgraphs; kinds, descriptions and links as %% comments), for pasting into a PR or a markdown page; not with `node`.'),
   node: z
     .string()
     .min(1)
@@ -52,6 +53,14 @@ export const createDiagramShape = {
   parent: createDocShape.parent,
   slug: createDocShape.slug,
   ...diagramContentShape,
+  mermaid: z
+    .string()
+    .min(1)
+    .max(MAX_MERMAID)
+    .optional()
+    .describe(
+      'Instead of groups, nodes and edges: a Mermaid flowchart to import ("flowchart TD" or "graph LR", nodes with labels and shapes, edges with labels, subgraphs as groups, %% comments). A cylinder [(...)] becomes kind database; styling lines (classDef, style, click, ...) are refused, naming the line. Set kinds, descriptions and links afterwards with edit_diagram.',
+    ),
 };
 const createDiagramObject = z.object(createDiagramShape);
 export type CreateDiagramInput = z.input<typeof createDiagramObject>;

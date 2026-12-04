@@ -8,6 +8,8 @@ import type { ApplyDiagramOpsInput } from "../ops/op.shapes.js";
 import type { DiagramOp } from "../ops/op.types.js";
 import { describeDiagramLinks, diagramLinks } from "../text/diagram-links.js";
 import { diagramJson, type DiagramJson } from "../text/diagram-json.js";
+import { diagramMermaid } from "../text/mermaid.export.js";
+import { importMermaid } from "../text/mermaid.import.js";
 import { diagramOutline, nodeOutline, type OutlineHeader } from "../text/outline.js";
 import type { DiagramDocRow, DiagramDocsPort } from "./diagram-docs.port.js";
 import type { DiagramDocCreator } from "./diagram-doc-creator.port.js";
@@ -96,6 +98,10 @@ export class DiagramService {
     const shown = row.uri.replace(/^doc:\/\//, "");
     this.checkKind(row);
     const doc = this.stored(row, shown, "Repair it with update_doc (content: the whole diagram document as JSON); until then get_doc returns its raw content.");
+    const format = input.format ?? "outline";
+    if (format === "mermaid" && nodeId !== undefined) {
+      throw invalid(`The mermaid form is the whole diagram; "${nodeId}" names one node.`, 'Drop `node` (and any #node= on the link) for format "mermaid", or read the node with format "outline" or "json".');
+    }
     const node = nodeId === undefined ? undefined : doc.nodes.find((n) => n.id === nodeId);
     if (nodeId !== undefined && !node) {
       throw notFound(`Node "${nodeId}" in diagram ${shown}`, `Node ids are case-sensitive. get_diagram without \`node\` lists them: ${doc.nodes.slice(0, 20).map((n) => n.id).join(", ") || "(the diagram has no nodes)"}.`);
@@ -103,7 +109,8 @@ export class DiagramService {
     const uris = node ? (node.links ?? []).concat(doc.edges.filter((e) => touches(e, node.id)).flatMap((e) => e.links ?? [])) : diagramLinks(doc);
     const links = await describeDiagramLinks(uris, this.links, this.db);
     const header: OutlineHeader = { title: row.title, uri: row.uri, version: row.version };
-    if ((input.format ?? "outline") === "outline") return node ? nodeOutline(doc, node, header, links) : diagramOutline(doc, header, links);
+    if (format === "mermaid") return diagramMermaid(doc, header, links);
+    if (format === "outline") return node ? nodeOutline(doc, node, header, links) : diagramOutline(doc, header, links);
 
     const json = diagramJson(doc, links);
     const missing = [...new Set(uris)].filter((u) => links.get(u)?.missing).map((u) => links.get(u)!.shown);
@@ -120,11 +127,16 @@ export class DiagramService {
   /**
    * Creates a diagram doc (`create_diagram`): its content from `newContent`, the doc from Docs'
    * `createDoc` with kind "diagram" (passed in as `docs`, the scope's `svc.services.docs`), which picks
-   * the slug and position and logs `doc_created`. One write (decisions.md D55).
+   * the slug and position and logs `doc_created`. One write (decisions.md D55). With `mermaid`, the
+   * groups, nodes and edges come from the flowchart (`importMermaid`) and take the same path as
+   * given ones: checked as add ops, then placed by auto layout (decisions.md D56).
    */
   async createDiagram(input: CreateDiagramInput, docs: DiagramDocCreator): Promise<DiagramCreatedDTO> {
-    const { collection, title, parent, slug, ...parts } = input;
-    const { content, summary } = await this.newContent(parts);
+    const { collection, title, parent, slug, mermaid, ...parts } = input;
+    if (mermaid !== undefined && (parts.groups?.length || parts.nodes?.length || parts.edges?.length)) {
+      throw invalid("create_diagram takes either a Mermaid flowchart or groups, nodes and edges, not both.", "Send `mermaid` alone, then add more with edit_diagram; or leave `mermaid` out.");
+    }
+    const { content, summary } = await this.newContent(mermaid === undefined ? parts : fromMermaid(mermaid));
     const doc = await docs.createDoc({ collection, title, parent, slug, kind: "diagram", content });
     return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary };
   }
@@ -235,6 +247,12 @@ function counts(before: DiagramDocument, after: DiagramDocument, wasLength: numb
   }
   changes.content_length = [wasLength, length];
   return changes;
+}
+
+/** A flowchart's groups, nodes and edges as `newContent` takes them; its direction isn't stored (D56). */
+function fromMermaid(text: string): DiagramContentInput {
+  const { groups, nodes, edges } = importMermaid(text);
+  return { groups, nodes, edges };
 }
 
 /** true when the edge starts or ends at the node. */

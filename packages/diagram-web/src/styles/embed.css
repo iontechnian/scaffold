@@ -1,0 +1,13 @@
+/*
+ * A diagram embedded in a page (DIAG-8): the read-only canvas in a framed box, sized by the
+ * component, with a caption and an "Open diagram" link under it. Imported by the web app after
+ * diagram.css, whose canvas rules it builds on.
+ */
+.dg-embed { margin: 12px 0; border: 1px solid var(--border, #e6e6eb); border-radius: 8px; overflow: hidden; background: var(--panel, #fff); }
+.dg-embed-stage { position: relative; width: 100%; }
+.dg-embed-stage .react-flow__minimap { display: none; }
+.dg-embed-stage .dg-loading { padding: 16px; }
+.dg-embed-stage .dg-problem:not(.floating) { margin: 16px; }
+.dg-embed-caption { display: flex; align-items: baseline; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--border, #e6e6eb); font-size: 12.5px; color: var(--text-2, #5b5b6b); }
+.dg-embed-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-embed-open { flex-shrink: 0; }

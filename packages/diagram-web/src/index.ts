@@ -17,3 +17,5 @@ export { edgeSides } from "./flow/edge-sides.js";
 export { needsPlacement } from "./flow/needs-placement.js";
 export { fragmentOfSelection, selectionOfFragment } from "./fragment.js";
 export type { DiagramDocument, DiagramOp } from "@scaffold/diagram-core";
+export { DiagramEmbed, type DiagramEmbedProps } from "./embed/DiagramEmbed.js";
+export { embedHeight } from "./embed/embed-size.js";
