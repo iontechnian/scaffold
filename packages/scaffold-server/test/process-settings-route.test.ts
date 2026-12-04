@@ -61,7 +61,7 @@ const send = async (app: Hono<Env>, method: string, path: string, body?: unknown
 
 it("reads and sets a space's process settings; the gate blocks a review move until a human overrides it", async () => {
   const app = appFor(() => svc);
-  expect((await send(app, "GET", "/api/spaces/WEB/process")).body).toMatchObject({ space: "WEB", settings: [{ name: "evidence_required_for_review", value: false, source: "default" }] });
+  expect((await send(app, "GET", "/api/spaces/WEB/process")).body).toMatchObject({ space: "WEB", settings: [{ name: "evidence_required_for_review", value: false, source: "default" }, { name: "new_tasks_start_in_backlog", value: false, source: "default" }] });
   const set = await send(app, "PUT", "/api/spaces/WEB/process", { name: "evidence_required_for_review", value: true });
   expect(set.status).toBe(200);
   expect(set.body.settings[0]).toMatchObject({ value: true, source: "space", updated_by: "elly" });
@@ -80,4 +80,16 @@ it("refuses agents", async () => {
   const res = await send(appFor(() => agent), "PUT", "/api/spaces/WEB/process", { name: "evidence_required_for_review", value: true });
   expect(res.status).toBe(400);
   expect(res.body.message).toContain("Only humans");
+});
+
+it("SCAFF-4: with new_tasks_start_in_backlog on, the web's new-task requests (no status) start in Backlog; a chosen status is kept", async () => {
+  const app = appFor(() => svc);
+  expect((await send(app, "PUT", "/api/spaces/WEB/process", { name: "new_tasks_start_in_backlog", value: true })).status).toBe(200);
+  const top = await send(app, "POST", "/api/tasks", { space: "WEB", list: "General", tasks: [{ title: "From the board" }] });
+  expect(top.status).toBe(201);
+  expect(top.body.created[0]).toMatchObject({ status: "Backlog", status_category: "backlog" });
+  const sub = await send(app, "POST", "/api/tasks", { parent: "WEB-1", tasks: [{ title: "From the drawer" }] });
+  expect(sub.body.created[0]).toMatchObject({ status: "Backlog", parent_ref: "WEB-1" });
+  const chosen = await send(app, "POST", "/api/tasks", { space: "WEB", tasks: [{ title: "Chosen", status: "To Do" }] });
+  expect(chosen.body.created[0].status).toBe("To Do");
 });

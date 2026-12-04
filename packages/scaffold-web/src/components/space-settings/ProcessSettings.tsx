@@ -9,6 +9,10 @@ const LABELS: Record<string, { label: string; help: string }> = {
     label: "Require evidence before review",
     help: "Moving a task to a review status needs at least one current evidence record whose uploads have finished. Agents are blocked until they add it; people can move a task anyway, and the override is logged.",
   },
+  new_tasks_start_in_backlog: {
+    label: "New tasks start in Backlog",
+    help: "Tasks created without a status (by agents, from the board's new-task box, or as subtasks) start in this space's first backlog status instead of To Do. A status chosen when creating the task is kept. Spaces without a backlog status are unaffected.",
+  },
 };
 
 const from = (s: ProcessSettingDTO) => (s.source === "space" ? "Set for this space" : s.source === "instance" ? "Inherited from the instance-wide setting" : "Default");
@@ -23,7 +27,7 @@ interface Props {
   onError: (e: unknown) => void;
 }
 
-/** The Process section of space settings: switches on the space's process, such as the evidence gate (TASKER-38), and for admins its playbooks (TASKER-22). */
+/** The Process section of space settings: switches on the space's process, such as the evidence gate (TASKER-38) and where new tasks start (SCAFF-4), and for admins its playbooks (TASKER-22). */
 export function ProcessSettings({ spaceKey, tick, busy, admin, apply, onError }: Props) {
   const [settings, setSettings] = useState<ProcessSettingDTO[] | null>(null);
 

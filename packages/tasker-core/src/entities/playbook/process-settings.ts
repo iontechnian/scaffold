@@ -7,6 +7,10 @@ export const PROCESS_SETTINGS = {
     default: false,
     description: "Moving a task to a review-category status needs at least one current evidence record whose uploads are all finished (add_evidence). Only humans can override it.",
   },
+  new_tasks_start_in_backlog: {
+    default: false,
+    description: "Tasks created without a status start in the space's first backlog status instead of To Do. An explicit status is always kept.",
+  },
 } as const;
 
 export type ProcessSettingName = keyof typeof PROCESS_SETTINGS;

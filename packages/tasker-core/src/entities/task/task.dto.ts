@@ -88,7 +88,8 @@ export interface TaskDetail
   /**
    * The space's customised process: its review conventions (`review`, with their `source`) when
    * someone customised them, and `evidence_required_for_review: true` when moving the task to review
-   * needs evidence. Absent when the built-in defaults apply.
+   * needs evidence, and `new_tasks_start_in_backlog: true` when tasks created without a status
+   * start in Backlog. Absent when the built-in defaults apply.
    */
-  process?: { review?: string; source?: "space" | "instance"; evidence_required_for_review?: true };
+  process?: { review?: string; source?: "space" | "instance"; evidence_required_for_review?: true; new_tasks_start_in_backlog?: true };
 }

@@ -107,6 +107,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
     spaceRepo,
     listRepo,
     statusRepo,
+    processSettingRepo,
     actorRepo,
     hydrator,
     taskQuery,
