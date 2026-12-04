@@ -123,7 +123,7 @@ Write tools: `create_diagram` (title, collection, optional initial nodes and edg
 
 The server instructions get a Diagram section: read a project's architecture diagrams before changing structure; when you change structure, update the diagram in the same PR's task; prefer adding `links` to code paths and tasks.
 
-Built in DIAG-4 (decisions.md D55), in `packages/diagram-mcp`, except Mermaid (DIAG-5): `get_diagram` (outline, json, `node`), `create_diagram` and `edit_diagram`. The outline's exact form is in `diagram-core/src/text/outline.ts`; each edge line also ends in its id (`[edge web-api]`). Links that ops set go through the link registry: an unknown scheme is refused, an existing object's link is stored in its stable form, and a link to something missing is kept and flagged "(missing)" when read.
+Built in DIAG-4 (decisions.md D55), in `packages/diagram-mcp`, with Mermaid from DIAG-5 (D56: the flowchart subset the import reads, what it keeps and refuses, and how the export writes what Mermaid has no syntax for): `get_diagram` (outline, json, `node`), `create_diagram` and `edit_diagram`. The outline's exact form is in `diagram-core/src/text/outline.ts`; each edge line also ends in its id (`[edge web-api]`). Links that ops set go through the link registry: an unknown scheme is refused, an existing object's link is stored in its stable form, and a link to something missing is kept and flagged "(missing)" when read.
 
 ## 6. The canvas (web UI)
 
