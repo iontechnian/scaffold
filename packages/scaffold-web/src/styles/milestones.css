@@ -20,3 +20,7 @@
 
 /* The sidebar: a milestone list's flag sits in the row's indent, so its name lines up with plain lists. */
 .milestone-flag { display: inline-flex; margin-left: -18px; margin-right: -3px; color: var(--accent); }
+@media (max-width: 760px) {
+  /* small-screens.css cuts the list indent to 8px, so the flag sits in the row instead. */
+  .milestone-flag { margin-left: 0; margin-right: 2px; }
+}
