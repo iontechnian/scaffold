@@ -15,4 +15,8 @@ export interface LinkDescription {
   stable: string | null;
   /** The form to show (e.g. `task://TASKER-12`); null when missing. Unchecked links are their own readable form. */
   readable: string | null;
+  /** The stable link of the object it sits in (a folder's `space://spc_...`); present only when the resolver gives one. */
+  parent?: string;
+  /** Present (true) only for an existing object that is archived, when its resolver says so. */
+  archived?: boolean;
 }
