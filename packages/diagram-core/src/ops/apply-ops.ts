@@ -1,4 +1,4 @@
-import { invalid, ScaffoldError } from "@scaffold/platform-core";
+import { invalid, ScaffoldError } from "@scaffold/platform-core/errors";
 import type { z } from "zod";
 import { diagramSchema } from "../model/diagram.schema.js";
 import type { DiagramDocument, DiagramEdge, DiagramGroup, DiagramNode } from "../model/diagram.types.js";
