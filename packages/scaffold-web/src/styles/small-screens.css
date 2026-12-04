@@ -7,6 +7,7 @@
   .nav { flex-direction: row; flex-wrap: wrap; }
   .nav-item { width: auto; }
   .nav-item.list { padding-left: 8px; }
+  .nav .doc-tree:not(.in-folder) { --doc-indent: 2px; } /* under a list row's 8px, as 31px is under 37px */
   .topbar, .board, .listview, .feed { padding-left: 16px; padding-right: 16px; }
   .quickadd, .banner { margin-left: 16px; margin-right: 16px; }
   .search input { width: 120px; }

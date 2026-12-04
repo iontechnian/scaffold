@@ -32,7 +32,7 @@ export function CollectionRow({ collection: c, inFolder, docs }: Props) {
         <DocTree
           tree={docs.tree.docs}
           active={docs.activeDoc}
-          indent={inFolder ? 51 : 31}
+          className={inFolder ? "in-folder" : ""}
           onOpen={(n) => docs.openDoc(c, n)}
           onNewChild={(n, kind) => docs.newDoc(c, kind, { id: n.id, title: n.title })}
           onMove={docs.move}

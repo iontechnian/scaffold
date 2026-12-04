@@ -44,6 +44,9 @@
 .dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; font-weight: 400; } /* beats saved-views.css, imported later; not bold in an active row */
 /* the space tree (SCAFF-6): collections beside lists, the add menus, the "No space" group */
 .nav-item.list.collection .icon-btn { width: 22px; height: 22px; }
+/* an open collection's doc tree sits 6px left of its row's padding (37px, 57px in a folder; small-screens.css overrides) */
+.nav .doc-tree { --doc-indent: 31px; }
+.nav .doc-tree.in-folder { --doc-indent: 51px; }
 .nav-item.space .add-menu > summary { width: 26px; height: 26px; }
 .nav-item.no-space { color: var(--text-3); font-size: 12.5px; min-height: 28px; }
 /* folder menu and a space's archived folders and lists (TASKER-44) */
