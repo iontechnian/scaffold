@@ -55,16 +55,20 @@ export const coreModules = serverModules.map((m) => m.core) as unknown as CoreMo
 export const mcpModules = serverModules.filter(hasMcp).map((m) => m.mcp);
 /** The same for the stdio entry point: each module's stdio variant where it has one. */
 export const stdioMcpModules = serverModules.filter(hasMcp).map((m) => ("mcpStdio" in m ? m.mcpStdio : m.mcp));
+/** Loaded modules with no MCP part: `SCAFFOLD_MCP_MODULES` may name them, and they serve nothing. */
+const toollessModules = serverModules.filter((m) => !hasMcp(m)).map((m) => m.core.name);
 
 /**
  * The MCP modules one transport serves, after the optional `SCAFFOLD_MCP_MODULES` filter
  * (comma-separated module names; unset serves every module). Every module stays loaded in
  * `Scaffold` either way (links, activity and attachments need them); only the MCP surface is
- * filtered. Throws a `ScaffoldError` for an unknown name or a filter without `tasker`, so the entry
- * points call it once at startup (decisions.md D40).
+ * filtered. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves
+ * nothing, so a list of every module the server reports still starts. Throws a `ScaffoldError` for
+ * an unknown name or a filter without `tasker`, so the entry points call it once at startup
+ * (decisions.md D40).
  */
 export function servedMcpModules(transport: "http" | "stdio", env: NodeJS.ProcessEnv = process.env) {
-  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env));
+  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env), toollessModules);
 }
 
 /** The name and version MCP clients see, on stdio and /mcp alike: `scaffold` (decisions.md D40). */

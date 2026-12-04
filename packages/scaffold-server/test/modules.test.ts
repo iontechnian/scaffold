@@ -151,8 +151,13 @@ describe("the server's composition", () => {
       throw new Error("expected a ScaffoldError");
     };
     expect(fails("tasker,doc")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES names an unknown module: "doc".' });
-    expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs.");
+    expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs (diagram also accepted, with no MCP tools yet).");
     expect(fails("docs")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES leaves out "tasker".' });
     expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "docs, tasker" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
+    // Diagram is loaded but has no MCP part yet: naming it is accepted and serves nothing.
+    for (const transport of ["http", "stdio"] as const) {
+      expect(servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker,docs,diagram" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
+    }
+    expect(fails("diagram").message).toBe('SCAFFOLD_MCP_MODULES leaves out "tasker".');
   });
 });
