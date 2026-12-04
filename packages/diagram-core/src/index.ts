@@ -19,3 +19,5 @@ export { normalizeOpLinks } from "./services/op-links.js";
 export { normalizeDiagramLinks } from "./services/document-links.js";
 export { stableLinks, type LinkList } from "./services/stable-links.js";
 export * from "./services/diagram.shapes.js";
+export { importMermaid, MAX_MERMAID, type MermaidImport } from "./text/mermaid.import.js";
+export { diagramMermaid } from "./text/mermaid.export.js";
