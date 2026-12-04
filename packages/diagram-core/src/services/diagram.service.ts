@@ -109,7 +109,7 @@ export class DiagramService {
    * The content of a new diagram (`create_diagram`): the given groups, nodes and edges applied to an
    * empty diagram as add ops (so they are checked exactly as \`edit_diagram\`'s are, links included),
    * then placed. The caller creates the doc with it through Docs (\`create_doc\` with kind
-   * "diagram"), which logs the creation (decisions.md D54).
+   * "diagram"), which logs the creation (decisions.md D55).
    */
   async newContent(input: DiagramContentInput): Promise<NewDiagramContent> {
     const ops: DiagramOp[] = [

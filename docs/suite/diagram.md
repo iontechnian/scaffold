@@ -17,12 +17,14 @@ packages/diagram-core/src/
   module.ts   diagramModule: registers the kind, the #node=/#edge= link resolver, the services
   services/   diagram.service.ts (get, create, applyOps on top of DocService)
 packages/diagram-web/src/
-  DiagramCanvas.tsx (React Flow wrapper, read-only or editing), nodes/ (NodeCard, GroupFrame), edges/ (LabelledEdge),
-  inspector/ (NodeInspector, EdgeInspector, LinkPicker), toolbar/ (Toolbar, KindPicker), useDiagramEditor.ts
+  DiagramViewer.tsx (canvas + inspector), DiagramCanvas.tsx (React Flow wrapper, read-only or editing), FocusOn.tsx,
+  flow/ (to-flow.ts, positions.ts: absolute to parent-relative, edge-sides.ts), nodes/ (NodeCard, GroupFrame), edges/ (LabelledEdge),
+  inspector/ (NodeInspector, EdgeInspector, GroupInspector, LinkList, later LinkPicker), toolbar/ (Toolbar, KindPicker),
+  usePlacedDiagram.ts, useDiagramEditor.ts (local document + op queue + save), fragment.ts, env.ts, styles/diagram.css
   (local document + op queue + save), styles/diagram.css
 ```
 
-`diagram-core` has no database code of its own: diagrams are rows in Docs' `docs` table, with the JSON document in `content`. It reaches Docs through `needs` (platform.md §3). `diagram-web` is a React library consumed by the web app, built with `tsc` like the others.
+`diagram-core` has no database code of its own: diagrams are rows in Docs' `docs` table, with the JSON document in `content`. It reaches Docs through `needs` (platform.md §3). `diagram-web` is a React library consumed by the web app, built with `tsc` like the others; it imports diagram-core's code only from its browser-safe subpaths (`/layout`, `/layout/sizes`, `/model/id`), since the root reaches platform-core's database code (decisions.md D54).
 
 ## 2. The document
 
@@ -121,13 +123,13 @@ Write tools: `create_diagram` (title, collection, optional initial nodes and edg
 
 The server instructions get a Diagram section: read a project's architecture diagrams before changing structure; when you change structure, update the diagram in the same PR's task; prefer adding `links` to code paths and tasks.
 
-Built in DIAG-4 (decisions.md D54), in `packages/diagram-mcp`, except Mermaid (DIAG-5): `get_diagram` (outline, json, `node`), `create_diagram` and `edit_diagram`. The outline's exact form is in `diagram-core/src/text/outline.ts`; each edge line also ends in its id (`[edge web-api]`). Links that ops set go through the link registry: an unknown scheme is refused, an existing object's link is stored in its stable form, and a link to something missing is kept and flagged "(missing)" when read.
+Built in DIAG-4 (decisions.md D55), in `packages/diagram-mcp`, except Mermaid (DIAG-5): `get_diagram` (outline, json, `node`), `create_diagram` and `edit_diagram`. The outline's exact form is in `diagram-core/src/text/outline.ts`; each edge line also ends in its id (`[edge web-api]`). Links that ops set go through the link registry: an unknown scheme is refused, an existing object's link is stored in its stable form, and a link to something missing is kept and flagged "(missing)" when read.
 
 ## 6. The canvas (web UI)
 
 Built on **React Flow** (`@xyflow/react`, MIT), which provides the pan/zoom canvas, node dragging, connection handles, selection, minimap and edge routing hooks. Everything specific to us is our components on top.
 
-- **Viewing**: nodes as cards (label, kind badge, a dot when there's a description or links), groups as labelled frames, labelled arrows. Selecting a node or edge opens an inspector panel with its description rendered as markdown and its links resolved to titles (click to open the task, doc or file).
+- **Viewing**: nodes as cards (label, kind badge, a dot when there's a description or links), groups as labelled frames, labelled arrows. Selecting a node or edge opens an inspector panel with its description rendered as markdown and its links resolved to titles (click to open the task, doc or file). A `#node=` (or `#edge=`) link opens the diagram with that node selected and centred, and the address follows the selection, so it can be copied as a deep link (built in DIAG-6, decisions.md D54).
 - **Editing**: double-click the canvas to add a node; drag from a node's handle to another node to connect; double-click a label to edit in place; the inspector edits kind, description (markdown), links (a picker that searches tasks and docs, plus free-text file paths) and group; Delete removes; drag a node into a group frame to group it. Undo/redo over the local op history. Keyboard: arrows nudge, Ctrl+D duplicates.
 - **Saving**: ops are batched and sent after a short idle delay; a status shows saved, saving, or conflict. Two people editing at once each see the other's changes on the next save or poll, not live (live collaboration is an idea for later).
 - Diagrams open from the Docs tree like any doc, and "New diagram" sits next to "New page". A markdown page can embed a diagram with `![](doc://arch/system-overview)`, rendered read-only, with a link to open it.

@@ -2,7 +2,7 @@ import { type Db, invalid, type LinkRegistry, ScaffoldError } from "@scaffold/pl
 
 /**
  * Checks the links ops set on nodes and edges through the link registry and turns each into the form
- * to store (platform.md §5; decisions.md D54): a link with a scheme no loaded module owns, or a
+ * to store (platform.md §5; decisions.md D55): a link with a scheme no loaded module owns, or a
  * malformed one, is refused (VALIDATION naming the op, with the known schemes); a link to an existing
  * object is stored in its stable form (`task://TASKER-12` becomes `task://tsk_...`), which survives a
  * move or a slug change; a link to an object that doesn't exist is allowed and kept as given (an

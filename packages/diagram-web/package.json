@@ -1,0 +1,47 @@
+{
+  "name": "@scaffold/diagram-web",
+  "version": "0.1.0",
+  "description": "Diagram's web components for the scaffold suite: the React Flow canvas and the inspector, consumed by the web app.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./fragment": {
+      "types": "./dist/fragment.d.ts",
+      "default": "./dist/fragment.js"
+    },
+    "./diagram.css": "./src/styles/diagram.css"
+  },
+  "files": [
+    "dist",
+    "src/styles"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@scaffold/diagram-core": "0.1.0",
+    "@xyflow/react": "^13.0.3"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

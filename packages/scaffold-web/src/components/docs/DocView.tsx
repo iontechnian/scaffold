@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { DiagramDocument } from "@scaffold/diagram-web";
 import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
 import { timeAgo } from "../../util";
@@ -6,6 +7,9 @@ import { AssetView } from "./AssetView";
 import { DocEditor } from "./editor/DocEditor";
 import { draftFor, hasWork } from "./editor/drafts";
 import { MarkdownPage } from "./MarkdownPage";
+
+// The canvas brings React Flow (and, for unplaced nodes, ELK): loaded only when a diagram is opened.
+const DiagramDoc = lazy(() => import("./DiagramDoc"));
 
 interface Props {
   route: Route;
@@ -70,8 +74,9 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
     );
   }
 
+  const diagram = doc.viewer === "diagram";
   return (
-    <article className="doc-view">
+    <article className={diagram ? "doc-view diagram" : "doc-view"}>
       <header className="doc-head">
         <div className="doc-title-row">
           <h1>{doc.title}</h1>
@@ -93,6 +98,20 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
         doc.content ? <MarkdownPage content={doc.content} outline={doc.outline ?? []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>
       ) : doc.viewer === "file" ? (
         doc.asset ? <AssetView asset={doc.asset} /> : <div className="banner error">This file doc's asset no longer exists.</div>
+      ) : diagram ? (
+        doc.document ? (
+          <Suspense fallback={<div className="muted doc-loading">Loading the canvas…</div>}>
+            <DiagramDoc
+              docKey={`${doc.id}:${doc.version}`}
+              document={doc.document as DiagramDocument}
+              section={route.section}
+              onSection={(section) => replaceRoute({ section })}
+              onAuthRequired={onAuthRequired}
+            />
+          </Suspense>
+        ) : (
+          <div className="banner error">{String(doc.content_problem ?? "This diagram can't be read.")}</div>
+        )
       ) : (
         <p className="muted">
           The web app has no viewer for {doc.kind} docs yet. Agents read it with get_doc {doc.uri}.

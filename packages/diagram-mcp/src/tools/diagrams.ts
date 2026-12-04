@@ -27,7 +27,7 @@ export function registerDiagramTools({ server, run }: McpContext) {
       inputSchema: { ...createDiagramShape, ...actingAsShape },
       annotations: write,
     },
-    // A diagram is a doc: Diagram builds and checks its content, Docs creates it (decisions.md D54).
+    // A diagram is a doc: Diagram builds and checks its content, Docs creates it (decisions.md D55).
     run(async (s, a) => {
       const { collection, title, parent, slug, ...parts } = a;
       const { content, summary } = await s.services.diagrams.newContent(parts);

@@ -9,6 +9,18 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./layout": {
+      "types": "./dist/layout/index.d.ts",
+      "default": "./dist/layout/index.js"
+    },
+    "./layout/sizes": {
+      "types": "./dist/layout/layout-sizes.d.ts",
+      "default": "./dist/layout/layout-sizes.js"
+    },
+    "./model/id": {
+      "types": "./dist/model/diagram-id.d.ts",
+      "default": "./dist/model/diagram-id.js"
     }
   },
   "files": [

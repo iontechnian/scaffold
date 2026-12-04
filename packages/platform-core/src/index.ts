@@ -33,6 +33,7 @@ export type { LinkForm } from "./links/link-form.js";
 export { splitLink, type ParsedLink } from "./links/parsed-link.js";
 export { UNCHECKED_SCHEMES } from "./links/unchecked-schemes.js";
 export { LinkRegistry, type LinkOwner } from "./links/link-registry.js";
+export { describeLinksShape, MAX_DESCRIBED_LINKS, type DescribeLinksInput } from "./links/link.shapes.js";
 export type { Root } from "./scaffold/root.js";
 export type { ScaffoldModule, ComposableModule } from "./scaffold/scaffold-module.js";
 export { withNeeds } from "./scaffold/with-needs.js";

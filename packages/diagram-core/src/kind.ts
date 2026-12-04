@@ -11,7 +11,7 @@ import { diagramOutline } from "./text/outline.js";
  * Content given to `create_doc` or `update_doc` is parsed, migrated and validated (`parseDiagram`),
  * and stored in its canonical form with defaults filled in; a diagram created without content is
  * empty. `get_doc` returns it as `document`, with its `outline`, the text `get_diagram` returns
- * (decisions.md D54), so an agent that opens a diagram with `get_doc` can read the outline rather
+ * (decisions.md D55), so an agent that opens a diagram with `get_doc` can read the outline rather
  * than the JSON. Links to one node or edge (`#node=api`) are checked against it.
  *
  * Registered through Docs' needs (`withNeeds(docsModule, { kinds: diagramDocKinds })`), so
