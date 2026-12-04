@@ -54,6 +54,37 @@ describe("the diagram schema", () => {
     expect(parse(base)).toEqual(emptyDiagram());
   });
 
+  it("gives every parse its own defaults, so changing one diagram never leaks into the next", () => {
+    const first = parse(base);
+    first.layout.nodes.a = { x: 1, y: 2 };
+    first.layout.groups.g = { x: 0, y: 0, w: 10, h: 10 };
+    first.layout.edges.e = { label_at: 0.5 };
+    first.nodes.push({ id: "a", label: "A" });
+    first.edges.push({ id: "e", from: "a", to: "a" });
+    first.groups.push({ id: "g", label: "G" });
+    const second = parse({ ...base, layout: {} });
+    expect(second.layout).toEqual({ nodes: {}, groups: {}, edges: {} });
+    expect(parse(base)).toEqual(emptyDiagram());
+  });
+
+  it("trims edge labels and drops a blank one", () => {
+    const nodes = [{ id: "a", label: "A" }];
+    const edge = (label: string) => parse({ ...base, nodes, edges: [{ id: "e", from: "a", to: "a", label }] }).edges[0]!;
+    expect(edge("  calls ").label).toBe("calls");
+    expect(edge("   ").label).toBeUndefined();
+    expect(JSON.stringify(edge("   "))).toBe('{"id":"e","from":"a","to":"a"}');
+  });
+
+  it("refuses links a browser would run or inline, naming where", () => {
+    for (const uri of ["javascript://%0Aalert(1)", "JavaScript://x", "data://text/html,x", "vbscript://x"]) {
+      const err = refused({ ...base, nodes: [{ id: "a", label: "A", links: [uri] }] });
+      expect(err.message).toContain("nodes[0].links[0]");
+      expect(err.message).toContain("aren't allowed");
+    }
+    expect(refused({ ...base, nodes: [{ id: "a", label: "A" }], edges: [{ id: "e", from: "a", to: "a", links: ["data://x"] }] }).message).toContain("edges[0].links[0]");
+    expect(parse({ ...base, nodes: [{ id: "a", label: "A", links: ["https://example.com", "file://README.md", "doc://arch/x#node=a"] }] }).nodes[0]!.links).toHaveLength(3);
+  });
+
   it("refuses misspelt and unknown fields instead of dropping them", () => {
     const err = refused({ ...base, nodes: [{ id: "api", lable: "API" }] });
     expect(err.message).toContain('nodes[0] (id "api"): Unrecognized key');
@@ -80,6 +111,7 @@ describe("the diagram schema", () => {
     expect(refused({ format: "scaffold-diagram" }).hint).toContain('"version": 1');
     expect(refused({ ...base, version: 1.5 }).message).toContain("whole number");
     expect(refused({ ...base, version: 2 }).message).toContain("reads up to version 1");
+    expect(refused({ ...base, version: 2 }).hint).toContain(`write the diagram as version ${DIAGRAM_VERSION}`);
     expect(refused("x".repeat(MAX_DIAGRAM + 1)).message).toContain("the most a diagram holds");
   });
 });
