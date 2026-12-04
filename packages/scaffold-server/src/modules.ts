@@ -1,5 +1,5 @@
 import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
-import { AttachmentDetail, AttachmentSummary, DocsAssetPort, docsModule } from "@scaffold/docs-core";
+import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
@@ -20,7 +20,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * (attach and detach entries in the task's history). Each side matches the other's interface
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
  * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
- * diagram-core (decisions.md D51). Docs' `DocsAssetPort` is Tasker's
+ * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content
+ * is read and written through it, D53). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
@@ -37,7 +38,7 @@ export const serverModules = [
     mcp: taskerMcp,
   },
   { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
-  { core: diagramModule },
+  { core: withNeeds(diagramModule, { docs: new DocsContentPort() }) },
 ] as const;
 
 type ServerModules = typeof serverModules;
