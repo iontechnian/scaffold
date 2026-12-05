@@ -18,7 +18,7 @@ const BUILT_INS = ["constructor", "CONSTRUCTOR", "valueOf", "toString", "hasOwnP
 
 describe("link schemes", () => {
   it("lists only the schemes the app registers", () => {
-    expect(LINK_SCHEMES).toEqual(["task", "space", "doc", "asset"]);
+    expect(LINK_SCHEMES).toEqual(["task", "space", "list", "folder", "doc", "asset"]);
   });
 
   it("opens task and space links in the app", () => {
@@ -148,5 +148,33 @@ describe("doc and asset links", () => {
     expect(html).toContain(`<img data-asset="ast_1abc" alt="Login page" title="after">`);
     expect(html).toContain(`src="https://example.com/a.png"`);
     expect(render(`![x"><script>](asset://ast_1)`)).not.toContain("<script>");
+  });
+});
+
+// SCAFF-15: list and folder links open the board, by name or by id; link-targets.ts settles them on ids.
+describe("list and folder links", () => {
+  it("opens a list's board by KEY/name or by id", () => {
+    location.hash = "#/view=all&task=WEB-1&tag=x&sv=vw_1";
+    expect(linkRoute("list://web/Beta launch")).toMatchObject({ view: "space", space: "WEB", list: "Beta launch", task: undefined, saved: undefined, filters: defaultFilters() });
+    expect(linkRoute("list://lst_1abc")).toMatchObject({ view: "space", space: undefined, list: "lst_1abc" });
+    expect(linkHref("list://WEB/Beta launch")).toBe("#/view=space&space=WEB&list=Beta+launch");
+    expect(linkHref("list://lst_1abc")).toBe("#/view=space&list=lst_1abc");
+  });
+
+  it("opens a space's board filtered to a folder by KEY/name or by id", () => {
+    location.hash = "#/view=space&space=OPS&list=lst_x";
+    expect(linkRoute("folder://web/Design system")).toMatchObject({ view: "space", space: "WEB", list: undefined, filters: { ...defaultFilters(), folder: "Design system" } });
+    expect(linkRoute("folder://fol_1abc")).toMatchObject({ view: "space", space: undefined, list: undefined, filters: { folder: "fol_1abc" } });
+    expect(linkHref("folder://WEB/Design")).toBe("#/view=space&space=WEB&folder=Design");
+    expect(linkHref("folder://fol_1abc")).toBe("#/view=space&folder=fol_1abc");
+  });
+
+  it("has no screen for malformed forms or fragments", () => {
+    for (const uri of ["list://WEB", "list://WEB/", "list://WEB/ ", "list://9X/a", "list://lst_1#x", "folder://Design", "folder://fol_1#a", "list://web-x/a"]) expect(linkRoute(uri), uri).toBeNull();
+  });
+
+  it("renders bare and markdown links to lists and folders", () => {
+    expect(links(render("see list://lst_1abc and folder://WEB/Design."))).toEqual(["list://lst_1abc", "folder://WEB/Design"]);
+    expect(render("[the beta](<list://WEB/Beta launch>)")).toContain(`href="#/view=space&amp;space=WEB&amp;list=Beta+launch" data-link="list://WEB/Beta launch"`);
   });
 });

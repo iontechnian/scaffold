@@ -16,6 +16,7 @@ import { defaultFilters } from "./filters";
 import { useCollections } from "./hooks/useCollections";
 import { useDocTree } from "./hooks/useDocTree";
 import { useDrawerTask } from "./hooks/useDrawerTask";
+import { useLinkTargets } from "./hooks/useLinkTargets";
 import { useLiveTick } from "./hooks/useLiveTick";
 import { useRoute } from "./hooks/useRoute";
 import { useSavedViews } from "./hooks/useSavedViews";
@@ -46,6 +47,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   );
   const list = allLists(space).find((l) => l.id === route.list);
   const inSpace = route.view === "space" ? space : undefined;
+  useLinkTargets(route, overview, replaceRoute); // a list:// or folder:// link opened by name, or by id without its space
 
   const { tasks, loading, moveTask } = useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequired, onError: setError });
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
