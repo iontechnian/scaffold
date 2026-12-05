@@ -23,8 +23,10 @@ interface Props {
  */
 export function MilestonePanel({ list, tick, onSave, onError }: Props) {
   const subject = `list://${list.id}`;
-  const { attachments, reload } = useSubjectAttachments(subject, tick, onError);
-  const drop = useFileDrop((files) => void attachFiles(subject, files, reload));
+  const { attachments, failed, reload } = useSubjectAttachments(subject, tick, onError);
+  // Files are taken only once the attachments are read, as Upload and Attach doc are.
+  const drop = useFileDrop((files) => void attachFiles(subject, files, reload), !!attachments);
+  const notLoadedText = failed ? "Attachments couldn't be loaded; retrying on the next refresh." : "Loading attachments…";
   return (
     <div className="milestone-details" {...drop.handlers}>
       {drop.dragging && <div className="drawer-drop">Drop to attach to {list.name}</div>}
@@ -37,7 +39,7 @@ export function MilestonePanel({ list, tick, onSave, onError }: Props) {
         <Section title="Description">
           <EditableMarkdown value={list.description ?? ""} onSave={(description) => onSave({ description: description.trim() || null })} />
         </Section>
-        <Attachments subject={subject} attachments={attachments} onChanged={reload} onError={onError} emptyText="No attachments. Drop files on this panel, or attach a doc." />
+        <Attachments subject={subject} attachments={attachments} onChanged={reload} onError={onError} emptyText="No attachments. Drop files on this panel, or attach a doc." notLoadedText={notLoadedText} />
       </div>
     </div>
   );
