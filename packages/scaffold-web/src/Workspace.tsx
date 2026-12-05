@@ -152,7 +152,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         navigate={navigate}
         refresh={refresh}
       />
-      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} />
+      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} onAuthRequired={onAuthRequired} />
     </div>
   );
 }

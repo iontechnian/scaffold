@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CollectionDTO, SpaceDTO } from "../src/api";
-import { folderMoves, spaceTargets, toFolder, toSpace } from "../src/collection-moves";
+import { folderMoves, offeredChoice, spaceTargets, toFolder, toSpace } from "../src/collection-moves";
 
 const coll = (space: string | null, folder: string | null = null) => ({ id: "col_a", key: "arch", name: "Architecture", space, folder }) as CollectionDTO;
 const rel = { id: "fol_rel", space: "WEB", name: "Releases", description: null, position: 0, lists: [] };
@@ -40,5 +40,30 @@ describe("collection moves (SCAFF-7)", () => {
     expect(spaceTargets(coll("space://web"), [web, ops]).map((s) => s.key)).toEqual(["OPS"]);
     expect(spaceTargets(coll(null), [web, ops]).map((s) => s.key)).toEqual(["WEB", "OPS"]);
     expect(spaceTargets(coll("space://GONE"), [web, ops]).map((s) => s.key)).toEqual(["WEB", "OPS"]);
+  });
+});
+
+describe("the Move dialog's choice (SCAFF-13)", () => {
+  const targets = [web, ops];
+  it("starts on the first offered space, at its root", () => {
+    expect(offeredChoice(targets, "", "")).toEqual({ spaceKey: "WEB", folderId: "" });
+  });
+
+  it("keeps an offered space and one of its folders", () => {
+    expect(offeredChoice(targets, "WEB", "fol_notes")).toEqual({ spaceKey: "WEB", folderId: "fol_notes" });
+    expect(offeredChoice(targets, "OPS", "")).toEqual({ spaceKey: "OPS", folderId: "" });
+  });
+
+  it("falls back to the first space when the chosen one is no longer offered, dropping its folder", () => {
+    expect(offeredChoice([ops], "WEB", "fol_rel")).toEqual({ spaceKey: "OPS", folderId: "" });
+  });
+
+  it("drops a folder that is gone or belongs to another space", () => {
+    expect(offeredChoice(targets, "WEB", "fol_gone")).toEqual({ spaceKey: "WEB", folderId: "" });
+    expect(offeredChoice(targets, "OPS", "fol_rel")).toEqual({ spaceKey: "OPS", folderId: "" });
+  });
+
+  it("offers nothing when there is no target", () => {
+    expect(offeredChoice([], "WEB", "fol_rel")).toEqual({ spaceKey: "", folderId: "" });
   });
 });

@@ -21,11 +21,12 @@ interface Props {
   onChanged: () => void;
   /** The listed spaces, where a collection can be moved. */
   spaces: SpaceDTO[];
+  onAuthRequired: () => void;
 }
 
 /** Docs' dialogs: new collection, new page and new diagram, each opening what it created; renaming and moving a collection. */
-export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Props) {
-  if (modal?.kind === "rename-collection" || modal?.kind === "move-collection") return <CollectionDialogs modal={modal} spaces={spaces} onClose={onClose} onChanged={onChanged} />;
+export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces, onAuthRequired }: Props) {
+  if (modal?.kind === "rename-collection" || modal?.kind === "move-collection") return <CollectionDialogs modal={modal} spaces={spaces} onClose={onClose} onChanged={onChanged} onAuthRequired={onAuthRequired} />;
   if (modal?.kind === "collection") {
     return (
       <Modal
