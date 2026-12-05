@@ -93,7 +93,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         ) : route.view === "docs" ? (
           <>
             {banner}
-            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} onNewCollection={() => sidebarDocs.docs.newCollection()} />
+            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} onNewCollection={() => sidebarDocs.docs.newCollection()} onChanged={refresh} onError={setError} />
           </>
         ) : (
           <>

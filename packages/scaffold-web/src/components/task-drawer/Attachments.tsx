@@ -18,6 +18,8 @@ interface Props {
   onError: (message: string) => void;
   /** Shown when there are none; says where files can be dropped. */
   emptyText?: string;
+  /** Shown instead while `attachments` is undefined (loading, or the read failed), with Upload and Attach doc off; without it, undefined shows as none. */
+  notLoadedText?: string;
 }
 
 /**
@@ -27,7 +29,8 @@ interface Props {
  * attached through a picker. The caller rereads the list on its live refresh, so ones agents add
  * show up.
  */
-export function Attachments({ subject, attachments, onChanged, onError, emptyText = "No attachments. Drop files here, or attach a doc." }: Props) {
+export function Attachments({ subject, attachments, onChanged, onError, emptyText = "No attachments. Drop files here, or attach a doc.", notLoadedText }: Props) {
+  const notLoaded = !attachments && notLoadedText !== undefined;
   const list = useMemo(() => attachments ?? [], [attachments]);
   const { uploads, dismiss } = useUploads(attachmentUploads(subject));
   const { shown, move: reorder } = useAttachmentOrder(subject, list);
@@ -59,10 +62,10 @@ export function Attachments({ subject, attachments, onChanged, onError, emptyTex
       <div className="attachments-head">
         <h3>Attachments{list.length ? ` · ${list.length}` : ""}</h3>
         <span className="spacer" />
-        <button className="btn ghost small" onClick={() => fileInput.current?.click()} title="Upload files (or drop them on the drawer)">
+        <button className="btn ghost small" onClick={() => fileInput.current?.click()} disabled={notLoaded} title="Upload files (or drop them on the drawer)">
           <Icon name="up" size={13} /> Upload
         </button>
-        <button className="btn ghost small" onClick={() => setPicking(true)} disabled={picking}>
+        <button className="btn ghost small" onClick={() => setPicking(true)} disabled={picking || notLoaded}>
           <Icon name="doc" size={13} /> Attach doc
         </button>
         <input
@@ -103,7 +106,7 @@ export function Attachments({ subject, attachments, onChanged, onError, emptyTex
           ))}
         </ul>
       ) : (
-        !uploads.length && <div className="attachments-empty muted small">{emptyText}</div>
+        !uploads.length && <div className="attachments-empty muted small">{notLoaded ? notLoadedText : emptyText}</div>
       )}
       {preview && <AssetPreview id={preview} onClose={() => setPreview(null)} />}
     </section>
