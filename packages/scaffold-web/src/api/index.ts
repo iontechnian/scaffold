@@ -24,6 +24,7 @@ import { uploadApi } from "./uploads";
 import { viewApi } from "./views";
 
 export { ApiError, AuthRequired, session } from "./client";
+export type { CollectionChanges } from "./collections";
 export { putUpload } from "./uploads";
 export type * from "./types";
 
