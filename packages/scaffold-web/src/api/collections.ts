@@ -5,7 +5,8 @@ import { enc, req } from "./client";
 export type CollectionChanges = Omit<UpdateCollectionInput, "collection">;
 
 export const collectionApi = {
-  collections: () => req<CollectionDTO[]>("GET", "/api/collections"),
+  /** Every collection; with `includeArchived`, archived ones too (each with `archived: true`). */
+  collections: (includeArchived = false) => req<CollectionDTO[]>("GET", `/api/collections${includeArchived ? "?include_archived=true" : ""}`),
   createCollection: (input: CreateCollectionInput) => req<CollectionDTO>("POST", "/api/collections", input),
   collection: (key: string) => req<CollectionDTO>("GET", `/api/collections/${enc(key)}`),
   /** Rename, move (space and folder, decisions.md D59) or archive a collection. */
