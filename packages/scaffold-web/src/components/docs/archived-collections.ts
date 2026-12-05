@@ -8,10 +8,13 @@ export function archivedCollections(all: CollectionDTO[]): CollectionDTO[] {
 /**
  * Where a collection comes back when restored, for its row: "WEB / Releases", "WEB", or "No space".
  * A folder that is archived reads as null on the collection (decisions.md D59), so it comes back at the space's root.
+ * Tasker's readable `folder://KEY/<name>` isn't URL-encoded, so the name is shown as it is; a folder whose
+ * name can't be read that way (it stays `folder://fol_...`, e.g. a name with "#") shows as "a folder".
  */
 export function collectionPlace(c: CollectionDTO): string {
   const space = c.space?.replace(/^space:\/\//, "");
   if (!space) return "No space";
-  const folder = c.folder?.replace(/^folder:\/\/[^/]+\//, "");
-  return folder ? `${space} / ${decodeURIComponent(folder)}` : space;
+  if (!c.folder) return space;
+  const name = /^folder:\/\/[^/]+\/(.+)$/.exec(c.folder)?.[1];
+  return `${space} / ${name ?? "a folder"}`;
 }
