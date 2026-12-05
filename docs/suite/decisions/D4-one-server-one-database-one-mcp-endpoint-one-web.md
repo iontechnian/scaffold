@@ -1,0 +1,1 @@
+**D4. One server, one database, one MCP endpoint, one web app for all tools.** Cross-tool work (attaching a doc to a task, evidence with screenshots, diagram nodes linking to tasks) needs shared identity and one connection. Each tool is still its own set of packages, plugged in as a module (platform.md §3).

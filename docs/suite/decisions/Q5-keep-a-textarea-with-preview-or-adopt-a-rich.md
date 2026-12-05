@@ -1,0 +1,1 @@
+**Q5 (decided 2026-12-03, see D42).** Keep a textarea with preview, or adopt a rich markdown editor (Milkdown, TipTap with markdown)? Textarea with a live preview; revisit if people write long pages by hand often.

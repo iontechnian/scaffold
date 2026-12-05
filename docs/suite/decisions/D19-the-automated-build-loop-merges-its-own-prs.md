@@ -1,0 +1,1 @@
+**D19 (2026-12-01). The automated build loop merges its own PRs** (the person's decision). A PR is merged only after build, tests on SQLite and Postgres, the smoke test, browser checks for UI tasks, CI, and a separate review pass all succeed. The person reviews merged work afterwards and can revert. Outside the loop, the rule in `CLAUDE.md` stands: the person merges.

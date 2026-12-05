@@ -1,0 +1,1 @@
+**D12. Evidence is an entity inside Tasker** (the person's decision). It is task-shaped, and Tasker's extension points (detail and summary enrichers, update hooks) fit it exactly. Its only dependency on Docs is the `AssetPort`.

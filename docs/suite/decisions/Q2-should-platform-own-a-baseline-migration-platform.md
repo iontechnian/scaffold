@@ -1,0 +1,1 @@
+**Q2 (decided 2026-12-01, see D23).** Should platform own a baseline migration (`platform/0000_baseline`, creating `actors`, `api_tokens`, `activity` only if missing) so a module set without Tasker works? Not needed while every deployment loads Tasker. Lean: no, until there's a reason.

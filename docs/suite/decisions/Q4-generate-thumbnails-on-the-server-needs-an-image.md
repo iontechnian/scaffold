@@ -1,0 +1,1 @@
+**Q4 (decided 2026-12-02, see D36).** Generate thumbnails on the server (needs an image library such as `sharp`, a native dependency) or let the browser scale? Lean: browser first; add thumbnails if pages with many screenshots get slow.

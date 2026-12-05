@@ -1,0 +1,1 @@
+**D3. Pull the shared layer out of Tasker before building Docs.** Actors, tokens, activity, migrations, MCP context and the server move to `platform-core` and `platform-mcp` (platform.md §1). Doing it before a second tool exists means untangling one tool, not two.

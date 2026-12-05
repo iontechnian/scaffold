@@ -1,0 +1,1 @@
+**Q6 (decided 2026-12-02, see D33).** Should a collection optionally belong to a Tasker space, so a project's docs and tasks group together? Yes: a nullable `space` link through a URI, shown in the sidebar under the space; no hard dependency.
