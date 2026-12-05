@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, AuthRequired, type Overview, type SpaceDTO } from "./api";
+import { failureMessage } from "./api-failure";
 import { DocsDialogs } from "./components/docs/DocsDialogs";
 import { DocsMain } from "./components/docs/DocsMain";
 import { FilterBar } from "./components/FilterBar";
@@ -63,6 +64,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   };
 
   const openTask = (ref: string) => navigate({ task: ref });
+  // A sidebar action that failed: sign-in on an expired session, else the server's message and hint in the banner.
+  const fail = (e: unknown) => {
+    const message = failureMessage(e, onAuthRequired);
+    if (message) setError(message);
+  };
   const banner = error && <div className="banner error" onClick={() => setError(null)}>{error}</div>;
 
   return (
@@ -75,8 +81,8 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
           onNewSpace={() => setModal({ kind: "space" })}
           onNewList={(s, folder) => setModal({ kind: "list", space: s, folder })}
           onNewFolder={(s) => setModal({ kind: "folder", space: s })}
-          onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, (e) => setError(String(e.message ?? e)))}
-          folderActions={folderActions((folder) => setModal({ kind: "rename-folder", folder }), refresh, setError)}
+          onMoveList={(l, folder) => api.updateList(l.id, { folder }).then(refresh, fail)}
+          folderActions={folderActions((folder) => setModal({ kind: "rename-folder", folder }), refresh, fail)}
           views={saved.views}
           onOpenView={saved.openView}
           onRenameView={(view) => setViewDialog({ kind: "rename", view })}
@@ -151,8 +157,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         deleteView={saved.deleteView}
         navigate={navigate}
         refresh={refresh}
+        onAuthRequired={onAuthRequired}
       />
-      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} />
+      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} onAuthRequired={onAuthRequired} />
     </div>
   );
 }

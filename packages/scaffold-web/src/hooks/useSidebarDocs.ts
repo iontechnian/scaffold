@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { api, ApiError, AuthRequired, type CollectionChanges, type CollectionDTO, type DocTreeDTO } from "../api";
+import { api, type CollectionChanges, type CollectionDTO, type DocTreeDTO } from "../api";
 import type { DocsModal } from "../components/docs/DocsDialogs";
 import type { SidebarDocs } from "../components/sidebar/sidebar-docs";
+import { failureMessage } from "../api-failure";
 import type { Route } from "../route";
 
 interface Options {
@@ -20,8 +21,8 @@ export function useSidebarDocs({ route, tree, navigate, onChanged, onError, onAu
   const openKey = route.view === "docs" ? route.collection?.toLowerCase() : undefined;
   // A refusal shows the server's message with its hint (how to recover), in the workspace's banner.
   const fail = (e: unknown) => {
-    if (e instanceof AuthRequired) return onAuthRequired();
-    onError(e instanceof ApiError && e.hint ? `${e.message} ${e.hint}` : String((e as Error).message ?? e));
+    const message = failureMessage(e, onAuthRequired);
+    if (message !== null) onError(message);
   };
   /** Resolves true once the change is saved and the sidebar reloads, false when it was refused. */
   const update = (c: CollectionDTO, changes: CollectionChanges) =>

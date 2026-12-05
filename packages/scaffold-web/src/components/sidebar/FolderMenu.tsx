@@ -1,24 +1,14 @@
-import { useEffect, useRef } from "react";
 import type { FolderDTO } from "../../api";
+import { useDropdown } from "../../hooks/useDropdown";
 import { Icon } from "../../util";
 import type { FolderActions } from "./folder-actions";
 
-/** The folder row's menu: rename or archive the folder (TASKER-44). Archived folders are restored from the space's Archived view. */
+/** The folder row's menu: rename or archive the folder (TASKER-44). Archived folders are restored from the space's Archived view. Escape closes it. */
 export function FolderMenu({ folder, actions }: { folder: FolderDTO; actions: FolderActions }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
-  const run = (action: (f: FolderDTO) => void) => {
-    if (ref.current) ref.current.open = false;
-    action(folder);
-  };
+  const dropdown = useDropdown();
+  const run = (action: (f: FolderDTO) => void) => dropdown.run(() => action(folder));
   return (
-    <details className="dropdown list-menu" ref={ref}>
+    <details className="dropdown list-menu" ref={dropdown.ref} onKeyDown={dropdown.onKeyDown}>
       <summary className="icon-btn reveal" title="Folder actions" aria-label={`Folder actions for ${folder.name}`}>
         <Icon name="more" size={13} />
       </summary>

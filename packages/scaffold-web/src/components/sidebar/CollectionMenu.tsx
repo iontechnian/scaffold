@@ -1,6 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { CollectionDTO, FolderDTO } from "../../api";
 import { folderMoves, toFolder, toSpace } from "../../collection-moves";
+import { useDropdown } from "../../hooks/useDropdown";
 import { Icon } from "../../util";
 import type { SidebarDocs } from "./sidebar-docs";
 
@@ -17,28 +17,10 @@ interface Props {
  * every space; archive. Escape closes it.
  */
 export function CollectionMenu({ collection: c, folders, docs }: Props) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
-  const onKeyDown = (e: KeyboardEvent<HTMLDetailsElement>) => {
-    if (e.key !== "Escape" || !ref.current?.open) return;
-    e.preventDefault();
-    e.stopPropagation();
-    ref.current.open = false;
-    ref.current.querySelector("summary")?.focus();
-  };
-  const act = (fn: () => void) => {
-    if (ref.current) ref.current.open = false;
-    fn();
-  };
+  const { ref, onKeyDown, run } = useDropdown();
   const { current, into } = folderMoves(c, folders);
   const item = (key: string, icon: string, label: string, fn: () => void, title?: string) => (
-    <button key={key} className="menu-item" role="menuitem" title={title} onClick={() => act(fn)}>
+    <button key={key} className="menu-item" role="menuitem" title={title} onClick={() => run(fn)}>
       <Icon name={icon} size={13} /> {label}
     </button>
   );

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { failureMessage } from "../api-failure";
 import { Icon } from "../util";
 
 interface Field {
@@ -17,6 +18,7 @@ export function Modal({
   onSubmit,
   initial = {},
   submitLabel = "Create",
+  onAuthRequired,
 }: {
   title: string;
   fields: Field[];
@@ -25,6 +27,8 @@ export function Modal({
   /** Starting values, for a modal that edits something (e.g. renaming a folder). */
   initial?: Record<string, string>;
   submitLabel?: string;
+  /** Called instead of showing the error when the session has expired, so the app asks for sign-in. */
+  onAuthRequired?: () => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>(initial);
   const [error, setError] = useState<string | null>(null);
@@ -42,8 +46,8 @@ export function Modal({
           try {
             await onSubmit(values);
             onClose();
-          } catch (err: any) {
-            setError(err.hint ? `${err.message} ${err.hint}` : err.message);
+          } catch (err) {
+            setError(failureMessage(err, onAuthRequired));
           } finally {
             setBusy(false);
           }
