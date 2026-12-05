@@ -21,7 +21,7 @@ interface Props {
 }
 
 /**
- * A task's or milestone's attachments (docs/suite/docs.md §7, §8, decisions.md D60): docs and files
+ * A task's or milestone's attachments (docs/suite/docs.md §7, §8, decisions.md D61): docs and files
  * with thumbnails for images, opened in Docs' viewers, removed, reordered by dragging; files uploaded
  * (the button here, or a drop on the drawer or panel) and attached in one step; existing docs
  * attached through a picker. The caller rereads the list on its live refresh, so ones agents add

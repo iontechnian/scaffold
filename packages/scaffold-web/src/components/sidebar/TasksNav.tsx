@@ -1,12 +1,12 @@
-import type { ListDTO, Overview, ViewDTO } from "../../api";
+import type { CollectionDTO, ListDTO, Overview, ViewDTO } from "../../api";
 import type { Route } from "../../route";
+import { groupCollections } from "../../space-tree";
 import { Icon } from "../../util";
-import { allLists } from "../../space-lists";
 import { ArchivedSpaces } from "./ArchivedSpaces";
 import type { FolderActions } from "./folder-actions";
-import { SpaceArchive } from "./SpaceArchive";
-import { SpaceLists } from "./SpaceLists";
-import { SpaceRow } from "./SpaceRow";
+import { NoSpaceGroup } from "./NoSpaceGroup";
+import type { SidebarDocs } from "./sidebar-docs";
+import { SpaceGroup } from "./SpaceGroup";
 import { useCollapsedSpaces } from "./useCollapsedSpaces";
 
 interface Props {
@@ -25,10 +25,13 @@ interface Props {
   onOpenView: (view: ViewDTO) => void;
   onRenameView: (view: ViewDTO) => void;
   onDeleteView: (view: ViewDTO) => void;
+  /** Every collection (null while loading), shown in its space's tree or under "No space" (SCAFF-6). */
+  collections: CollectionDTO[] | null;
+  docs: SidebarDocs;
 }
 
-/** The Tasks section of the sidebar: the task views, saved views, and spaces with their lists. */
-export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onNewFolder, onMoveList, folderActions, views, onOpenView, onRenameView, onDeleteView }: Props) {
+/** The sidebar's navigation: the task views and All docs, saved views, and spaces with their folders, lists and collections (SCAFF-6). */
+export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onNewFolder, onMoveList, folderActions, views, onOpenView, onRenameView, onDeleteView, collections, docs }: Props) {
   const active = (v: Route["view"], space?: string, list?: string) =>
     !route.saved && route.view === v && (v !== "space" || (route.space === space && route.list === list)) ? "active" : "";
   const viewItem = (v: ViewDTO) => (
@@ -47,7 +50,9 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
   );
   const instanceViews = views.filter((v) => !v.space);
   const spaces = overview?.spaces ?? [];
-  const collapse = useCollapsedSpaces(overview?.spaces, route, views);
+  const collapse = useCollapsedSpaces(overview?.spaces, route, views, collections ?? []);
+  const grouped = groupCollections(spaces, collections ?? []);
+  const docsHome = route.view === "docs" && !route.collection && !route.doc && !route.asset;
   const allLabel = collapse.allCollapsed ? "Expand all spaces" : "Collapse all spaces";
 
   return (
@@ -62,6 +67,9 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
         </button>
         <button className={`nav-item ${active("activity")}`} onClick={() => navigate({ view: "activity", space: undefined, list: undefined })}>
           <Icon name="activity" /> Activity
+        </button>
+        <button className={`nav-item ${docsHome ? "active" : ""}`} onClick={() => navigate({ view: "docs", collection: undefined, doc: undefined, section: undefined, asset: undefined, task: undefined })}>
+          <Icon name="book" /> All docs
         </button>
       </nav>
 
@@ -88,42 +96,28 @@ export function TasksNav({ overview, route, navigate, onNewSpace, onNewList, onN
         </span>
       </div>
       <nav className="nav spaces">
-        {spaces.map((s) => {
-          const collapsed = collapse.isCollapsed(s.id);
-          const spaceViews = views.filter((v) => v.space === s.key);
-          const showLists = route.space === s.key || allLists(s).length > 1 || !!s.folders?.length;
-          return (
-            <div key={s.id} className="space-group">
-              <SpaceRow
-                space={s}
-                active={!!active("space", s.key, undefined)}
-                settings={route.view === "settings" && route.space === s.key}
-                collapsed={collapsed}
-                collapsible={showLists || spaceViews.length > 0}
-                onToggle={() => collapse.toggle(s.id)}
-                onOpen={() => navigate({ view: "space", space: s.key, list: undefined })}
-                onNewList={() => onNewList(s.key)}
-                onNewFolder={() => onNewFolder(s.key)}
-                onSettings={() => navigate({ view: "settings", space: s.key, list: undefined })}
-              />
-              {!collapsed && showLists && (
-                <SpaceLists
-                  space={s}
-                  activeList={!route.saved && route.view === "space" && route.space === s.key ? route.list : undefined}
-                  onOpenList={(list) => navigate({ view: "space", space: s.key, list })}
-                  onMoveList={onMoveList}
-                  onNewList={(f) => onNewList(s.key, f)}
-                  folderActions={folderActions}
-                />
-              )}
-              {!collapsed && route.space === s.key && (!!s.folders || !!s.archived_lists) && <SpaceArchive space={s} actions={folderActions} />}
-              {!collapsed && spaceViews.map(viewItem)}
-            </div>
-          );
-        })}
+        {spaces.map((s) => (
+          <SpaceGroup
+            key={s.id}
+            space={s}
+            collections={grouped.bySpace.get(s.key.toUpperCase()) ?? []}
+            views={views.filter((v) => v.space === s.key)}
+            viewItem={viewItem}
+            route={route}
+            boardActive={!!active("space", s.key, undefined)}
+            collapsed={collapse.isCollapsed(s.id)}
+            onToggle={() => collapse.toggle(s.id)}
+            navigate={navigate}
+            onNewList={onNewList}
+            onNewFolder={onNewFolder}
+            onMoveList={onMoveList}
+            folderActions={folderActions}
+            docs={docs}
+          />
+        ))}
+        {overview && <NoSpaceGroup collections={grouped.noSpace} docs={docs} />}
         <ArchivedSpaces overview={overview} route={route} navigate={navigate} />
       </nav>
-
     </>
   );
 }

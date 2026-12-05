@@ -13,7 +13,7 @@
 .space-badge { width: 20px; height: 20px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--border); font-size: 9.5px; font-weight: 700; display: grid; place-items: center; color: var(--text-2); flex: none; }
 .nav-item.active .space-badge { background: var(--accent); color: white; border-color: transparent; }
 .nav-item.space .reveal { opacity: 0; }
-.nav-item.space:hover .reveal { opacity: 1; }
+.nav-item.space:hover .reveal, .nav-item.space:focus-within .reveal { opacity: 1; }
 .nav-item.space .count { margin-left: 0; }
 .nav-item.list { padding-left: 37px; font-size: 13px; min-height: 28px; }
 .icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--text-3); flex: none; }
@@ -41,10 +41,14 @@
 .nav-item.folder:hover .reveal, .nav-item.folder:focus-within .reveal { opacity: 1; }
 .list-menu > summary { list-style: none; cursor: pointer; }
 .list-menu > summary::-webkit-details-marker { display: none; }
-.dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; } /* beats saved-views.css, imported later */
-/* "New folder" on a space row takes no width until the row is hovered or focused, so names don't truncate more. */
-.nav-item.space .folder-add { width: 0; margin-left: -9px; overflow: hidden; }
-.nav-item.space:hover .folder-add, .nav-item.space:focus-within .folder-add { width: 26px; margin-left: 0; }
+.dropdown.list-menu .menu { left: auto; right: 0; white-space: nowrap; font-weight: 400; } /* beats saved-views.css, imported later; not bold in an active row */
+/* the space tree (SCAFF-6): collections beside lists, the add menus, the "No space" group */
+.nav-item.list.collection .icon-btn { width: 22px; height: 22px; }
+/* an open collection's doc tree sits 6px left of its row's padding (37px, 57px in a folder; small-screens.css overrides) */
+.nav .doc-tree { --doc-indent: 31px; }
+.nav .doc-tree.in-folder { --doc-indent: 51px; }
+.nav-item.space .add-menu > summary { width: 26px; height: 26px; }
+.nav-item.no-space { color: var(--text-3); font-size: 12.5px; min-height: 28px; }
 /* folder menu and a space's archived folders and lists (TASKER-44) */
 .nav-item.archived-toggle.in-space { padding-left: 37px; margin-top: 0; min-height: 26px; }
 .nav-item.archived-row { padding: 2px 2px 2px 37px; font-size: 12.5px; min-height: 28px; gap: 6px; color: var(--text-3); }

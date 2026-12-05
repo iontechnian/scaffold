@@ -3,7 +3,7 @@ import { api, type AttachmentDTO } from "../api";
 
 /**
  * The attachments of a subject that has no detail read of its own to carry them (a milestone list,
- * decisions.md D60), from `GET /api/attachments`: read when the subject changes, on every live
+ * decisions.md D61), from `GET /api/attachments`: read when the subject changes, on every live
  * `tick` (so ones agents attach show up) and on `reload`. `content_url`s come signed, like the task
  * drawer's. Undefined until the first read returns.
  */

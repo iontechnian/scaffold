@@ -3,7 +3,7 @@ import { ListActivityColumns } from "./entities/list/list-activity-columns.js";
 import { TaskActivityColumns } from "./entities/task/task-activity-columns.js";
 
 /**
- * Tasker's implementation of Docs' `SubjectActivityPort` (decisions.md D38, D60), matched
+ * Tasker's implementation of Docs' `SubjectActivityPort` (decisions.md D38, D61), matched
  * structurally: the activity columns for an attachment subject Tasker owns, picked by the link's
  * scheme (a task's `task_id` and `space_id`, a list's `space_id`), `{}` for any other. The server's
  * composition passes one instance in through Docs' needs; a new subject scheme is one line here.

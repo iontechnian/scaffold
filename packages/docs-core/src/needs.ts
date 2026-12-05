@@ -10,7 +10,7 @@ export interface DocsNeeds {
   kinds?: readonly DocKind[];
   /**
    * Places attach and detach entries in their subject's history (Tasker's `TaskerSubjectActivity`:
-   * a task's `task_id` and `space_id`, a list's `space_id`; D60). Without it they are logged under the doc or asset only.
+   * a task's `task_id` and `space_id`, a list's `space_id`; D61). Without it they are logged under the doc or asset only.
    */
   subjectActivity?: SubjectActivityPort;
 }

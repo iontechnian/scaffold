@@ -1,5 +1,6 @@
 import type { CollectionDTO, DocTreeDTO } from "../../api";
 import type { Route } from "../../route";
+import { Icon } from "../../util";
 import { AssetPage } from "./AssetPage";
 import { CollectionHome } from "./CollectionHome";
 import { DocsHome } from "./DocsHome";
@@ -14,10 +15,12 @@ interface Props {
   replaceRoute: (patch: Partial<Route>) => void;
   tick: number;
   onAuthRequired: () => void;
+  /** Opens the new collection dialog (a collection in no space; spaces offer their own). */
+  onNewCollection: () => void;
 }
 
 /** Docs' main area: an asset, a doc, a collection's page, or every collection, with a header naming where you are. */
-export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired }: Props) {
+export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired, onNewCollection }: Props) {
   const collection = collections?.find((c) => c.key === route.collection?.toLowerCase());
 
   return (
@@ -29,9 +32,16 @@ export function DocsMain({ collections, tree, route, navigate, replaceRoute, tic
               {collection.name}
             </button>
           ) : (
-            <h1>{collection?.name ?? (route.asset ? "File" : "Docs")}</h1>
+            <h1>{collection?.name ?? (route.asset ? "File" : "All docs")}</h1>
           )}
         </div>
+        {!route.collection && !route.doc && !route.asset && (
+          <div className="toolbar">
+            <button className="btn" onClick={onNewCollection}>
+              <Icon name="plus" size={14} /> New collection
+            </button>
+          </div>
+        )}
       </header>
       <div className="doc-scroll">
         {route.asset ? (

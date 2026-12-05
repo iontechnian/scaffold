@@ -20,14 +20,14 @@ interface Subject {
 
 /**
  * Attachments (docs/suite/docs.md §7): docs and assets linked to a subject, a task or a list
- * (decisions.md D60; `attachment-subject.ts` lists the kinds). Both
+ * (decisions.md D61; `attachment-subject.ts` lists the kinds). Both
  * ends are stored as stable links (decisions.md D35); the subject is resolved through the platform's
  * link registry, so Docs never imports Tasker, and the target through Docs' own repositories.
  *
  * Every attach and detach logs one entry whose `subject` is the target (so the doc's or asset's
  * history shows where it was attached) and which the subject's module places in the subject's
  * history through the `SubjectActivityPort` (Tasker: the task's `task_id` and `space_id`, so
- * get_task's recent activity shows it; a list's `space_id`), decisions.md D38, D60.
+ * get_task's recent activity shows it; a list's `space_id`), decisions.md D38, D61.
  */
 export class AttachmentService {
   constructor(
@@ -134,7 +134,7 @@ export class AttachmentService {
   /**
    * A subject reference in both forms, through the link registry: a task ref ("TASKER-12") or link
    * (`task://TASKER-12`, `task://tsk_...`), or a list link (`list://TASKER/Beta`, `list://lst_...`).
-   * A bare ref is a task's; other schemes are VALIDATION (decisions.md D60).
+   * A bare ref is a task's; other schemes are VALIDATION (decisions.md D61).
    */
   private async subject(db: Db, ref: string): Promise<Subject> {
     const r = ref.trim();

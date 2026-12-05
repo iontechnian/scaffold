@@ -215,7 +215,7 @@ describe("attachments", () => {
     expect(await s.attachments.listAttachments({ subject: "WEB-1" })).toHaveLength(1);
   });
 
-  describe("on a list (SCAFF-9, decisions.md D60)", () => {
+  describe("on a list (SCAFF-9, decisions.md D61)", () => {
     async function withMilestone() {
       const o = await open();
       const beta = await o.s.lists.createList({ space: "WEB", name: "Beta", milestone: true });

@@ -4,7 +4,7 @@ import type { Db } from "../../shared/db.js";
 const ID = /^lst_[0-9a-z]+$/;
 
 /**
- * Tasker's side of Docs' `SubjectActivityPort` for lists (decisions.md D38, D60): for an entry about
+ * Tasker's side of Docs' `SubjectActivityPort` for lists (decisions.md D38, D61): for an entry about
  * something attached to a list (`list://lst_...`), the list's `space_id`, so the entry shows under
  * `get_activity`'s space filter, as the list's own changes do. `{}` for anything else.
  */

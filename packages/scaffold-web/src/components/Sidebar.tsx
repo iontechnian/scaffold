@@ -10,7 +10,7 @@ interface Props {
   navigate: (r: Partial<Route>) => void;
   /** Present when signed in with an access token. */
   onSignOut?: () => void;
-  /** The open section's own navigation (`TasksNav`, `DocsNav`). */
+  /** The open section's own navigation (`TasksNav`: spaces with their lists and collections). */
   children: ReactNode;
 }
 

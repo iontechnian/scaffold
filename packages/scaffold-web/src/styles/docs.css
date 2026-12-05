@@ -1,8 +1,8 @@
 /* ---------- docs: sidebar tree ---------- */
 .collection-group .nav-item.space .count { margin-left: auto; }
 .collection-group .nav-item.space .count { font-family: var(--mono); font-size: 11px; }
-.doc-tree { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px; }
-.doc-tree-empty { padding: 4px 8px 4px 30px; }
+.doc-tree { --doc-indent: 8px; display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px; }
+.doc-tree-empty { padding: 4px 8px 4px calc(var(--doc-indent) + 22px); }
 .doc-row { gap: 4px; min-height: 28px; font-size: 13px; padding-top: 3px; padding-bottom: 3px; position: relative; }
 .doc-row .reveal { opacity: 0; }
 .doc-row:hover .reveal, .doc-row.active .reveal { opacity: 1; }

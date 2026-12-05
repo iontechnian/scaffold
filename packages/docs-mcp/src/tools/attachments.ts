@@ -3,7 +3,7 @@ import { actingAsShape } from "@scaffold/platform-core";
 import { read, write, type McpContext } from "../context.js";
 
 // Reordering is HTTP only. get_task shows a task's attachments; list_attachments is for subjects
-// with no read of their own, such as a milestone list (decisions.md D60).
+// with no read of their own, such as a milestone list (decisions.md D61).
 export function registerAttachmentTools({ server, run }: McpContext) {
   server.registerTool(
     "attach",

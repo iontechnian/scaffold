@@ -18,7 +18,7 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  *
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskerSubjectActivity` into Docs' needs
- * (attach and detach entries in the task's or list's history, D60). Each side matches the other's interface
+ * (attach and detach entries in the task's or list's history, D61). Each side matches the other's interface
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
  * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
  * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content

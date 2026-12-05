@@ -3,7 +3,7 @@ import { uploadKey } from "../upload-files";
 import { UploadTracker } from "../upload-tracker";
 
 /**
- * Uploads into a subject's attachments (a task's, or a milestone list's, decisions.md D60), one
+ * Uploads into a subject's attachments (a task's, or a milestone list's, decisions.md D61), one
  * tracker per subject, kept for the page's life: closing the drawer or panel doesn't stop an
  * upload, and the file is still attached when it finishes (docs/suite/docs.md §8, decisions.md
  * D43). Reopening it shows the uploads still running, and the failed ones (upload or attach) until

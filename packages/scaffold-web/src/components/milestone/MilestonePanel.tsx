@@ -19,7 +19,7 @@ interface Props {
 /**
  * The milestone header's details: its due date and markdown description, edited like a task's
  * (SCAFF-3), and its attachments, the task drawer's section on the list's stable link (SCAFF-9,
- * decisions.md D60). Files dropped anywhere on the panel are uploaded and attached.
+ * decisions.md D61). Files dropped anywhere on the panel are uploaded and attached.
  */
 export function MilestonePanel({ list, tick, onSave, onError }: Props) {
   const subject = `list://${list.id}`;

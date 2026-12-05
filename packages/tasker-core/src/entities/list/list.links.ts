@@ -9,7 +9,7 @@ const NAMED = /^([A-Za-z][A-Za-z0-9]*)\/(.+)$/s;
 const readableOf = (key: string, name: string, id: string) => (name.includes("#") ? `list://${id}` : `list://${key}/${name}`);
 
 /**
- * `list://KEY/List name` and `list://lst_...` (SCAFF-9, decisions.md D60), laid out like
+ * `list://KEY/List name` and `list://lst_...` (SCAFF-9, decisions.md D61), laid out like
  * `folder://` (D59): the readable form is the space key and the list's name (names are unique
  * within a space, ignoring case, archived lists included), the stable form the id. `describe` also
  * gives the list's space as `parent` and `archived`. Docs attaches files to lists (milestones)

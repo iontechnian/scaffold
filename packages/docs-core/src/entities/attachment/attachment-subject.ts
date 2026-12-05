@@ -1,5 +1,5 @@
 /**
- * The kinds of object attachments go on (decisions.md D38 (3), D60), by the scheme of their link,
+ * The kinds of object attachments go on (decisions.md D38 (3), D61), by the scheme of their link,
  * each resolved through the platform's link registry so Docs never imports the module that owns
  * it. A new subject is one entry here, a `LinkResolver` for its scheme in its module, and (to place
  * the entries in its history) a case in that module's `SubjectActivityPort`.
