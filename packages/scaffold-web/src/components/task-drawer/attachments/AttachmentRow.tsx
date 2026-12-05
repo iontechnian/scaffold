@@ -92,7 +92,7 @@ export function AttachmentRow({ attachment: a, previousId, nextId, count, onPrev
           {a.kind === "asset" ? (a.media_type ?? "file") : a.kind} · {a.created_by} · {timeAgo(a.created_at)}
         </span>
       </div>
-      <button className="icon-btn attachment-remove" title="Remove from this task (the doc or file itself stays)" aria-label={`Remove ${name}`} onClick={onRemove}>
+      <button className="icon-btn attachment-remove" title="Remove the attachment (the doc or file itself stays)" aria-label={`Remove ${name}`} onClick={onRemove}>
         <Icon name="x" size={14} />
       </button>
     </li>
