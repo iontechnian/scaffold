@@ -17,10 +17,13 @@ interface Props {
   onAuthRequired: () => void;
   /** Opens the new collection dialog (a collection in no space; spaces offer their own). */
   onNewCollection: () => void;
+  /** Reloads the workspace after a change made here (an archived collection restored). */
+  onChanged: () => void;
+  onError: (message: string) => void;
 }
 
 /** Docs' main area: an asset, a doc, a collection's page, or every collection, with a header naming where you are. */
-export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired, onNewCollection }: Props) {
+export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired, onNewCollection, onChanged, onError }: Props) {
   const collection = collections?.find((c) => c.key === route.collection?.toLowerCase());
 
   return (
@@ -51,7 +54,7 @@ export function DocsMain({ collections, tree, route, navigate, replaceRoute, tic
         ) : route.collection ? (
           <CollectionHome tree={tree} navigate={navigate} />
         ) : (
-          <DocsHome collections={collections} navigate={navigate} />
+          <DocsHome collections={collections} navigate={navigate} tick={tick} onChanged={onChanged} onError={onError} onAuthRequired={onAuthRequired} />
         )}
       </div>
     </>
