@@ -40,6 +40,7 @@ Work on exactly one task. Once the worktree exists, run every command and make e
 - The `scaffold` MCP server this session talks to runs from the **main checkout's** build, so it doesn't include your changes. To try them, run the worktree's own build: the smoke test, or `node packages/scaffold-server/dist/index.js` on a scratch database and a spare `SCAFFOLD_PORT`.
 - Commit in small, logical steps with clear messages that start with the ref, e.g. `TASKER-15: add folders table`.
 - Before pushing, from the worktree: `npm run build`, `npm test`, and the MCP smoke test. If storage or queries changed, also run the Postgres suite (`compose.test.yaml`). If the UI changed, check it in a browser.
+- **First build: review your own diff before pushing.** Once it's committed and the checks pass, run `/code-review medium <branch>` (the Skill tool, skill `code-review`) on the branch against `origin/main`. Fix what's real, rerun the checks, and list what you declined, with why, under "Review before PR" in the PR body. Fixing findings now, while you still have the context, is much cheaper than a follow-up build. It doesn't replace the person's review, or the coordinator's in the build loop.
 - If the task turns out bigger or different than described, commit what's sound, push, and stop and report instead of widening the scope.
 
 ## 4. Push, open the PR, hand over for review
