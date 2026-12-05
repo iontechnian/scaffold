@@ -20,7 +20,10 @@ interface Props {
  */
 export function MilestoneHeader({ list, tick, onChanged }: Props) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Kept with the list it was raised for, so another list's header never shows it (the caller also keys the header by list).
+  const [raised, setRaised] = useState<{ list: string; message: string } | null>(null);
+  const error = raised?.list === list.id ? raised.message : null;
+  const setError = (message: string | null) => setRaised(message === null ? null : { list: list.id, message });
   const due = list.due_at ? dueDay(list.due_at) : null;
   const fail = (e: any) => setError(String(e.hint ? `${e.message} ${e.hint}` : (e.message ?? e)));
   const save = (patch: Omit<UpdateListInput, "list">) => {
