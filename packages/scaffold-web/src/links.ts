@@ -22,12 +22,36 @@ function docRoute(target: string, fragment: string | null): Partial<Route> | nul
   return m[2] ? { ...DOCS, collection, doc: m[2].startsWith("doc_") ? m[2] : m[2].toLowerCase(), section } : { ...DOCS, collection };
 }
 
+/** A space board, with no task, saved view or filters from before. */
+const BOARD: Partial<Route> = { view: "space", list: undefined, task: undefined, saved: undefined };
+
+/**
+ * A list or folder link's target (SCAFF-15, decisions.md D59 and D61): `KEY/Name` (any case; the name
+ * may hold spaces and slashes) or the object's id. The route carries it as given, the name or an id
+ * with no space, and `link-targets.ts` settles it on the space key and ids once the overview is loaded.
+ */
+function spaceObject(target: string, id: RegExp): { space?: string; ref: string } | null {
+  if (id.test(target)) return { ref: target };
+  const m = /^([a-z][a-z0-9]*)\/(.+)$/i.exec(target);
+  const name = m?.[2]!.trim();
+  return name ? { space: m![1]!.toUpperCase(), ref: name } : null;
+}
+
 const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) => Partial<Route> | null>([
   // The drawer opens over whatever is on screen. A readable ref is uppercased (task://web-12 shows as
   // WEB-12); a tsk_ id works too, and the drawer replaces it with the ref once the task has loaded.
   ["task", (ref) => (/^tsk_[a-z0-9]+$/i.test(ref) ? { task: ref } : /^[a-z][a-z0-9]*-\d+$/i.test(ref) ? { task: ref.toUpperCase() } : null)],
   // The board. Only the readable form (space://KEY): the app routes spaces by key, not spc_ id.
-  ["space", (key) => (/^spc_/i.test(key) || !/^[a-z][a-z0-9]*$/i.test(key) ? null : { view: "space", space: key.toUpperCase(), list: undefined, task: undefined, saved: undefined, filters: defaultFilters() })],
+  ["space", (key) => (/^spc_/i.test(key) || !/^[a-z][a-z0-9]*$/i.test(key) ? null : { ...BOARD, space: key.toUpperCase(), filters: defaultFilters() })],
+  // A list's board (list://WEB/Beta launch, list://lst_...), and a space's board filtered to a folder (folder://WEB/Design, folder://fol_...).
+  ["list", (target, fragment) => {
+    const o = fragment === null ? spaceObject(target, /^lst_[0-9a-z]+$/) : null;
+    return o && { ...BOARD, space: o.space, list: o.ref, filters: defaultFilters() };
+  }],
+  ["folder", (target, fragment) => {
+    const o = fragment === null ? spaceObject(target, /^fol_[0-9a-z]+$/) : null;
+    return o && { ...BOARD, space: o.space, filters: { ...defaultFilters(), folder: o.ref } };
+  }],
   // Docs: a collection (doc://arch/), a page by slug or id (doc://arch/overview, doc://arch/doc_..., doc://doc_...),
   // with #heading scrolling to that section, or #node=id / #edge=id selecting that part of a diagram.
   ["doc", docRoute],
@@ -40,7 +64,9 @@ export const LINK_SCHEMES = [...LINK_ROUTES.keys()];
 
 /** What a link changes in a route, or null when the app has no screen for it. */
 function linkPatch(uri: string): Partial<Route> | null {
-  const m = /^([a-z][a-z0-9+.-]*):\/\/([^#\s]+)(?:#(\S*))?$/i.exec(uri.trim());
+  // The target may hold literal spaces (list://WEB/Beta launch, as a diagram stores it), but no tabs,
+  // line breaks or other control characters; each scheme checks the rest of its own.
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^#\p{Cc}]+)(?:#([^\s\p{Cc}]*))?$/iu.exec(uri.trim());
   const open = m && LINK_ROUTES.get(m[1]!.toLowerCase());
   return open ? open(m[2]!, m[3] ?? null) : null;
 }

@@ -13,6 +13,12 @@ const schemes = LINK_SCHEMES.map((s) => s.replace(/[.+-]/g, "[$&]")).join("|");
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
 const BARE = new RegExp(`^(?:${schemes})://[A-Za-z0-9_](?:[A-Za-z0-9_./-]*[A-Za-z0-9_/])?(?:#[A-Za-z0-9_.=-]*[A-Za-z0-9_])?`, "i");
 const START = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${schemes})://`, "iu");
+// A list or folder link by name (list://WEB/Beta launch) may hold spaces, which a bare link can't
+// (SCAFF-15): when a word follows after a space, the name may go on, so the bare link is left as text
+// rather than opening the wrong list. A markdown link takes the whole name: [Beta launch](<list://WEB/Beta launch>).
+const NAMED_SPACE_OBJECT = /^(?:list|folder):\/\/(?!(?:lst|fol)_[0-9a-z]+(?:$|#))/i;
+const NAME_GOES_ON = /^[ \t]+[\p{L}\p{N}]/u;
+const mayBeCut = (uri: string, rest: string) => NAMED_SPACE_OBJECT.test(uri) && NAME_GOES_ON.test(rest);
 
 /**
  * An anchor the app opens itself (see `Markdown`'s click handler); `data-link` keeps the URI.
@@ -59,7 +65,7 @@ export const markdownLinks: MarkedExtension = {
             const before = tokens.at(-1)?.raw.slice(-1);
             if (before && WORD_CHAR.test(before)) return undefined;
             const m = BARE.exec(src);
-            if (!m || !linkHref(m[0])) return undefined;
+            if (!m || !linkHref(m[0]) || mayBeCut(m[0], src.slice(m[0].length))) return undefined;
             return { type: "appLink", raw: m[0], uri: m[0] };
           },
           renderer: (token) => anchor(token.uri as string, linkHref(token.uri as string) ?? "#", escapeAttr(token.uri as string)),
