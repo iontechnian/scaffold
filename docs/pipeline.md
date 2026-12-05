@@ -32,7 +32,7 @@ Phase 1 changes only docs and configuration; phase 2 adds scripts and a small tr
 | --- | --- | --- |
 | SCAFF-16 | `sandbox/token-report.mjs`: this section's numbers, repeatable, `--since` | measuring |
 | SCAFF-17 | Root `CLAUDE.md` keeps the rules; each package's layout moves to `packages/<pkg>/CLAUDE.md`, loaded only when an agent works there; no "read it in full" | 1, 2 (conflicts) |
-| SCAFF-29 | Worktrees move outside the main checkout (`../scaffold-worktrees/<REF>`), so `CLAUDE.md` loads once | 1 |
+| SCAFF-29 | `claudeMdExcludes` skips a worktree's copy of the root `CLAUDE.md` (measured: one read in a worktree added ~21k tokens of context without it, ~0.7k with it) | 1 |
 | SCAFF-18 | `decisions.md` becomes an index; one file per decision and question | 2 (conflicts), 4 |
 | SCAFF-19 | Coordinator: background CI waits, review at medium by default, short templated developer prompts, per-task model (`model:sonnet` tag), restart with a handover on long runs | 4, 6 |
 | SCAFF-20 | The developer runs `/code-review medium` on its own diff before the PR and fixes findings while its context is warm | 2 |
