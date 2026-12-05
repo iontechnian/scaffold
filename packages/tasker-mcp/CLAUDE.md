@@ -1,0 +1,7 @@
+# tasker-mcp: notes for agents
+
+The layout of `@scaffold/tasker-mcp`, an adapter: it follows the same one-file-per-unit rule. Claude Code loads this file when you work in this package; the rules for the whole repo are in the root `CLAUDE.md`.
+
+- `tasker-mcp/src/`: `module.ts` exports `taskerMcp`, Tasker's `McpModule`, and registers each tool, resource and prompt module on one line (in the order clients list them); `server.ts` keeps `createMcpServer(svc)`, a wrapper composing `taskerMcp` alone (used by tests; every entry point serves every module from scaffold-server); `context.ts` binds platform-mcp's `McpContext` to Tasker's `Services` and re-exports `serialize` and the annotation presets (`run()` lives in platform-mcp); `tools/<entity>.ts` exports `register<Entity>Tools(ctx)`; `resources/<name>.ts` and `prompts/<name>.ts` likewise. `instructions.ts` holds Tasker's section of the server instructions as one document (it's prose agents read top to bottom, so it's edited as a whole); what holds for every tool is platform-mcp's preamble.
+
+Tasker features that span packages (folders, milestones, custom prompts, evidence, playbooks and process settings) are described once, in `packages/tasker-core/CLAUDE.md`, including their MCP tools, routes and web pieces.
