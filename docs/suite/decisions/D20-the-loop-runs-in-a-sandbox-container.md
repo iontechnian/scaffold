@@ -1,0 +1,1 @@
+**D20 (2026-12-01). The loop runs in a sandbox container** with the repository cloned into a Docker volume, a network allowlist, its own Postgres, and only scoped credentials: a fine-grained GitHub token for this repo and a scaffold-tasker API token. It never opens the person's tracker database directly. See `docs/sandbox.md`.

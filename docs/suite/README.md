@@ -10,7 +10,7 @@ Nothing here is built yet. These notes hold the context that the tasks in the **
 | [docs.md](docs.md) | Docs: collections, markdown pages, assets and file storage, agent uploads, attachments, the web UI. |
 | [evidence.md](evidence.md) | Evidence: structured proof of work on a Tasker task, stored in Tasker, with images kept in Docs. |
 | [diagram.md](diagram.md) | Diagram: nodes and arrows with documented meaning, stored as a doc, edited on a canvas, readable by agents. |
-| [decisions.md](decisions.md) | Decisions taken so far, with reasons, and the open questions each task must settle. |
+| [decisions.md](decisions.md) | The index of decisions taken so far and of the open questions each task must settle; each one, with its reasons, is a file in [decisions/](decisions/). |
 | [plan.md](plan.md) | The phases, how the tasks map onto them, and the order to build them in. |
 
 ## The tools

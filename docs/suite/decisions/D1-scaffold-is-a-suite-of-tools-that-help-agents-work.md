@@ -1,0 +1,1 @@
+**D1. scaffold is a suite of tools that help agents work on projects.** Each tool tracks information that serves both agents (structured, over MCP) and the humans contributing (readable, in the web UI). New tool ideas are judged by that.

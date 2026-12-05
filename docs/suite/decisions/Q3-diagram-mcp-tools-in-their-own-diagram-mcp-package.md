@@ -1,0 +1,1 @@
+**Q3 (decided 2026-12-04, see D51).** Diagram MCP tools in their own `diagram-mcp` package or in `docs-mcp`? And does diagram-core register its doc kind through Docs' `needs`, or does docs-core depend on diagram-core directly? Separate package (`diagram-mcp`, built in DIAG-4), and registration through `needs`, as the leaning had it.

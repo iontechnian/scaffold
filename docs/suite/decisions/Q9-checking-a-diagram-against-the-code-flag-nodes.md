@@ -1,0 +1,1 @@
+**Q9 (later).** Checking a diagram against the code: flag nodes whose `file://` links no longer exist, or whose code changed a lot since the diagram was edited. Needs the server to see the repository, which it doesn't today. Idea only.

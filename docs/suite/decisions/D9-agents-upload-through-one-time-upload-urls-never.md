@@ -1,0 +1,1 @@
+**D9. Agents upload through one-time upload URLs, never base64 in a tool call.** `request_upload` returns the URL and a curl command. A local-path tool exists for stdio only; small text can be sent inline (docs.md §4).

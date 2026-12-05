@@ -1,0 +1,1 @@
+**D11. Agents read docs by outline and section, not whole.** `get_doc` returns the outline and small pages in full; long pages are read a section at a time; `search_docs` returns snippets (docs.md §5).

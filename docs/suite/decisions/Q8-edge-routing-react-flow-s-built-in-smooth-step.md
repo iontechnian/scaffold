@@ -1,0 +1,1 @@
+**Q8 (decided 2026-12-04, see D58).** Edge routing: React Flow's built-in smooth-step edges, or ELK's orthogonal routes stored as points? Built-in edges, with manual waypoints the person can add, as the leaning had it.

@@ -1,0 +1,1 @@
+**D10. Docs have no version history for now** (the person's decision). Content is overwritten in place, guarded by `expected_version`; activity records that it changed. A revisions table can be added later without restructuring.

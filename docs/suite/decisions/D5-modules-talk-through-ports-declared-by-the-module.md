@@ -1,0 +1,1 @@
+**D5. Modules talk through ports declared by the module that needs them, wired by the server's composition.** Tasker never imports Docs at runtime. Same rule as constructor injection inside a module, one level up.
