@@ -1,6 +1,6 @@
 # The sandbox
 
-A Docker container for autonomous development of scaffold. Agents run inside it with permission prompts off, so anything destructive they do stays inside the container. They reach the outside world only through a firewall allowlist and two scoped credentials. The build loop ([build-loop.md](build-loop.md)) runs here.
+A Docker container for autonomous development of scaffold. Where its runs spend tokens, and the plan to spend fewer and to move the loop into scaffold, is in [pipeline.md](pipeline.md). Agents run inside it with permission prompts off, so anything destructive they do stays inside the container. They reach the outside world only through a firewall allowlist and two scoped credentials. The build loop ([build-loop.md](build-loop.md)) runs here.
 
 ## What's contained and what isn't
 
