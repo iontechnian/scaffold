@@ -1,0 +1,3 @@
+{
+  "claudeMdExcludes": ["**/.worktrees/*/CLAUDE.md"]
+}
