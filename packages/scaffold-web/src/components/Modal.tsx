@@ -46,8 +46,8 @@ export function Modal({
           try {
             await onSubmit(values);
             onClose();
-          } catch (err: any) {
-            setError(onAuthRequired ? failureMessage(err, onAuthRequired) : err.hint ? `${err.message} ${err.hint}` : err.message);
+          } catch (err) {
+            setError(failureMessage(err, onAuthRequired));
           } finally {
             setBusy(false);
           }

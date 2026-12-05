@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type CollectionDTO, type SpaceDTO } from "../../api";
 import { failureMessage } from "../../api-failure";
-import { offeredChoice, spaceTargets, toSpace } from "../../collection-moves";
+import { initialChoice, offeredChoice, spaceTargets, toSpace } from "../../collection-moves";
 import { Icon } from "../../util";
 
 interface Props {
@@ -17,11 +17,12 @@ interface Props {
  * Moves a collection to another space (SCAFF-7), at its root or into one of its folders; from "No space"
  * too. The server takes it out of its old folder (decisions.md D59 (5)). A refusal shows the server's
  * message and hint here; an expired session asks for sign-in instead. The choice is kept to the spaces
- * and folders it offers, so a refresh that drops the chosen space falls back to the first one (SCAFF-13).
+ * and folders it offers: it starts on the first space, keeps it while a refresh adds or reorders spaces,
+ * and falls back to the first one only when the chosen space is no longer offered (SCAFF-13).
  */
 export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged, onAuthRequired }: Props) {
   const targets = spaceTargets(c, spaces);
-  const [chosen, setChosen] = useState({ spaceKey: "", folderId: "" });
+  const [chosen, setChosen] = useState(() => initialChoice(targets));
   const { spaceKey, folderId } = offeredChoice(targets, chosen.spaceKey, chosen.folderId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -46,6 +46,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces, onAut
           { name: "description", label: "Description", placeholder: "What belongs in this collection", multiline: true },
         ]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           const k = collectionKey(v.key, v.name);
           if ("error" in k) throw new Error(k.error);
@@ -62,6 +63,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces, onAut
         title={modal.parent ? `New diagram in ${modal.parent.title}` : "New diagram"}
         fields={[{ name: "title", label: "Title", placeholder: "System overview" }]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           // An empty diagram: the person builds it on the canvas (Edit), agents with edit_diagram.
           const doc = await api.createDoc(modal.collection, { title: v.title!.trim(), kind: "diagram", parent: modal.parent?.id });
@@ -80,6 +82,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces, onAut
           { name: "content", label: "Content (markdown, optional)", placeholder: "# Overview", multiline: true },
         ]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           const doc = await api.createDoc(modal.collection, { title: v.title!.trim(), content: v.content || undefined, parent: modal.parent?.id });
           onChanged();

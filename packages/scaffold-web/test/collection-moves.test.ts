@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CollectionDTO, SpaceDTO } from "../src/api";
-import { folderMoves, offeredChoice, spaceTargets, toFolder, toSpace } from "../src/collection-moves";
+import { folderMoves, initialChoice, offeredChoice, spaceTargets, toFolder, toSpace } from "../src/collection-moves";
 
 const coll = (space: string | null, folder: string | null = null) => ({ id: "col_a", key: "arch", name: "Architecture", space, folder }) as CollectionDTO;
 const rel = { id: "fol_rel", space: "WEB", name: "Releases", description: null, position: 0, lists: [] };
@@ -46,7 +46,16 @@ describe("collection moves (SCAFF-7)", () => {
 describe("the Move dialog's choice (SCAFF-13)", () => {
   const targets = [web, ops];
   it("starts on the first offered space, at its root", () => {
+    expect(initialChoice(targets)).toEqual({ spaceKey: "WEB", folderId: "" });
+    expect(initialChoice([])).toEqual({ spaceKey: "", folderId: "" });
     expect(offeredChoice(targets, "", "")).toEqual({ spaceKey: "WEB", folderId: "" });
+  });
+
+  it("keeps the starting space when a refresh adds or reorders spaces", () => {
+    const start = initialChoice(targets);
+    const added = { id: "spc_ads", key: "ADS", name: "Ads", lists: [] } as unknown as SpaceDTO;
+    expect(offeredChoice([added, ops, web], start.spaceKey, start.folderId)).toEqual({ spaceKey: "WEB", folderId: "" });
+    expect(offeredChoice([ops, web], start.spaceKey, start.folderId)).toEqual({ spaceKey: "WEB", folderId: "" });
   });
 
   it("keeps an offered space and one of its folders", () => {

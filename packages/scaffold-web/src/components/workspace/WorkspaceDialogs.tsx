@@ -21,15 +21,17 @@ interface Props {
   deleteView: (view: ViewDTO) => Promise<void>;
   navigate: (patch: Partial<Route>) => void;
   refresh: () => void;
+  /** Called instead of showing an error when the session has expired, so the app asks for sign-in. */
+  onAuthRequired: () => void;
 }
 
 /** The workspace's dialogs: save/rename/delete a saved view, and the new space, list and folder modals, and renaming a folder. */
-export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onCloseModal, spaceKey, filterSummary, saveView, renameView, deleteView, navigate, refresh }: Props) {
+export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onCloseModal, spaceKey, filterSummary, saveView, renameView, deleteView, navigate, refresh, onAuthRequired }: Props) {
   return (
     <>
-      {viewDialog?.kind === "save" && <SaveViewDialog spaceKey={spaceKey} summary={filterSummary()} onClose={onCloseViewDialog} onSave={saveView} />}
-      {viewDialog?.kind === "rename" && <RenameViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onRename={(name) => renameView(viewDialog.view, name)} />}
-      {viewDialog?.kind === "delete" && <DeleteViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onDelete={() => deleteView(viewDialog.view)} />}
+      {viewDialog?.kind === "save" && <SaveViewDialog spaceKey={spaceKey} summary={filterSummary()} onClose={onCloseViewDialog} onAuthRequired={onAuthRequired} onSave={saveView} />}
+      {viewDialog?.kind === "rename" && <RenameViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onAuthRequired={onAuthRequired} onRename={(name) => renameView(viewDialog.view, name)} />}
+      {viewDialog?.kind === "delete" && <DeleteViewDialog view={viewDialog.view} onClose={onCloseViewDialog} onAuthRequired={onAuthRequired} onDelete={() => deleteView(viewDialog.view)} />}
 
       {modal?.kind === "space" && (
         <Modal
@@ -40,6 +42,7 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
             { name: "description", label: "Description", placeholder: "What this space is for", multiline: true },
           ]}
           onClose={onCloseModal}
+          onAuthRequired={onAuthRequired}
           onSubmit={async (v) => {
             const s = await api.createSpace({ name: v.name!, key: v.key || undefined, description: v.description || undefined });
             refresh();
@@ -52,6 +55,7 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
           title={`New list in ${modal.folder ? `${modal.space} / ${modal.folder.name}` : modal.space}`}
           fields={[{ name: "name", label: "Name", placeholder: "Sprint 1" }]}
           onClose={onCloseModal}
+          onAuthRequired={onAuthRequired}
           onSubmit={async (v) => {
             const l = await api.createList({ space: modal.space, name: v.name!, folder: modal.folder?.id });
             refresh();
@@ -67,6 +71,7 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
             { name: "description", label: "Description", placeholder: "What the folder groups", multiline: true },
           ]}
           onClose={onCloseModal}
+          onAuthRequired={onAuthRequired}
           onSubmit={async (v) => {
             await api.createFolder(modal.space, { name: v.name!, description: v.description || undefined });
             refresh();
@@ -80,6 +85,7 @@ export function WorkspaceDialogs({ viewDialog, onCloseViewDialog, modal, onClose
           initial={{ name: modal.folder.name }}
           submitLabel="Rename"
           onClose={onCloseModal}
+          onAuthRequired={onAuthRequired}
           onSubmit={async (v) => {
             await api.updateFolder(modal.folder.space, modal.folder.id, { name: v.name! });
             refresh();

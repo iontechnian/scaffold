@@ -16,4 +16,8 @@ describe("dialog failures (SCAFF-13)", () => {
     expect(failureMessage(new Error("Network down"), signIn)).toBe("Network down");
     expect(signIn).not.toHaveBeenCalled();
   });
+
+  it("shows an expired session like any failure when there is no sign-in callback", () => {
+    expect(failureMessage(new AuthRequired("Sign in required."))).toBe("Sign in required.");
+  });
 });
