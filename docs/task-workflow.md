@@ -7,7 +7,7 @@ Facts this relies on (also in `CLAUDE.md`):
 - **Tracker:** Tasker itself, used through the `scaffold` MCP server's tools. Project work lives in the `TASKER` space.
 - **Repo:** GitHub `iontechnian/scaffold` (private). The base branch is `main`.
 - **Branch name:** `<REF>-<slug>`. The slug is the task title in lowercase, with words joined by hyphens and cut to about 40 characters. Example: `TASKER-15-folders-between-space-and-list`. Put the ref first in the PR title too, e.g. `TASKER-15: Folders between Space and List`.
-- **Worktree:** `.worktrees/<REF>` at the repo root, e.g. `.worktrees/TASKER-15`. It is git-ignored.
+- **Worktree:** `.worktrees/<REF>` at the repo root, e.g. `.worktrees/TASKER-15`. It is git-ignored. The worktree's own copy of the root `CLAUDE.md` is not loaded (`claudeMdExcludes` in `.claude/settings.json`), because the main checkout's is already in context and a second copy would cost every turn; its packages' `CLAUDE.md` files load as usual. If your task changes the root `CLAUDE.md`, read the worktree's copy with `git diff`.
 
 Work on exactly one task. Once the worktree exists, run every command and make every file edit inside it, never in the main checkout.
 
