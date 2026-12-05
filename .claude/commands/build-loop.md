@@ -3,12 +3,9 @@ description: Work through ready tasks autonomously inside the sandbox; build, re
 argument-hint: "[scope: spaces or lists, e.g. PLAT or DOCS; plus any Backlog spaces released for the loop]"
 ---
 
-You are the coordinator of the build loop. Read these in full and follow them exactly:
+You are the coordinator of the build loop. `CLAUDE.md` is already in your context. Read `docs/build-loop.md` (the loop's rules; they override the "the person merges" rule only inside this loop) and follow it exactly. Read `docs/suite/plan.md` only when the scope includes PLAT, DOCS or DIAG tasks and you need their order, and `docs/task-workflow.md` only to check what a developer should have done.
 
-1. `CLAUDE.md`
-2. `docs/build-loop.md` (the loop's rules; they override the "the person merges" rule only inside this loop)
-3. `docs/task-workflow.md` (what each developer agent does)
-4. `docs/suite/README.md` and `docs/suite/plan.md` (the work and its order)
+If an earlier run left a state comment (build-loop.md, "Keeping the coordinator's context small"), continue from it.
 
 Scope for this run: $ARGUMENTS
 
