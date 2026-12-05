@@ -11,9 +11,12 @@ export interface FolderActions {
   setMilestone: (list: ListDTO, milestone: boolean) => void;
 }
 
-/** Archive and restore call the API and refresh; renaming opens the workspace's rename dialog. */
-export function folderActions(onRename: (folder: FolderDTO) => void, refresh: () => void, onError: (message: string) => void): FolderActions {
-  const done = (p: Promise<unknown>) => p.then(refresh, (e) => onError(String(e.hint ? `${e.message} ${e.hint}` : (e.message ?? e))));
+/**
+ * Archive and restore call the API and refresh; renaming opens the workspace's rename dialog. A failure
+ * goes to `onFailure` as it is, so the workspace can ask for sign-in or show the server's hint (SCAFF-13).
+ */
+export function folderActions(onRename: (folder: FolderDTO) => void, refresh: () => void, onFailure: (e: unknown) => void): FolderActions {
+  const done = (p: Promise<unknown>) => p.then(refresh, onFailure);
   return {
     rename: onRename,
     archive: (f) => done(api.updateFolder(f.space, f.id, { archived: true })),

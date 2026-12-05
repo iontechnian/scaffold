@@ -21,11 +21,12 @@ interface Props {
   onChanged: () => void;
   /** The listed spaces, where a collection can be moved. */
   spaces: SpaceDTO[];
+  onAuthRequired: () => void;
 }
 
 /** Docs' dialogs: new collection, new page and new diagram, each opening what it created; renaming and moving a collection. */
-export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Props) {
-  if (modal?.kind === "rename-collection" || modal?.kind === "move-collection") return <CollectionDialogs modal={modal} spaces={spaces} onClose={onClose} onChanged={onChanged} />;
+export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces, onAuthRequired }: Props) {
+  if (modal?.kind === "rename-collection" || modal?.kind === "move-collection") return <CollectionDialogs modal={modal} spaces={spaces} onClose={onClose} onChanged={onChanged} onAuthRequired={onAuthRequired} />;
   if (modal?.kind === "collection") {
     return (
       <Modal
@@ -45,6 +46,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Pro
           { name: "description", label: "Description", placeholder: "What belongs in this collection", multiline: true },
         ]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           const k = collectionKey(v.key, v.name);
           if ("error" in k) throw new Error(k.error);
@@ -61,6 +63,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Pro
         title={modal.parent ? `New diagram in ${modal.parent.title}` : "New diagram"}
         fields={[{ name: "title", label: "Title", placeholder: "System overview" }]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           // An empty diagram: the person builds it on the canvas (Edit), agents with edit_diagram.
           const doc = await api.createDoc(modal.collection, { title: v.title!.trim(), kind: "diagram", parent: modal.parent?.id });
@@ -79,6 +82,7 @@ export function DocsDialogs({ modal, onClose, navigate, onChanged, spaces }: Pro
           { name: "content", label: "Content (markdown, optional)", placeholder: "# Overview", multiline: true },
         ]}
         onClose={onClose}
+        onAuthRequired={onAuthRequired}
         onSubmit={async (v) => {
           const doc = await api.createDoc(modal.collection, { title: v.title!.trim(), content: v.content || undefined, parent: modal.parent?.id });
           onChanged();

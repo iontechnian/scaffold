@@ -1,15 +1,18 @@
 // Dialogs for saved views (TASKER-6): save as, rename, delete.
 import { useState, type ReactNode } from "react";
 import type { ViewDTO } from "../api";
+import { failureMessage } from "../api-failure";
 import { Icon } from "../util";
 
-function Dialog({ title, submit, danger, disabled, onClose, onSubmit, children }: {
+function Dialog({ title, submit, danger, disabled, onClose, onSubmit, onAuthRequired, children }: {
   title: string;
   submit: string;
   danger?: boolean;
   disabled?: boolean;
   onClose: () => void;
   onSubmit: () => Promise<void>;
+  /** Called instead of showing the error when the session has expired, so the app asks for sign-in. */
+  onAuthRequired?: () => void;
   children: ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -26,8 +29,8 @@ function Dialog({ title, submit, danger, disabled, onClose, onSubmit, children }
           try {
             await onSubmit();
             onClose();
-          } catch (err: any) {
-            setError(err.hint ? `${err.message} ${err.hint}` : err.message);
+          } catch (err) {
+            setError(failureMessage(err, onAuthRequired));
           } finally {
             setBusy(false);
           }
@@ -55,16 +58,17 @@ function Dialog({ title, submit, danger, disabled, onClose, onSubmit, children }
 }
 
 /** Save the current filters as a new view, in the current space or for everyone on the instance. */
-export function SaveViewDialog({ spaceKey, summary, onClose, onSave }: {
+export function SaveViewDialog({ spaceKey, summary, onClose, onAuthRequired, onSave }: {
   spaceKey?: string;
   summary: string;
   onClose: () => void;
+  onAuthRequired?: () => void;
   onSave: (name: string, scope: string | undefined) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [scope, setScope] = useState<string>(spaceKey ?? "");
   return (
-    <Dialog title="Save view" submit="Save view" disabled={!name.trim()} onClose={onClose} onSubmit={() => onSave(name.trim(), scope || undefined)}>
+    <Dialog title="Save view" submit="Save view" disabled={!name.trim()} onClose={onClose} onAuthRequired={onAuthRequired} onSubmit={() => onSave(name.trim(), scope || undefined)}>
       <label className="field">
         <span>Name</span>
         <input autoFocus placeholder="Needs review" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
@@ -89,10 +93,10 @@ export function SaveViewDialog({ spaceKey, summary, onClose, onSave }: {
   );
 }
 
-export function RenameViewDialog({ view, onClose, onRename }: { view: ViewDTO; onClose: () => void; onRename: (name: string) => Promise<void> }) {
+export function RenameViewDialog({ view, onClose, onAuthRequired, onRename }: { view: ViewDTO; onClose: () => void; onAuthRequired?: () => void; onRename: (name: string) => Promise<void> }) {
   const [name, setName] = useState(view.name);
   return (
-    <Dialog title="Rename view" submit="Rename" disabled={!name.trim() || name.trim() === view.name} onClose={onClose} onSubmit={() => onRename(name.trim())}>
+    <Dialog title="Rename view" submit="Rename" disabled={!name.trim() || name.trim() === view.name} onClose={onClose} onAuthRequired={onAuthRequired} onSubmit={() => onRename(name.trim())}>
       <label className="field">
         <span>Name</span>
         <input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
@@ -101,9 +105,9 @@ export function RenameViewDialog({ view, onClose, onRename }: { view: ViewDTO; o
   );
 }
 
-export function DeleteViewDialog({ view, onClose, onDelete }: { view: ViewDTO; onClose: () => void; onDelete: () => Promise<void> }) {
+export function DeleteViewDialog({ view, onClose, onAuthRequired, onDelete }: { view: ViewDTO; onClose: () => void; onAuthRequired?: () => void; onDelete: () => Promise<void> }) {
   return (
-    <Dialog title="Delete view" submit="Delete" danger onClose={onClose} onSubmit={onDelete}>
+    <Dialog title="Delete view" submit="Delete" danger onClose={onClose} onAuthRequired={onAuthRequired} onSubmit={onDelete}>
       <p className="dialog-note">
         Delete “{view.name}”{view.space ? ` from ${view.space}` : ""} for everyone? Tasks aren't affected.
       </p>

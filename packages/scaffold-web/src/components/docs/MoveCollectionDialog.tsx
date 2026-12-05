@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type CollectionDTO, type SpaceDTO } from "../../api";
-import { spaceTargets, toSpace } from "../../collection-moves";
+import { failureMessage } from "../../api-failure";
+import { initialChoice, offeredChoice, spaceTargets, toSpace } from "../../collection-moves";
 import { Icon } from "../../util";
 
 interface Props {
@@ -9,17 +10,20 @@ interface Props {
   spaces: SpaceDTO[];
   onClose: () => void;
   onChanged: () => void;
+  onAuthRequired: () => void;
 }
 
 /**
  * Moves a collection to another space (SCAFF-7), at its root or into one of its folders; from "No space"
  * too. The server takes it out of its old folder (decisions.md D59 (5)). A refusal shows the server's
- * message and hint here.
+ * message and hint here; an expired session asks for sign-in instead. The choice is kept to the spaces
+ * and folders it offers: it starts on the first space, keeps it while a refresh adds or reorders spaces,
+ * and falls back to the first one only when the chosen space is no longer offered (SCAFF-13).
  */
-export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged }: Props) {
+export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged, onAuthRequired }: Props) {
   const targets = spaceTargets(c, spaces);
-  const [spaceKey, setSpaceKey] = useState(targets[0]?.key ?? "");
-  const [folderId, setFolderId] = useState("");
+  const [chosen, setChosen] = useState(() => initialChoice(targets));
+  const { spaceKey, folderId } = offeredChoice(targets, chosen.spaceKey, chosen.folderId);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const folders = targets.find((s) => s.key === spaceKey)?.folders ?? [];
@@ -36,8 +40,8 @@ export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged
             await api.updateCollection(c.key, toSpace(spaceKey, folderId || undefined));
             onChanged();
             onClose();
-          } catch (err: any) {
-            setError(err.hint ? `${err.message} ${err.hint}` : String(err.message ?? err));
+          } catch (err) {
+            setError(failureMessage(err, onAuthRequired));
           } finally {
             setBusy(false);
           }
@@ -56,10 +60,7 @@ export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged
               <select
                 autoFocus
                 value={spaceKey}
-                onChange={(e) => {
-                  setSpaceKey(e.target.value);
-                  setFolderId("");
-                }}
+                onChange={(e) => setChosen({ spaceKey: e.target.value, folderId: "" })}
               >
                 {targets.map((s) => (
                   <option key={s.id} value={s.key}>
@@ -70,7 +71,7 @@ export function MoveCollectionDialog({ collection: c, spaces, onClose, onChanged
             </label>
             <label className="field">
               <span>Folder</span>
-              <select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={!folders.length}>
+              <select value={folderId} onChange={(e) => setChosen({ spaceKey, folderId: e.target.value })} disabled={!folders.length}>
                 <option value="">{folders.length ? "None (the space's root)" : "This space has no folders"}</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>

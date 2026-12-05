@@ -33,3 +33,23 @@ export function spaceTargets(c: CollectionDTO, spaces: SpaceDTO[]): SpaceDTO[] {
   const own = collectionSpaceKey(c);
   return spaces.filter((s) => s.key.toUpperCase() !== own);
 }
+
+/**
+ * The Move dialog's starting choice (SCAFF-13): the first offered space, at its root. The dialog keeps it
+ * as its own state, so a refresh that adds or reorders spaces doesn't change the space it shows.
+ */
+export function initialChoice(targets: SpaceDTO[]): { spaceKey: string; folderId: string } {
+  return { spaceKey: targets[0]?.key ?? "", folderId: "" };
+}
+
+/**
+ * The Move dialog's choice, kept to what it offers (SCAFF-13): the chosen space while it is still a
+ * target, else the first target (or "" when there is none), and the chosen folder only while it is in
+ * that space.
+ */
+export function offeredChoice(targets: SpaceDTO[], spaceKey: string, folderId: string): { spaceKey: string; folderId: string } {
+  const space = targets.find((s) => s.key === spaceKey) ?? targets[0];
+  if (!space) return { spaceKey: "", folderId: "" };
+  const folder = space.key === spaceKey && space.folders?.some((f) => f.id === folderId) ? folderId : "";
+  return { spaceKey: space.key, folderId: folder };
+}
