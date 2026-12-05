@@ -51,7 +51,7 @@ export function useSidebarDocs({ route, tree, navigate, onChanged, onError, onAu
     chooseSpace: (c) => setModal({ kind: "move-collection", collection: c }),
     renameCollection: (c) => setModal({ kind: "rename-collection", collection: c }),
     archiveCollection: (c) => {
-      if (!confirm(`Archive the collection "${c.name}"? It disappears from the sidebar and All docs; its pages and links are kept.`)) return;
+      if (!confirm(`Archive the collection "${c.name}"? It disappears from the sidebar and All docs; its pages and links are kept, and All docs' Archived collections can restore it.`)) return;
       void update(c, { archived: true }).then((saved) => {
         if (saved && openKey === c.key) open({});
       });

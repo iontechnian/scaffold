@@ -94,7 +94,7 @@ describe("the server's composition", () => {
 
     const composed = await surface(await connect(createMcpServer(svc, mcpModules, mcpServerInfo)));
     const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
-    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"];
+    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
     const diagramTools = ["get_diagram", "create_diagram", "edit_diagram"];
     expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools, ...diagramTools]);
     expect(composed.templates.map((t) => t.uriTemplate)).toEqual([...taskerOnly.templates.map((t) => t.uriTemplate), "doc://{collection}/{slug}"]);
@@ -125,7 +125,7 @@ describe("the server's composition", () => {
     const stdio = await surface(await connect(createMcpServer(svc, servedMcpModules("stdio", {}), mcpServerInfo)));
     // Docs' upload_file comes right after Docs' own tools, before Diagram's.
     const httpNames = http.tools.map((t) => t.name);
-    const afterDocs = httpNames.indexOf("detach") + 1;
+    const afterDocs = httpNames.indexOf("list_attachments") + 1;
     expect(stdio.tools.map((t) => t.name)).toEqual([...httpNames.slice(0, afterDocs), "upload_file", ...httpNames.slice(afterDocs)]);
     expect(stdio.server).toEqual({ name: "scaffold", version: "0.3.0" });
     expect(stdio.instructions).toBe(http.instructions);

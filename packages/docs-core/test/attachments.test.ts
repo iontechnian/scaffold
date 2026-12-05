@@ -1,10 +1,10 @@
-// DOCS-7: attachments (docs and assets linked to tasks), shown on get_task through Tasker's needs,
+// DOCS-7: attachments (docs and assets linked to tasks, and since SCAFF-9 to lists), shown on get_task through Tasker's needs,
 // on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
-import { TaskActivityColumns, taskerModule } from "@scaffold/tasker-core";
+import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AttachmentDetail, AttachmentSummary, docsModule } from "../src/index.js";
 import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
@@ -33,7 +33,7 @@ function composed(bare: boolean) {
   if (bare) return [taskerModule, docsModule, probe] as const;
   return [
     withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }),
-    withNeeds(docsModule, { subjectActivity: new TaskActivityColumns() }),
+    withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity() }),
     probe,
   ] as const;
 }
@@ -213,5 +213,56 @@ describe("attachments", () => {
     expect(task.recent_activity.map((e) => e.action)).not.toContain("attached");
     expect((await s.activity.getActivity({ subject: page.uri })).entries.map((e) => e.action)).toContain("attached");
     expect(await s.attachments.listAttachments({ subject: "WEB-1" })).toHaveLength(1);
+  });
+
+  describe("on a list (SCAFF-9, decisions.md D61)", () => {
+    async function withMilestone() {
+      const o = await open();
+      const beta = await o.s.lists.createList({ space: "WEB", name: "Beta", milestone: true });
+      return { ...o, beta };
+    }
+
+    it("attaches, lists, reorders and detaches by the list's link, stored by its id", async () => {
+      const { s, page, asset, beta } = await withMilestone();
+      const first = await s.attachments.attach({ subject: "list://WEB/Beta", target: page.uri, note: "the plan" });
+      expect(first).toMatchObject({ subject: "list://WEB/Beta", uri: "doc://arch/overview", note: "the plan", position: 1024 });
+      const second = await s.attachments.attach({ subject: `list://${beta.id}`, target: asset.uri });
+      expect((await rawDb.selectFrom("attachments").select("subject").execute()).map((r: any) => r.subject)).toEqual([`list://${beta.id}`, `list://${beta.id}`]);
+
+      await s.lists.updateList({ list: beta.id, name: "Beta launch" });
+      const listed = await s.attachments.listAttachments({ subject: "list://web/beta launch" });
+      expect(listed.map((a) => [a.subject, a.uri])).toEqual([
+        ["list://WEB/Beta launch", "doc://arch/overview"],
+        ["list://WEB/Beta launch", asset.uri],
+      ]);
+      expect((await s.attachments.reorderAttachments({ subject: `list://${beta.id}`, order: [second.id, first.id] })).map((a) => a.id)).toEqual([second.id, first.id]);
+      await rejects(s.attachments.attach({ subject: `list://${beta.id}`, target: page.uri }), "CONFLICT");
+
+      expect((await s.attachments.detach({ subject: "list://WEB/Beta launch", target: page.uri })).detached).toMatchObject({ uri: "doc://arch/overview" });
+      expect((await s.attachments.listAttachments({ subject: `list://${beta.id}` })).map((a) => a.uri)).toEqual([asset.uri]);
+      // A task's attachments are its own: the list's don't show on its tasks.
+      expect(await s.attachments.listAttachments({ subject: "WEB-1" })).toEqual([]);
+    });
+
+    it("logs attach and detach under the target, in the list's space", async () => {
+      const { s, page } = await withMilestone();
+      await s.attachments.attach({ subject: "list://WEB/Beta", target: page.uri });
+      await s.attachments.detach({ subject: "list://WEB/Beta", target: page.uri });
+      const inSpace = (await s.activity.getActivity({ space: "WEB" })).entries.filter((e) => e.action === "attached" || e.action === "detached");
+      expect(inSpace.map((e) => [e.action, e.subject, e.task_ref ?? null, e.summary])).toEqual([
+        ["attached", `doc://arch/${page.id}`, null, 'elly attached doc://arch/overview ("Overview") to list WEB/Beta'],
+        ["detached", `doc://arch/${page.id}`, null, 'elly detached doc://arch/overview ("Overview") from list WEB/Beta'],
+      ]);
+    });
+
+    it("refuses a missing list and other schemes with hints", async () => {
+      const { s, page } = await withMilestone();
+      const missing = await rejects(s.attachments.attach({ subject: "list://WEB/Gamma", target: page.uri }), "NOT_FOUND");
+      expect(missing.hint).toMatch(/list:\/\/KEY/);
+      await rejects(s.attachments.attach({ subject: "list://lst_missing", target: page.uri }), "NOT_FOUND");
+      const other = await rejects(s.attachments.attach({ subject: "space://WEB", target: page.uri }), "VALIDATION");
+      expect(other.hint).toMatch(/list:\/\//);
+      await rejects(s.attachments.detach({ subject: "list://WEB/Beta", target: page.uri }), "NOT_FOUND");
+    });
   });
 });

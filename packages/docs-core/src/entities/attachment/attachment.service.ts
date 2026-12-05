@@ -2,6 +2,7 @@ import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, inv
 import type { Db } from "../../shared/db.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
 import type { DocRepository } from "../doc/doc.repository.js";
+import { SUBJECT_FORMS, SUBJECT_KINDS, type SubjectKind } from "./attachment-subject.js";
 import { stableTarget, storedTarget, targetIdOf } from "./attachment-target.js";
 import { attachmentViews } from "./attachment-view.js";
 import type { AttachmentDTO, AttachmentView } from "./attachment.dto.js";
@@ -10,21 +11,23 @@ import { type AttachInput, type DetachInput, type ListAttachmentsInput, MAX_ATTA
 import type { AttachmentsTable } from "./attachment.table.js";
 import type { SubjectActivityPort } from "./subject-activity.port.js";
 
-/** A subject in both forms: stored (`task://tsk_...`) and shown (`task://TASKER-12`). */
+/** A subject in both forms: stored (`task://tsk_...`) and shown (`task://TASKER-12`), and its kind. */
 interface Subject {
   stable: string;
   readable: string;
+  kind: SubjectKind;
 }
 
 /**
- * Attachments (docs/suite/docs.md §7): docs and assets linked to a subject, a task for now. Both
+ * Attachments (docs/suite/docs.md §7): docs and assets linked to a subject, a task or a list
+ * (decisions.md D61; `attachment-subject.ts` lists the kinds). Both
  * ends are stored as stable links (decisions.md D35); the subject is resolved through the platform's
  * link registry, so Docs never imports Tasker, and the target through Docs' own repositories.
  *
  * Every attach and detach logs one entry whose `subject` is the target (so the doc's or asset's
  * history shows where it was attached) and which the subject's module places in the subject's
  * history through the `SubjectActivityPort` (Tasker: the task's `task_id` and `space_id`, so
- * get_task's recent activity shows it), decisions.md D38.
+ * get_task's recent activity shows it; a list's `space_id`), decisions.md D38, D61.
  */
 export class AttachmentService {
   constructor(
@@ -55,12 +58,12 @@ export class AttachmentService {
         throw new ScaffoldError(
           "CONFLICT",
           `"${input.target.trim()}" is already attached to ${refOf(subject)}.`,
-          "Nothing to do: get_task lists the task's attachments. To change its note, detach it and attach it again.",
+          `Nothing to do: ${subject.kind.listedBy}. To change its note, detach it and attach it again.`,
         );
       }
       if (((await this.attachments.counts(trx, [subject.stable])).get(subject.stable) ?? 0) >= MAX_ATTACHMENTS_PER_SUBJECT) {
         throw invalid(
-          `${refOf(subject)} already has ${MAX_ATTACHMENTS_PER_SUBJECT} attachments, the most a task can have.`,
+          `${refOf(subject)} already has ${MAX_ATTACHMENTS_PER_SUBJECT} attachments, the most a ${subject.kind.noun} can have.`,
           "Detach ones it no longer needs, or collect related pages under one parent page and attach that instead.",
         );
       }
@@ -90,7 +93,7 @@ export class AttachmentService {
         throw e;
       });
       const row = target !== null ? await this.attachments.find(trx, subject.stable, target) : await this.dangling(trx, subject, given);
-      if (!row) throw notFound(`Attachment of "${given}" to ${refOf(subject)}`, "get_task lists the task's attachments; pass one of their `uri`s as `target`.");
+      if (!row) throw notFound(`Attachment of "${given}" to ${refOf(subject)}`, `${subject.kind.listedBy}; pass one of their \`uri\`s as \`target\`.`);
       const [dto] = await this.toDtos(trx, subject, [row]);
       await trx.deleteFrom("attachments").where("id", "=", row.id).execute();
       await this.log(trx, subject, row.target, "detached", `${this.scope.who} detached ${shown(dto!)} from ${refOf(subject)}`);
@@ -130,17 +133,17 @@ export class AttachmentService {
 
   /**
    * A subject reference in both forms, through the link registry: a task ref ("TASKER-12") or link
-   * (`task://TASKER-12`, `task://tsk_...`). Tasks are the only subjects for now.
+   * (`task://TASKER-12`, `task://tsk_...`), or a list link (`list://TASKER/Beta`, `list://lst_...`).
+   * A bare ref is a task's; other schemes are VALIDATION (decisions.md D61).
    */
   private async subject(db: Db, ref: string): Promise<Subject> {
     const r = ref.trim();
     const uri = r.includes("://") ? r : `task://${r}`;
-    if (splitLink(uri).scheme !== "task") {
-      throw invalid(`Attachments go on tasks, and "${r}" isn't one.`, 'Pass the task\'s ref ("TASKER-12") or link ("task://TASKER-12").');
-    }
+    const kind = SUBJECT_KINDS.get(splitLink(uri).scheme);
+    if (!kind) throw invalid(`Attachments go on tasks and lists, and "${r}" is neither.`, `Pass ${SUBJECT_FORMS}.`);
     const found = (await this.links.describe([uri], db)).get(uri)!;
-    if (!found.exists) throw notFound(`Task "${r}"`, "Check the ref with query_tasks or get_overview; attachments go on tasks that exist.");
-    return { stable: found.stable!, readable: found.readable! };
+    if (!found.exists) throw notFound(`${kind.noun[0]!.toUpperCase()}${kind.noun.slice(1)} "${r}"`, kind.missing);
+    return { stable: found.stable!, readable: found.readable!, kind };
   }
 
   /**
@@ -166,8 +169,8 @@ export class AttachmentService {
   }
 }
 
-/** "TASKER-12" from `task://TASKER-12`, for summaries and messages. */
-const refOf = (subject: Subject) => subject.readable.replace(/^task:\/\//, "");
+/** "TASKER-12" from `task://TASKER-12`, "list TASKER/Beta" from `list://TASKER/Beta`, for summaries and messages. */
+const refOf = (subject: Subject) => subject.kind.name(subject.readable);
 
 /** How an attachment's target reads in a summary: its link and title. */
 const shown = (a: AttachmentView) => (a.title ? `${a.uri} ("${a.title}")` : a.uri);

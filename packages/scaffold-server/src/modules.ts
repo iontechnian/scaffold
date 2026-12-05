@@ -4,7 +4,7 @@ import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, do
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
-import { TaskActivityColumns, taskerModule } from "@scaffold/tasker-core";
+import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
 
 /**
@@ -17,8 +17,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * `mcp` part (every module has one today).
  *
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
- * `attachments`, summaries' `attachment_count`), and Tasker's `TaskActivityColumns` into Docs' needs
- * (attach and detach entries in the task's history). Each side matches the other's interface
+ * `attachments`, summaries' `attachment_count`), and Tasker's `TaskerSubjectActivity` into Docs' needs
+ * (attach and detach entries in the task's or list's history, D61). Each side matches the other's interface
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
  * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
  * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content
@@ -38,7 +38,7 @@ export const serverModules = [
     }),
     mcp: taskerMcp,
   },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskActivityColumns(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
 ] as const;
 
