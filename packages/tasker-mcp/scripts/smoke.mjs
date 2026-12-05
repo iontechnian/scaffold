@@ -131,7 +131,7 @@ const callOn = (mcp, label) => async (name, args = {}, expectError) => {
   await strict("create_folder", { space: "SMK", name: "releases" }, "CONFLICT");
 }
 
-const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"];
+const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
 const toolNames = tools.tools.map((t) => t.name);
 check(client.getServerVersion()?.name === "scaffold", "\nthe stdio server is named scaffold");
 check([...DOCS_TOOLS, "upload_file", "get_overview"].every((n) => toolNames.includes(n)), "stdio lists Tasker's and Docs' tools, with upload_file");
@@ -204,6 +204,13 @@ check(attachedTask.attachments?.map((a) => a.uri).join(",") === `${page.uri},${a
 check(attachedTask.recent_activity.some((e) => e.action === "attached" && e.subject === asset.uri), "the attach entries are in the task's history");
 await callDocs("detach", { subject: "SMK-1", target: asset.uri });
 check((await callDocs("get_task", { task: "SMK-1" })).attachments.length === 1, "detach removes the attachment");
+// SCAFF-9: a milestone takes attachments by its list:// link, logged in its space.
+await callDocs("create_list", { space: "SMK", name: "Smoke milestone", milestone: true });
+const onList = await callDocs("attach", { subject: "list://SMK/Smoke milestone", target: asset.uri });
+check(onList.subject === "list://SMK/Smoke milestone", "attach takes a list:// subject");
+check((await callDocs("list_attachments", { subject: "list://SMK/Smoke milestone" })).map((a) => a.uri).join(",") === asset.uri, "list_attachments lists a milestone's attachments");
+await callDocs("detach", { subject: "list://SMK/Smoke milestone", target: asset.uri });
+check((await callDocs("list_attachments", { subject: "list://SMK/Smoke milestone" })).length === 0, "detach removes it from the milestone");
 
 // Diagrams (DIAG-4): create one with nodes and an edge, add to it with ops, read it back as an outline.
 const DIAGRAM_TOOLS = ["get_diagram", "create_diagram", "edit_diagram"];

@@ -39,7 +39,7 @@ export function TaskContent({ route, overview, space, tasks, tick, refresh, onAu
   }
   if (route.view === "activity") return <ActivityFeed tick={tick} actors={actors} openTask={openTask} />;
   const milestone = route.list ? allLists(space).find((l) => l.id === route.list && l.milestone) : undefined;
-  const header = milestone && <MilestoneHeader key={milestone.id} list={milestone} onChanged={refresh} />;
+  const header = milestone && <MilestoneHeader key={milestone.id} list={milestone} tick={tick} onChanged={refresh} />;
   if (route.mode === "board") return <>{header}<Board tasks={tasks} space={space} actors={actors} onOpen={openTask} onMove={moveTask} /></>;
   return <>{header}<ListView tasks={tasks} space={space} actors={actors} onOpen={openTask} /></>;
 }

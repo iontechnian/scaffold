@@ -7,21 +7,25 @@ import { MilestoneProgressBar } from "./MilestoneProgressBar";
 
 interface Props {
   list: ListDTO;
+  /** The live refresh's counter (attachments reread on it). */
+  tick: number;
   /** Reload after a change, so the header and the sidebar show it. */
   onChanged: () => void;
 }
 
 /**
  * The header above a milestone list's board (SCAFF-3): its name, due date (overdue in the warning
- * colour) and progress; the disclosure opens a panel with its description and due date to edit.
+ * colour) and progress; the disclosure opens a panel with its description and due date to edit,
+ * and its attachments (SCAFF-9).
  */
-export function MilestoneHeader({ list, onChanged }: Props) {
+export function MilestoneHeader({ list, tick, onChanged }: Props) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const due = list.due_at ? dueDay(list.due_at) : null;
+  const fail = (e: any) => setError(String(e.hint ? `${e.message} ${e.hint}` : (e.message ?? e)));
   const save = (patch: Omit<UpdateListInput, "list">) => {
     setError(null);
-    api.updateList(list.id, patch).then(onChanged, (e) => setError(String(e.hint ? `${e.message} ${e.hint}` : (e.message ?? e))));
+    api.updateList(list.id, patch).then(onChanged, fail);
   };
   return (
     <section className={`milestone ${open ? "open" : ""}`} aria-label={`Milestone ${list.name}`}>
@@ -44,7 +48,7 @@ export function MilestoneHeader({ list, onChanged }: Props) {
         {list.progress && <MilestoneProgressBar progress={list.progress} />}
       </div>
       {error && <div className="banner error" onClick={() => setError(null)}>{error}</div>}
-      {open && <MilestonePanel list={list} onSave={save} />}
+      {open && <MilestonePanel list={list} tick={tick} onSave={save} onError={setError} />}
     </section>
   );
 }

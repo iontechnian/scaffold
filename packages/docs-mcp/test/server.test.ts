@@ -49,7 +49,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-11)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach"]);
+    expect(names.slice(-12)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -64,6 +64,20 @@ describe("docs over MCP", () => {
     const missing = await call("attach", { subject: "WEB-1", target: "doc://arch/nope" });
     expect(missing).toMatchObject({ isError: true, data: { error: "NOT_FOUND", hint: expect.any(String) } });
     expect(await call("detach", { subject: "WEB-1", target: "doc://arch/overview" })).toMatchObject({ isError: false, data: { detached: { id: attached.data.id } } });
+  });
+
+  it("attaches, lists and detaches docs on a milestone by its list:// link (SCAFF-9)", async () => {
+    const { call } = await connect();
+    await call("create_space", { name: "Website", key: "WEB" });
+    await call("create_list", { space: "WEB", name: "Beta", milestone: true });
+    await call("create_collection", { key: "arch", name: "Architecture" });
+    await call("create_doc", { collection: "arch", title: "Overview" });
+    const attached = await call("attach", { subject: "list://WEB/Beta", target: "doc://arch/overview", note: "the plan" });
+    expect(attached).toMatchObject({ isError: false, data: { subject: "list://WEB/Beta", uri: "doc://arch/overview", note: "the plan" } });
+    expect(await call("list_attachments", { subject: "list://WEB/Beta" })).toMatchObject({ isError: false, data: [{ id: attached.data.id, title: "Overview" }] });
+    expect(await call("detach", { subject: "list://WEB/Beta", target: "doc://arch/overview" })).toMatchObject({ isError: false, data: { detached: { id: attached.data.id } } });
+    expect(await call("list_attachments", { subject: "list://WEB/Beta" })).toMatchObject({ isError: false, data: [] });
+    expect(await call("attach", { subject: "list://WEB/Nope", target: "doc://arch/overview" })).toMatchObject({ isError: true, data: { error: "NOT_FOUND", hint: expect.stringContaining("list://") } });
   });
 
   it("creates collections and lists them, attributed to personas", async () => {
@@ -188,7 +202,7 @@ describe("docs over MCP", () => {
     const { client } = await connect();
     expect((await client.listTools()).tools.map((t) => t.name)).not.toContain("upload_file");
     const stdio = await connect(docsMcpStdio);
-    expect((await stdio.client.listTools()).tools.map((t) => t.name).slice(-4)).toEqual(["request_upload", "attach", "detach", "upload_file"]);
+    expect((await stdio.client.listTools()).tools.map((t) => t.name).slice(-5)).toEqual(["request_upload", "attach", "detach", "list_attachments", "upload_file"]);
     const dir = mkdtempSync(join(tmpdir(), "scaffold-upload-file-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     writeFileSync(join(dir, "notes.md"), "# Notes\n");

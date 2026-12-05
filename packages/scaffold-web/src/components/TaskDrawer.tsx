@@ -73,7 +73,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
   };
 
   // Files dropped anywhere on the drawer are uploaded and attached to the task (Attachments).
-  const drop = useFileDrop((files) => task && void attachFiles(task.id, files, onChanged), !!task);
+  const drop = useFileDrop((files) => task && void attachFiles(`task://${task.id}`, files, onChanged), !!task);
 
   const space = overview.spaces.find((s) => s.key === task?.space);
   const kinds = new Map(overview.actors.map((a) => [a.id, a]));
@@ -188,7 +188,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
               <EditableMarkdown value={task.description ?? ""} onSave={(description) => update({ description })} />
             </Section>
 
-            <Attachments task={task} onChanged={onChanged} onError={setError} />
+            <Attachments subject={`task://${task.id}`} attachments={task.attachments} onChanged={onChanged} onError={setError} />
 
             <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 
