@@ -1,31 +1,20 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Overview } from "../api";
-import { settleLinkTarget, spaceOfDescription } from "../link-targets";
-import type { Route } from "../route";
+import { LinkTargetSettler } from "../link-target-settler";
+import { readRoute, type Route } from "../route";
 
 /**
- * Settles a list or folder link's route on ids (`link-targets.ts`) in place, from the overview, or
- * from `api.describeLinks` for an id the overview doesn't list. Each such link is described once,
- * so one whose space isn't listed either stays as it is rather than being asked about again.
+ * Settles a list or folder link's route on ids in place (`link-target-settler.ts`), from the overview,
+ * or from `api.describeLinks` for an id the overview doesn't list. The settler lives as long as the
+ * app, so a reply in flight survives re-renders (StrictMode's double run, a live tick).
  */
 export function useLinkTargets(route: Route, overview: Overview | null, replaceRoute: (patch: Partial<Route>) => void) {
-  const described = useRef(new Set<string>());
+  const replace = useRef(replaceRoute);
+  replace.current = replaceRoute;
+  const [settler] = useState(() => new LinkTargetSettler({ describe: (uris) => api.describeLinks(uris), current: readRoute, replace: (p) => replace.current(p) }));
   useEffect(() => {
-    const fix = settleLinkTarget(route, overview);
-    if (!fix || !overview) return;
-    if ("patch" in fix) return replaceRoute(fix.patch);
-    if (described.current.has(fix.describe)) return;
-    described.current.add(fix.describe);
-    let live = true;
-    api.describeLinks([fix.describe]).then(
-      (found) => {
-        const patch = live && spaceOfDescription(found[fix.describe], overview);
-        if (patch) replaceRoute(patch);
-      },
-      () => {}, // the board shows what it can without the space, as for any unknown target
-    );
-    return () => {
-      live = false;
-    };
-  }, [route, overview, replaceRoute]);
+    settler.open();
+    return () => settler.close();
+  }, [settler]);
+  useEffect(() => settler.update(overview), [settler, route, overview]);
 }

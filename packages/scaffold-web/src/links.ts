@@ -32,7 +32,7 @@ const BOARD: Partial<Route> = { view: "space", list: undefined, task: undefined,
  */
 function spaceObject(target: string, id: RegExp): { space?: string; ref: string } | null {
   if (id.test(target)) return { ref: target };
-  const m = /^([a-z][a-z0-9]*)\/(.+)$/is.exec(target);
+  const m = /^([a-z][a-z0-9]*)\/(.+)$/i.exec(target);
   const name = m?.[2]!.trim();
   return name ? { space: m![1]!.toUpperCase(), ref: name } : null;
 }
@@ -64,8 +64,9 @@ export const LINK_SCHEMES = [...LINK_ROUTES.keys()];
 
 /** What a link changes in a route, or null when the app has no screen for it. */
 function linkPatch(uri: string): Partial<Route> | null {
-  // The target may hold spaces (list://WEB/Beta launch, as a diagram stores it); each scheme checks its own.
-  const m = /^([a-z][a-z0-9+.-]*):\/\/([^#]+)(?:#(\S*))?$/i.exec(uri.trim());
+  // The target may hold literal spaces (list://WEB/Beta launch, as a diagram stores it), but no tabs,
+  // line breaks or other control characters; each scheme checks the rest of its own.
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^#\p{Cc}]+)(?:#([^\s\p{Cc}]*))?$/iu.exec(uri.trim());
   const open = m && LINK_ROUTES.get(m[1]!.toLowerCase());
   return open ? open(m[2]!, m[3] ?? null) : null;
 }

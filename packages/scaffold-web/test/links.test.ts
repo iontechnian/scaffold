@@ -177,4 +177,21 @@ describe("list and folder links", () => {
     expect(links(render("see list://lst_1abc and folder://WEB/Design."))).toEqual(["list://lst_1abc", "folder://WEB/Design"]);
     expect(render("[the beta](<list://WEB/Beta launch>)")).toContain(`href="#/view=space&amp;space=WEB&amp;list=Beta+launch" data-link="list://WEB/Beta launch"`);
   });
+
+  it("takes only literal spaces in a target, no tabs, line breaks or control characters", () => {
+    expect(linkRoute("list://WEB/Beta launch")).toMatchObject({ list: "Beta launch" });
+    for (const uri of ["list://WEB/Beta\nlaunch", "list://WEB/Beta\r\nlaunch", "list://WEB/Beta\tlaunch", "folder://WEB/De\u0000sign", "folder://WEB/Design\u007f", "list://lst_1abc#\u0001"]) expect(linkRoute(uri), JSON.stringify(uri)).toBeNull();
+  });
+
+  it("leaves a bare named list or folder link as text when its name may go on past a space", () => {
+    // PR #81 review item 2: bare, list://WEB/Beta launch would link list://WEB/Beta, the wrong list.
+    expect(links(render("see list://WEB/Beta launch for the plan"))).toEqual([]);
+    expect(links(render("folder://WEB/Design system"))).toEqual([]);
+    expect(render("see list://WEB/Beta launch")).toContain("list://WEB/Beta launch");
+    // Nothing follows, or punctuation does: the name can't go on, so it links.
+    expect(links(render("see list://WEB/Beta, folder://WEB/Design. and list://WEB/General"))).toEqual(["list://WEB/Beta", "folder://WEB/Design", "list://WEB/General"]);
+    // Ids and other schemes link as before, whatever follows; a markdown link takes the whole name.
+    expect(links(render("list://lst_1abc and folder://fol_1abc then task://WEB-1 and doc://arch/overview here"))).toEqual(["list://lst_1abc", "folder://fol_1abc", "task://WEB-1", "doc://arch/overview"]);
+    expect(links(render("[Beta launch](<list://WEB/Beta launch>) and more"))).toEqual(["list://WEB/Beta launch"]);
+  });
 });
