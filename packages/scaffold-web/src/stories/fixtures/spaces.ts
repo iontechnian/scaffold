@@ -19,7 +19,7 @@ export function list(patch: Partial<ListDTO> & Pick<ListDTO, "name">): ListDTO {
 }
 
 export function folder(patch: Partial<FolderDTO> & Pick<FolderDTO, "name">): FolderDTO {
-  return { id: `fld_${patch.name.toLowerCase().replace(/\s+/g, "_")}`, space: "WEB", description: null, position: 0, lists: [], ...patch };
+  return { id: `fol_${patch.name.toLowerCase().replace(/\s+/g, "_")}`, space: "WEB", description: null, position: 0, lists: [], ...patch };
 }
 
 export function field(patch: Partial<FieldDTO> & Pick<FieldDTO, "name" | "type">): FieldDTO {
@@ -28,7 +28,7 @@ export function field(patch: Partial<FieldDTO> & Pick<FieldDTO, "name" | "type">
 
 export const releaseFolder = folder({
   name: "Release 1",
-  lists: [list({ name: "Beta", milestone: true, due_at: "2026-12-20T00:00:00.000Z", progress: { done: 3, total: 8 }, folder: { id: "fld_release_1", name: "Release 1" } })],
+  lists: [list({ name: "Beta", milestone: true, due_at: "2026-12-20T00:00:00.000Z", progress: { done: 3, total: 8 }, folder: { id: "fol_release_1", name: "Release 1" } })],
 });
 
 export function space(patch: Partial<SpaceDTO> = {}): SpaceDTO {

@@ -23,17 +23,29 @@ export const storyEnv: DiagramEnv = {
   },
 };
 
+/** A save against a version the saver has moved past, as the server's CONFLICT. */
+class StoryConflict extends Error {}
+/** Ops the document refused, as the server's 400: saving them again won't help. */
+class StoryRefusal extends Error {}
+
+/**
+ * A saver that keeps the diagram in memory, behaving like the server: a stale `expectedVersion` is a
+ * conflict (the editor then loads the latest and replays), ops that don't apply are refused. Make one
+ * per mounted editor (see DiagramEditor.stories.tsx), so a remount starts from the story's document.
+ */
 export function memorySaver(document: DiagramDocument): DiagramSaver {
   let stored: Stored = { document, version: 1 };
   return {
-    async save(ops) {
+    async save(ops, expectedVersion) {
+      if (expectedVersion !== stored.version) throw new StoryConflict(`Version ${expectedVersion} is stale; the diagram is at ${stored.version}.`);
       const res = applyOps(stored.document, ops);
-      if (!res.ok) throw res.error;
+      if (!res.ok) throw new StoryRefusal(res.error.message);
       stored = { document: res.document, version: stored.version + 1 };
       return stored;
     },
     load: async () => stored,
-    isConflict: () => false,
-    describeError: (e) => String(e),
+    isConflict: (e) => e instanceof StoryConflict,
+    isRefused: (e) => e instanceof StoryRefusal,
+    describeError: (e) => (e instanceof Error ? e.message : String(e)),
   };
 }

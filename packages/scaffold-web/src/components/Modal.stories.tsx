@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
+import { ApiError } from "../api";
 import { Modal } from "./Modal";
 
 const meta = {
@@ -30,7 +31,7 @@ export const Rename: Story = {
 export const SubmitFails: Story = {
   args: {
     onSubmit: fn(async () => {
-      throw Object.assign(new Error("A space with key WEB already exists."), { hint: "Pick another key, or open the existing space." });
+      throw new ApiError("A space with key WEB already exists.", "Pick another key, or open the existing space.");
     }),
   },
 };

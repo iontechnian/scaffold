@@ -2,10 +2,11 @@
 import type { TaskSummary } from "../../api";
 import { statuses } from "./spaces";
 
-let seq = 0;
+/** A task summary; `ref` defaults to WEB-<n> from a counter, so give it explicitly when another fixture points at it. */
+let seq = 100;
 
 export function task(patch: Partial<TaskSummary> & Pick<TaskSummary, "title">): TaskSummary {
-  const n = ++seq;
+  const n = patch.ref ? Number(patch.ref.split("-")[1]) : ++seq;
   const st = statuses.find((s) => s.name === patch.status) ?? statuses[1]!;
   return {
     ref: `WEB-${n}`,
@@ -31,12 +32,12 @@ export function task(patch: Partial<TaskSummary> & Pick<TaskSummary, "title">): 
 }
 
 export const tasks: TaskSummary[] = [
-  task({ title: "Sketch the pricing page", status: "Backlog", priority: "low", tags: ["design"] }),
-  task({ title: "Sign-in with magic link", status: "To Do", priority: "high", assignees: ["sam"], due_at: "2026-12-10T00:00:00.000Z", fields: { Effort: 3, Area: "API" } }),
-  task({ title: "Fix the flaky upload test", status: "To Do", priority: "urgent", blocked: true, tags: ["tests"] }),
-  task({ title: "Board drag and drop", status: "In Progress", priority: "normal", assignees: ["claude-code"], lease_owner: "claude-code", checklist: { done: 2, total: 5 }, subtasks_open: 1, subtasks_total: 3 }),
-  task({ title: "Keyboard shortcut for search", status: "In Progress", parent_ref: "WEB-4", assignees: ["claude-code"] }),
-  task({ title: "Dark mode colours", status: "In Review", priority: "normal", assignees: ["reviewer"], evidence_count: 2, fields: { Area: "UI" } }),
-  task({ title: "Footer links", status: "Done", priority: "low", assignees: ["sam"] }),
-  task({ title: "Old carousel", status: "Cancelled" }),
+  task({ ref: "WEB-1", title: "Sketch the pricing page", status: "Backlog", priority: "low", tags: ["design"] }),
+  task({ ref: "WEB-2", title: "Sign-in with magic link", status: "To Do", priority: "high", assignees: ["sam"], due_at: "2026-12-10T00:00:00.000Z", fields: { Effort: 3, Area: "API" } }),
+  task({ ref: "WEB-3", title: "Fix the flaky upload test", status: "To Do", priority: "urgent", blocked: true, tags: ["tests"] }),
+  task({ ref: "WEB-4", title: "Board drag and drop", status: "In Progress", priority: "normal", assignees: ["claude-code"], lease_owner: "claude-code", checklist: { done: 2, total: 5 }, subtasks_open: 1, subtasks_total: 1 }),
+  task({ ref: "WEB-5", title: "Keyboard shortcut for search", status: "In Progress", parent_ref: "WEB-4", assignees: ["claude-code"] }),
+  task({ ref: "WEB-6", title: "Dark mode colours", status: "In Review", priority: "normal", assignees: ["reviewer"], evidence_count: 2, fields: { Area: "UI" } }),
+  task({ ref: "WEB-7", title: "Footer links", status: "Done", priority: "low", assignees: ["sam"] }),
+  task({ ref: "WEB-8", title: "Old carousel", status: "Cancelled" }),
 ];
