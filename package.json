@@ -17,7 +17,8 @@
     "packages/diagram-mcp",
     "packages/diagram-web",
     "packages/scaffold-server",
-    "packages/scaffold-web"
+    "packages/scaffold-web",
+    "packages/storybook"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
