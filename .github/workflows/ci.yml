@@ -1,4 +1,4 @@
-# Build, test on SQLite and Postgres, run the MCP smoke test, and build the Docker image on every PR and push to main.
+# Build, build Storybook, test on SQLite and Postgres, run the MCP smoke test, and build the Docker image on every PR and push to main.
 # These are the checks the branch rule on main requires (`test` and `docker`), and the build loop waits for them before merging.
 name: CI
 
@@ -38,6 +38,9 @@ jobs:
       # Also typechecks what the build doesn't (scaffold-server's tests).
       - name: Typecheck
         run: npm run typecheck
+      # Stories are typechecked above (the storybook workspace); this checks they bundle.
+      - name: Build Storybook
+        run: npm run build-storybook -w @scaffold/storybook
       - name: Test (SQLite)
         run: npm test
       - name: Test (Postgres)
