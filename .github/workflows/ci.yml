@@ -41,6 +41,13 @@ jobs:
       # Stories are typechecked above (the storybook workspace); this checks they bundle.
       - name: Build Storybook
         run: npm run build-storybook -w @scaffold/storybook
+      # Every story rendered in Chromium, with its play function and accessibility checks.
+      - name: Install Chromium for the story tests
+        run: npx playwright install --with-deps chromium
+      - name: Story tests
+        run: npm run test-stories -w @scaffold/storybook
+        env:
+          STORYBOOK_DISABLE_TELEMETRY: "1"
       - name: Test (SQLite)
         run: npm test
       - name: Test (Postgres)

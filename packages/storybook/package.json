@@ -5,7 +5,7 @@
   "description": "Storybook for the web UI: stories of scaffold-web's and diagram-web's components, kept next to each component as *.stories.tsx.",
   "type": "module",
   "scripts": {
-    "storybook": "storybook dev -p 6006",
+    "storybook": "storybook dev",
     "build-storybook": "storybook build -o storybook-static",
     "test-stories": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"

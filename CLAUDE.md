@@ -36,7 +36,7 @@ Each package's layout (which file holds what) is in its own `CLAUDE.md`, loaded 
 - `packages/diagram-core/CLAUDE.md`: Diagram (model, ops, text and Mermaid, services, layout); `packages/diagram-web/CLAUDE.md`: its React components and editor.
 - `packages/scaffold-server/CLAUDE.md`: the composition (`modules.ts`), entry points, routes; auth in full.
 - `packages/scaffold-web/CLAUDE.md`: the web app (api, styles, workspace, sidebar, links, docs and diagram screens).
-- `packages/storybook/CLAUDE.md`: Storybook for the web components (stories sit beside each component; a new or changed component comes with one).
+- `packages/storybook/CLAUDE.md`: Storybook for the web components (stories beside each component, story tests, the Storybook agent skills in `.claude/skills/`; a UI change follows the steps in `packages/scaffold-web/CLAUDE.md`).
 
 ## Design rules
 

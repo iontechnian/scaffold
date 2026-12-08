@@ -28,6 +28,14 @@ if [ -d "$REPO_DIR/.git" ] && [ ! -d "$REPO_DIR/node_modules" ]; then
     || echo "bootstrap: install or build failed; run them by hand to see why" >&2
 fi
 
+# Chromium for the Playwright version the repo locks (Storybook's story tests), into the image's
+# shared PLAYWRIGHT_BROWSERS_PATH. Quick when it is already there; runs at every start because a
+# pull may have moved the version.
+if [ -x "$REPO_DIR/node_modules/.bin/playwright" ]; then
+  (cd "$REPO_DIR" && npx playwright install chromium >/dev/null) \
+    || echo "bootstrap: installing Chromium for Playwright failed; story tests won't run until it does" >&2
+fi
+
 # The repo's .mcp.json starts scaffold over stdio on a local SQLite file, which inside the
 # sandbox would be an empty tracker. A local-scope server of the same name takes precedence and
 # points at the person's real tracker on the host, over HTTP, with a scoped token.
