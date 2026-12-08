@@ -19,6 +19,8 @@ COPY packages/diagram-mcp/package.json packages/diagram-mcp/
 COPY packages/diagram-web/package.json packages/diagram-web/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
+# Storybook (dev only, nothing of it ships): listed so `npm ci` matches the lockfile.
+COPY packages/storybook/package.json packages/storybook/
 RUN npm ci --no-audit --no-fund
 COPY packages packages
 RUN npm run build \
