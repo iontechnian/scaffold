@@ -6,4 +6,13 @@ The layout of `@scaffold/scaffold-web`, an adapter: it follows the same one-file
 
 Tasker features that span packages (folders, milestones, custom prompts, evidence, playbooks and process settings) are described once, in `packages/tasker-core/CLAUDE.md`, including their MCP tools, routes and web pieces.
 
-**Stories (SCAFF-30):** a new component, or a change to how one looks or what props it takes, comes with its story: `<Component>.stories.tsx` beside it, built from the fixtures in `src/stories/fixtures/`. How to write one and run Storybook: `packages/storybook/CLAUDE.md`. Story files are excluded from this package's `tsconfig.json`; the storybook package typechecks them.
+## Storybook (SCAFF-30, SCAFF-32)
+
+For every change to how the UI looks (you create, change or delete a component, story, style or theme), in order. Run the Storybook commands from `packages/storybook`; how it is set up is in `packages/storybook/CLAUDE.md`.
+
+1. Before you edit a file, `/component-docs`: look up the components to reuse, with their props and usage examples.
+2. `/write-stories`: every component you create or change gets its `<Component>.stories.tsx` beside it, built from the fixtures in `src/stories/fixtures/`.
+3. `/test-stories`: `npx storybook tools test run --changed` (or `npm run test-stories -w @scaffold/storybook` for all). Accessibility violations are reported, not failed (SCAFF-33): fix those your change caused and report the rest.
+4. Show the result: a screenshot of the changed stories as task evidence. When the person is in the conversation, offer `/ui-review` (a Storybook page of the affected stories).
+
+Story files are excluded from this package's `tsconfig.json`; the storybook package typechecks them.
