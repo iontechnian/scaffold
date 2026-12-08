@@ -31,6 +31,9 @@
     "tasker:web": "npm run scaffold:server",
     "tasker:dev": "npm run scaffold:dev"
   },
+  "devDependencies": {
+    "@typescript/native": "npm:typescript@^7.0.2"
+  },
   "allowScripts": {
     "better-sqlite3@13.0.3": true,
     "esbuild@0.28.2": true

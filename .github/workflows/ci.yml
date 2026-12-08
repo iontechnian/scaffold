@@ -1,4 +1,4 @@
-# Build, build Storybook, test on SQLite and Postgres, run the MCP smoke test, and build the Docker image on every PR and push to main.
+# Build, test on SQLite and Postgres, build and test the Storybook stories, run the MCP smoke test, and build the Docker image on every PR and push to main.
 # These are the checks the branch rule on main requires (`test` and `docker`), and the build loop waits for them before merging.
 name: CI
 
@@ -34,20 +34,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
+      # The `typescript` package is TypeScript 6 (for Storybook's prop docs) and `tsc` must stay 7
+      # (@typescript/native); TypeScript 6 also ships a `tsc`, so check which one npm linked.
+      - name: tsc is TypeScript 7
+        run: npx tsc -v | grep -q "Version 7" || { npx tsc -v; echo "tsc is not TypeScript 7: see packages/storybook/CLAUDE.md"; exit 1; }
       - run: npm run build
       # Also typechecks what the build doesn't (scaffold-server's tests).
       - name: Typecheck
         run: npm run typecheck
-      # Stories are typechecked above (the storybook workspace); this checks they bundle.
-      - name: Build Storybook
-        run: npm run build-storybook -w @scaffold/storybook
-      # Every story rendered in Chromium, with its play function and accessibility checks.
-      - name: Install Chromium for the story tests
-        run: npx playwright install --with-deps chromium
-      - name: Story tests
-        run: npm run test-stories -w @scaffold/storybook
-        env:
-          STORYBOOK_DISABLE_TELEMETRY: "1"
       - name: Test (SQLite)
         run: npm test
       - name: Test (Postgres)
@@ -58,6 +52,29 @@ jobs:
         run: node packages/tasker-mcp/scripts/smoke.mjs
         env:
           SCAFFOLD_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
+
+  # Storybook (packages/storybook): the stories bundle, and every story renders in Chromium with its
+  # play function and accessibility checks. Its own job so the browser install runs beside the test suites.
+  stories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # Stories import diagram-web through its dist.
+      - run: npm run build
+      - name: Build Storybook
+        run: npm run build-storybook -w @scaffold/storybook
+      - name: Install Chromium for the story tests
+        run: npx playwright install --with-deps chromium
+      - name: Story tests
+        run: npm run test-stories -w @scaffold/storybook
 
   # Builds the server image, so Dockerfile and packaging changes are checked even where Docker
   # isn't available (the sandbox has no Docker). Nothing is pushed.
