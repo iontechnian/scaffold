@@ -7,6 +7,7 @@ Facts this relies on (also in `CLAUDE.md`):
 - **Tracker:** Tasker itself, used through the `scaffold` MCP server's tools. Project work lives in the `TASKER` space.
 - **Repo:** GitHub `iontechnian/scaffold` (private). The base branch is `main`.
 - **Branch name:** `<REF>-<slug>`. The slug is the task title in lowercase, with words joined by hyphens and cut to about 40 characters. Example: `TASKER-15-folders-between-space-and-list`. Put the ref first in the PR title too, e.g. `TASKER-15: Folders between Space and List`.
+- **Pull requests link themselves** to the task when its space has a GitHub repo (docs/suite/github.md §5): the branch name starting with the ref, or the ref in the PR title, is enough (so is `Task: <REF>` in the PR body; other mentions in the body don't link). `get_task` then lists the PR under `pull_requests`. Use `link_pull_request` only for a PR that doesn't name the task.
 - **Worktree:** `.worktrees/<REF>` at the repo root, e.g. `.worktrees/TASKER-15`. It is git-ignored. The worktree's own copy of the root `CLAUDE.md` is not loaded (`claudeMdExcludes` in `.claude/settings.json`), because the main checkout's is already in context and a second copy would cost every turn; its packages' `CLAUDE.md` files load as usual. If your task changes the root `CLAUDE.md`, read the worktree's copy with `git diff`.
 
 Work on exactly one task. Once the worktree exists, run every command and make every file edit inside it, never in the main checkout.
@@ -48,7 +49,7 @@ Work on exactly one task. Once the worktree exists, run every command and make e
 - `git push -u origin <branch>`. Never force-push.
 - **First build:** `gh pr create --base main --title "<REF>: <task title>"`. The body has a summary, how it was checked (commands and results) and the task ref.
 - **Follow-up build:** the push updates the existing PR. Add a PR comment listing the feedback you addressed. Reply on each inline comment you dealt with, starting with `Fixed in <short sha>:` or `Not changed:` and why.
-- `update_task` with `status: "review"`, a `result` comment, and `metadata: { pr: <url>, files: [...] }`. The comment covers what changed, how it works, how it was checked, and open points. Never merge the PR, and never move the task to done: the person merges, and the task is done once the PR is merged.
+- `update_task` with `status: "review"`, a `result` comment, and `metadata: { pr: <url>, files: [...] }`. In a space with a GitHub repo, check that `get_task` lists the PR under `pull_requests`; `metadata.pr` is then no longer needed, though it still works. The comment covers what changed, how it works, how it was checked, and open points. Never merge the PR, and never move the task to done: the person merges, and the task is done once the PR is merged.
 - Remove the worktree: `git worktree remove .worktrees/<REF>`. The branch stays, so a follow-up build can recreate it. If git refuses because of uncommitted or untracked files, leave it and say so. Never force the removal.
 
 ## Report
