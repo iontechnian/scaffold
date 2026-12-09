@@ -18,6 +18,7 @@ import { overviewApi } from "./overview";
 import { playbookApi } from "./playbooks";
 import { processSettingApi } from "./process-settings";
 import { spaceApi } from "./spaces";
+import { spaceRepoApi } from "./space-repos";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
 import { tokenApi } from "./tokens";
@@ -56,4 +57,5 @@ export const api = {
   ...linkApi,
   ...diagramApi,
   ...githubApi,
+  ...spaceRepoApi,
 };

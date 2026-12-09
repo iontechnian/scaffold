@@ -21,3 +21,9 @@
 .github-permissions .settings-help.small { margin: 0 0 12px; }
 .settings.github > .banner, .settings.github .settings-section > .banner { max-width: 720px; margin-bottom: 4px; }
 .github-connect-form input.masked { -webkit-text-security: disc; }
+
+/* ---------- A space's repo in Space settings (GH-11) ---------- */
+.space-repo-section > .banner { max-width: 720px; margin: 0 0 10px; }
+.space-repo-section .space-repo-note a { color: var(--accent-text); }
+.space-repo-form { margin-top: 4px; }
+.space-repo-form .token-form-actions { display: flex; gap: 8px; }

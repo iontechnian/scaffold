@@ -25,7 +25,7 @@ interface Props {
 /** The Tasks section's content below the filters: space settings, the empty state, the activity feed, or the board or list. */
 export function TaskContent({ route, overview, space, tasks, tick, refresh, onAuthRequired, onCreateSpace, openTask, moveTask }: Props) {
   const actors = overview?.actors ?? [];
-  if (route.view === "settings" && route.space) return <SpaceSettings spaceKey={route.space} tick={tick} onChanged={refresh} onAuthRequired={onAuthRequired} admin={overview?.you.role === "admin"} />;
+  if (route.view === "settings" && route.space) return <SpaceSettings spaceKey={route.space} tick={tick} onChanged={refresh} onAuthRequired={onAuthRequired} admin={overview?.you.role === "admin"} you={overview?.you} />;
   if (overview && overview.spaces.length === 0 && route.view !== "activity") {
     return (
       <div className="empty">
