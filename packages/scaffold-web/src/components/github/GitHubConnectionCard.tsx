@@ -5,7 +5,8 @@ import { timeAgo } from "../../util";
 interface Props {
   connection: GitHubConnectionDTO;
   busy: boolean;
-  onDisconnect: () => void;
+  /** Disconnects; resolves once the request is answered, true when it worked. */
+  onDisconnect: () => Promise<boolean>;
 }
 
 const STATUS_LABEL = { ok: "Connected", locked: "Locked", expired: "Expired" } as const;
@@ -34,10 +35,10 @@ export function GitHubConnectionCard({ connection: c, busy, onDisconnect }: Prop
         <div className="token-actions">
           {confirming ? (
             <>
-              <button className="btn small primary danger" disabled={busy} onClick={onDisconnect}>
+              <button className="btn small primary danger" disabled={busy} onClick={() => void onDisconnect().then(() => setConfirming(false))}>
                 Disconnect GitHub
               </button>
-              <button className="btn small" onClick={() => setConfirming(false)}>
+              <button className="btn small" disabled={busy} onClick={() => setConfirming(false)}>
                 Cancel
               </button>
             </>

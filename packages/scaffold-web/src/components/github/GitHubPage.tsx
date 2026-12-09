@@ -27,10 +27,17 @@ export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
   // Where a failure shows: by the token field for a connect, at the top for anything else.
   const [error, setError] = useState<{ text: string; at: "page" | "connect" } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bumped by Retry when the first read failed, to read again.
+  const [retry, setRetry] = useState(0);
   const canManage = canManageGitHub(you);
+  // The latest callback, so a new function from the parent neither reloads the screen nor goes stale in a load.
+  const authRequired = useRef(onAuthRequired);
+  authRequired.current = onAuthRequired;
+  const shown = useRef(error);
+  shown.current = error;
 
-  const fail = (e: unknown, at: "page" | "connect" = "page") => {
-    const text = failureMessage(e, onAuthRequired);
+  const fail = (e: unknown, at: "page" | "connect") => {
+    const text = failureMessage(e, () => authRequired.current());
     setError(text === null ? null : { text, at });
   };
   // Only the latest load's answer is kept, so a slow read can't overwrite what a connect just returned.
@@ -40,9 +47,10 @@ export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
     const n = ++latest.current;
     void client.githubConnection().then(
       (c) => n === latest.current && setConn(c),
-      (e) => n === latest.current && fail(e),
+      // A failed reload leaves a connect's refusal where it is, by the token field.
+      (e) => n === latest.current && shown.current?.at !== "connect" && fail(e, "page"),
     );
-  }, [tick, canManage]);
+  }, [tick, canManage, client, retry]);
 
   /** Runs one change and shows what it returned; true when it worked. */
   const run = async (fn: () => Promise<GitHubConnectionDTO>, at: "page" | "connect") => {
@@ -75,7 +83,13 @@ export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
         ) : !canManage ? (
           <div className="banner">The GitHub connection is managed by admins signed in as themselves.</div>
         ) : conn === null ? (
-          <div className="empty small">Loading…</div>
+          error ? (
+            <button className="btn small" onClick={() => (setError(null), setRetry((r) => r + 1))}>
+              Retry
+            </button>
+          ) : (
+            <div className="empty small">Loading…</div>
+          )
         ) : (
           <>
             <section className="settings-section">
@@ -83,7 +97,7 @@ export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
               <p className="settings-help">
                 One token for the whole instance, used to read the pull requests of each space's repository. It is stored encrypted under <code>SCAFFOLD_SECRET_KEY</code> and never shown again.
               </p>
-              {connected ? <GitHubConnectionCard connection={connected} busy={busy} onDisconnect={() => void run(() => client.disconnectGitHub(), "page")} /> : <p className="settings-help">GitHub isn't connected.</p>}
+              {connected ? <GitHubConnectionCard key={`${connected.connected_at}:${connected.token_last4}`} connection={connected} busy={busy} onDisconnect={() => run(() => client.disconnectGitHub(), "page")} /> : <p className="settings-help">GitHub isn't connected.</p>}
             </section>
             <section className="settings-section">
               <h2>{connected ? "Replace the token" : "Connect GitHub"}</h2>

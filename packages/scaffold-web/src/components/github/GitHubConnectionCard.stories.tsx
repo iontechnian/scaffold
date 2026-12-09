@@ -6,7 +6,7 @@ import { GitHubConnectionCard } from "./GitHubConnectionCard";
 const meta = {
   title: "GitHub/ConnectionCard",
   component: GitHubConnectionCard,
-  args: { connection: githubConnection(), busy: false, onDisconnect: fn() },
+  args: { connection: githubConnection(), busy: false, onDisconnect: fn(async () => true) },
 } satisfies Meta<typeof GitHubConnectionCard>;
 export default meta;
 type Story = StoryObj<typeof meta>;
