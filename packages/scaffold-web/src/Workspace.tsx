@@ -4,6 +4,7 @@ import { failureMessage } from "./api-failure";
 import { DocsDialogs } from "./components/docs/DocsDialogs";
 import { DocsMain } from "./components/docs/DocsMain";
 import { FilterBar } from "./components/FilterBar";
+import { GitHubPage } from "./components/github/GitHubPage";
 import { QuickAdd } from "./components/QuickAdd";
 import { Sidebar } from "./components/Sidebar";
 import { folderActions } from "./components/sidebar/folder-actions";
@@ -96,6 +97,8 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       <main className="main">
         {route.view === "tokens" ? (
           <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+        ) : route.view === "github" ? (
+          <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
         ) : route.view === "docs" ? (
           <>
             {banner}

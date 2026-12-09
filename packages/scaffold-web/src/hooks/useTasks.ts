@@ -28,7 +28,7 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
 
   useEffect(() => {
     // Docs and Access tokens show no tasks, and a reload there would clear their error banner (onError(null)).
-    if (route.view === "activity" || route.view === "settings" || route.view === "docs" || route.view === "tokens") return;
+    if (route.view === "activity" || route.view === "settings" || route.view === "docs" || route.view === "tokens" || route.view === "github") return;
     let cancelled = false;
     setLoading(true);
     // A folder scopes the board like a list does, so on its own it doesn't bring subtasks in.

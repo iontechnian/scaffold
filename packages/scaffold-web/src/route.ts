@@ -1,7 +1,7 @@
 import { readFilters, writeFilters, type UiFilters } from "./filters";
 
 // The app's location lives in the URL hash, so reloads and links keep the view, filters and open task.
-export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens";
+export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens" | "github";
 
 export interface Route {
   view: ViewKind;

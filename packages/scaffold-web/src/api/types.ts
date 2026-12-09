@@ -53,3 +53,6 @@ export type { AssetDTO, AttachmentDTO, CollectionDTO, DocDTO, DocNode, DocSearch
  * headings), file docs `asset`, diagrams `document` and `outline` (the text agents read, a string).
  */
 export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[] | string; asset?: AssetDTO | null; document?: unknown };
+
+/** GitHub's DTO types, from github-core. */
+export type { GitHubConnectionDTO, GitHubConnectionStatus, GitHubConnectionSummaryDTO } from "@scaffold/github-core";

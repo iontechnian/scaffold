@@ -1,0 +1,22 @@
+/* ---------- GitHub connection (GH-10) ---------- */
+.github-connection { max-width: 720px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.github-connection.status-locked, .github-connection.status-expired { border-color: var(--danger); }
+.github-connection-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.github-login { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.github-login a { color: inherit; text-decoration: none; }
+.github-login a:hover { text-decoration: underline; }
+.github-status { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.github-status.status-ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.github-status.status-locked, .github-status.status-expired { background: var(--danger-soft); color: var(--danger); }
+.github-connection > .banner { margin: 0; }
+.github-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font-size: 13px; }
+.github-facts dt { color: var(--text-3); }
+.github-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.github-facts code { font: 12px var(--mono); background: var(--panel-2); padding: 1px 4px; border-radius: 4px; }
+.github-permissions { max-width: 720px; }
+.github-permission-list { margin: -4px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.7; color: var(--text-2); }
+.github-permission-list b { color: var(--text); font-weight: 600; }
+.github-connect-form { margin-top: 4px; }
+.github-permissions a { color: var(--accent-text); }
+.github-permissions .settings-help.small { margin: 0 0 12px; }
+.settings.github > .banner, .settings.github .settings-section > .banner { max-width: 720px; margin-bottom: 4px; }
