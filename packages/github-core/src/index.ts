@@ -10,3 +10,4 @@ export { migrations as githubMigrations } from "./db/migrations/index.js";
 export { githubRoots, type GitHubRoot } from "./github-root.js";
 export * from "./api/index.js";
 export * from "./entities/connection/index.js";
+export * from "./entities/space-repo/index.js";
