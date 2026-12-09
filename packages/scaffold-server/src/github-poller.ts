@@ -55,7 +55,9 @@ export function startGitHubPoller(svc: { services: Pick<Services, "pullRequestSy
 
   const pass = async () => {
     try {
-      report(await svc.services.pullRequestSync.syncAll({ signal: stopping.signal }));
+      // A repo synced within half the interval is skipped: with two server replicas, the second one's
+      // timer doesn't sync again what the first just did (decisions.md D66 (4)).
+      report(await svc.services.pullRequestSync.syncAll({ signal: stopping.signal, freshMs: (intervalSeconds * 1000) / 2 }));
     } catch (err) {
       log.warn(`GitHub sync failed: ${err instanceof Error ? err.message : String(err)}`);
     }

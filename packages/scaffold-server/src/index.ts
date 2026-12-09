@@ -15,6 +15,7 @@ import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
 import { ERROR_STATUS } from "./error-status.js";
 import { githubSyncInterval, startGitHubPoller } from "./github-poller.js";
+import { syncPasses } from "./github-sync-passes.js";
 import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
@@ -150,8 +151,8 @@ const poller = startGitHubPoller(svc, SYNC_INTERVAL);
 
 const shutdown = () => {
   server.close();
-  poller
-    .stop()
+  // Stop GitHub sync passes (the poller's and any sync now) and let them release their leases first.
+  Promise.all([poller.stop(), syncPasses.stop()])
     .then(() => svc.close())
     .finally(() => process.exit(0));
 };

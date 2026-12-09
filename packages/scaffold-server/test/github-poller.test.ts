@@ -3,6 +3,7 @@
 import type { SyncOptions, SyncReportDTO } from "@scaffold/github-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { githubSyncInterval, startGitHubPoller } from "../src/github-poller.js";
+import { SyncPasses } from "../src/github-sync-passes.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -53,6 +54,8 @@ describe("startGitHubPoller", () => {
     const stopping = poller.stop().then(() => (stopped = true));
     await vi.advanceTimersByTimeAsync(0);
     expect(s.passes[1]!.signal!.aborted).toBe(true);
+    // Each pass skips repos synced within half the interval, so a second replica doesn't redo them.
+    expect(s.passes[0]!.freshMs).toBe(60_000);
     expect(stopped).toBe(false);
     s.release();
     await stopping;
@@ -89,5 +92,30 @@ describe("startGitHubPoller", () => {
     expect(failing.passes.length).toBeGreaterThan(2);
     expect(warnLog.warn).toHaveBeenCalledTimes(1);
     await p2.stop();
+  });
+});
+
+describe("SyncPasses", () => {
+  it("stop aborts the running sync-now passes and waits for them to end", async () => {
+    const passes = new SyncPasses();
+    let ended = false;
+    const run = passes.run(
+      (signal) =>
+        new Promise<string>((resolve) =>
+          signal.addEventListener("abort", () =>
+            setTimeout(() => {
+              ended = true;
+              resolve("stopped");
+            }, 10),
+          ),
+        ),
+    );
+    const failing = passes.run(async () => {
+      throw new Error("boom");
+    });
+    await expect(failing).rejects.toThrow("boom");
+    await passes.stop();
+    expect(ended).toBe(true);
+    expect(await run).toBe("stopped");
   });
 });

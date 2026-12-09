@@ -1,5 +1,6 @@
 import { syncNowShape } from "@scaffold/github-core";
 import type { App } from "../env.js";
+import { syncPasses } from "../github-sync-passes.js";
 import { body } from "./body.js";
 
 /**
@@ -9,5 +10,9 @@ import { body } from "./body.js";
  * automation after it, with this request's handle.
  */
 export function registerGitHubSyncRoutes(app: App) {
-  app.post("/api/github/sync", async (c) => c.json(await c.get("svc").services.pullRequestSync.syncNow(await body(c, syncNowShape))));
+  app.post("/api/github/sync", async (c) => {
+    const input = await body(c, syncNowShape);
+    // Tracked, so shutdown stops the pass and waits for it to release its lease (github-sync-passes.ts).
+    return c.json(await syncPasses.run((signal) => c.get("svc").services.pullRequestSync.syncNow(input, { signal })));
+  });
 }
