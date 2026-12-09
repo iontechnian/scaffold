@@ -4,6 +4,7 @@
 // history show), and is never printed.
 import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
 import type { GitHubConnectionDTO, Services } from "@scaffold/github-core";
+import { GITHUB_REPO_USAGE, runGitHubRepoCommand } from "./admin-github-repo.js";
 
 export const GITHUB_USAGE = `  scaffold-admin github connect          Connect the instance to GitHub with a personal access token,
       read from SCAFFOLD_GITHUB_TOKEN or stdin (never an argument), e.g.
@@ -12,13 +13,16 @@ export const GITHUB_USAGE = `  scaffold-admin github connect          Connect th
       fine-grained token with read access to the spaces' repositories (Metadata, Pull requests,
       Commit statuses, Contents). GitHub checks it first; connecting again replaces the token.
   scaffold-admin github status           Who the instance is connected as, and whether the token can be read
-  scaffold-admin github disconnect       Remove the token (space repos and pull requests stay)`;
+  scaffold-admin github disconnect       Remove the token (space repos and pull requests stay)
+${GITHUB_REPO_USAGE}`;
 
 type Out = (line: string) => void;
 
 export interface GitHubCommandOptions {
   /** Reads the token for `connect`: `SCAFFOLD_GITHUB_TOKEN`, else stdin. */
   readToken: () => Promise<string>;
+  /** The words after `github repo` (`set WEB acme/web`), for the space repo commands. */
+  args?: readonly (string | undefined)[];
 }
 
 /**
@@ -66,13 +70,15 @@ const describe = (c: GitHubConnectionDTO, out: Out) => {
 };
 
 /** Runs `github <cmd>`; returns false when the command isn't one of the github commands. */
-export async function runGitHubCommand(svc: { services: Pick<Services, "githubConnection"> }, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
+export async function runGitHubCommand(svc: { services: Pick<Services, "githubConnection" | "spaceRepos"> }, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
   const connection = svc.services.githubConnection;
   if (cmd === "connect") {
     describe(await connection.connect({ token: await opts.readToken() }), out);
   } else if (cmd === "status") {
     // The CLI acts as an admin, so the status is the full one.
     describe((await connection.status()) as GitHubConnectionDTO, out);
+  } else if (cmd === "repo") {
+    await runGitHubRepoCommand(svc, opts.args ?? [], out);
   } else if (cmd === "disconnect") {
     await connection.disconnect();
     out("Disconnected GitHub. The token is deleted; space repos and pull requests stay.");

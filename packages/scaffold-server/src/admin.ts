@@ -133,7 +133,7 @@ try {
     console.log(`${x.name} is now ${x.value ? "on" : "off"} for ${p.space ?? "the whole instance"} (from the ${x.source}).`);
   } else if (group === "prompt" && (await runPromptCommand(svc, cmd, arg, { ...values, readBody }))) {
     // handled in admin-prompts.ts
-  } else if (group === "github" && (await runGitHubCommand(svc, cmd, { readToken: () => readGitHubToken() }))) {
+  } else if (group === "github" && (await runGitHubCommand(svc, cmd, { readToken: () => readGitHubToken(), args: positionals.slice(2) }))) {
     // handled in admin-github.ts
   } else if (group === "actors") {
     table((await svc.services.actors.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, owner: a.owner, last_seen: a.last_seen_at?.slice(0, 16) })));
