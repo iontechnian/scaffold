@@ -1,0 +1,88 @@
+// GH-7 (docs/suite/github.md §6): the poller's interval setting and loop, with a stand-in sync service
+// (the passes themselves are tested in github-core's sync.test.ts).
+import type { SyncOptions, SyncReportDTO } from "@scaffold/github-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { githubSyncInterval, startGitHubPoller } from "../src/github-poller.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("githubSyncInterval", () => {
+  it("reads SCAFFOLD_GITHUB_SYNC_INTERVAL in seconds, 120 by default, 0 for off, and refuses anything else", () => {
+    expect(githubSyncInterval({})).toBe(120);
+    expect(githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: "30" })).toBe(30);
+    expect(githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: "0" })).toBe(0);
+    for (const bad of ["-5", "2m", "1.5"]) expect(() => githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: bad })).toThrow(/SCAFFOLD_GITHUB_SYNC_INTERVAL/);
+  });
+});
+
+function stub(report: SyncReportDTO = { skipped: null, repos: [] }, blockSecond = false) {
+  const passes: SyncOptions[] = [];
+  let release: (() => void) | null = null;
+  const svc = {
+    services: {
+      pullRequestSync: {
+        syncAll: async (options: SyncOptions = {}) => {
+          passes.push(options);
+          if (blockSecond && passes.length === 2) await new Promise<void>((r) => (release = r));
+          return report;
+        },
+      },
+    },
+  };
+  return { svc: svc as never, passes, release: () => release?.() };
+}
+
+const quiet = () => ({ log: vi.fn(), warn: vi.fn() });
+
+describe("startGitHubPoller", () => {
+  it("syncs at once, then every interval, and stop aborts the running pass and waits for it", async () => {
+    vi.useFakeTimers();
+    const s = stub(undefined, true);
+    const poller = startGitHubPoller(s.svc, 120, quiet());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.passes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(s.passes).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(s.passes).toHaveLength(2);
+    // The second pass is running: stop aborts it and waits.
+    let stopped = false;
+    const stopping = poller.stop().then(() => (stopped = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.passes[1]!.signal!.aborted).toBe(true);
+    expect(stopped).toBe(false);
+    s.release();
+    await stopping;
+    await vi.advanceTimersByTimeAsync(1_000_000);
+    expect(s.passes).toHaveLength(2);
+  });
+
+  it("never syncs with an interval of 0", async () => {
+    vi.useFakeTimers();
+    const s = stub();
+    const poller = startGitHubPoller(s.svc, 0, quiet());
+    await vi.advanceTimersByTimeAsync(1_000_000);
+    expect(s.passes).toHaveLength(0);
+    await poller.stop();
+  });
+
+  it("logs why nothing was synced once, and each failed repo", async () => {
+    vi.useFakeTimers();
+    const log = quiet();
+    const s = stub({ skipped: { message: "GitHub isn't connected.", hint: null }, repos: [] });
+    const poller = startGitHubPoller(s.svc, 1, log);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(log.log).toHaveBeenCalledTimes(1);
+    expect(log.log.mock.calls[0]![0]).toContain("isn't connected");
+    await poller.stop();
+
+    const failing = stub({ skipped: null, repos: [{ repo: "acme/web", spaces: ["WEB"], outcome: "failed", pull_requests: 0, changed: 0, error: "no access", rate_limited_until: null, last_synced_at: null }] });
+    const warnLog = quiet();
+    const p2 = startGitHubPoller(failing.svc, 120, warnLog);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(warnLog.warn).toHaveBeenCalledWith("GitHub sync: acme/web failed: no access");
+    await p2.stop();
+  });
+});

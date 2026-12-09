@@ -5,6 +5,7 @@
 import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
 import type { GitHubConnectionDTO, Services } from "@scaffold/github-core";
 import { GITHUB_REPO_USAGE, runGitHubRepoCommand } from "./admin-github-repo.js";
+import { GITHUB_SYNC_USAGE, describeRepoSync, runGitHubSyncCommand } from "./admin-github-sync.js";
 
 export const GITHUB_USAGE = `  scaffold-admin github connect          Connect the instance to GitHub with a personal access token,
       read from SCAFFOLD_GITHUB_TOKEN or stdin (never an argument), e.g.
@@ -14,7 +15,8 @@ export const GITHUB_USAGE = `  scaffold-admin github connect          Connect th
       Commit statuses, Contents). GitHub checks it first; connecting again replaces the token.
   scaffold-admin github status           Who the instance is connected as, and whether the token can be read
   scaffold-admin github disconnect       Remove the token (space repos and pull requests stay)
-${GITHUB_REPO_USAGE}`;
+${GITHUB_REPO_USAGE}
+${GITHUB_SYNC_USAGE}`;
 
 type Out = (line: string) => void;
 
@@ -67,10 +69,11 @@ const describe = (c: GitHubConnectionDTO, out: Out) => {
   out(`  connected by ${c.connected_by} at ${c.connected_at?.slice(0, 16)}, verified ${c.verified_at?.slice(0, 16)}`);
   out(`  expires: ${c.expires_at ?? "never (or not reported)"}`);
   out(`  scopes: ${c.scopes ? c.scopes.join(", ") || "(none)" : "not reported (fine-grained token)"}`);
+  describeRepoSync(c.repos, out);
 };
 
 /** Runs `github <cmd>`; returns false when the command isn't one of the github commands. */
-export async function runGitHubCommand(svc: { services: Pick<Services, "githubConnection" | "spaceRepos"> }, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
+export async function runGitHubCommand(svc: { services: Pick<Services, "githubConnection" | "spaceRepos" | "pullRequestSync"> }, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
   const connection = svc.services.githubConnection;
   if (cmd === "connect") {
     describe(await connection.connect({ token: await opts.readToken() }), out);
@@ -79,6 +82,8 @@ export async function runGitHubCommand(svc: { services: Pick<Services, "githubCo
     describe((await connection.status()) as GitHubConnectionDTO, out);
   } else if (cmd === "repo") {
     await runGitHubRepoCommand(svc, opts.args ?? [], out);
+  } else if (cmd === "sync") {
+    await runGitHubSyncCommand(svc, opts.args?.[0] ?? undefined, out);
   } else if (cmd === "disconnect") {
     await connection.disconnect();
     out("Disconnected GitHub. The token is deleted; space repos and pull requests stay.");
