@@ -2,7 +2,7 @@ import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
 import { diagramMcp } from "@scaffold/diagram-mcp";
 import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
-import { SpaceRepoPart, githubModule } from "@scaffold/github-core";
+import { PullRequestDetail, PullRequestSummary, SpaceRepoPart, githubModule } from "@scaffold/github-core";
 import { githubMcp } from "@scaffold/github-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
@@ -25,8 +25,9 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
  * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content
  * is read and written through it, D53). GitHub takes Tasker's `TaskerSubjectActivity` as Docs does (pull
- * request entries in the linked task's history, decisions.md D62), and its `SpaceRepoPart` goes into Tasker's
- * `spaceParts` (a space's repo as SpaceDTO's `github`, D64). Docs' `DocsAssetPort` is Tasker's
+ * request entries in the linked task's history, decisions.md D62), its `SpaceRepoPart` goes into Tasker's
+ * `spaceParts` (a space's repo as SpaceDTO's `github`, D64) and its `PullRequestDetail`/`PullRequestSummary` into
+ * Tasker's enrichers (get_task's `pull_requests`, summaries' `pr_summary`, D65). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
@@ -36,8 +37,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
 export const serverModules = [
   {
     core: withNeeds(taskerModule, {
-      detailEnrichers: [new AttachmentDetail()],
-      summaryEnrichers: [new AttachmentSummary()],
+      detailEnrichers: [new AttachmentDetail(), new PullRequestDetail()],
+      summaryEnrichers: [new AttachmentSummary(), new PullRequestSummary()],
       assets: new DocsAssetPort(systemClock),
       spaceParts: [new SpaceRepoPart()],
     }),

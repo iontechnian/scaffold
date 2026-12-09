@@ -34,7 +34,7 @@ Each package's layout (which file holds what) is in its own `CLAUDE.md`, loaded 
 - `packages/tasker-mcp/CLAUDE.md`, `packages/docs-mcp/CLAUDE.md`, `packages/diagram-mcp/CLAUDE.md`: each tool's MCP tools, resources and prompts.
 - `packages/docs-core/CLAUDE.md`: Docs (collections, docs and kinds, markdown, assets, attachments, uploads, blob store).
 - `packages/diagram-core/CLAUDE.md`: Diagram (model, ops, text and Mermaid, services, layout); `packages/diagram-web/CLAUDE.md`: its React components and editor.
-- `packages/github-core/CLAUDE.md`: GitHub (the module, its needs, the connection and its sealed token, the `GitHubApi` port and `fetch` client, the test fake); `packages/github-mcp/CLAUDE.md`: its MCP module.
+- `packages/github-core/CLAUDE.md`: GitHub (the module, its needs, the connection and its sealed token, space repos, pull requests and their links to tasks, the `GitHubApi` port and `fetch` client, the test fake); `packages/github-mcp/CLAUDE.md`: its MCP module.
 - `packages/scaffold-server/CLAUDE.md`: the composition (`modules.ts`), entry points, routes; auth in full.
 - `packages/scaffold-web/CLAUDE.md`: the web app (api, styles, workspace, sidebar, links, docs and diagram screens).
 - `packages/storybook/CLAUDE.md`: Storybook for the web components (stories sit beside each component; a new or changed component comes with one).
