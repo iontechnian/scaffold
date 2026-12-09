@@ -14,9 +14,9 @@ export class FakeGitHub implements GitHubApi {
   now = new Date("2026-12-01T12:00:00Z");
   /** What `viewer()` answers. */
   viewerInfo: GitHubViewer = { login: "octocat", scopes: null, token_expires_at: null };
-  /** Tokens accepted; null accepts any. A refused token fails every call as `unauthorized`. */
+  /** Tokens accepted; null accepts any. A client built with a refused token fails every call as `unauthorized`. */
   validTokens: Set<string> | null = null;
-  /** The token the current client was built with (set by `factory`). */
+  /** The token the latest client was built with (set by `factory`). Calls on the fake itself use no token. */
   token: string | null = null;
   /** Pull requests per page. */
   pageSize = 50;
@@ -30,11 +30,24 @@ export class FakeGitHub implements GitHubApi {
   private readonly failures: { method: FakeMethod | "*"; error: GitHubApiError }[] = [];
   private nextRepoId = 1000;
 
-  /** A factory for `createGitHubModule({ api })`: every token gets this fake, recorded in `token`. */
+  /**
+   * A factory for `createGitHubModule({ api })`: a client for one token over this fake's state. Each
+   * client keeps its own token, so a refused token never breaks a client built with a good one.
+   */
   readonly factory: GitHubApiFactory = (token) => {
     this.token = token;
-    return this;
+    return {
+      viewer: () => this.withToken(token, () => this.viewer()),
+      repo: (owner, name) => this.withToken(token, () => this.repo(owner, name)),
+      // Built now, so an invalid `since` is refused before iterating, as by the real client.
+      pullRequestsUpdatedSince: (repo, since) => this.pagesWithToken(token, this.pullRequestsUpdatedSince(repo, since)),
+      openPullRequests: (repo) => this.pagesWithToken(token, this.openPullRequests(repo)),
+      pullRequest: (repo, number) => this.withToken(token, () => this.pullRequest(repo, number)),
+    };
   };
+
+  /** The token of the client whose call is running (null: a call on the fake itself). */
+  private callToken: string | null = null;
 
   advance(ms: number): Date {
     this.now = new Date(this.now.getTime() + ms);
@@ -57,11 +70,10 @@ export class FakeGitHub implements GitHubApi {
     return repo;
   }
 
-  /** Renames a repository, keeping its id and pull requests (the old name stops resolving). */
+  /** Renames a repository, keeping its id and pull requests; the old name still resolves to it, as GitHub redirects it. */
   renameRepo(fullName: string, newFullName: string): GitHubRepo {
     const repo = this.findRepo(fullName);
     const [owner, name] = newFullName.split("/") as [string, string];
-    this.repos.delete(key(repo.owner, repo.name));
     Object.assign(repo, { owner, name, url: `https://github.com/${owner}/${name}` });
     this.repos.set(key(owner, name), repo);
     for (const pr of this.prs.get(repo.id)!) Object.assign(pr, { owner, name, url: `${repo.url}/pull/${pr.number}` });
@@ -129,6 +141,8 @@ export class FakeGitHub implements GitHubApi {
 
   pullRequestsUpdatedSince(repo: GitHubRepoRef, since: string): AsyncIterable<PullRequestPage> {
     const cutoff = Date.parse(since);
+    // As the real client: refused before iterating.
+    if (Number.isNaN(cutoff)) throw new GitHubApiError("invalid", `"${since}" is not an ISO-8601 time.`);
     return this.pages("pullRequestsUpdatedSince", [repo, since], repo, (pr) => Date.parse(pr.updated_at) >= cutoff, true);
   }
 
@@ -159,9 +173,27 @@ export class FakeGitHub implements GitHubApi {
 
   private enter(method: FakeMethod, args: unknown[]): void {
     this.calls.push({ method, args });
-    if (this.validTokens && !this.validTokens.has(this.token ?? "")) throw new GitHubApiError("unauthorized", "GitHub refused the token (401: Bad credentials).", 401);
+    if (this.validTokens && this.callToken !== null && !this.validTokens.has(this.callToken)) throw new GitHubApiError("unauthorized", "GitHub refused the token (401: Bad credentials).", 401);
     const i = this.failures.findIndex((f) => f.method === method || f.method === "*");
     if (i >= 0) throw this.failures.splice(i, 1)[0]!.error;
+  }
+
+  private async withToken<T>(token: string, call: () => Promise<T>): Promise<T> {
+    this.callToken = token;
+    try {
+      return await call();
+    } finally {
+      this.callToken = null;
+    }
+  }
+
+  private async *pagesWithToken(token: string, pages: AsyncIterable<PullRequestPage>): AsyncGenerator<PullRequestPage> {
+    const it = pages[Symbol.asyncIterator]();
+    for (;;) {
+      const next = await this.withToken(token, () => it.next());
+      if (next.done) return;
+      yield next.value;
+    }
   }
 
   private result<T>(data: T): GitHubResult<T> {

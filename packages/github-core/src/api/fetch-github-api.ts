@@ -7,6 +7,8 @@ export const GITHUB_API_URL = "https://api.github.com";
 /** The REST API version every request asks for. */
 export const GITHUB_API_VERSION = "2022-11-28";
 const DEFAULT_PAGE_SIZE = 50;
+/** How long one call (request and body) may take before it fails as `unavailable`. */
+const DEFAULT_TIMEOUT_MS = 30_000;
 /** How long to wait on a secondary rate limit that names no time (GitHub's advice: at least a minute). */
 const SECONDARY_LIMIT_WAIT_MS = 60_000;
 /** GitHub's own messages are quoted in errors up to this length. */
@@ -20,6 +22,8 @@ export interface FetchGitHubApiOptions {
   graphqlUrl?: string;
   /** Pull requests per GraphQL page (at most 100). */
   pageSize?: number;
+  /** How long one call may take, in milliseconds (default 30 s); a call that takes longer fails as `unavailable`. */
+  timeoutMs?: number;
   /** For tests: a stubbed `fetch`. */
   fetch?: typeof fetch;
   /** For tests: the time `retry-after` counts from. */
@@ -35,6 +39,11 @@ interface ParsedResponse {
 interface PullRequestConnection {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
   nodes: (GraphQlPullRequest | null)[];
+}
+
+interface GraphQlError {
+  type?: string;
+  message?: string;
 }
 
 interface GraphQlRateLimit {
@@ -58,6 +67,7 @@ export class FetchGitHubApi implements GitHubApi {
   private readonly baseUrl: string;
   private readonly graphqlUrl: string;
   private readonly pageSize: number;
+  private readonly timeoutMs: number;
   private readonly fetch: typeof fetch;
   private readonly now: () => Date;
 
@@ -65,7 +75,9 @@ export class FetchGitHubApi implements GitHubApi {
     this.token = options.token;
     this.baseUrl = (options.baseUrl ?? GITHUB_API_URL).replace(/\/+$/, "");
     this.graphqlUrl = options.graphqlUrl ?? graphqlUrlFor(this.baseUrl);
-    this.pageSize = Math.min(Math.max(options.pageSize ?? DEFAULT_PAGE_SIZE, 1), 100);
+    const size = Math.trunc(options.pageSize ?? DEFAULT_PAGE_SIZE);
+    this.pageSize = Number.isFinite(size) ? Math.min(Math.max(size, 1), 100) : DEFAULT_PAGE_SIZE;
+    this.timeoutMs = options.timeoutMs !== undefined && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
     this.fetch = options.fetch ?? globalThis.fetch;
     this.now = options.now ?? (() => new Date());
   }
@@ -109,9 +121,9 @@ export class FetchGitHubApi implements GitHubApi {
   rateLimit { limit remaining resetAt }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PULL_REQUEST_FIELDS} } }
 }`;
-    const { data, rate_limit } = await this.graphql<{ repository: { pullRequest: GraphQlPullRequest | null } | null }>(query, { owner: repo.owner, name: repo.name, number }, what);
+    const { data, rate_limit, errors } = await this.graphql<{ repository: { pullRequest: GraphQlPullRequest | null } | null }>(query, { owner: repo.owner, name: repo.name, number }, what);
     const pr = data.repository?.pullRequest;
-    if (!pr) throw new GitHubApiError("not_found", `GitHub found nothing ${what}.`, null, null, rate_limit);
+    if (!pr) throw this.notFound(what, errors, rate_limit);
     return { data: normalizePullRequest(pr), rate_limit };
   }
 
@@ -130,9 +142,9 @@ export class FetchGitHubApi implements GitHubApi {
     let after: string | null = null;
     for (;;) {
       const variables: Record<string, unknown> = { owner: repo.owner, name: repo.name, first: this.pageSize, after };
-      const { data, rate_limit } = await this.graphql<{ repository: { pullRequests: PullRequestConnection } | null }>(query, variables, what);
+      const { data, rate_limit, errors } = await this.graphql<{ repository: { pullRequests: PullRequestConnection } | null }>(query, variables, what);
       const connection = data.repository?.pullRequests;
-      if (!connection) throw new GitHubApiError("not_found", `GitHub found nothing ${what}.`, null, null, rate_limit);
+      if (!connection) throw this.notFound(what, errors, rate_limit);
       const all = connection.nodes.filter((n): n is GraphQlPullRequest => n !== null).map(normalizePullRequest);
       const kept = cutoff === null ? all : all.filter((pr) => Date.parse(pr.updated_at) >= cutoff);
       yield { pull_requests: kept, rate_limit };
@@ -145,25 +157,45 @@ export class FetchGitHubApi implements GitHubApi {
     return this.send(`${this.baseUrl}${path}`, { method: "GET" }, what);
   }
 
-  private async graphql<T>(query: string, variables: Record<string, unknown>, what: string): Promise<GitHubResult<T>> {
+  /**
+   * One GraphQL query. Errors fail the call when GitHub sent no data, or when one is a rate limit;
+   * otherwise they are partial (a field the token can't read comes back null, such as the checks
+   * without the Commit statuses permission) and the data is returned with them, for the caller to
+   * judge what is missing. An error without a type (a timeout inside GitHub) counts as `unavailable`.
+   */
+  private async graphql<T>(query: string, variables: Record<string, unknown>, what: string): Promise<GitHubResult<T> & { errors: GraphQlError[] }> {
     const res = await this.send(this.graphqlUrl, { method: "POST", body: JSON.stringify({ query, variables }) }, what);
-    const body = (res.body ?? {}) as { data?: (T & { rateLimit?: GraphQlRateLimit | null }) | null; errors?: { type?: string; message?: string }[] };
+    const body = res.body as { data?: (T & { rateLimit?: GraphQlRateLimit | null }) | null; errors?: GraphQlError[] };
     const rateLimit = graphqlRateLimit(body.data?.rateLimit) ?? rateLimitFromHeaders(res.headers);
-    const error = body.errors?.[0];
+    const errors = body.errors ?? [];
+    const limited = errors.find((e) => e.type === "RATE_LIMITED");
+    const error = limited ?? (body.data ? undefined : errors[0]);
     if (error) {
-      const reason = GRAPHQL_REASONS[error.type ?? ""] ?? "invalid";
-      const retryAt = reason === "rate_limited" ? rateLimit?.reset_at ?? null : null;
+      const reason = GRAPHQL_REASONS[error.type ?? ""] ?? (error.type ? "invalid" : "unavailable");
+      const retryAt = reason === "rate_limited" ? rateLimit?.reset_at ?? new Date(this.now().getTime() + SECONDARY_LIMIT_WAIT_MS).toISOString() : null;
       throw new GitHubApiError(reason, `GitHub refused ${what}: ${this.quote(error.message)}`, null, retryAt, rateLimit);
     }
     if (!body.data) throw new GitHubApiError("unavailable", `GitHub sent no data ${what}.`, res.status, null, rateLimit);
-    return { data: body.data, rate_limit: rateLimit };
+    return { data: body.data, rate_limit: rateLimit, errors };
+  }
+
+  /** A repository or pull request GraphQL returned as null: `not_found`, or the error GitHub gave for it. */
+  private notFound(what: string, errors: GraphQlError[], rateLimit: RateLimit | null): GitHubApiError {
+    const error = errors.find((e) => e.type === "NOT_FOUND") ?? errors[0];
+    if (!error) return new GitHubApiError("not_found", `GitHub found nothing ${what}.`, null, null, rateLimit);
+    const reason = GRAPHQL_REASONS[error.type ?? ""] ?? (error.type ? "invalid" : "unavailable");
+    return new GitHubApiError(reason, `GitHub refused ${what}: ${this.quote(error.message)}`, null, null, rateLimit);
   }
 
   private async send(url: string, init: { method: string; body?: string }, what: string): Promise<ParsedResponse> {
     let res: Response;
+    let text: string;
+    // One deadline for the request and its body, so a stalled connection can't hold a sync forever.
+    const signal = AbortSignal.timeout(this.timeoutMs);
     try {
       res = await this.fetch(url, {
         ...init,
+        signal,
         headers: {
           Accept: "application/vnd.github+json",
           Authorization: `Bearer ${this.token}`,
@@ -172,18 +204,21 @@ export class FetchGitHubApi implements GitHubApi {
           ...(init.body ? { "Content-Type": "application/json" } : {}),
         },
       });
+      text = await res.text();
     } catch (err) {
-      throw new GitHubApiError("unavailable", `Could not reach GitHub ${what}: ${this.quote((err as Error)?.message)}`);
+      const reason = signal.aborted ? `no answer within ${this.timeoutMs / 1000} s` : this.quote((err as Error)?.message);
+      throw new GitHubApiError("unavailable", `Could not reach GitHub ${what}: ${reason}`);
     }
-    const text = await res.text().catch(() => "");
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;
     } catch {
       body = null;
     }
-    if (res.ok) return { status: res.status, headers: res.headers, body };
-    throw this.failure(res, body, what);
+    if (!res.ok) throw this.failure(res, body, what);
+    // A proxy's HTML page or an empty answer isn't GitHub's.
+    if (body === null || typeof body !== "object") throw new GitHubApiError("unavailable", `GitHub sent no JSON ${what} (${res.status}).`, res.status, null, rateLimitFromHeaders(res.headers));
+    return { status: res.status, headers: res.headers, body };
   }
 
   /** Maps a non-2xx response to a `GitHubApiError` (see `GitHubFailure`). */

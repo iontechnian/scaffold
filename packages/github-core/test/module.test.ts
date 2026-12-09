@@ -40,7 +40,7 @@ describe("githubModule", () => {
     const root = { db: {}, location: ":memory:", database: {}, clock: {}, ids: {} } as never;
     const first = rootFor(root);
     expect(rootFor(root)).toBe(first);
-    expect(first.api("tok")).toBe(fake);
+    first.api("tok");
     expect(fake.token).toBe("tok");
     expect(rootFor({ ...(root as object) } as never)).not.toBe(first);
   });
@@ -59,8 +59,11 @@ describe("FakeGitHub", () => {
     expect((await api.viewer()).data.login).toBe("octocat");
     expect((await api.repo("Acme", "Web")).data).toMatchObject({ owner: "acme", name: "web", default_branch: "main" });
     await expect(api.repo("acme", "nope")).rejects.toMatchObject({ reason: "not_found" });
-    fake.validTokens = new Set(["other"]);
-    await expect(api.viewer()).rejects.toMatchObject({ reason: "unauthorized" });
+    // Each client keeps its own token: a refused one doesn't break the good one.
+    fake.validTokens = new Set(["good"]);
+    await expect(fake.factory("bad").viewer()).rejects.toMatchObject({ reason: "unauthorized" });
+    expect((await api.viewer()).data.login).toBe("octocat");
+    expect(() => api.pullRequestsUpdatedSince({ owner: "acme", name: "web" }, "yesterday")).toThrow(GitHubApiError);
   });
 
   it("pages pull requests newest first, stopping at the cutoff, and lists open ones", async () => {
@@ -103,6 +106,8 @@ describe("FakeGitHub", () => {
     fake.addPullRequest("acme/web", { title: "One" });
     fake.renameRepo("acme/web", "acme/site");
     expect((await fake.repo("acme", "site")).data.id).toBe(before.id);
+    // The old name still resolves to the renamed repo, as GitHub redirects it.
+    expect((await fake.repo("acme", "web")).data).toMatchObject({ id: before.id, name: "site" });
     expect((await fake.pullRequest({ owner: "acme", name: "site" }, 1)).data.url).toBe("https://github.com/acme/site/pull/1");
   });
 });

@@ -199,17 +199,35 @@ describe("FetchGitHubApi over GraphQL", () => {
     expect(err.message).toContain("Could not resolve to a PullRequest");
   });
 
-  it("maps GraphQL errors on a 200: rate limited with the reset time, forbidden, anything else invalid", async () => {
+  it("maps GraphQL errors on a 200: rate limited with the reset time, forbidden, typed ones invalid, untyped ones unavailable", async () => {
     const { fetch } = stub(
       json({ data: { rateLimit: { limit: 5000, remaining: 0, resetAt: "2026-12-09T06:00:00Z" }, repository: null }, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }),
       json({ data: null, errors: [{ type: "FORBIDDEN", message: "Resource not accessible by personal access token" }] }),
-      json({ data: null, errors: [{ message: "Field 'x' doesn't exist" }] }),
+      json({ data: null, errors: [{ type: "undefinedField", message: "Field 'x' doesn't exist" }] }),
+      json({ data: null, errors: [{ message: "Something went wrong while executing your query." }] }),
+      json({ data: { repository: null }, errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] }),
     );
     const api = new FetchGitHubApi({ token: TOKEN, fetch });
     const repo = { owner: "acme", name: "web" };
     expect(await failure(collect(api.openPullRequests(repo)))).toMatchObject({ reason: "rate_limited", code: "BLOCKED", retryAt: "2026-12-09T06:00:00.000Z" });
     expect(await failure(api.pullRequest(repo, 1))).toMatchObject({ reason: "forbidden", code: "VALIDATION" });
     expect(await failure(api.pullRequest(repo, 1))).toMatchObject({ reason: "invalid", code: "VALIDATION" });
+    // An untyped error is GitHub failing (a timeout inside it), so it may be retried.
+    expect(await failure(api.pullRequest(repo, 1))).toMatchObject({ reason: "unavailable", code: "BLOCKED" });
+    // A rate limit with no reset time anywhere still says when to retry.
+    expect((await failure(api.pullRequest(repo, 1))).retryAt).toEqual(expect.any(String));
+  });
+
+  it("returns the data of a partial error, such as checks the token may not read", async () => {
+    const node = pr(3, "2026-12-09T05:00:00Z", { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } });
+    const { fetch } = stub(
+      json({
+        data: { rateLimit: null, repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node] } } },
+        errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequests", "nodes", 0, "commits"], message: "Resource not accessible by personal access token" }],
+      }),
+    );
+    const [first] = await collect(new FetchGitHubApi({ token: TOKEN, fetch }).openPullRequests({ owner: "acme", name: "web" }));
+    expect(first!.pull_requests).toMatchObject([{ number: 3, checks: null }]);
   });
 
   it("refuses a `since` that isn't a time", () => {
@@ -258,6 +276,27 @@ describe("FetchGitHubApi errors", () => {
     expect(await failure(api.viewer())).toMatchObject({ reason: "rate_limited", retryAt: new Date(1_796_000_000_000).toISOString() });
     expect(await failure(api.viewer())).toMatchObject({ reason: "rate_limited", retryAt: "2026-12-09T05:01:00.000Z" });
     expect(await failure(api.viewer())).toMatchObject({ reason: "rate_limited", status: 429, retryAt: "2026-12-09T05:00:05.000Z" });
+  });
+
+  it("reports a 2xx answer that isn't JSON as unavailable", async () => {
+    const { fetch } = stub(new Response("<html>Sign in to the Wi-Fi</html>", { status: 200 }), new Response("", { status: 200 }));
+    const api = new FetchGitHubApi({ token: TOKEN, fetch });
+    expect(await failure(api.viewer())).toMatchObject({ reason: "unavailable", status: 200 });
+    expect(await failure(api.pullRequest({ owner: "acme", name: "web" }, 1))).toMatchObject({ reason: "unavailable" });
+  });
+
+  it("gives up on a call GitHub doesn't answer in time", async () => {
+    const hang = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof globalThis.fetch;
+    const err = await failure(new FetchGitHubApi({ token: TOKEN, fetch: hang, timeoutMs: 20 }).viewer());
+    expect(err).toMatchObject({ reason: "unavailable", message: "Could not reach GitHub reading the token's user: no answer within 0.02 s" });
+  });
+
+  it("falls back to the default page size for an unusable one", async () => {
+    const { sent, fetch } = stub(page([], null), page([], null));
+    await collect(new FetchGitHubApi({ token: TOKEN, fetch, pageSize: Number.NaN }).openPullRequests({ owner: "acme", name: "web" }));
+    await collect(new FetchGitHubApi({ token: TOKEN, fetch, pageSize: 2.5 }).openPullRequests({ owner: "acme", name: "web" }));
+    expect(sent.map((s) => s.body!.variables.first)).toEqual([50, 2]);
   });
 
   it("reports a network failure as unavailable", async () => {
