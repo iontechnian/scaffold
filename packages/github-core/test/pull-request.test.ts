@@ -392,23 +392,119 @@ describe("PullRequestService.link and unlink", () => {
     }
     expect(await linking).toMatchObject({ task: "WEB-1", pull_request: { number: 1 } });
     expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
-    // On Postgres the first lock missed the deleted row and the second took the new one; SQLite ran the replace first.
-    expect(locks).toHaveBeenCalledTimes(testDialect === "postgres" ? 2 : 1);
+    // On Postgres the first lock of WEB's row missed the deleted row and the second took the new one; SQLite ran the replace first.
+    expect(locks.mock.calls.filter(([, spaceId]) => spaceId === row.space_id)).toHaveLength(testDialect === "postgres" ? 2 : 1);
   });
 
   it("locks again when the first lock misses but the space has the repo, and refuses with CONFLICT only when that misses too (GH-16)", async () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "Login" });
-    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock").mockResolvedValueOnce(false);
+    const web = (await repoRow(svc, "WEB")).space_id;
+    // WEB's next `misses` locks miss; APP's (it shares the repo) are left alone.
+    let misses = 1;
+    const lock = SpaceRepoRepository.prototype.lock;
+    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock").mockImplementation(function (this: SpaceRepoRepository, db, spaceId, repoId) {
+      if (spaceId === web && misses > 0) {
+        misses--;
+        return Promise.resolve(false);
+      }
+      return lock.call(this, db, spaceId, repoId);
+    });
+    const webLocks = () => locks.mock.calls.filter(([, spaceId]) => spaceId === web).length;
     await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
-    expect(locks).toHaveBeenCalledTimes(2);
+    expect(webLocks()).toBe(2);
     expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
 
-    locks.mockClear().mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    locks.mockClear();
+    misses = 2;
     const error = await svc.services.pullRequests.link({ task: "WEB-2", pull_request: "1" }).catch((err: unknown) => err);
     expect(error).toMatchObject({ code: "CONFLICT", message: "WEB's GitHub repo changed more than once while WEB-2 was being linked.", hint: "Link the pull request again." });
-    expect(locks).toHaveBeenCalledTimes(2);
+    expect(webLocks()).toBe(2);
     expect(await prsOf(svc, "WEB-2")).toBeUndefined();
+  });
+
+  /** A clear of `key`'s repo on another connection, deleted but not committed until `commit()`. */
+  const holdClear = async (svc: Svc, key: string) => {
+    const row = await repoRow(svc, key);
+    return holdWrite(svc, (trx) => trx.deleteFrom("github_space_repos").where("space_id", "=", row.space_id).execute());
+  };
+
+  it("writes no auto link into a space sharing the repo whose repo is cleared while the link waits on its row (GH-17)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "APP-1: x" });
+    // Postgres: the link reads APP among the spaces of acme/web, then waits on APP's row until the
+    // clear commits, and its lock misses. SQLite: the link waits for the clear before it reads.
+    const clear = await holdClear(svc, "APP");
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    try {
+      await lockWaitOn(svc.db, clear.pid);
+    } finally {
+      await clear.commit();
+    }
+    expect(await linking).toMatchObject({ task: "WEB-1", pull_request: { number: 1 } });
+    expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
+    expect(await prsOf(svc, "APP-1")).toBeUndefined();
+    expect(await svc.db.selectFrom("github_task_pull_requests").select("source").execute()).toEqual([{ source: "manual" }]);
+  });
+
+  it("writes no auto link into a space whose repo is cleared while a sync upsert waits on its row (GH-17)", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "APP-1 and WEB-1" });
+    const clear = await holdClear(svc, "APP");
+    const upserting = upsert(svc, pr);
+    try {
+      await lockWaitOn(svc.db, clear.pid);
+    } finally {
+      await clear.commit();
+    }
+    expect(await upserting).toMatchObject({ changed: true });
+    expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
+    expect(await prsOf(svc, "APP-1")).toBeUndefined();
+  });
+
+  it("holds the rows of every space sharing the repo until a sync upsert commits, so a clear of one waits for it (GH-17)", async () => {
+    const activity = new PausableSubjectActivity();
+    const svc = await open(activity);
+    const pr = fake.addPullRequest("acme/web", { title: "APP-1: x" });
+    // Pause the upsert inside its transaction, after the locks, at APP-1's auto link entry.
+    let release!: () => void;
+    const paused = new Promise<number | undefined>((reached) => {
+      activity.onColumns = async (trx) => {
+        activity.onColumns = undefined;
+        reached(await backendPid(trx));
+        await new Promise<void>((r) => (release = r));
+      };
+    });
+    const order: string[] = [];
+    const upserting = upsert(svc, pr).then(() => order.push("upsert"));
+    const upsertPid = await paused;
+    const clearing = svc.services.spaceRepos.clear("APP").then(() => order.push("clear"));
+    let whilePaused: string[];
+    try {
+      await lockWaitOn(svc.db, upsertPid);
+      whilePaused = [...order];
+    } finally {
+      release();
+    }
+    await Promise.all([upserting, clearing]);
+    expect(whilePaused).toEqual([]);
+    expect(order).toEqual(["upsert", "clear"]);
+    // The link was made while APP had the repo; clearing it afterwards leaves it be.
+    expect((await prsOf(svc, "APP-1"))?.map((p) => p.number)).toEqual([1]);
+  });
+
+  it("locks the rows of the spaces sharing a repo in space id order, so links into both spaces at once both succeed (GH-17)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock");
+    const ids = [(await repoRow(svc, "WEB")).space_id, (await repoRow(svc, "APP")).space_id].sort();
+    const results = await Promise.all([
+      svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }),
+      svc.services.pullRequests.link({ task: "APP-1", pull_request: "1" }),
+    ]);
+    expect(results.map((r) => r.task)).toEqual(["WEB-1", "APP-1"]);
+    expect(locks.mock.calls.map(([, spaceId]) => spaceId)).toEqual([...ids, ...ids]);
+    expect((await prsOf(svc, "APP-1"))?.map((p) => p.number)).toEqual([1]);
   });
 
   it("unlinks into a tombstone sync doesn't re-link, which linking by hand clears", async () => {
