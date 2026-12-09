@@ -1,0 +1,289 @@
+import { notFound, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
+import { GitHubApiError } from "../../api/github-api-error.js";
+import type { GitHubPullRequest } from "../../api/github-api.types.js";
+import type { Db } from "../../shared/db.js";
+import type { SubjectActivityPort } from "../../subject-activity.port.js";
+import { automationState } from "../automation/automation-state.js";
+import type { GitHubClients } from "../connection/github-clients.js";
+import type { SpaceRepoRepository } from "../space-repo/space-repo.repository.js";
+import { autoLinkedSummary, droppedSummary, manualLinkSummary, transitionSummary, unlinkSummary } from "./pr-activity.js";
+import { bodyRefs, matchRefs, type MatchedRef } from "./pr-matching.js";
+import { parsePullRequestRef, PULL_REQUEST_FORMS, shownRef, type PullRequestRef } from "./pull-request-ref.js";
+import { pullRequestDto, stablePrLink, taskPullRequestView } from "./pull-request-view.js";
+import type { LinkedPullRequestDTO, TaskPullRequestView, UnlinkedPullRequestDTO, UpsertedPullRequest } from "./pull-request.dto.js";
+import type { PullRequestRepository } from "./pull-request.repository.js";
+import type { LinkPullRequestInput, UnlinkPullRequestInput } from "./pull-request.shapes.js";
+import type { GitHubPullRequestsTable } from "./pull-request.table.js";
+import { resolveTask } from "./task-ref.js";
+
+const taskLink = (taskId: string) => `task://${taskId}`;
+const LISTED = "get_task lists the task's pull_requests.";
+
+/** The cached fields a GitHub PR sets; a row whose fields all match is unchanged. */
+const CACHED = ["repo_id", "owner", "name", "url", "title", "body_refs", "state", "draft", "head_branch", "base_branch", "author", "review_decision", "checks", "merged_at", "closed_at", "gh_updated_at"] as const;
+
+/**
+ * Pull requests and their links to tasks (docs/suite/github.md §5, decisions.md D65). The cache is
+ * written from GitHub by `upsertFromGitHub` (sync, GH-7, and linking by hand), which also recomputes
+ * the PR's auto links from the refs it names (`pr-matching.ts`); `link` and `unlink` are the manual
+ * side. Tasks and spaces are reached through their `task://` and `space://` links, so github-core
+ * never imports tasker-core (D62).
+ *
+ * Links are never deleted: unlinking leaves a tombstone (`removed = 'unlinked'`) that sync doesn't
+ * re-link, and an auto link whose ref leaves the PR is `dropped`, live again if the ref returns; only
+ * live links are read as a task's PRs. Each link change, and each change of a linked PR's automation
+ * state (ready for review, merged, closed, reopened), is logged once per linked task, with the task's
+ * `task://tsk_...` link as subject, placed in its history by `subjectActivity` (Tasker's), and the
+ * PR's stable `github-pr://` link in `changes`.
+ */
+export class PullRequestService {
+  constructor(
+    private readonly db: Db,
+    private readonly scope: ActorScope,
+    private readonly rows: PullRequestRepository,
+    private readonly spaceRepos: SpaceRepoRepository,
+    private readonly clients: GitHubClients,
+    private readonly links: LinkRegistry,
+    private readonly activity: ActivityLogger,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+    private readonly subjectActivity: SubjectActivityPort | undefined,
+  ) {}
+
+  /**
+   * Writes a PR as GitHub has it into the cache and recomputes its auto links, in one transaction.
+   * Idempotent: the same PR again writes nothing and logs nothing (`changed: false`).
+   */
+  async upsertFromGitHub(pr: GitHubPullRequest): Promise<UpsertedPullRequest> {
+    return this.db.transaction().execute(async (trx) => {
+      const { row, changed } = await this.upsert(trx, pr);
+      return { pull_request: pullRequestDto(row), changed };
+    });
+  }
+
+  /** A task's live linked PRs, in PR number order. */
+  async forTask(task: string): Promise<TaskPullRequestView[]> {
+    const t = await resolveTask(this.links, this.db, task);
+    return (await this.rows.liveForTasks(this.db, [t.id])).map((l) => taskPullRequestView(l.pr, l.source));
+  }
+
+  /**
+   * Links a PR to a task by hand: a PR of the task's space repo, by number, `owner/repo#N`, URL or
+   * `github-pr://` link. Fetches it from GitHub once (so the cache is fresh, and its auto links are
+   * recomputed), then makes the link live as `manual`, clearing a tombstone; a PR already linked is
+   * left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
+   * another repo; NOT_FOUND when GitHub has no such PR.
+   */
+  async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
+    const task = await resolveTask(this.links, this.db, input.task);
+    const repo = await this.spaceRepos.get(this.db, task.spaceId);
+    if (!repo) {
+      throw new ScaffoldError(
+        "VALIDATION",
+        `${task.ref}'s space ${task.spaceKey} has no GitHub repository, so its tasks can't be linked to pull requests.`,
+        `An admin sets the space's repo first (Space settings, or \`scaffold-admin github repo set ${task.spaceKey} <owner/name>\`).`,
+      );
+    }
+    const ref = parsePullRequestRef(input.pull_request);
+    let wanted: { owner: string; name: string; number: number };
+    if ("id" in ref) {
+      const cached = await this.rows.byId(this.db, ref.id);
+      if (!cached) throw notFound(`Pull request "${shownRef(ref)}"`, `Give ${PULL_REQUEST_FORMS}.`);
+      wanted = { owner: cached.owner, name: cached.name, number: cached.number };
+    } else {
+      wanted = { owner: ref.owner ?? repo.owner, name: ref.name ?? repo.name, number: ref.number };
+    }
+    const full = `${wanted.owner}/${wanted.name}#${wanted.number}`;
+    const api = await this.clients.client(this.db);
+    let pr: GitHubPullRequest;
+    try {
+      pr = (await api.pullRequest({ owner: wanted.owner, name: wanted.name }, wanted.number)).data;
+    } catch (err) {
+      if (err instanceof GitHubApiError && err.reason === "not_found") {
+        throw notFound(`Pull request ${full} on GitHub`, `Check the number; ${task.spaceKey}'s repo is ${repo.owner}/${repo.name}. If the repository is private, the connection's token needs read access to it.`);
+      }
+      throw err;
+    }
+    if (pr.repo_id !== repo.repo_id) {
+      throw new ScaffoldError(
+        "VALIDATION",
+        `${pr.owner}/${pr.name}#${pr.number} isn't in ${task.spaceKey}'s repository ${repo.owner}/${repo.name}.`,
+        `A task links only pull requests of its space's repo; give a PR of ${repo.owner}/${repo.name}.`,
+      );
+    }
+    return this.db.transaction().execute(async (trx) => {
+      const { row } = await this.upsert(trx, pr);
+      const link = await this.rows.link(trx, task.id, row.id);
+      if (link?.removed === null) return { task: task.ref, pull_request: taskPullRequestView(row, link.source) };
+      const now = this.clock.now();
+      if (link) await this.rows.updateLink(trx, task.id, row.id, { source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now });
+      else await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null });
+      await this.log(trx, task.id, "github_pr_linked", manualLinkSummary(this.scope.who, row.number, task.ref), { pull_request: [null, stablePrLink(row.id)] });
+      return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
+    });
+  }
+
+  /**
+   * Unlinks a PR from a task: the link stays as a tombstone (`unlinked`), so sync doesn't link it
+   * again; linking it by hand does. Reads only the cache, so it works without a connection.
+   * NOT_FOUND when the task has no live link to that PR.
+   */
+  async unlink(input: UnlinkPullRequestInput): Promise<UnlinkedPullRequestDTO> {
+    const ref = parsePullRequestRef(input.pull_request);
+    return this.db.transaction().execute(async (trx) => {
+      const task = await resolveTask(this.links, trx, input.task);
+      const live = await this.rows.liveForTasks(trx, [task.id]);
+      const found = live.filter((l) => matches(l.pr, ref));
+      if (found.length > 1) {
+        throw new ScaffoldError("VALIDATION", `${task.ref} has more than one linked pull request numbered ${shownRef(ref)}.`, `Name the repository too, e.g. "${found[0]!.pr.owner}/${found[0]!.pr.name}#${found[0]!.pr.number}".`);
+      }
+      const link = found[0];
+      if (!link) throw notFound(`A pull request ${shownRef(ref)} linked to ${task.ref}`, LISTED);
+      await this.rows.updateLink(trx, task.id, link.pr.id, { removed: "unlinked" });
+      await this.log(trx, task.id, "github_pr_unlinked", unlinkSummary(this.scope.who, link.pr.number, task.ref), { pull_request: [stablePrLink(link.pr.id), null] });
+      return { task: task.ref, unlinked: taskPullRequestView(link.pr, link.source) };
+    });
+  }
+
+  /**
+   * The cache write and auto-link recompute, on the caller's transaction: the row is inserted or
+   * updated (or left alone when nothing changed), the auto links follow the refs the PR names now,
+   * and a change of its automation state is logged for every live link that wasn't just made.
+   */
+  private async upsert(trx: Db, pr: GitHubPullRequest): Promise<{ row: GitHubPullRequestsTable; changed: boolean }> {
+    const before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
+    const fields: Omit<GitHubPullRequestsTable, "id" | "synced_at"> = {
+      repo_id: pr.repo_id,
+      owner: pr.owner,
+      name: pr.name,
+      number: pr.number,
+      url: pr.url,
+      title: pr.title,
+      body_refs: JSON.stringify(bodyRefs(pr.body)),
+      state: pr.state,
+      draft: pr.draft ? 1 : 0,
+      head_branch: pr.head_branch,
+      base_branch: pr.base_branch,
+      author: pr.author,
+      review_decision: pr.review_decision,
+      checks: pr.checks,
+      merged_at: pr.merged_at,
+      closed_at: pr.closed_at,
+      gh_updated_at: pr.updated_at,
+    };
+    let row: GitHubPullRequestsTable;
+    let changed = false;
+    if (!before) {
+      row = { id: this.ids.newId("ghp"), ...fields, synced_at: this.clock.now() };
+      await this.rows.insert(trx, row);
+      changed = true;
+    } else if (CACHED.some((c) => before[c] !== fields[c])) {
+      row = { ...before, ...fields, synced_at: this.clock.now() };
+      await this.rows.update(trx, row);
+      changed = true;
+    } else {
+      row = before;
+    }
+
+    const madeLive = await this.recomputeAutoLinks(trx, row);
+    if (madeLive.changed) changed = true;
+
+    if (before) {
+      const summary = transitionSummary(row.number, automationState(before), automationState(row));
+      if (summary) {
+        const live = (await this.rows.linksOfPr(trx, row.id)).filter((l) => l.removed === null && !madeLive.tasks.has(l.task_id));
+        const existing = await this.existingTasks(trx, live.map((l) => l.task_id));
+        for (const l of live) {
+          if (!existing.has(l.task_id)) continue;
+          await this.log(trx, l.task_id, "github_pr_state_changed", summary, { state: [automationState(before), automationState(row)], pull_request: [stablePrLink(row.id), stablePrLink(row.id)] });
+        }
+      }
+    }
+    return { row, changed };
+  }
+
+  /**
+   * Makes the PR's auto links follow the refs it names now (in the keys of the non-archived spaces
+   * that have its repo): a new ref links its task, a returning one makes its dropped link live again,
+   * a tombstone stays, and an auto link whose ref is gone is dropped. Manual links aren't touched.
+   * Returns the tasks it made live (their link entry stands for any state change) and whether anything changed.
+   */
+  private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable): Promise<{ tasks: Set<string>; changed: boolean }> {
+    const keys = await this.liveKeys(trx, row.repo_id);
+    const refs = matchRefs({ head_branch: row.head_branch, title: row.title, body_refs: JSON.parse(row.body_refs) as string[] }, keys);
+    const matched = await this.tasksOf(trx, refs);
+    const links = new Map((await this.rows.linksOfPr(trx, row.id)).map((l) => [l.task_id, l]));
+    const madeLive = new Set<string>();
+    let changed = false;
+    const now = this.clock.now();
+    const pr = stablePrLink(row.id);
+
+    for (const [taskId, { ref, source }] of matched) {
+      const link = links.get(taskId);
+      if (link && (link.removed === null || link.removed === "unlinked")) continue;
+      if (link) await this.rows.updateLink(trx, taskId, row.id, { source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now });
+      else await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null });
+      await this.log(trx, taskId, "github_pr_linked", autoLinkedSummary(row.number, ref, source), { pull_request: [null, pr] });
+      madeLive.add(taskId);
+      changed = true;
+    }
+
+    const gone = [...links.values()].filter((l) => l.source === "auto" && l.removed === null && !matched.has(l.task_id));
+    const existing = await this.existingTasks(trx, gone.map((l) => l.task_id));
+    for (const l of gone) {
+      await this.rows.updateLink(trx, l.task_id, row.id, { removed: "dropped" });
+      changed = true;
+      const task = existing.get(l.task_id);
+      if (task) await this.log(trx, l.task_id, "github_pr_dropped", droppedSummary(row.number, task), { pull_request: [pr, null] });
+    }
+    return { tasks: madeLive, changed };
+  }
+
+  /** The keys of the non-archived spaces that have this repo, through their `space://` links. */
+  private async liveKeys(trx: Db, repoId: string): Promise<string[]> {
+    const uris = (await this.spaceRepos.spacesOfRepo(trx, repoId)).map((id) => `space://${id}`);
+    if (!uris.length) return [];
+    const spaces = await this.links.describe(uris, trx);
+    return [...spaces.values()].filter((d) => d.exists && !d.archived && d.readable).map((d) => d.readable!.slice("space://".length));
+  }
+
+  /** Matched refs to the tasks they name (task id to ref and source), through `task://`; refs to no task are dropped. */
+  private async tasksOf(trx: Db, refs: readonly MatchedRef[]): Promise<Map<string, { ref: string; source: MatchedRef["source"] }>> {
+    const out = new Map<string, { ref: string; source: MatchedRef["source"] }>();
+    if (!refs.length) return out;
+    const found = await this.links.describe(refs.map((r) => `task://${r.ref}`), trx);
+    for (const r of refs) {
+      const d = found.get(`task://${r.ref}`);
+      if (d?.exists && d.stable && d.readable) {
+        const id = d.stable.slice("task://".length);
+        if (!out.has(id)) out.set(id, { ref: d.readable.slice("task://".length), source: r.source });
+      }
+    }
+    return out;
+  }
+
+  /** The tasks that still exist among these ids, with their refs; a deleted task gets no entry. */
+  private async existingTasks(trx: Db, taskIds: readonly string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!taskIds.length) return out;
+    const found = await this.links.describe(taskIds.map(taskLink), trx);
+    for (const id of taskIds) {
+      const d = found.get(taskLink(id));
+      if (d?.exists && d.readable) out.set(id, d.readable.slice("task://".length));
+    }
+    return out;
+  }
+
+  /** One entry in a task's history: the task's link as subject, placed by the task's module. */
+  private async log(trx: Db, taskId: string, action: string, summary: string, changes: Record<string, [unknown, unknown]>) {
+    const subject = taskLink(taskId);
+    await this.activity.log(trx, { ...(await this.subjectActivity?.columns(trx, subject)), subject, action, summary, changes });
+  }
+}
+
+/** Whether a cached PR is the one a ref names (number alone: any repo; owner/name: GitHub's spelling, any case). */
+function matches(pr: GitHubPullRequestsTable, ref: PullRequestRef): boolean {
+  if ("id" in ref) return pr.id === ref.id;
+  if (pr.number !== ref.number) return false;
+  return ref.owner === null || (pr.owner.toLowerCase() === ref.owner.toLowerCase() && pr.name.toLowerCase() === ref.name!.toLowerCase());
+}

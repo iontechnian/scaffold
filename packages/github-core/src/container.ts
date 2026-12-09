@@ -2,6 +2,8 @@ import { ActivityLogger, type ActorScope, type PlatformServices, type Root as Pl
 import { ConnectionRepository } from "./entities/connection/connection.repository.js";
 import { ConnectionService } from "./entities/connection/connection.service.js";
 import { GitHubClients } from "./entities/connection/github-clients.js";
+import { PullRequestRepository } from "./entities/pull-request/pull-request.repository.js";
+import { PullRequestService } from "./entities/pull-request/pull-request.service.js";
 import { SpaceRepoRepository } from "./entities/space-repo/space-repo.repository.js";
 import { SpaceRepoService } from "./entities/space-repo/space-repo.service.js";
 import type { GitHubDB } from "./db/schema.js";
@@ -18,18 +20,20 @@ export type Root = PlatformRoot<GitHubDB>;
  * registry, through which GitHub reaches Tasker's tasks and spaces (`task://`, `space://`) without
  * importing tasker-core (decisions.md D62).
  *
- * The connection is GH-3's and space repos GH-4's; pull requests (GH-5), sync (GH-7) and the automation
+ * The connection is GH-3's, space repos GH-4's and pull requests GH-5's; sync (GH-7) and the automation
  * (GH-8) construct theirs below, taking the API client from `GitHubClients`
  * (`entities/connection/github-clients.ts`, the one place the token is decrypted).
  */
-export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platform: PlatformServices, _needs: GitHubNeeds = {}) {
+export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platform: PlatformServices, needs: GitHubNeeds = {}) {
   const { db, clock, ids } = root;
   const activity = new ActivityLogger(scope, clock, ids, platform.links);
   const connectionRows = new ConnectionRepository();
   const clients = new GitHubClients(connectionRows, root.api, root.secretKey, clock);
+  const spaceRepoRows = new SpaceRepoRepository();
   return {
     githubConnection: new ConnectionService(db, scope, connectionRows, root.api, root.secretKey, activity, clock),
-    spaceRepos: new SpaceRepoService(db, scope, new SpaceRepoRepository(), clients, platform.links, activity, clock),
+    spaceRepos: new SpaceRepoService(db, scope, spaceRepoRows, clients, platform.links, activity, clock),
+    pullRequests: new PullRequestService(db, scope, new PullRequestRepository(), spaceRepoRows, clients, platform.links, activity, clock, ids, needs.subjectActivity),
   };
 }
 

@@ -1,0 +1,226 @@
+// GH-5 (docs/suite/github.md §5, decisions.md D65, D68): pull requests cached from GitHub, their links
+// to tasks (auto from refs, manual by hand, tombstones, dropped and revived auto links), activity in
+// the linked tasks' histories, get_task's `pull_requests`, summaries' `pr_summary` and `github-pr://`.
+import { randomBytes } from "node:crypto";
+import { Scaffold, withNeeds } from "@scaffold/platform-core";
+import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createGitHubModule, PullRequestDetail, PullRequestSummary, SpaceRepoPart, type GitHubPullRequest } from "../src/index.js";
+import { FakeGitHub } from "./fake-github.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
+
+const TOKEN = "github_pat_11AAAAAAA0secretvalue9fQ2";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+let fake: FakeGitHub;
+beforeEach(() => {
+  fake = new FakeGitHub();
+  fake.validTokens = new Set([TOKEN]);
+  vi.stubEnv("SCAFFOLD_SECRET_KEY", randomBytes(32).toString("base64"));
+});
+
+/**
+ * Opened as the server composes it. WEB and APP share acme/web (D64); OPS has acme/ops. WEB-1..3,
+ * APP-1 and OPS-1 exist.
+ */
+async function open() {
+  const db = await freshDatabase();
+  cleanups.push(db.drop);
+  const modules = [
+    withNeeds(taskerModule, { spaceParts: [new SpaceRepoPart()], detailEnrichers: [new PullRequestDetail()], summaryEnrichers: [new PullRequestSummary()] }),
+    withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity: new TaskerSubjectActivity() }),
+  ] as const;
+  const svc = await Scaffold.open({ modules, databaseUrl: db.url, actor: { id: "alice", kind: "human", display_name: "Alice" } });
+  cleanups.push(() => svc.close());
+  const s = svc.services;
+  for (const [name, key] of [["Website", "WEB"], ["Mobile", "APP"], ["Operations", "OPS"]] as const) await s.spaces.createSpace({ name, key });
+  await s.githubConnection.connect({ token: TOKEN });
+  fake.addRepo("acme/web");
+  fake.addRepo("acme/ops");
+  await s.spaceRepos.set("WEB", { repo: "acme/web" });
+  await s.spaceRepos.set("APP", { repo: "acme/web" });
+  await s.spaceRepos.set("OPS", { repo: "acme/ops" });
+  await s.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Login" }, { title: "Signup" }, { title: "Logout" }] });
+  await s.taskWrites.createTasks({ space: "APP", tasks: [{ title: "App login" }] });
+  await s.taskWrites.createTasks({ space: "OPS", tasks: [{ title: "Deploy" }] });
+  return svc;
+}
+
+type Svc = Awaited<ReturnType<typeof open>>;
+const prsOf = async (svc: Svc, ref: string) => (await svc.services.tasks.getTask(ref)).pull_requests;
+const history = async (svc: Svc, ref: string) => (await svc.services.tasks.getTask(ref)).recent_activity.filter((e) => e.action.startsWith("github_pr")).map((e) => e.summary);
+const upsert = (svc: Svc, pr: GitHubPullRequest) => svc.services.pullRequests.upsertFromGitHub(pr);
+
+describe("PullRequestService.upsertFromGitHub", () => {
+  it("caches a PR and links the tasks its branch, title and body name, once per linked task in each history", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "WEB-1: Login, and APP-1", head_branch: "WEB-1-login", body: "Builds on WEB-3.\n\nCloses WEB-2" });
+    const { pull_request, changed } = await upsert(svc, pr);
+    expect(changed).toBe(true);
+    expect(pull_request).toMatchObject({ id: expect.stringMatching(/^ghp_/), uri: "github-pr://acme/web/1", repo: "acme/web", number: 1, state: "open", draft: false });
+
+    expect(await prsOf(svc, "WEB-1")).toEqual([
+      {
+        uri: "github-pr://acme/web/1",
+        repo: "acme/web",
+        number: 1,
+        url: "https://github.com/acme/web/pull/1",
+        title: "WEB-1: Login, and APP-1",
+        state: "open",
+        draft: false,
+        review_decision: null,
+        checks: null,
+        head_branch: "WEB-1-login",
+        base_branch: "main",
+        author: "octocat",
+        merged_at: null,
+        updated_at: pr.updated_at,
+        linked: "auto",
+      },
+    ]);
+    expect(await prsOf(svc, "APP-1")).toHaveLength(1);
+    expect(await prsOf(svc, "WEB-2")).toHaveLength(1);
+    // Mentioned in passing in the body: not linked.
+    expect(await prsOf(svc, "WEB-3")).toBeUndefined();
+
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its branch name"]);
+    expect(await history(svc, "APP-1")).toEqual(["PR #1 linked to APP-1 by its title"]);
+    expect(await history(svc, "WEB-2")).toEqual(["PR #1 linked to WEB-2 by its description"]);
+    const entry = (await svc.services.tasks.getTask("WEB-1")).recent_activity.find((e) => e.action === "github_pr_linked")!;
+    expect(entry.subject).toMatch(/^task:\/\/tsk_/);
+    expect(entry.changes).toEqual({ pull_request: [null, `github-pr://${pull_request.id}`] });
+  });
+
+  it("changes nothing when the same PR comes again", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "WEB-1: Login" });
+    const first = await upsert(svc, pr);
+    const second = await upsert(svc, pr);
+    expect(second).toEqual({ ...first, changed: false });
+    expect(await history(svc, "WEB-1")).toHaveLength(1);
+  });
+
+  it("ignores the keys of archived spaces and of spaces with another repo, and refs to no task", async () => {
+    const svc = await open();
+    await svc.services.spaces.updateSpace({ space: "APP", archived: true });
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "APP-1, OPS-1, WEB-99 and WEB-1" }));
+    expect(await prsOf(svc, "APP-1")).toBeUndefined();
+    expect(await prsOf(svc, "OPS-1")).toBeUndefined();
+    expect(await prsOf(svc, "WEB-1")).toHaveLength(1);
+  });
+
+  it("drops an auto link whose ref leaves the PR, and makes it live again when it returns", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "WEB-1: Login" });
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, {}));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "WEB-2: Signup" }));
+    expect(await prsOf(svc, "WEB-1")).toBeUndefined();
+    expect(await prsOf(svc, "WEB-2")).toHaveLength(1);
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "WEB-2 and WEB-1" }));
+    expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("auto");
+    expect(await history(svc, "WEB-1")).toEqual([
+      "PR #1 linked to WEB-1 by its title",
+      "PR #1 unlinked from WEB-1: its branch name, title and description no longer name it",
+      "PR #1 linked to WEB-1 by its title",
+    ]);
+  });
+
+  it("logs state transitions in every linked task's history, but not title, review or checks changes", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 and APP-1", draft: true }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { review_decision: "approved", checks: "passing" }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { draft: false }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { state: "closed" }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { state: "open" }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { state: "merged" }));
+    const expected = ["PR #1 is ready for review", "PR #1 closed without merging", "PR #1 reopened", "PR #1 merged"];
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", ...expected]);
+    expect(await history(svc, "APP-1")).toEqual(["PR #1 linked to APP-1 by its title", ...expected]);
+    expect((await prsOf(svc, "WEB-1"))?.[0]).toMatchObject({ state: "merged", review_decision: "approved", checks: "passing", merged_at: expect.any(String) });
+  });
+});
+
+describe("PullRequestService.link and unlink", () => {
+  it("links a PR by number, URL or owner/repo#N, fetching it once, and leaves one already linked alone", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Unrelated cleanup" });
+    fake.addPullRequest("acme/web", { title: "Another" });
+    const linked = await svc.services.pullRequests.link({ task: "WEB-3", pull_request: "1" });
+    expect(linked).toMatchObject({ task: "WEB-3", pull_request: { number: 1, linked: "manual" } });
+    expect(fake.calls.at(-1)).toEqual({ method: "pullRequest", args: [{ owner: "acme", name: "web" }, 1] });
+    await svc.services.pullRequests.link({ task: "task://WEB-3", pull_request: "https://github.com/acme/web/pull/2/files" });
+    await svc.services.pullRequests.link({ task: "WEB-3", pull_request: "acme/web#1" });
+    expect((await prsOf(svc, "WEB-3"))?.map((p) => p.number)).toEqual([1, 2]);
+    expect(await history(svc, "WEB-3")).toEqual(["Alice linked PR #1 to WEB-3", "Alice linked PR #2 to WEB-3"]);
+    expect(await svc.services.pullRequests.forTask("WEB-3")).toEqual(await prsOf(svc, "WEB-3"));
+  });
+
+  it("refuses a PR of another repo, an unknown PR, and a task whose space has no repo", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/ops", { title: "Ops" });
+    await expect(svc.services.pullRequests.link({ task: "WEB-1", pull_request: "acme/ops#1" })).rejects.toMatchObject({ code: "VALIDATION", message: "acme/ops#1 isn't in WEB's repository acme/web." });
+    await expect(svc.services.pullRequests.link({ task: "WEB-1", pull_request: "7" })).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("WEB's repo is acme/web") });
+    await expect(svc.services.pullRequests.link({ task: "WEB-1", pull_request: "seven" })).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("owner/repo#42") });
+    await svc.services.spaceRepos.clear("OPS");
+    await expect(svc.services.pullRequests.link({ task: "OPS-1", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("github repo set OPS") });
+  });
+
+  it("unlinks into a tombstone sync doesn't re-link, which linking by hand clears", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1: Login" }));
+    const { unlinked } = await svc.services.pullRequests.unlink({ task: "WEB-1", pull_request: "#1" });
+    expect(unlinked).toMatchObject({ number: 1, linked: "auto" });
+    expect(await prsOf(svc, "WEB-1")).toBeUndefined();
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "WEB-1: Login, again" }));
+    expect(await prsOf(svc, "WEB-1")).toBeUndefined();
+    await expect(svc.services.pullRequests.unlink({ task: "WEB-1", pull_request: "1" })).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("pull_requests") });
+
+    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("manual");
+    // A manual link stays when the ref leaves the PR.
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "Login" }));
+    expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("manual");
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", "Alice unlinked PR #1 from WEB-1", "Alice linked PR #1 to WEB-1"]);
+  });
+
+  it("works on PRs a task shares with another space's task (one PR, two tasks)", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 and APP-1" }));
+    await svc.services.pullRequests.unlink({ task: "APP-1", pull_request: "acme/web#1" });
+    expect(await prsOf(svc, "APP-1")).toBeUndefined();
+    expect(await prsOf(svc, "WEB-1")).toHaveLength(1);
+  });
+});
+
+describe("pull requests on task summaries", () => {
+  it("adds pr_summary from the most active live PR, and nothing for a task without one", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 part 1", state: "merged", merged_at: "2026-12-01T00:00:00Z", checks: "passing" }));
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 part 2", draft: true, checks: "failing" }));
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-2", checks: "pending" }));
+    const { tasks } = await svc.services.tasks.queryTasks({ space: "WEB" });
+    const byRef = new Map(tasks.map((t) => [t.ref, t.pr_summary]));
+    expect(byRef.get("WEB-1")).toEqual({ count: 2, state: "draft", checks: "failing" });
+    expect(byRef.get("WEB-2")).toEqual({ count: 1, state: "open", checks: "pending" });
+    expect(tasks.find((t) => t.ref === "WEB-3")).not.toHaveProperty("pr_summary");
+  });
+});
+
+describe("github-pr:// links", () => {
+  it("resolves cached PRs in both forms, and misses an uncached one", async () => {
+    const svc = await open();
+    const { pull_request } = await upsert(svc, fake.addPullRequest("acme/web", { title: "Login", state: "merged" }));
+    const links = svc.services.links;
+    const d = await links.describe(["github-pr://Acme/Web/1", `github-pr://${pull_request.id}`, "github-pr://acme/web/2"]);
+    expect(d.get("github-pr://Acme/Web/1")).toMatchObject({ exists: true, kind: "pull_request", title: "#1 Login (merged)", stable: `github-pr://${pull_request.id}`, readable: "github-pr://acme/web/1" });
+    expect(d.get(`github-pr://${pull_request.id}`)).toMatchObject({ exists: true, readable: "github-pr://acme/web/1" });
+    expect(d.get("github-pr://acme/web/2")).toMatchObject({ exists: false });
+    await expect(links.normalize(["github-pr://acme/web/2"], "stable")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(() => links.parse("github-pr://acme/web")).toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("https://") }));
+  });
+});
