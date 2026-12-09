@@ -25,7 +25,9 @@ import { OverviewService } from "./entities/overview/overview.service.js";
 import { ReviewProcessDetail } from "./entities/playbook/playbook.extensions.js";
 import { PlaybookRepository } from "./entities/playbook/playbook.repository.js";
 import { PlaybookService } from "./entities/playbook/playbook.service.js";
+import { ProcessSettingRegistry } from "./entities/playbook/process-setting-registry.js";
 import { ProcessSettingRepository } from "./entities/playbook/process-setting.repository.js";
+import { TASKER_PROCESS_SETTINGS } from "./entities/playbook/process-settings.js";
 import { ProcessSettingService } from "./entities/playbook/process-setting.service.js";
 import type { SpaceDtoPart } from "./entities/space/space-extensions.js";
 import { SpaceMapper } from "./entities/space/space.mapper.js";
@@ -71,7 +73,8 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const taskRepo = new TaskRepository();
   const commentRepo = new CommentRepository();
   const playbookRepo = new PlaybookRepository();
-  const processSettingRepo = new ProcessSettingRepository();
+  const processSettingRegistry = new ProcessSettingRegistry([...TASKER_PROCESS_SETTINGS, ...(needs.processSettings ?? [])]);
+  const processSettingRepo = new ProcessSettingRepository(processSettingRegistry);
   const checklistRepo = new ChecklistRepository(ids);
   const fieldRepo = new CustomFieldRepository();
   const viewRepo = new ViewRepository();
@@ -93,7 +96,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const hydrator = new TaskHydrator(clock, summaryEnrichers);
   const { actors, activity: activityService } = platform;
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
-  const processSettings = new ProcessSettingService(db, scope, spaceRepo, processSettingRepo, activity, clock, ids);
+  const processSettings = new ProcessSettingService(db, scope, spaceRepo, processSettingRepo, processSettingRegistry, activity, clock, ids);
   const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
   const lists = new ListService(db, scope, spaceRepo, listRepo, folderRepo, activity, clock, ids);
