@@ -13,7 +13,7 @@ export function registerPullRequestTools({ server, run }: McpContext) {
     {
       title: "Link a pull request to a task",
       description:
-        "Link a GitHub pull request to a task by hand, for a PR whose branch, title and body don't name the task (those link themselves). The PR must be in the repository of the task's space; give its number, \"owner/repo#42\" or its URL. It is fetched from GitHub once, so get_task's pull_requests shows it current. A link made here is kept until unlink_pull_request; linking an auto-linked PR makes the link manual. Returns the task's ref and the linked PR.",
+        "Link a GitHub pull request to a task by hand, right after opening it unless get_task already lists it under pull_requests, and for a PR whose branch, title and body don't name the task. The PR must be in the repository of the task's space; give its number, \"owner/repo#42\", its URL or its github-pr:// link. It is fetched from GitHub once, so get_task's pull_requests shows it current. A link made here is kept until unlink_pull_request; linking an auto-linked PR makes the link manual. Returns the task's ref and the linked PR.",
       inputSchema: { ...linkPullRequestShape, ...actingAsShape },
       annotations: write,
     },
