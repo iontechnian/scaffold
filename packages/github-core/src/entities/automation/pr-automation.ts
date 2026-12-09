@@ -39,7 +39,7 @@ export class PrAutomationService {
   ) {}
 
   async run(tasker: AutomationTaskerServices): Promise<AutomationRunDTO> {
-    const out: AutomationRunDTO = { handled: 0, moved: [], comments: 0, pending: [] };
+    const out: AutomationRunDTO = { handled: 0, moved: [], comments: 0, refused: [], pending: [] };
     const pending = await this.rows.pending(this.db);
     if (!pending.length) return out;
     const byTask = new Map<string, PendingLink[]>();
@@ -63,10 +63,12 @@ export class PrAutomationService {
       } catch (err) {
         // A concurrent change of the task, or a failure that isn't the call's fault, is retried by
         // the next run; a refusal (the task can't move there) would be refused again, so it is handled.
+        const reason = err instanceof Error ? err.message : String(err);
         if (!(err instanceof ScaffoldError) || err.code === "CONFLICT") {
-          out.pending.push({ task: target?.ref ?? taskId, reason: err instanceof Error ? err.message : String(err) });
+          out.pending.push({ task: target?.ref ?? taskId, reason });
           continue;
         }
+        out.refused.push({ task: target?.ref ?? taskId, reason });
       }
       for (const l of links) await this.rows.markHandled(this.db, l);
       out.handled += links.length;
@@ -84,6 +86,10 @@ export class PrAutomationService {
     for (const n of decision.closedUnmerged) {
       await tasker.comments.addComment({ task: taskId, body: closedUnmergedText(n), kind: "comment" });
       out.comments++;
+      // Marked at once, so a later failure for this task doesn't post this comment again next run.
+      for (const l of links.filter((x) => x.number === n && x.value === "closed")) {
+        if (await this.rows.markHandled(this.db, l)) l.acted = l.value;
+      }
     }
   }
 
@@ -95,7 +101,7 @@ export class PrAutomationService {
     } catch (err) {
       // The evidence gate (D46) holds for GitHub as for any agent: say what's missing instead, and
       // don't retry; whoever adds the evidence moves the task. Never override_evidence.
-      if (!(err instanceof ScaffoldError) || err.code !== "BLOCKED") throw err;
+      if (!(err instanceof ScaffoldError) || err.code !== "BLOCKED" || (err.details as { gate?: string } | undefined)?.gate !== "evidence_required_for_review") throw err;
       await tasker.comments.addComment({ task: taskId, body: evidenceNeededText(because, target.spaceKey, task.ref), kind: "comment" });
       out.comments++;
     }

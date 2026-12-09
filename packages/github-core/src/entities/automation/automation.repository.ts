@@ -9,6 +9,8 @@ export interface PendingLink {
   pull_request_id: string;
   number: number;
   value: LinkValue;
+  /** `acted_state` as read: `markHandled` only writes over this, so an overlapping run's newer mark stands. */
+  acted: string | null;
 }
 
 /**
@@ -25,7 +27,7 @@ export class AutomationRepository {
     const rows = await db
       .selectFrom("github_task_pull_requests as l")
       .innerJoin("github_pull_requests as p", "p.id", "l.pull_request_id")
-      .select(["l.task_id", "l.pull_request_id", "l.removed", "p.number", "p.state", "p.draft"])
+      .select(["l.task_id", "l.pull_request_id", "l.removed", "l.acted_state", "p.number", "p.state", "p.draft"])
       .where((eb) => {
         const current = eb
           .case()
@@ -44,11 +46,22 @@ export class AutomationRepository {
       .orderBy("l.task_id")
       .orderBy("p.number")
       .execute();
-    return rows.map((r) => ({ task_id: r.task_id, pull_request_id: r.pull_request_id, number: r.number, value: linkValue(r, { state: r.state as PullRequestState, draft: r.draft }) }));
+    return rows.map((r) => ({ task_id: r.task_id, pull_request_id: r.pull_request_id, number: r.number, value: linkValue(r, { state: r.state as PullRequestState, draft: r.draft }), acted: r.acted_state }));
   }
 
-  /** Records that the automation handled a link at this value. */
-  async markHandled(db: Db, link: PendingLink): Promise<void> {
-    await db.updateTable("github_task_pull_requests").set({ acted_state: link.value }).where("task_id", "=", link.task_id).where("pull_request_id", "=", link.pull_request_id).execute();
+  /**
+   * Records that the automation handled a link at the value it read, only while `acted_state` is still
+   * what it read: when two runs overlap, the later write can't put back an older value, which would
+   * make the link pending again. Returns whether it wrote.
+   */
+  async markHandled(db: Db, link: PendingLink): Promise<boolean> {
+    const res = await db
+      .updateTable("github_task_pull_requests")
+      .set({ acted_state: link.value })
+      .where("task_id", "=", link.task_id)
+      .where("pull_request_id", "=", link.pull_request_id)
+      .where((eb) => (link.acted === null ? eb("acted_state", "is", null) : eb("acted_state", "=", link.acted)))
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) > 0;
   }
 }

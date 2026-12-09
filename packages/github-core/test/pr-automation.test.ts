@@ -64,7 +64,7 @@ describe("the PR automation, settings off", () => {
   it("acts on nothing but marks links handled, so turning a setting on doesn't act on old links", async () => {
     const svc = await open();
     await upsert(svc, pr("WEB-1"));
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, refused: [], pending: [] });
     expect(await category(svc, "WEB-1")).toBe("todo");
 
     await set(svc, "pr_opened_moves_to_review", true);
@@ -101,13 +101,13 @@ describe("pr_opened_moves_to_review", () => {
     const svc = await open();
     await set(svc, "pr_opened_moves_to_review", true);
     await upsert(svc, pr("WEB-1"));
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [{ task: "WEB-1", to: "review" }], comments: 0, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [{ task: "WEB-1", to: "review" }], comments: 0, refused: [], pending: [] });
     const t = await svc.services.tasks.getTask("WEB-1");
     expect(t.status).toBe("In Review");
     expect(t.comments).toMatchObject([{ author: "github", body: "PR #1 is ready for review, so the task moves to review (process setting pr_opened_moves_to_review)." }]);
     const entries = t.recent_activity.length;
 
-    expect(await runPrAutomation(svc)).toEqual({ handled: 0, moved: [], comments: 0, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 0, moved: [], comments: 0, refused: [], pending: [] });
     expect((await svc.services.tasks.getTask("WEB-1")).recent_activity).toHaveLength(entries);
   });
 
@@ -148,7 +148,7 @@ describe("pr_opened_moves_to_review", () => {
     await set(svc, "evidence_required_for_review", true);
     const update_ = vi.spyOn(svc.services.taskWrites.constructor.prototype, "updateTask");
     await upsert(svc, pr("WEB-1"));
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 1, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 1, refused: [], pending: [] });
     expect(await category(svc, "WEB-1")).toBe("todo");
     expect(await comments(svc, "WEB-1")).toEqual([
       'PR #1 is ready for review, but WEB requires evidence before review; add it with add_evidence (task: "WEB-1"), then move the task.',
@@ -197,7 +197,7 @@ describe("pr_merged_moves_to_done", () => {
     const a = pr("WEB-1");
     await upsert(svc, a);
     await upsert(svc, update(a.number, { state: "closed", closed_at: fake.now.toISOString() }));
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 1, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 1, refused: [], pending: [] });
     expect(await category(svc, "WEB-1")).toBe("todo");
     expect(await comments(svc, "WEB-1")).toEqual(["PR #1 was closed without merging."]);
   });
@@ -233,7 +233,7 @@ describe("durability", () => {
     vi.spyOn(AutomationRepository.prototype, "markHandled").mockRejectedValueOnce(new Error("crash"));
     await expect(runPrAutomation(svc)).rejects.toThrow("crash");
     expect(await category(svc, "WEB-1")).toBe("review");
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, refused: [], pending: [] });
     expect(await comments(svc, "WEB-1")).toHaveLength(1);
   });
 
@@ -242,10 +242,37 @@ describe("durability", () => {
     await set(svc, "pr_opened_moves_to_review", true);
     await upsert(svc, pr("WEB-1"));
     await svc.services.spaces.updateSpace({ space: "WEB", archived: true });
-    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, pending: [] });
+    expect(await runPrAutomation(svc)).toEqual({ handled: 1, moved: [], comments: 0, refused: [], pending: [] });
     await svc.services.spaces.updateSpace({ space: "WEB", archived: false });
     expect(await runPrAutomation(svc)).toMatchObject({ handled: 0, moved: [] });
     expect(await category(svc, "WEB-1")).toBe("todo");
+  });
+});
+
+describe("refusals and overlapping runs", () => {
+  it("reports a move Tasker refuses (no review status) and marks the link handled", async () => {
+    const svc = await open();
+    await svc.services.spaces.createSpace({ name: "Flow", key: "FLOW", statuses: [{ name: "Ready", category: "todo" }, { name: "Shipped", category: "done" }] });
+    await svc.services.spaceRepos.set("FLOW", { repo: "acme/web" });
+    await svc.services.taskWrites.createTasks({ space: "FLOW", tasks: [{ title: "x" }] });
+    await svc.services.processSettings.setProcessSetting({ name: "pr_opened_moves_to_review", value: true });
+    await upsert(svc, pr("FLOW-1"));
+    const res = await runPrAutomation(svc);
+    expect(res).toMatchObject({ handled: 1, moved: [], pending: [], refused: [{ task: "FLOW-1", reason: expect.stringContaining('Unknown status "review"') }] });
+    expect(await runPrAutomation(svc)).toMatchObject({ handled: 0, refused: [] });
+  });
+
+  it("doesn't let a late mark from an older read put a link back to pending", async () => {
+    const svc = await open();
+    const a = pr("WEB-1");
+    await upsert(svc, a);
+    const rows = new AutomationRepository();
+    const [stale] = await rows.pending(svc.db);
+    await runPrAutomation(svc);
+    await upsert(svc, update(a.number, { state: "merged", merged_at: fake.now.toISOString() }));
+    await runPrAutomation(svc);
+    expect(await rows.markHandled(svc.db, stale!)).toBe(false);
+    expect(await rows.pending(svc.db)).toEqual([]);
   });
 });
 
