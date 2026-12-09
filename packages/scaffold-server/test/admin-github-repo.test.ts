@@ -44,7 +44,7 @@ describe("runGitHubCommand repo", () => {
     expect(lines.pop()).toBe("Cleared WEB's GitHub repo (was acme/web).");
     await repo("show", "WEB");
     expect(lines.pop()).toBe("WEB has no GitHub repo.");
-    await expect(repo("set", "WEB")).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("github repo set <SPACE> <owner/name>") });
+    await expect(repo("set", "WEB")).rejects.toMatchObject({ code: "VALIDATION", message: "github repo set needs <owner/name>.", hint: expect.stringContaining("github repo set <SPACE> <owner/name>") });
   });
 });
 

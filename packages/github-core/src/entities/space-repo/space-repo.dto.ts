@@ -14,3 +14,8 @@ export interface SpaceRepoDTO {
   set_by: string | null;
   set_at: string | null;
 }
+
+/** What clearing answers: the space without a repo, and which repo was removed (null when it had none). */
+export interface ClearedSpaceRepoDTO extends SpaceRepoDTO {
+  cleared: string | null;
+}

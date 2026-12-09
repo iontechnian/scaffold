@@ -79,6 +79,17 @@ describe("SpaceRepoService", () => {
     expect(summaries).toContain("Alice refreshed WEB's GitHub repo acme/homepage (was acme/site)");
   });
 
+  it("records a new default branch when the same repo is set again", async () => {
+    const svc = await open();
+    fake.addRepo("acme/web", { default_branch: "master" });
+    await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
+    fake.addRepo("acme/web", { default_branch: "main", id: (await svc.services.spaceRepos.get("WEB")).repo_id! });
+    expect((await svc.services.spaceRepos.set("WEB", { repo: "acme/web" })).default_branch).toBe("main");
+    const entry = (await svc.services.activity.getActivity({ subject: "space://WEB" })).entries.find((e) => e.summary.includes("refreshed"))!;
+    expect(entry.summary).toBe("Alice refreshed WEB's GitHub repo acme/web (default branch master -> main)");
+    expect(entry.changes).toEqual({ default_branch: ["master", "main"] });
+  });
+
   it("refuses an unknown repo, one the token can't read, and setting it before GitHub is connected", async () => {
     const svc = await open({ connect: false });
     fake.addRepo("acme/web");
@@ -111,13 +122,13 @@ describe("SpaceRepoService", () => {
     expect((await svc.services.spaceRepos.get("WEB")).repo).toBe("acme/monorepo");
     expect((await svc.services.spaceRepos.get("APP")).repo).toBe("acme/monorepo");
 
-    expect((await svc.services.spaceRepos.clear("APP")).repo).toBeNull();
+    expect(await svc.services.spaceRepos.clear("APP")).toMatchObject({ repo: null, cleared: "acme/monorepo" });
     expect((await svc.services.spaceRepos.get("APP")).repo).toBeNull();
     expect((await svc.services.spaceRepos.get("WEB")).repo).toBe("acme/monorepo");
     const summaries = (await svc.services.activity.getActivity({ subject: "space://APP" })).entries.map((e) => e.summary);
     expect(summaries).toContain("Alice cleared APP's GitHub repo (was acme/monorepo)");
     // Clearing again changes nothing and logs nothing.
-    await svc.services.spaceRepos.clear("APP");
+    expect((await svc.services.spaceRepos.clear("APP")).cleared).toBeNull();
     expect((await svc.services.activity.getActivity({ subject: "space://APP" })).entries.filter((e) => e.action === "github_repo_cleared")).toHaveLength(1);
   });
 

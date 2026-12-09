@@ -5,7 +5,7 @@ import type { Db } from "../../shared/db.js";
 import { CONNECT_CLI } from "../connection/connection-token.js";
 import type { GitHubClients } from "../connection/github-clients.js";
 import { parseRepoName, repoUrl, type RepoName } from "./repo-name.js";
-import type { SpaceRepoDTO } from "./space-repo.dto.js";
+import type { ClearedSpaceRepoDTO, SpaceRepoDTO } from "./space-repo.dto.js";
 import type { SpaceRepoRepository } from "./space-repo.repository.js";
 import type { SetSpaceRepoInput } from "./space-repo.shapes.js";
 import type { GitHubSpaceReposTable } from "./space-repo.table.js";
@@ -66,30 +66,29 @@ export class SpaceRepoService {
       await this.rows.put(trx, row);
       const to = `${repo.owner}/${repo.name}`;
       const from = before ? `${before.owner}/${before.name}` : null;
-      const summary =
-        from === null
-          ? `${this.scope.who} set ${s.key}'s GitHub repo to ${to}`
-          : before!.repo_id === repo.id
-            ? `${this.scope.who} refreshed ${s.key}'s GitHub repo ${to}${from !== to ? ` (was ${from})` : ""}`
-            : `${this.scope.who} changed ${s.key}'s GitHub repo from ${from} to ${to}`;
-      await this.activity.log(trx, {
-        space_id: s.id,
-        subject: `space://${s.id}`,
-        action: "github_repo_set",
-        summary,
-        changes: { github_repo: [from, to] },
-      });
+      const changes: Record<string, [unknown, unknown]> = {};
+      if (from !== to) changes.github_repo = [from, to];
+      if (before?.default_branch !== repo.default_branch) changes.default_branch = [before?.default_branch ?? null, repo.default_branch];
+      let summary: string;
+      if (!before) summary = `${this.scope.who} set ${s.key}'s GitHub repo to ${to}`;
+      else if (before.repo_id !== repo.id) summary = `${this.scope.who} changed ${s.key}'s GitHub repo from ${from} to ${to}`;
+      else {
+        // The same repository, renamed or with another default branch on GitHub since it was set.
+        const what = [from !== to ? `was ${from}` : null, changes.default_branch ? `default branch ${before.default_branch} -> ${repo.default_branch}` : null].filter(Boolean).join("; ");
+        summary = `${this.scope.who} refreshed ${s.key}'s GitHub repo ${to} (${what})`;
+      }
+      await this.activity.log(trx, { space_id: s.id, subject: `space://${s.id}`, action: "github_repo_set", summary, changes });
       return toDto(s, row);
     });
   }
 
-  /** Clears a space's repo. Clearing a space that has none changes nothing. */
-  async clear(space: string): Promise<SpaceRepoDTO> {
+  /** Clears a space's repo; `cleared` names the repo removed, null when the space had none (then nothing changes). */
+  async clear(space: string): Promise<ClearedSpaceRepoDTO> {
     requireAdmin(this.scope, "Clearing a space's GitHub repo", CLEAR_CLI);
     const s = await resolveSpace(this.links, this.db, space);
     return this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx, s.id);
-      if (!before || !(await this.rows.delete(trx, s.id))) return toDto(s, null);
+      if (!before || !(await this.rows.delete(trx, s.id))) return { ...toDto(s, null), cleared: null };
       const from = `${before.owner}/${before.name}`;
       await this.activity.log(trx, {
         space_id: s.id,
@@ -98,7 +97,7 @@ export class SpaceRepoService {
         summary: `${this.scope.who} cleared ${s.key}'s GitHub repo (was ${from})`,
         changes: { github_repo: [from, null] },
       });
-      return toDto(s, null);
+      return { ...toDto(s, null), cleared: from };
     });
   }
 
