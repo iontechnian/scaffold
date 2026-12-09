@@ -1,4 +1,5 @@
 import type { AssetPort } from "./entities/evidence/asset.port.js";
+import type { SpaceDtoPart } from "./entities/space/space-extensions.js";
 import type { TaskDetailEnricher, TaskSummaryEnricher } from "./entities/task/task-extensions.js";
 
 /**
@@ -16,4 +17,9 @@ export interface TaskerNeeds {
    * screenshots or logs. Without it, evidence can't reference assets.
    */
   assets?: AssetPort;
+  /**
+   * Parts other modules add to SpaceDTO, so get_overview and `space://KEY` show them (GitHub:
+   * `SpaceRepoPart`, the space's repo as `github`). Run after Tasker's own parts.
+   */
+  spaceParts?: readonly SpaceDtoPart[];
 }

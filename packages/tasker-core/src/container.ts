@@ -81,7 +81,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
 
   // Extension points: one line per contributing entity.
   const fieldValuesOnWrite = new FieldValuesOnWrite(fieldRepo);
-  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new MilestoneProgressSpacePart(), new FoldersSpacePart(folderRepo), new ArchivedListsSpacePart(listRepo)];
+  const spaceParts: SpaceDtoPart[] = [new SpaceFieldsPart(fieldRepo), new MilestoneProgressSpacePart(), new FoldersSpacePart(folderRepo), new ArchivedListsSpacePart(listRepo), ...(needs.spaceParts ?? [])];
   const summaryEnrichers: TaskSummaryEnricher[] = [new ChecklistSummary(), new FieldValuesSummary(), new EvidenceSummary(evidenceRepo), ...(needs.summaryEnrichers ?? [])];
   const detailEnrichers: TaskDetailEnricher[] = [new ChecklistDetail(checklistRepo), new ReviewProcessDetail(playbookRepo, processSettingRepo, statusRepo), new EvidenceDetail(evidenceRepo, evidenceViews), ...(needs.detailEnrichers ?? [])];
   const reviewGate = new EvidenceReviewGate(scope, statusRepo, processSettingRepo, evidenceRepo, needs.assets, activity);

@@ -2,8 +2,9 @@ import type { FieldDTO } from "../custom-field/custom-field.dto.js";
 import type { FoldersSpacePart } from "../folder/folder.dto.js";
 import type { ArchivedListsPart, ListDTO } from "../list/list.dto.js";
 import type { StatusDTO } from "../status/status.dto.js";
+import type { SpaceGitHubPart } from "./space-github.dto.js";
 
-export interface SpaceDTO extends FoldersSpacePart, ArchivedListsPart {
+export interface SpaceDTO extends FoldersSpacePart, ArchivedListsPart, SpaceGitHubPart {
   id: string;
   key: string;
   name: string;
