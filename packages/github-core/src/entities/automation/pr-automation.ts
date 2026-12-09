@@ -19,8 +19,10 @@ interface TaskTarget {
  * The PR automation (docs/suite/github.md §7, decisions.md D67), level-triggered: each run takes the
  * links whose current value (`linkValue`) differs from `acted_state`, decides per task against its
  * current status and all its live linked PRs (`decide`), acts through Tasker's services, then sets
- * `acted_state`. A crash before that leaves the links pending for the next run, and acting twice is
- * harmless since every move is checked against the current status first. Links are marked handled
+ * `acted_state`. A crash before that leaves the links pending for the next run. Overlapping runs
+ * can't act twice: a move passes `expected_version`, which Tasker checks in its UPDATE, so the second
+ * gets CONFLICT and leaves the links to the next run, and a comment without a move is posted only by
+ * the run whose conditional mark of the link wrote (`claimThenPost`). Links are marked handled
  * with the settings off too, so turning one on acts only on what happens afterwards; a task in an
  * archived space (or one that no longer exists) is never moved, its links only marked.
  *
@@ -89,25 +91,22 @@ export class PrAutomationService {
     // then reaches `run`, which reports it and marks the links.
     let refusal: ScaffoldError | null = null;
     if (decision.move && decision.because) {
+      const because = decision.because;
       try {
-        await this.move(tasker, taskId, target, task, decision.move, decision.because, out);
+        await this.move(tasker, taskId, target, task, decision.move, because, links.find((l) => l.number === because.number && l.value === because.value)!, out);
       } catch (err) {
         if (!(err instanceof ScaffoldError) || err.code === "CONFLICT") throw err;
         refusal = err;
       }
     }
     for (const n of decision.closedUnmerged) {
-      await tasker.comments.addComment({ task: taskId, body: closedUnmergedText(n), kind: "comment" });
-      out.comments++;
-      // Marked at once, so a later failure for this task doesn't post this comment again next run.
-      for (const l of links.filter((x) => x.number === n && x.value === "closed")) {
-        if (await this.rows.markHandled(this.db, l)) l.acted = l.value;
-      }
+      const link = links.find((x) => x.number === n && x.value === "closed");
+      if (link && (await this.claimThenPost(link, () => tasker.comments.addComment({ task: taskId, body: closedUnmergedText(n), kind: "comment" })))) out.comments++;
     }
     if (refusal) throw refusal;
   }
 
-  private async move(tasker: AutomationTaskerServices, taskId: string, target: TaskTarget, task: { ref: string; version: number }, to: "review" | "done", because: LinkEvent, out: AutomationRunDTO) {
+  private async move(tasker: AutomationTaskerServices, taskId: string, target: TaskTarget, task: { ref: string; version: number }, to: "review" | "done", because: LinkEvent, link: PendingLink, out: AutomationRunDTO) {
     const comment = to === "done" ? movedToDoneText(because) : movedToReviewText(because);
     try {
       await tasker.taskWrites.updateTask({ task: taskId, status: to, expected_version: task.version, comment, comment_kind: "comment", detail: "compact" });
@@ -116,9 +115,26 @@ export class PrAutomationService {
       // The evidence gate (D46) holds for GitHub as for any agent: say what's missing instead, and
       // don't retry; whoever adds the evidence moves the task. Never override_evidence.
       if (!(err instanceof ScaffoldError) || err.code !== "BLOCKED" || (err.details as { gate?: string } | undefined)?.gate !== "evidence_required_for_review") throw err;
-      await tasker.comments.addComment({ task: taskId, body: evidenceNeededText(because, target.spaceKey, task.ref), kind: "comment" });
-      out.comments++;
+      if (await this.claimThenPost(link, () => tasker.comments.addComment({ task: taskId, body: evidenceNeededText(because, target.spaceKey, task.ref), kind: "comment" }))) out.comments++;
     }
+  }
+
+  /**
+   * A comment without a move has no version check, so the link is won first: only the run whose
+   * conditional mark wrote posts it, and a failed post puts the old `acted_state` back so the next run
+   * tries again. A crash between the mark and the post loses that one comment, never a move
+   * (decisions.md D67 (7)). Returns whether this run posted it.
+   */
+  private async claimThenPost(link: PendingLink, post: () => Promise<unknown>): Promise<boolean> {
+    if (!(await this.rows.markHandled(this.db, link))) return false;
+    try {
+      await post();
+    } catch (err) {
+      await this.rows.restore(this.db, link);
+      throw err;
+    }
+    link.acted = link.value;
+    return true;
   }
 
   /** The tasks' refs and spaces through `task://` and `space://`, with whether the space is archived; a task that no longer exists is left out. */

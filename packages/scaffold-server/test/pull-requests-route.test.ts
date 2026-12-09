@@ -13,6 +13,7 @@ import { createAuthenticate } from "../src/auth.js";
 import { ContentUrlSigner } from "../src/content-url-signer.js";
 import type { Env } from "../src/env.js";
 import { ERROR_STATUS } from "../src/error-status.js";
+import { syncPasses } from "../src/github-sync-passes.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
@@ -149,8 +150,11 @@ describe("/api/tasks/:ref/pull-requests", () => {
     await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
     await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Login" }] });
     const bob = await issue("bob", "member");
+    // Tracked like sync passes, so shutdown waits for the run.
+    const tracked = vi.spyOn(syncPasses, "run");
 
     expect((await call(a, "POST", "/api/tasks/WEB-1/pull-requests", bob, { pull_request: "42" })).status).toBe(201);
+    expect(tracked).toHaveBeenCalledTimes(1);
     const task = await svc.services.tasks.getTask("WEB-1");
     expect(task.status_category).toBe("review");
     expect(task.recent_activity.find((e) => e.action === "status_changed")).toMatchObject({ actor: "github", via: "bob" });

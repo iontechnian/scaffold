@@ -13,8 +13,12 @@ export function registerGitHubSyncRoutes(app: App) {
   app.post("/api/github/sync", async (c) => {
     const input = await body(c, syncNowShape);
     // Tracked, so shutdown stops the pass and waits for it to release its lease (github-sync-passes.ts).
-    const report = await syncPasses.run((signal) => c.get("svc").services.pullRequestSync.syncNow(input, { signal }));
-    await settlePrAutomation(c.get("svc"));
+    // Tracked with the PR automation after it, so shutdown waits for both (github-sync-passes.ts).
+    const report = await syncPasses.run(async (signal) => {
+      const r = await c.get("svc").services.pullRequestSync.syncNow(input, { signal });
+      await settlePrAutomation(c.get("svc"));
+      return r;
+    });
     return c.json(report);
   });
 }

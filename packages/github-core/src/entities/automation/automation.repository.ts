@@ -64,4 +64,15 @@ export class AutomationRepository {
       .executeTakeFirst();
     return Number(res.numUpdatedRows) > 0;
   }
+
+  /** Undoes this run's `markHandled` (only while the link still holds the value it wrote), so the link is pending again. */
+  async restore(db: Db, link: PendingLink): Promise<void> {
+    await db
+      .updateTable("github_task_pull_requests")
+      .set({ acted_state: link.acted })
+      .where("task_id", "=", link.task_id)
+      .where("pull_request_id", "=", link.pull_request_id)
+      .where("acted_state", "=", link.value)
+      .execute();
+  }
 }

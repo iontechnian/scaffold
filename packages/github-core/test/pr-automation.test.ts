@@ -294,7 +294,33 @@ describe("refusals and overlapping runs", () => {
     await upsert(svc, pr("WEB-1"));
     const results = await Promise.all([runPrAutomation(svc), runPrAutomation(svc)]);
     expect(results.flatMap((r) => r.moved)).toEqual([{ task: "WEB-1", to: "review" }]);
+    expect(await comments(svc, "WEB-1")).toHaveLength(1);
     expect(results.reduce((n, r) => n + r.handled, 0)).toBeLessThanOrEqual(1);
+  });
+
+  it("two runs at once post a closed-unmerged comment once", async () => {
+    const svc = await open();
+    await set(svc, "pr_merged_moves_to_done", true);
+    const a = pr("WEB-1");
+    await upsert(svc, a);
+    await runPrAutomation(svc);
+    await upsert(svc, update(a.number, { state: "closed", closed_at: fake.now.toISOString() }));
+    const results = await Promise.all([runPrAutomation(svc), runPrAutomation(svc)]);
+    expect(results.reduce((n, r) => n + r.comments, 0)).toBe(1);
+    expect(await comments(svc, "WEB-1")).toEqual(["PR #1 was closed without merging."]);
+  });
+
+  it("puts the link back when posting its comment fails, so the next run posts it", async () => {
+    const svc = await open();
+    await set(svc, "pr_merged_moves_to_done", true);
+    const a = pr("WEB-1");
+    await upsert(svc, a);
+    await runPrAutomation(svc);
+    await upsert(svc, update(a.number, { state: "closed", closed_at: fake.now.toISOString() }));
+    vi.spyOn(svc.services.comments.constructor.prototype, "addComment").mockRejectedValueOnce(new Error("db gone"));
+    expect(await runPrAutomation(svc)).toMatchObject({ handled: 0, comments: 0, pending: [{ task: "WEB-1", reason: "db gone" }] });
+    expect(await runPrAutomation(svc)).toMatchObject({ handled: 1, comments: 1, pending: [] });
+    expect(await comments(svc, "WEB-1")).toEqual(["PR #1 was closed without merging."]);
   });
 
   it("doesn't let a late mark from an older read put a link back to pending", async () => {

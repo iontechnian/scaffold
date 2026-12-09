@@ -39,6 +39,7 @@ export function startGitHubPoller<S extends AutomationHostServices & Pick<Servic
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
   let lastSkipped: string | null = null;
+  let lastAutomationWarning: string | null = null;
   /** Each repo's last logged problem, so a repo waiting out a rate limit isn't logged every pass. */
   const lastProblem = new Map<string, string>();
 
@@ -63,7 +64,13 @@ export function startGitHubPoller<S extends AutomationHostServices & Pick<Servic
       log.warn(`GitHub sync failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     // After every pass, even a failed one: links a crashed or skipped run left pending are handled too.
-    if (!stopping.signal.aborted) await settlePrAutomation(svc, (m) => log.warn(m));
+    // A failure that persists is logged once until it changes or a run succeeds, like a repo's problem.
+    if (!stopping.signal.aborted) {
+      let warned: string | null = null;
+      await settlePrAutomation(svc, (m) => (warned = m));
+      if (warned && warned !== lastAutomationWarning) log.warn(warned);
+      lastAutomationWarning = warned;
+    }
     if (!stopping.signal.aborted) timer = setTimeout(tick, intervalSeconds * 1000);
   };
   const tick = () => {
