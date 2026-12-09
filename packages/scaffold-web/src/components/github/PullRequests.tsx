@@ -13,7 +13,6 @@ interface Props {
   github: SpaceDTO["github"];
   /** Rereads the task (the drawer's refresh), after a change and on Refresh. */
   onChanged: () => void;
-  onError: (message: string) => void;
   onAuthRequired?: () => void;
   /** The requests this section makes; the app's `api` by default, a stub in stories. */
   client?: PullRequestClient;
@@ -27,18 +26,20 @@ interface Props {
  * unlinked across syncs, as the confirm says) and Refresh, which rereads the task. Hidden when the space
  * has no repo. The drawer rereads the task when it opens and on its live refresh, so synced changes show.
  */
-export function PullRequests({ task, github, onChanged, onError, onAuthRequired, client = api, confirm = (t) => window.confirm(t) }: Props) {
+export function PullRequests({ task, github, onChanged, onAuthRequired, client = api, confirm = (t) => window.confirm(t) }: Props) {
   const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A refused link or unlink, shown in the section (the drawer's banner may be scrolled out of view) until the next try.
+  const [error, setError] = useState<string | null>(null);
   if (!github) return null;
   const prs = task.pull_requests ?? [];
   const repos = new Set(prs.map((p) => p.repo));
   const fail = (e: unknown) => {
-    const text = failureMessage(e, onAuthRequired);
-    if (text !== null) onError(text);
+    setError(failureMessage(e, onAuthRequired));
   };
 
   const link = async (text: string) => {
+    setError(null);
     try {
       await client.linkPullRequest(task.ref, pullRequestInput(text));
       setLinking(false);
@@ -50,6 +51,7 @@ export function PullRequests({ task, github, onChanged, onError, onAuthRequired,
   };
   const unlink = async (pr: (typeof prs)[number]) => {
     if (!confirm(unlinkConfirmText(pr, task.ref))) return;
+    setError(null);
     setBusy(true);
     try {
       await client.unlinkPullRequest(task.ref, pr.uri);
@@ -73,7 +75,17 @@ export function PullRequests({ task, github, onChanged, onError, onAuthRequired,
           <Icon name="plus" size={13} /> Link PR
         </button>
       </div>
-      {linking && <LinkPullRequestForm repo={github.repo} onLink={link} onCancel={() => setLinking(false)} />}
+      {linking && (
+        <LinkPullRequestForm
+          repo={github.repo}
+          onLink={link}
+          onCancel={() => {
+            setLinking(false);
+            setError(null);
+          }}
+        />
+      )}
+      {error && <div className="banner error pr-error">{error}</div>}
       {prs.length > 0 ? (
         <ul className="pr-list">
           {prs.map((pr) => (

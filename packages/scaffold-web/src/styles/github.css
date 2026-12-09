@@ -61,3 +61,4 @@
 .pr-branch { font: 11.5px var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-link-form { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
 .pr-link-form input { flex: 1; min-width: 0; border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 8px; }
+.pull-requests .pr-error { margin: 0 0 8px; }

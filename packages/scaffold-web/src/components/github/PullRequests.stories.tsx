@@ -12,7 +12,7 @@ const github = { repo: "acme/web", url: "https://github.com/acme/web" };
  * The section over an in-memory task: linking any number but 404 adds an open PR linked by hand (404 is
  * refused as GitHub would), unlinking removes it, as the drawer would see after rereading the task.
  */
-function Stateful({ initial, onError }: { initial: TaskPullRequest[]; onError: (m: string) => void }) {
+function Stateful({ initial }: { initial: TaskPullRequest[] }) {
   const [prs, setPrs] = useState(initial);
   const client: PullRequestClient = {
     linkPullRequest: async (task, ref) => {
@@ -28,13 +28,13 @@ function Stateful({ initial, onError }: { initial: TaskPullRequest[]; onError: (
       return { task, unlinked: pr };
     },
   };
-  return <PullRequests task={{ ref: "WEB-2", pull_requests: prs.length ? prs : undefined }} github={github} client={client} onChanged={() => {}} onError={onError} confirm={(t) => window.confirm(t)} />;
+  return <PullRequests task={{ ref: "WEB-2", pull_requests: prs.length ? prs : undefined }} github={github} client={client} onChanged={() => {}} confirm={(t) => window.confirm(t)} />;
 }
 
 const meta = {
   title: "GitHub/PullRequests",
   component: PullRequests,
-  args: { task: { ref: "WEB-2", pull_requests: pullRequestsInEveryState }, github, onChanged: fn(), onError: fn(), confirm: () => true },
+  args: { task: { ref: "WEB-2", pull_requests: pullRequestsInEveryState }, github, onChanged: fn(), confirm: () => true },
   decorators: [(Story) => <div className="drawer-body" style={{ maxWidth: 560 }}>{Story()}</div>],
 } satisfies Meta<typeof PullRequests>;
 export default meta;
@@ -47,4 +47,4 @@ export const Empty: Story = { args: { task: { ref: "WEB-2", pull_requests: undef
 /** A space without a repo: the section isn't shown. */
 export const NoRepo: Story = { args: { github: undefined } };
 /** Link and unlink against an in-memory task (try 42, #45, a URL, or 404 for a refusal). */
-export const Interactive: Story = { render: (args) => <Stateful initial={pullRequestsInEveryState.slice(0, 2)} onError={args.onError} /> };
+export const Interactive: Story = { render: () => <Stateful initial={pullRequestsInEveryState.slice(0, 2)} /> };

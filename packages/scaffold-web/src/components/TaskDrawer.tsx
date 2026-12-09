@@ -191,7 +191,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
 
             <Attachments subject={`task://${task.id}`} attachments={task.attachments} onChanged={onChanged} onError={setError} />
 
-            <PullRequests task={task} github={space?.github} onChanged={onChanged} onError={setError} />
+            <PullRequests task={task} github={space?.github} onChanged={onChanged} />
 
             <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 
