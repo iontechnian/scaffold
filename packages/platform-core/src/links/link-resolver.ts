@@ -23,4 +23,10 @@ export interface LinkResolver {
    * may be a transaction.
    */
   describe(db: Db<any>, links: readonly ParsedLink[]): Promise<Map<string, LinkTarget>>;
+  /**
+   * How to recover when a link of these schemes names nothing, used by `LinkRegistry.normalize`'s
+   * NOT_FOUND (e.g. GitHub's: link the pull request first, or use its https:// URL). Omitted, the
+   * registry's general hint is used.
+   */
+  readonly missingHint?: string;
 }

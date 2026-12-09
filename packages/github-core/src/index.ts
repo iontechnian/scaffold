@@ -11,3 +11,5 @@ export { githubRoots, type GitHubRoot } from "./github-root.js";
 export * from "./api/index.js";
 export * from "./entities/connection/index.js";
 export * from "./entities/space-repo/index.js";
+export * from "./entities/pull-request/index.js";
+export * from "./entities/automation/index.js";

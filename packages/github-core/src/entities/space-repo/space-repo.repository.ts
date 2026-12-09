@@ -7,6 +7,12 @@ export class SpaceRepoRepository {
     return db.selectFrom("github_space_repos").selectAll().where("space_id", "=", spaceId).executeTakeFirst();
   }
 
+  /** The spaces that have this repo (GitHub's id), archived ones included: several may share one (D64). */
+  async spacesOfRepo(db: Db, repoId: string): Promise<string[]> {
+    const rows = await db.selectFrom("github_space_repos").select("space_id").where("repo_id", "=", repoId).orderBy("space_id").execute();
+    return rows.map((r) => r.space_id);
+  }
+
   /** Stores a space's repo, replacing an earlier one (an insert or update on the space id, both dialects). */
   async put(db: Db, row: GitHubSpaceReposTable): Promise<void> {
     const { space_id: _id, ...rest } = row;
