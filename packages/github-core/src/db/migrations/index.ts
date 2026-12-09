@@ -1,5 +1,6 @@
 import type { Migration } from "kysely/migration";
 import { m0001_github } from "./0001_github.js";
+import { m0002_space_repos } from "./0002_space_repos.js";
 
 /**
  * GitHub's migrations, keyed by the name the database records, each prefixed `github/`
@@ -11,4 +12,5 @@ import { m0001_github } from "./0001_github.js";
  */
 export const migrations: Record<string, Migration> = {
   "github/0001_github": m0001_github,
+  "github/0002_space_repos": m0002_space_repos,
 };
