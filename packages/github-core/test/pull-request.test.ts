@@ -227,23 +227,27 @@ describe("PullRequestService.link and unlink", () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "Login" });
     const fetch = fake.pullRequest.bind(fake);
-    /** The next fetch runs `during` (an admin's change) before it answers. */
-    const duringFetch = (during: () => Promise<unknown>) => {
+    /** Links with `during` (an admin's change) run inside GitHub's fetch, before it answers. */
+    const linkDuringFetch = async (task: string, during: () => Promise<unknown>) => {
+      let ran = false;
       fake.pullRequest = async (repo, number) => {
-        fake.pullRequest = fetch;
+        ran = true;
         await during();
         return fetch(repo, number);
       };
+      try {
+        return await svc.services.pullRequests.link({ task, pull_request: "1" });
+      } finally {
+        fake.pullRequest = fetch;
+        expect(ran).toBe(true);
+      }
     };
-    const linkRows = async () =>
-      (await (svc as unknown as { opened: { root: { db: import("kysely").Kysely<any> } } }).opened.root.db.selectFrom("github_task_pull_requests").selectAll().execute()).length;
+    const linkRows = async () => (await svc.db.selectFrom("github_task_pull_requests").selectAll().execute()).length;
 
-    duringFetch(() => svc.services.spaceRepos.clear("WEB"));
-    await expect(svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository"), hint: expect.stringContaining("github repo set WEB") });
+    await expect(linkDuringFetch("WEB-1", () => svc.services.spaceRepos.clear("WEB"))).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository"), hint: expect.stringContaining("github repo set WEB") });
 
     await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
-    duringFetch(() => svc.services.spaceRepos.set("WEB", { repo: "acme/ops" }));
-    await expect(svc.services.pullRequests.link({ task: "WEB-2", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", message: "acme/web#1 isn't in WEB's repository acme/ops.", hint: expect.stringContaining("give a PR of acme/ops") });
+    await expect(linkDuringFetch("WEB-2", () => svc.services.spaceRepos.set("WEB", { repo: "acme/ops" }))).rejects.toMatchObject({ code: "VALIDATION", message: "acme/web#1 isn't in WEB's repository acme/ops.", hint: expect.stringContaining("give a PR of acme/ops") });
 
     expect(await linkRows()).toBe(0);
     for (const ref of ["WEB-1", "WEB-2"]) {

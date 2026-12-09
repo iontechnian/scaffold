@@ -102,7 +102,8 @@ export class PullRequestService {
     }
     if (pr.repo_id !== repo.repo_id) throw otherRepo(pr, task, repo);
     return this.db.transaction().execute(async (trx) => {
-      // The repo may have been cleared or changed while GitHub was asked: check it again here.
+      // The repo may have been cleared or changed while GitHub was asked: check it again here. This
+      // read doesn't lock the row, so on Postgres a change committing after it can still slip through.
       const current = await this.spaceRepos.get(trx, task.spaceId);
       if (!current) throw noRepo(task);
       if (pr.repo_id !== current.repo_id) throw otherRepo(pr, task, current);
