@@ -16,6 +16,8 @@
     "packages/diagram-core",
     "packages/diagram-mcp",
     "packages/diagram-web",
+    "packages/github-core",
+    "packages/github-mcp",
     "packages/scaffold-server",
     "packages/scaffold-web",
     "packages/storybook"
