@@ -75,7 +75,7 @@ export class PullRequestService {
    * recomputed), then makes the link live as `manual`, clearing a tombstone or turning an auto link
    * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
    * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits); NOT_FOUND when GitHub has no such PR; CONFLICT
-   * when the repo row was replaced by the same repo during the link (Postgres only; linking again works).
+   * when the repo row kept changing during the link (Postgres only; linking again works).
    */
   async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
     const task = await resolveTask(this.links, this.db, input.task);
@@ -112,8 +112,11 @@ export class PullRequestService {
         const current = await this.spaceRepos.get(trx, task.spaceId);
         if (!current) throw noRepo(task);
         if (pr.repo_id !== current.repo_id) throw otherRepo(pr, task, current);
-        // The row was replaced by the same repo after the lock looked: rare, and linking again works.
-        throw new ScaffoldError("CONFLICT", `${task.spaceKey}'s GitHub repo changed while ${task.ref} was being linked.`, "Link the pull request again.");
+        // The row was replaced by the same repo while the lock waited (a clear, then a set): lock the
+        // new row. Only a further change in between leaves the link without one.
+        if (!(await this.spaceRepos.lock(trx, task.spaceId, pr.repo_id))) {
+          throw new ScaffoldError("CONFLICT", `${task.spaceKey}'s GitHub repo changed more than once while ${task.ref} was being linked.`, "Link the pull request again.");
+        }
       }
       // The upsert leaves this task's link to us, so one action makes one entry.
       const { row } = await this.upsert(trx, pr, task.id);
