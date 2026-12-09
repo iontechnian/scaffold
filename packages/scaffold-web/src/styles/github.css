@@ -27,3 +27,37 @@
 .space-repo-section .space-repo-note a { color: var(--accent-text); }
 .space-repo-form { margin-top: 4px; }
 .space-repo-form .token-form-actions { display: flex; gap: 8px; }
+
+/* ---------- Pull requests: the drawer's section and card badges (GH-12) ---------- */
+/* GitHub's state colours, tuned per theme. */
+:root { --pr-open: #1a7f37; --pr-draft: #6e7781; --pr-merged: #8250df; --pr-closed: #cf222e; }
+@media (prefers-color-scheme: dark) {
+  :root { --pr-open: #3fb950; --pr-draft: #8b949e; --pr-merged: #a371f7; --pr-closed: #f85149; }
+}
+.pr-open { --pr: var(--pr-open); }
+.pr-draft { --pr: var(--pr-draft); }
+.pr-merged { --pr: var(--pr-merged); }
+.pr-closed { --pr: var(--pr-closed); }
+.pr-icon { flex: none; }
+.pr-state { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: #fff; background: var(--pr); }
+.chip.pr-chip { color: var(--pr); gap: 3px; }
+.pr-checks-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.pr-checks-dot.checks-passing { background: var(--pr-open); }
+.pr-checks-dot.checks-failing { background: var(--pr-closed); }
+.pr-checks-dot.checks-pending { background: var(--warn); }
+
+.pr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pr-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; background: var(--panel); }
+.pr-row-head { display: flex; align-items: flex-start; gap: 6px; }
+.pr-row-head .icon-btn { width: 22px; height: 22px; }
+.pr-title { color: var(--text); text-decoration: none; font-weight: 550; overflow-wrap: anywhere; min-width: 0; }
+.pr-title:hover { text-decoration: underline; }
+.pr-number { color: var(--text-3); font-weight: 500; }
+.pr-row-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pr-review, .pr-checks { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 550; white-space: nowrap; border: 1px solid var(--border); color: var(--text-2); }
+.pr-review.review-approved { color: var(--pr-open); border-color: color-mix(in srgb, var(--pr-open) 40%, transparent); }
+.pr-review.review-changes_requested { color: var(--pr-closed); border-color: color-mix(in srgb, var(--pr-closed) 40%, transparent); }
+.pr-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pr-branch { font: 11.5px var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: var(--text-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-link-form { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
+.pr-link-form input { flex: 1; min-width: 0; border: 1px solid var(--border-strong); border-radius: 6px; padding: 4px 8px; }

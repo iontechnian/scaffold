@@ -1,0 +1,90 @@
+import { useState } from "react";
+import { api, type SpaceDTO, type TaskDetail } from "../../api";
+import type { PullRequestClient } from "../../api/pull-requests";
+import { failureMessage } from "../../api-failure";
+import { pullRequestInput, unlinkConfirmText } from "../../task-pull-requests/pr-display";
+import { Icon } from "../../util";
+import { LinkPullRequestForm } from "./LinkPullRequestForm";
+import { PullRequestRow } from "./PullRequestRow";
+
+interface Props {
+  task: Pick<TaskDetail, "ref" | "pull_requests">;
+  /** The space's repo (SpaceDTO's `github`); the section is hidden without one. */
+  github: SpaceDTO["github"];
+  /** Rereads the task (the drawer's refresh), after a change and on Refresh. */
+  onChanged: () => void;
+  onError: (message: string) => void;
+  onAuthRequired?: () => void;
+  /** The requests this section makes; the app's `api` by default, a stub in stories. */
+  client?: PullRequestClient;
+  /** Asks before unlinking; `window.confirm` by default, a stub in stories and tests. */
+  confirm?: (text: string) => boolean;
+}
+
+/**
+ * The task drawer's Pull requests section (GH-12, docs/suite/github.md §5 and §10): the task's live linked
+ * PRs from get_task's `pull_requests`, linking one by hand, unlinking one (an auto-linked PR then stays
+ * unlinked across syncs, as the confirm says) and Refresh, which rereads the task. Hidden when the space
+ * has no repo. The drawer rereads the task when it opens and on its live refresh, so synced changes show.
+ */
+export function PullRequests({ task, github, onChanged, onError, onAuthRequired, client = api, confirm = (t) => window.confirm(t) }: Props) {
+  const [linking, setLinking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!github) return null;
+  const prs = task.pull_requests ?? [];
+  const repos = new Set(prs.map((p) => p.repo));
+  const fail = (e: unknown) => {
+    const text = failureMessage(e, onAuthRequired);
+    if (text !== null) onError(text);
+  };
+
+  const link = async (text: string) => {
+    try {
+      await client.linkPullRequest(task.ref, pullRequestInput(text));
+      setLinking(false);
+      onChanged();
+    } catch (e) {
+      fail(e);
+      throw e;
+    }
+  };
+  const unlink = async (pr: (typeof prs)[number]) => {
+    if (!confirm(unlinkConfirmText(pr, task.ref))) return;
+    setBusy(true);
+    try {
+      await client.unlinkPullRequest(task.ref, pr.uri);
+      onChanged();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="section pull-requests">
+      <div className="attachments-head">
+        <h3>Pull requests{prs.length ? ` · ${prs.length}` : ""}</h3>
+        <span className="spacer" />
+        <button className="btn ghost small" onClick={onChanged} title="Read the task's pull requests again">
+          <Icon name="refresh" size={13} /> Refresh
+        </button>
+        <button className="btn ghost small" onClick={() => setLinking(true)} disabled={linking}>
+          <Icon name="plus" size={13} /> Link PR
+        </button>
+      </div>
+      {linking && <LinkPullRequestForm repo={github.repo} onLink={link} onCancel={() => setLinking(false)} />}
+      {prs.length > 0 ? (
+        <ul className="pr-list">
+          {prs.map((pr) => (
+            <PullRequestRow key={pr.uri} pr={pr} showRepo={repos.size > 1} onUnlink={busy ? undefined : () => void unlink(pr)} />
+          ))}
+        </ul>
+      ) : (
+        <div className="attachments-empty muted small">
+          No pull requests. A PR whose branch, title or description names {task.ref} links itself; link others by hand.
+        </div>
+      )}
+    </section>
+  );
+}

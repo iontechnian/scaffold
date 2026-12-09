@@ -18,7 +18,7 @@ const BUILT_INS = ["constructor", "CONSTRUCTOR", "valueOf", "toString", "hasOwnP
 
 describe("link schemes", () => {
   it("lists only the schemes the app registers", () => {
-    expect(LINK_SCHEMES).toEqual(["task", "space", "list", "folder", "doc", "asset"]);
+    expect(LINK_SCHEMES).toEqual(["task", "space", "list", "folder", "doc", "asset", "github-pr"]);
   });
 
   it("opens task and space links in the app", () => {
@@ -193,5 +193,29 @@ describe("list and folder links", () => {
     // Ids and other schemes link as before, whatever follows; a markdown link takes the whole name.
     expect(links(render("list://lst_1abc and folder://fol_1abc then task://WEB-1 and doc://arch/overview here"))).toEqual(["list://lst_1abc", "folder://fol_1abc", "task://WEB-1", "doc://arch/overview"]);
     expect(links(render("[Beta launch](<list://WEB/Beta launch>) and more"))).toEqual(["list://WEB/Beta launch"]);
+  });
+});
+
+describe("pull request links (GH-12)", () => {
+  it("opens a readable github-pr:// link on GitHub, with no route in the app", () => {
+    expect(linkHref("github-pr://acme/web/42")).toBe("https://github.com/acme/web/pull/42");
+    expect(linkHref("github-pr://Acme-Co/web.site_2/7")).toBe("https://github.com/Acme-Co/web.site_2/pull/7");
+    expect(linkRoute("github-pr://acme/web/42")).toBeNull();
+  });
+
+  it("has no href for the stable form, fragments or malformed targets", () => {
+    for (const uri of ["github-pr://ghp_1abc", "github-pr://acme/web/42#x", "github-pr://acme/web", "github-pr://acme/web/0", "github-pr://acme/../1", "github-pr://-acme/web/1", "github-pr://acme/web/4x"]) expect(linkHref(uri), uri).toBeNull();
+  });
+
+  it("opens one in a new tab when followed", () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    expect(followLink("github-pr://acme/web/42")).toBe(true);
+    expect(open).toHaveBeenCalledWith("https://github.com/acme/web/pull/42", "_blank", "noopener,noreferrer");
+  });
+
+  it("links one in markdown to GitHub, bare or written as a link", () => {
+    expect(render("see github-pr://acme/web/42")).toContain(`href="https://github.com/acme/web/pull/42" data-link="github-pr://acme/web/42"`);
+    expect(render("[the fix](github-pr://acme/web/42)")).toContain(`href="https://github.com/acme/web/pull/42"`);
   });
 });
