@@ -52,11 +52,12 @@ function LinkItem({ uri, info, env }: { uri: string; info: LinkInfo | undefined;
       {info?.exists === false && <span className="dg-link-missing">missing</span>}
     </>
   );
-  const href = env.links.href(uri);
+  const target = openTarget(uri, info, env);
+  const href = env.links.href(target);
   if (href) {
     const open = (e: MouseEvent) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      if (env.links.follow(uri)) e.preventDefault();
+      if (env.links.follow(target)) e.preventDefault();
     };
     return (
       <a href={href} onClick={open} title={uri}>
@@ -72,4 +73,13 @@ function LinkItem({ uri, info, env }: { uri: string; info: LinkInfo | undefined;
     );
   }
   return <span className="dg-link-text">{body}</span>;
+}
+
+/**
+ * The link to open for `uri`: itself, or, when the app can't open it as stored, its readable form from
+ * the server's description (a diagram stores links stable, and `github-pr://ghp_...` has no screen
+ * without the server, while `github-pr://owner/repo/42` opens on GitHub).
+ */
+export function openTarget(uri: string, info: LinkInfo | undefined, env: DiagramEnv): string {
+  return env.links.href(uri) || !info?.readable ? uri : info.readable;
 }

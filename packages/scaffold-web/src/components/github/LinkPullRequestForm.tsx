@@ -40,7 +40,7 @@ export function LinkPullRequestForm({ repo, onLink, onCancel }: Props) {
         aria-label="Pull request to link"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onCancel())}
-        disabled={busy}
+        readOnly={busy}
       />
       <button className="btn primary small" type="submit" disabled={!text.trim() || busy}>
         {busy ? "Linking…" : "Link"}

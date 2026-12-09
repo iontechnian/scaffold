@@ -1,5 +1,5 @@
 import { Marked } from "marked";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultFilters } from "../src/filters";
 import { followLink, LINK_SCHEMES, linkHref, linkRoute } from "../src/links";
 import { routeHash } from "../src/route";
@@ -197,6 +197,8 @@ describe("list and folder links", () => {
 });
 
 describe("pull request links (GH-12)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("opens a readable github-pr:// link on GitHub, with no route in the app", () => {
     expect(linkHref("github-pr://acme/web/42")).toBe("https://github.com/acme/web/pull/42");
     expect(linkHref("github-pr://Acme-Co/web.site_2/7")).toBe("https://github.com/Acme-Co/web.site_2/pull/7");

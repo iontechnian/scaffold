@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type SpaceDTO, type TaskDetail } from "../../api";
 import type { PullRequestClient } from "../../api/pull-requests";
 import { failureMessage } from "../../api-failure";
@@ -31,8 +31,11 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
   const [busy, setBusy] = useState(false);
   // A refused link or unlink, shown in the section (the drawer's banner may be scrolled out of view) until the next try.
   const [error, setError] = useState<string | null>(null);
+  // PRs unlinked here, hidden until the task is reread (so their x can't be pressed twice).
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setGone(new Set()), [task.pull_requests]);
   if (!github) return null;
-  const prs = task.pull_requests ?? [];
+  const prs = (task.pull_requests ?? []).filter((p) => !gone.has(p.uri));
   const repos = new Set(prs.map((p) => p.repo));
   const fail = (e: unknown) => {
     setError(failureMessage(e, onAuthRequired));
@@ -55,6 +58,7 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
     setBusy(true);
     try {
       await client.unlinkPullRequest(task.ref, pr.uri);
+      setGone((g) => new Set(g).add(pr.uri));
       onChanged();
     } catch (e) {
       fail(e);
@@ -68,7 +72,7 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
       <div className="attachments-head">
         <h3>Pull requests{prs.length ? ` · ${prs.length}` : ""}</h3>
         <span className="spacer" />
-        <button className="btn ghost small" onClick={onChanged} title="Read the task's pull requests again">
+        <button className="btn ghost small" onClick={onChanged} title="Show the pull requests as last synced from GitHub">
           <Icon name="refresh" size={13} /> Refresh
         </button>
         <button className="btn ghost small" onClick={() => setLinking(true)} disabled={linking}>

@@ -32,7 +32,7 @@
 /* GitHub's state colours, tuned per theme. */
 :root { --pr-open: #1a7f37; --pr-draft: #6e7781; --pr-merged: #8250df; --pr-closed: #cf222e; }
 @media (prefers-color-scheme: dark) {
-  :root { --pr-open: #3fb950; --pr-draft: #8b949e; --pr-merged: #a371f7; --pr-closed: #f85149; }
+  :root { --pr-open: #238636; --pr-draft: #6e7681; --pr-merged: #8957e5; --pr-closed: #da3633; }
 }
 .pr-open { --pr: var(--pr-open); }
 .pr-draft { --pr: var(--pr-draft); }
