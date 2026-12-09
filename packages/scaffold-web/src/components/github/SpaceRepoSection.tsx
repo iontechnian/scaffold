@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../api";
+import type { SpaceRepoClient, SpaceRepoDTO } from "../../api/space-repos";
+import { failureMessage } from "../../api-failure";
+import { defaultFilters } from "../../filters";
+import { routeHash } from "../../route";
+import { SpaceRepoCard } from "./SpaceRepoCard";
+import { SpaceRepoForm } from "./SpaceRepoForm";
+
+interface Props {
+  spaceKey: string;
+  /** Bumped when anything changes; reloads the repo and the connection. */
+  tick: number;
+  /** Whether the caller is an admin (get_overview's `you.role`): only admins set or clear the repo. */
+  admin: boolean;
+  /** Called after a change so the overview picks up the space's `github`. */
+  onChanged: () => void;
+  onAuthRequired: () => void;
+  /** The requests this section makes; the app's `api` by default, a stub in stories. */
+  client?: SpaceRepoClient;
+}
+
+const CONNECTION_SETTINGS = routeHash({ view: "github", mode: "board", filters: defaultFilters() });
+
+/**
+ * Space settings' GitHub section (GH-11, docs/suite/github.md §4 and §10): the repository the space works
+ * against, linked on GitHub; admins set it (checked with GitHub, its refusals shown with their hints), change
+ * or clear it; members see it read-only. Says so when the instance isn't connected to GitHub.
+ */
+export function SpaceRepoSection({ spaceKey, tick, admin, onChanged, onAuthRequired, client = api }: Props) {
+  const [repo, setRepo] = useState<SpaceRepoDTO | null>(null);
+  // null until read, or when the read failed: then no note is shown rather than a wrong one.
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const authRequired = useRef(onAuthRequired);
+  authRequired.current = onAuthRequired;
+  const fail = (e: unknown) => setError(failureMessage(e, () => authRequired.current()));
+
+  // Only the latest load's answer is kept, so a slow read can't overwrite what a change just returned.
+  const latest = useRef(0);
+  useEffect(() => {
+    const n = ++latest.current;
+    void client.spaceRepo(spaceKey).then((r) => n === latest.current && setRepo(r), (e) => n === latest.current && fail(e));
+    void client.githubConnection().then((c) => n === latest.current && setConnected(c.connected), () => n === latest.current && setConnected(null));
+  }, [spaceKey, tick, client]);
+
+  /** Runs one change and shows what it returned; true when it worked. */
+  const run = async (fn: () => Promise<SpaceRepoDTO>) => {
+    latest.current++;
+    setBusy(true);
+    setError(null);
+    try {
+      setRepo(await fn());
+      latest.current++;
+      setEditing(false);
+      onChanged();
+      return true;
+    } catch (e) {
+      fail(e);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = (name: string) => run(() => client.setSpaceRepo(spaceKey, name));
+
+  const current = repo?.repo ? (repo as SpaceRepoDTO & { repo: string }) : null;
+  return (
+    <section className="settings-section space-repo-section" data-testid="space-github">
+      <h2>GitHub</h2>
+      <p className="settings-help">The repository this space's work lands in. Its pull requests link themselves to the tasks whose refs they name.</p>
+      {connected === false && (
+        <div className="banner space-repo-note" role="note">
+          GitHub isn't connected for this instance, so pull requests aren't read.{" "}
+          {admin ? <a href={CONNECTION_SETTINGS}>Connect it in the GitHub settings.</a> : "An admin connects it."}
+        </div>
+      )}
+      {error && (
+        <div className="banner error" role="alert" onClick={() => setError(null)}>
+          {error}
+        </div>
+      )}
+      {repo === null ? (
+        !error && <div className="empty small">Loading…</div>
+      ) : current && !editing ? (
+        <SpaceRepoCard repo={current} busy={busy} admin={admin} canChange={connected !== false} onChange={() => (setError(null), setEditing(true))} onClear={() => run(() => client.clearSpaceRepo(spaceKey))} />
+      ) : !admin ? (
+        <p className="settings-help muted">No repository is set for this space. An admin sets it here.</p>
+      ) : connected === false ? (
+        <p className="settings-help muted">No repository is set for this space. Connect GitHub first, then set it here.</p>
+      ) : (
+        <SpaceRepoForm key={current?.repo ?? ""} current={current?.repo} busy={busy} onSave={save} onCancel={current ? () => (setError(null), setEditing(false)) : undefined} />
+      )}
+    </section>
+  );
+}

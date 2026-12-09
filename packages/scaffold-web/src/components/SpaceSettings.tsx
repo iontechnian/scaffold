@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, AuthRequired, type SpaceDTO } from "../api";
 import { Icon } from "../util";
+import { SpaceRepoSection } from "./github/SpaceRepoSection";
 import { FieldList } from "./space-settings/FieldList";
 import { ProcessSettings } from "./space-settings/ProcessSettings";
 import { SpaceForm } from "./space-settings/SpaceForm";
@@ -76,6 +77,7 @@ export function SpaceSettings({ spaceKey, tick, onChanged, onAuthRequired, admin
       <StatusList space={space} busy={busy} apply={apply} onError={fail} />
       <FieldList spaceKey={space.key} tick={tick} busy={busy} apply={apply} onError={fail} />
       <ProcessSettings spaceKey={space.key} tick={tick} busy={busy} admin={admin} apply={apply} onError={fail} />
+      <SpaceRepoSection spaceKey={space.key} tick={tick} admin={admin} onChanged={onChanged} onAuthRequired={onAuthRequired} />
 
       {!space.archived && (
         <section className="settings-section danger-zone">
