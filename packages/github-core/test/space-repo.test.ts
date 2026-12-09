@@ -90,6 +90,17 @@ describe("SpaceRepoService", () => {
     expect(entry.changes).toEqual({ default_branch: ["master", "main"] });
   });
 
+  it("says so when a new repository took the name of the one a space had", async () => {
+    const svc = await open();
+    const old = fake.addRepo("acme/web");
+    await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
+    const recreated = fake.addRepo("acme/web");
+    expect((await svc.services.spaceRepos.set("WEB", { repo: "acme/web" })).repo_id).toBe(recreated.id);
+    const entry = (await svc.services.activity.getActivity({ subject: "space://WEB" })).entries.find((e) => e.summary.includes("new repository"))!;
+    expect(entry.summary).toBe(`Alice set WEB's GitHub repo to acme/web, a new repository under the name of the one it had (GitHub id ${old.id} -> ${recreated.id})`);
+    expect(entry.changes).toEqual({ repo_id: [old.id, recreated.id] });
+  });
+
   it("refuses an unknown repo, one the token can't read, and setting it before GitHub is connected", async () => {
     const svc = await open({ connect: false });
     fake.addRepo("acme/web");
@@ -178,7 +189,12 @@ describe("parseRepoName", () => {
     expect(parseRepoName(" acme/web ")).toEqual({ owner: "acme", name: "web" });
     expect(parseRepoName("https://github.com/acme/web.js/")).toEqual({ owner: "acme", name: "web.js" });
     expect(parseRepoName("github.com/acme/web.git")).toEqual({ owner: "acme", name: "web" });
-    for (const bad of ["acme", "acme/web/tree", "-acme/web", "acme/..", "https://gitlab.com/acme/web", "acme/we b"]) {
+    // Browser URLs of any page of the repo, and the SSH clone URL.
+    for (const url of ["https://github.com/acme/web/tree/main", "https://github.com/acme/web#readme", "https://github.com/acme/web?tab=readme-ov-file", "https://github.com/acme/web/pull/42/files", "git@github.com:acme/web.git", "ssh://git@github.com/acme/web.git"]) {
+      expect(parseRepoName(url), url).toEqual({ owner: "acme", name: "web" });
+    }
+    expect(parseRepoName("my-org/web")).toEqual({ owner: "my-org", name: "web" });
+    for (const bad of ["acme", "acme/web/tree", "-acme/web", "acme-/web", "a--b/web", "acme/..", "https://gitlab.com/acme/web", "https://github.com/acme", "acme/we b"]) {
       expect(() => parseRepoName(bad), bad).toThrow(expect.objectContaining({ code: "VALIDATION" }));
     }
   });

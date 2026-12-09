@@ -68,10 +68,17 @@ export class SpaceRepoService {
       const from = before ? `${before.owner}/${before.name}` : null;
       const changes: Record<string, [unknown, unknown]> = {};
       if (from !== to) changes.github_repo = [from, to];
+      if (before && before.repo_id !== repo.id) changes.repo_id = [before.repo_id, repo.id];
       if (before?.default_branch !== repo.default_branch) changes.default_branch = [before?.default_branch ?? null, repo.default_branch];
       let summary: string;
       if (!before) summary = `${this.scope.who} set ${s.key}'s GitHub repo to ${to}`;
-      else if (before.repo_id !== repo.id) summary = `${this.scope.who} changed ${s.key}'s GitHub repo from ${from} to ${to}`;
+      else if (before.repo_id !== repo.id) {
+        // Another repository; under the same name, the old one was deleted (or renamed away) and a new one took its name.
+        summary =
+          from === to
+            ? `${this.scope.who} set ${s.key}'s GitHub repo to ${to}, a new repository under the name of the one it had (GitHub id ${before.repo_id} -> ${repo.id})`
+            : `${this.scope.who} changed ${s.key}'s GitHub repo from ${from} to ${to}`;
+      }
       else {
         // The same repository, renamed or with another default branch on GitHub since it was set.
         const what = [from !== to ? `was ${from}` : null, changes.default_branch ? `default branch ${before.default_branch} -> ${repo.default_branch}` : null].filter(Boolean).join("; ");
