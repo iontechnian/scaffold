@@ -3,17 +3,20 @@
 // the linked tasks' histories, get_task's `pull_requests`, summaries' `pr_summary` and `github-pr://`.
 import { randomBytes } from "node:crypto";
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
+import { sql } from "kysely";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitHubModule, PullRequestDetail, PullRequestSummary, SpaceRepoPart, type GitHubPullRequest } from "../src/index.js";
 import { FakeGitHub } from "./fake-github.js";
-import { freshDatabase } from "../../tasker-core/test/db.js";
+import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { SpaceRepoRepository } from "../src/entities/space-repo/space-repo.repository.js";
 
 const TOKEN = "github_pat_11AAAAAAA0secretvalue9fQ2";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -24,16 +27,45 @@ beforeEach(() => {
   vi.stubEnv("SCAFFOLD_SECRET_KEY", randomBytes(32).toString("base64"));
 });
 
+/** Tasker's subject activity, with a hook a test sets to pause a write's transaction where it logs. */
+class PausableSubjectActivity extends TaskerSubjectActivity {
+  onColumns?: (db: AnyDb) => Promise<void>;
+  override async columns(...args: Parameters<TaskerSubjectActivity["columns"]>) {
+    await this.onColumns?.(args[0]);
+    return super.columns(...args);
+  }
+}
+
+type AnyDb = Parameters<TaskerSubjectActivity["columns"]>[0];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The Postgres backend a connection or transaction runs on; undefined on SQLite. */
+const backendPid = async (db: AnyDb) => (testDialect === "postgres" ? (await sql<{ pid: number }>`select pg_backend_pid() as pid`.execute(db)).rows[0]!.pid : undefined);
+
+/**
+ * Waits until another connection is waiting on a lock that backend `pid` holds: on Postgres, the
+ * deterministic sign that a write has reached a locked row. On SQLite (no pid), where one connection
+ * runs at a time and the other one is already queued, it returns at once.
+ */
+async function lockWaitOn(db: AnyDb, pid: number | undefined) {
+  if (pid === undefined) return;
+  for (const deadline = Date.now() + 4000; Date.now() < deadline; await sleep(10)) {
+    const { rows } = await sql<{ n: number }>`select count(*)::int as n from pg_stat_activity where ${pid} = any(pg_blocking_pids(pid))`.execute(db);
+    if (rows[0]!.n > 0) return;
+  }
+  throw new Error(`No connection waited on a lock of backend ${pid}.`);
+}
+
 /**
  * Opened as the server composes it. WEB and APP share acme/web (D64); OPS has acme/ops. WEB-1..3,
  * APP-1 and OPS-1 exist.
  */
-async function open() {
+async function open(subjectActivity = new TaskerSubjectActivity()) {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const modules = [
     withNeeds(taskerModule, { spaceParts: [new SpaceRepoPart()], detailEnrichers: [new PullRequestDetail()], summaryEnrichers: [new PullRequestSummary()] }),
-    withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity: new TaskerSubjectActivity() }),
+    withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity }),
   ] as const;
   const svc = await Scaffold.open({ modules, databaseUrl: db.url, actor: { id: "alice", kind: "human", display_name: "Alice" } });
   cleanups.push(() => svc.close());
@@ -266,6 +298,117 @@ describe("PullRequestService.link and unlink", () => {
       expect(await prsOf(svc, ref)).toBeUndefined();
       expect(await history(svc, ref)).toEqual([]);
     }
+  });
+
+  it("holds the space's repo row until the link commits, so a clear started meanwhile waits for it (GH-16)", async () => {
+    const activity = new PausableSubjectActivity();
+    const svc = await open(activity);
+    fake.addPullRequest("acme/web", { title: "Login" });
+    // Checks the lock on Postgres only: SQLite's one connection already makes the clear wait.
+    // Pause the link inside its transaction, after the lock, at its first activity entry.
+    let release!: () => void;
+    const paused = new Promise<number | undefined>((reached) => {
+      activity.onColumns = async (trx) => {
+        activity.onColumns = undefined;
+        reached(await backendPid(trx));
+        await new Promise<void>((r) => (release = r));
+      };
+    });
+    const order: string[] = [];
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }).then(() => order.push("link"));
+    const linkPid = await paused;
+    const clearing = svc.services.spaceRepos.clear("WEB").then(() => order.push("clear"));
+    let whilePaused: string[];
+    try {
+      await lockWaitOn(svc.db, linkPid);
+      whilePaused = [...order];
+    } finally {
+      release();
+    }
+    await Promise.all([linking, clearing]);
+    expect(whilePaused).toEqual([]);
+    expect(order).toEqual(["link", "clear"]);
+  });
+
+  /** Runs `write` in a transaction on another connection and holds it uncommitted until `commit()`. */
+  async function holdWrite(svc: Svc, write: (trx: AnyDb) => Promise<unknown>) {
+    let commit!: () => void;
+    let started!: (pid: number | undefined) => void;
+    const ready = new Promise<number | undefined>((r) => (started = r));
+    const done = svc.db.transaction().execute(async (trx) => {
+      await write(trx);
+      started(await backendPid(trx));
+      await new Promise<void>((r) => (commit = r));
+    });
+    const pid = await Promise.race([ready, done.then(() => undefined)]);
+    return {
+      pid,
+      commit: async () => {
+        commit();
+        await done;
+      },
+    };
+  }
+
+  const repoRow = async (svc: Svc, key: string) => {
+    const space = await svc.db.selectFrom("spaces").select("id").where("key", "=", key).executeTakeFirstOrThrow();
+    return svc.db.selectFrom("github_space_repos").selectAll().where("space_id", "=", space.id).executeTakeFirstOrThrow();
+  };
+
+  it("refuses the link when a clear holding the repo row commits before the link's lock gets it, and writes no link (GH-16)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const row = await repoRow(svc, "WEB");
+    // A clear on another connection that has deleted the row but not committed yet.
+    const clear = await holdWrite(svc, (trx) => trx.deleteFrom("github_space_repos").where("space_id", "=", row.space_id).execute());
+    // Postgres: the link reads the old row, fetches, then waits on the lock until the clear commits.
+    // SQLite: one connection at a time, so the link waits for the clear before it reads.
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }).catch((err: unknown) => err);
+    try {
+      await lockWaitOn(svc.db, clear.pid);
+    } finally {
+      await clear.commit();
+    }
+    expect(await linking).toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository") });
+    expect(await svc.db.selectFrom("github_task_pull_requests").selectAll().execute()).toEqual([]);
+    expect(await prsOf(svc, "WEB-1")).toBeUndefined();
+  });
+
+  it("locks the new row and links when the repo row is replaced by the same repo while the lock waits (GH-16)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const row = await repoRow(svc, "WEB");
+    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock");
+    // A clear and a set of the same repo, uncommitted: the link's first lock waits on the old row.
+    const replace = await holdWrite(svc, async (trx) => {
+      await trx.deleteFrom("github_space_repos").where("space_id", "=", row.space_id).execute();
+      await trx.insertInto("github_space_repos").values(row).execute();
+    });
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    try {
+      await lockWaitOn(svc.db, replace.pid);
+    } finally {
+      await replace.commit();
+    }
+    expect(await linking).toMatchObject({ task: "WEB-1", pull_request: { number: 1 } });
+    expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
+    // On Postgres the first lock missed the deleted row and the second took the new one; SQLite ran the replace first.
+    expect(locks).toHaveBeenCalledTimes(testDialect === "postgres" ? 2 : 1);
+  });
+
+  it("locks again when the first lock misses but the space has the repo, and refuses with CONFLICT only when that misses too (GH-16)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock").mockResolvedValueOnce(false);
+    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    expect(locks).toHaveBeenCalledTimes(2);
+    expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
+
+    locks.mockClear().mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    const error = await svc.services.pullRequests.link({ task: "WEB-2", pull_request: "1" }).catch((err: unknown) => err);
+    expect(error).toMatchObject({ code: "CONFLICT", message: "WEB's GitHub repo changed more than once while WEB-2 was being linked.", hint: "Link the pull request again." });
+    expect(locks).toHaveBeenCalledTimes(2);
+    expect(await prsOf(svc, "WEB-2")).toBeUndefined();
   });
 
   it("unlinks into a tombstone sync doesn't re-link, which linking by hand clears", async () => {
