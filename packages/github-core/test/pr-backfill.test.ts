@@ -85,7 +85,7 @@ describe("the backfill", () => {
       svc,
       "WEB",
       { pr: open1.url, branch: "WEB-1-login" },
-      { pr: [`https://github.com/ACME/web/pull/${merged.number}/files`, `https://github.com/acme/other/pull/1`] },
+      { pr: [`https://github.com/ACME/web/pull/${merged.number}/files`, `https://github.com/acme/other/pull/1`, merged.url] },
       { pr: "see the PR" },
       undefined,
       { pr: `https://github.com/acme/web/pull/${draft.number}` },
@@ -95,8 +95,8 @@ describe("the backfill", () => {
 
     const report = await backfill(svc);
     expect(report.spaces).toEqual([
-      { space: "OPS", repo: "acme/ops", tasks_with_pr: 1 },
-      { space: "WEB", repo: "acme/web", tasks_with_pr: 4 },
+      { space: "OPS", repo: "acme/ops", tasks_with_pr: 1, complete: true },
+      { space: "WEB", repo: "acme/web", tasks_with_pr: 4, complete: true },
     ]);
     expect(report.linked).toEqual([
       { task: "OPS-1", pull_request: "acme/ops#1", state: "ready" },
@@ -106,6 +106,7 @@ describe("the backfill", () => {
     ]);
     expect(report.skipped).toEqual([
       { task: "WEB-2", value: "https://github.com/acme/other/pull/1", reason: "other_repo", detail: "acme/other#1 isn't in WEB's repo acme/web" },
+      { task: "WEB-2", value: merged.url, reason: "already_linked", detail: "acme/web#2 is listed twice in WEB-2's metadata.pr" },
       { task: "WEB-3", value: "see the PR", reason: "not_a_pull_request", detail: "not a github.com pull request URL" },
     ]);
 
@@ -157,6 +158,9 @@ describe("the backfill", () => {
       [1, "auto", null],
       [2, "manual", "unlinked"],
     ]);
+    // A link that went live after the backfill looked (a sync in between) is left as it is too.
+    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: String(auto.number) }, { backfill: true });
+    expect((await links(svc))[0]).toMatchObject({ number: 1, source: "auto", removed: null });
   });
 
   it("doesn't move tasks with the automation settings on, including tasks the fetched PRs name", async () => {
@@ -192,6 +196,19 @@ describe("the backfill", () => {
     const report = await backfill(svc);
     expect(report.skipped).toMatchObject([{ task: "WEB-1", reason: "failed", detail: expect.stringContaining("acme/web#99") }]);
     expect(report.linked.map((l) => l.task)).toEqual(["WEB-2"]);
+
+    // Refused access to the repo: its other PRs aren't tried.
+    await tasks(svc, "WEB", { pr: "https://github.com/acme/web/pull/97" }, { pr: "https://github.com/acme/web/pull/96" });
+    fake.failNext("pullRequest", "forbidden");
+    const calls = fake.calls.length;
+    const refused = await backfill(svc);
+    expect(refused.skipped.map((s) => [s.task, s.reason, s.detail.slice(0, 17)])).toEqual([
+      ["WEB-1", "failed", "scripted forbidde"],
+      ["WEB-2", "already_linked", "acme/web#1 is alr"],
+      ["WEB-3", "failed", "not tried: GitHub"],
+      ["WEB-4", "failed", "not tried: GitHub"],
+    ]);
+    expect(fake.calls.length - calls).toBe(1);
 
     await tasks(svc, "WEB", { pr: "https://github.com/acme/web/pull/98" });
     fake.failNext("pullRequest", "unavailable");

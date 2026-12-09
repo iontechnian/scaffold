@@ -14,6 +14,8 @@ import type { PrBackfillReportDTO } from "./pr-backfill.dto.js";
 
 export const BACKFILL_CLI = "scaffold-admin github backfill [SPACE]";
 const PAGE = 200;
+/** `queryTasks` reads at most this many tasks per query. */
+const QUERY_CAP = 5000;
 
 interface BackfillSpace {
   id: string;
@@ -32,8 +34,9 @@ interface BackfillSpace {
  * Idempotent: a PR the task already has a live link to is skipped before GitHub is called, and so is
  * one someone unlinked by hand (its tombstone stands). Other repos' URLs and values that aren't PR
  * URLs are reported as skipped. A failed link (GitHub has no such PR) is reported and the run goes
- * on; GitHub unreachable or rate-limited stops it, since every later link would fail the same way,
- * and running it again carries on from there.
+ * on, except that once GitHub refuses access to a space's repo its other PRs aren't tried; GitHub
+ * unreachable, rate-limited or refusing the token stops the run, since every later link would fail
+ * the same way, and running it again carries on from there.
  *
  * Tasker's services come in as an argument at run time (`svc.services.prBackfill.run(svc.services)`),
  * typed structurally, as the automation takes them (D67), so github-core doesn't import tasker-core.
@@ -57,9 +60,12 @@ export class PrBackfillService {
     if (spaces.length) await this.clients.client(this.db);
     for (const space of spaces) {
       const repo = `${space.repo.owner}/${space.repo.name}`;
-      const tasks = await this.tasksWithPr(tasker, space.key);
-      out.spaces.push({ space: space.key, repo, tasks_with_pr: tasks.length });
+      const { tasks, complete } = await this.tasksWithPr(tasker, space.key);
+      out.spaces.push({ space: space.key, repo, tasks_with_pr: tasks.length, complete });
+      // Set when GitHub refuses the repo: every other PR of it would be refused the same way.
+      let refused: string | null = null;
       for (const task of tasks) {
+        const seen = new Set<number>();
         for (const pr of metadataPullRequests(task.metadata)) {
           const skip = (reason: PrBackfillReportDTO["skipped"][number]["reason"], detail: string) => out.skipped.push({ task: task.ref, value: pr.value, reason, detail });
           if (pr.owner === null) {
@@ -71,6 +77,12 @@ export class PrBackfillService {
             skip("other_repo", `${full} isn't in ${space.key}'s repo ${repo}`);
             continue;
           }
+          // The same PR twice in one task (its URL and its /files page, say) is linked once.
+          if (seen.has(pr.number)) {
+            skip("already_linked", `${full} is listed twice in ${task.ref}'s metadata.pr`);
+            continue;
+          }
+          seen.add(pr.number);
           const cached = await this.prRows.byRepoNumber(this.db, space.repo.repo_id, pr.number);
           const link = cached ? await this.prRows.link(this.db, task.id, cached.id) : undefined;
           if (link?.removed === null) {
@@ -81,12 +93,18 @@ export class PrBackfillService {
             skip("unlinked", `${full} was unlinked from ${task.ref} by hand; link_pull_request links it again`);
             continue;
           }
+          if (refused) {
+            skip("failed", refused);
+            continue;
+          }
           try {
             const done = await this.pullRequests.link({ task: task.id, pull_request: `${space.repo.owner}/${space.repo.name}#${pr.number}` }, { backfill: true });
             out.linked.push({ task: task.ref, pull_request: `${done.pull_request.repo}#${done.pull_request.number}`, state: automationState(done.pull_request) });
           } catch (err) {
             if (!(err instanceof ScaffoldError) || stops(err)) throw err;
-            skip("failed", err.hint ? `${err.message} ${err.hint}` : err.message);
+            const why = err.hint ? `${err.message} ${err.hint}` : err.message;
+            if (err instanceof GitHubApiError && err.reason === "forbidden") refused = `not tried: GitHub refused access to ${repo} (${why})`;
+            skip("failed", why);
           }
         }
       }
@@ -115,13 +133,18 @@ export class PrBackfillService {
     return out.sort((a, b) => a.key.localeCompare(b.key));
   }
 
-  /** The space's tasks (closed ones included, archived ones not) that have a `metadata.pr`, by number. */
-  private async tasksWithPr(tasker: BackfillTaskerServices, space: string): Promise<{ id: string; ref: string; metadata: Record<string, unknown> | null }[]> {
+  /**
+   * The space's tasks (closed ones included, archived ones not) that have a `metadata.pr`, by number.
+   * `complete` is false when the query's cap (`queryTasks` reads at most 5000 tasks) cut the list short.
+   */
+  private async tasksWithPr(tasker: BackfillTaskerServices, space: string): Promise<{ tasks: { id: string; ref: string; metadata: Record<string, unknown> | null }[]; complete: boolean }> {
     // "priority" ends on the task number, so pages don't shift between queries.
     const refs = new Set<string>();
+    let total = 0;
     for (let offset = 0; ; offset += PAGE) {
       const page = await tasker.tasks.queryTasks({ space, include_closed: true, sort: "priority", limit: PAGE, offset });
       for (const t of page.tasks) refs.add(t.ref);
+      total = page.total;
       if (!page.has_more || !page.tasks.length) break;
     }
     const out = [];
@@ -130,7 +153,7 @@ export class PrBackfillService {
       const t = await tasker.tasks.getTask({ task: ref, comments: "none", activity: false });
       if (t.metadata?.pr !== undefined && t.metadata.pr !== null) out.push(t);
     }
-    return out;
+    return { tasks: out, complete: total < QUERY_CAP };
   }
 }
 

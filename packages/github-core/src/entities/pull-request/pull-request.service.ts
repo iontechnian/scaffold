@@ -131,7 +131,8 @@ export class PullRequestService {
       const now = this.clock.now();
       const linked = { source: "manual" as const, removed: null, linked_by: this.scope.actor.id, linked_at: now };
       if (link?.removed === null) {
-        if (link.source === "manual") return done;
+        // The backfill leaves a live link as it is, as it skips one it sees before the fetch.
+        if (link.source === "manual" || options.backfill) return done;
         // A live auto link becomes manual, so sync never drops a link someone asked for (D65 (3)).
         await this.rows.updateLink(trx, task.id, row.id, linked);
         await this.log(trx, task.id, "github_pr_link_made_manual", manualFromAutoSummary(this.scope.who, row.number, task.ref), { source: ["auto", "manual"], pull_request: [uri, uri] });

@@ -5,7 +5,7 @@
 import type { BackfillTaskerServices, PrBackfillReportDTO, Services } from "@scaffold/github-core";
 
 export const GITHUB_BACKFILL_USAGE = `  scaffold-admin github backfill [SPACE] Link the pull requests tasks recorded in metadata.pr (every space with a
-      repo, or one space's); URLs of other repos are skipped, and running it again changes nothing.
+      repo, or one space's): github.com PR URLs, one or a list; URLs of other repos are skipped, and running it again changes nothing.
       Its links don't move tasks, whatever the space's PR automation settings.`;
 
 type Out = (line: string) => void;
@@ -20,8 +20,11 @@ const REASON: Record<PrBackfillReportDTO["skipped"][number]["reason"], string> =
 
 /** Prints what the backfill did: the spaces, one line per link made, and the skipped values by reason. */
 export function describeBackfillReport(report: PrBackfillReportDTO, out: Out): void {
-  if (!report.spaces.length) return out("No space has a GitHub repo; set one with `scaffold-admin github repo set <SPACE> <owner/name>`.");
-  for (const s of report.spaces) out(`${s.space} (${s.repo}): ${s.tasks_with_pr} task${s.tasks_with_pr === 1 ? "" : "s"} with metadata.pr`);
+  if (!report.spaces.length) return out("No non-archived space has a GitHub repo; set one with `scaffold-admin github repo set <SPACE> <owner/name>`.");
+  for (const s of report.spaces) {
+    out(`${s.space} (${s.repo}): ${s.tasks_with_pr} task${s.tasks_with_pr === 1 ? "" : "s"} with metadata.pr`);
+    if (!s.complete) out(`  only its first 5000 tasks were read; the rest were not backfilled`);
+  }
   for (const l of report.linked) out(`linked ${l.pull_request} to ${l.task} (${l.state})`);
   for (const s of report.skipped) out(`skipped ${s.task} ${s.value}: ${REASON[s.reason]}${s.reason === "already_linked" ? "" : ` (${s.detail})`}`);
   const already = report.skipped.filter((s) => s.reason === "already_linked").length;

@@ -6,7 +6,7 @@
  */
 export interface BackfillTaskerServices {
   tasks: {
-    queryTasks(input: { space: string; include_closed: true; sort: "priority"; limit: number; offset: number }): Promise<{ tasks: readonly { ref: string }[]; has_more: boolean }>;
+    queryTasks(input: { space: string; include_closed: true; sort: "priority"; limit: number; offset: number }): Promise<{ tasks: readonly { ref: string }[]; total: number; has_more: boolean }>;
     getTask(input: { task: string; comments: "none"; activity: false }): Promise<{ id: string; ref: string; metadata: Record<string, unknown> | null }>;
   };
 }
