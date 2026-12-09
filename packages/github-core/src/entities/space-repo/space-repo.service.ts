@@ -6,6 +6,7 @@ import { CONNECT_CLI } from "../connection/connection-token.js";
 import type { GitHubClients } from "../connection/github-clients.js";
 import { parseRepoName, repoUrl, type RepoName } from "./repo-name.js";
 import type { ClearedSpaceRepoDTO, SpaceRepoDTO } from "./space-repo.dto.js";
+import type { RepoSyncRepository } from "../sync/repo-sync.repository.js";
 import type { SpaceRepoRepository } from "./space-repo.repository.js";
 import type { SetSpaceRepoInput } from "./space-repo.shapes.js";
 import type { GitHubSpaceReposTable } from "./space-repo.table.js";
@@ -30,6 +31,7 @@ export class SpaceRepoService {
     private readonly links: LinkRegistry,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
+    private readonly syncRows: RepoSyncRepository,
   ) {}
 
   /** A space's repo; every field but `space` is null when it has none. */
@@ -64,6 +66,11 @@ export class SpaceRepoService {
         set_at: this.clock.now(),
       };
       await this.rows.put(trx, row);
+      // The repo's sync row (GH-7), created here and again before each lease, ignoring a conflict. A
+      // space newly on the repo makes its next pass a first pass again, so open PRs that already
+      // name the space's tasks link (another space sharing the repo may have moved its cursor long ago).
+      await this.syncRows.ensure(trx, repo.id);
+      if (before?.repo_id !== repo.id) await this.syncRows.rewind(trx, repo.id);
       const to = `${repo.owner}/${repo.name}`;
       const from = before ? `${before.owner}/${before.name}` : null;
       const changes: Record<string, [unknown, unknown]> = {};

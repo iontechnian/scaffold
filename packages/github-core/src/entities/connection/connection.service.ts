@@ -9,6 +9,13 @@ import type { ConnectionRepository } from "./connection.repository.js";
 import type { ConnectGitHubInput } from "./connection.shapes.js";
 import type { GitHubConnectionTable } from "./connection.table.js";
 import type { SecretKeyState } from "./secret-key-state.js";
+import type { RepoSyncStatusDTO } from "../sync/repo-sync.dto.js";
+
+/** What the connection needs of sync (`PullRequestSync`): each live repo's state, and forgetting the old token's rate limits. */
+export interface RepoSyncStatuses {
+  statuses(): Promise<RepoSyncStatusDTO[]>;
+  clearRateLimits(db: Db): Promise<void>;
+}
 
 const NOT_CONNECTED: GitHubConnectionDTO = {
   connected: false,
@@ -43,13 +50,14 @@ export class ConnectionService {
     private readonly secretKey: () => SecretKeyState,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
+    private readonly sync: RepoSyncStatuses,
   ) {}
 
-  /** The connection: in full for an admin, only `connected` and `login` for a member. */
+  /** The connection: in full, with each repo's sync state (`repos`, GH-7), for an admin; only `connected` and `login` for a member. */
   async status(): Promise<GitHubConnectionDTO | GitHubConnectionSummaryDTO> {
     const row = await this.rows.get(this.db);
     if (this.scope.role !== "admin") return { connected: !!row, login: row?.login ?? null };
-    return row ? this.toDto(row) : NOT_CONNECTED;
+    return { ...(row ? this.toDto(row) : NOT_CONNECTED), repos: await this.sync.statuses() };
   }
 
   /**
@@ -103,6 +111,8 @@ export class ConnectionService {
     await this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx);
       await this.rows.put(trx, row);
+      // A new token has its own budget: repos waiting on the old one's rate limit sync again.
+      await this.sync.clearRateLimits(trx);
       const was = before ? `reconnected GitHub as ${row.login}` : `connected GitHub as ${row.login}`;
       const replaced = before ? `; it replaces the token ending ${before.token_last4}${before.login !== row.login ? ` (${before.login})` : ""}` : "";
       await this.activity.log(trx, {

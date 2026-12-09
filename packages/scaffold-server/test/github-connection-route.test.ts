@@ -98,7 +98,7 @@ describe("/api/github/connection", () => {
     expect(requests).toEqual([{ url: "https://api.github.com/user", auth: `Bearer ${GOOD}` }]);
 
     const got = await call(a, "GET", admin);
-    expect(got.body).toEqual(put.body);
+    expect(got.body).toEqual({ ...put.body, repos: [] });
     expect(got.text).not.toContain(GOOD);
 
     const del = await call(a, "DELETE", admin);

@@ -1,3 +1,5 @@
+import type { RepoSyncStatusDTO } from "../sync/repo-sync.dto.js";
+
 /**
  * How the connection's state reads (github.md §3): `ok`, `locked` (the token can't be read: the
  * `SCAFFOLD_SECRET_KEY` it was stored under is missing, malformed or changed) or `expired` (past the
@@ -23,6 +25,11 @@ export interface GitHubConnectionDTO {
   connected_by: string | null;
   connected_at: string | null;
   verified_at: string | null;
+  /**
+   * Each repo of a non-archived space with its sync state (last synced, last error, rate-limited
+   * until; github.md §6). Only on the status (`GET /api/github/connection`, `scaffold-admin github status`), not on connect's answer.
+   */
+  repos?: RepoSyncStatusDTO[];
 }
 
 /** What a member sees of the connection: whether there is one, and as whom. */

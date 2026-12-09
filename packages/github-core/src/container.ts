@@ -6,6 +6,8 @@ import { PullRequestRepository } from "./entities/pull-request/pull-request.repo
 import { PullRequestService } from "./entities/pull-request/pull-request.service.js";
 import { SpaceRepoRepository } from "./entities/space-repo/space-repo.repository.js";
 import { SpaceRepoService } from "./entities/space-repo/space-repo.service.js";
+import { PullRequestSync } from "./entities/sync/pull-request-sync.service.js";
+import { RepoSyncRepository } from "./entities/sync/repo-sync.repository.js";
 import type { GitHubDB } from "./db/schema.js";
 import type { GitHubRoot } from "./github-root.js";
 import type { GitHubNeeds } from "./needs.js";
@@ -30,10 +32,15 @@ export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platfo
   const connectionRows = new ConnectionRepository();
   const clients = new GitHubClients(connectionRows, root.api, root.secretKey, clock);
   const spaceRepoRows = new SpaceRepoRepository();
+  const syncRows = new RepoSyncRepository();
+  const prRows = new PullRequestRepository();
+  const pullRequests = new PullRequestService(db, scope, prRows, spaceRepoRows, clients, platform.links, activity, clock, ids, needs.subjectActivity);
+  const pullRequestSync = new PullRequestSync(db, scope, syncRows, spaceRepoRows, clients, pullRequests, prRows, platform.links, clock);
   return {
-    githubConnection: new ConnectionService(db, scope, connectionRows, root.api, root.secretKey, activity, clock),
-    spaceRepos: new SpaceRepoService(db, scope, spaceRepoRows, clients, platform.links, activity, clock),
-    pullRequests: new PullRequestService(db, scope, new PullRequestRepository(), spaceRepoRows, clients, platform.links, activity, clock, ids, needs.subjectActivity),
+    githubConnection: new ConnectionService(db, scope, connectionRows, root.api, root.secretKey, activity, clock, pullRequestSync),
+    spaceRepos: new SpaceRepoService(db, scope, spaceRepoRows, clients, platform.links, activity, clock, syncRows),
+    pullRequests,
+    pullRequestSync,
   };
 }
 
