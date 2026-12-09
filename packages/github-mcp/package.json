@@ -1,0 +1,37 @@
+{
+  "name": "@scaffold/github-mcp",
+  "version": "0.1.0",
+  "description": "GitHub's MCP tools and instructions section, as an MCP module for platform-mcp's createMcpServer.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@scaffold/github-core": "0.1.0",
+    "@scaffold/platform-core": "0.1.0",
+    "@scaffold/platform-mcp": "0.1.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@scaffold/tasker-core": "0.1.0",
+    "@scaffold/tasker-mcp": "0.1.0",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.15.0",
+    "pg": "^8.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

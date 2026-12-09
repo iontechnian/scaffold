@@ -164,7 +164,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 | `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
 | `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
 | `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
-| `SCAFFOLD_MCP_MODULES` | every module | Comma-separated modules (`tasker`, `docs`) whose tools, resources, prompts and instructions the MCP server exposes, on stdio and `/mcp`. Must include `tasker`; an unknown name stops the server at startup |
+| `SCAFFOLD_MCP_MODULES` | every module | Comma-separated modules (`tasker`, `docs`, `diagram`, `github`) whose tools, resources, prompts and instructions the MCP server exposes, on stdio and `/mcp`. Must include `tasker`; an unknown name stops the server at startup |
 | `SCAFFOLD_USER` | OS username | Identity used by the web UI |
 | `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
 | `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |

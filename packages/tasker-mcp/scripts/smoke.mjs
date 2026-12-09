@@ -403,4 +403,4 @@ await filtered.close();
 // An unknown module name stops the stdio server at startup, naming the valid modules.
 const { spawnSync } = await import("node:child_process");
 const bad = spawnSync(process.execPath, [server], { env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker,dcos" }, encoding: "utf8", input: "" });
-check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs, diagram."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");
+check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs, diagram, github."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");

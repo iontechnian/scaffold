@@ -1,0 +1,11 @@
+import type { Migration } from "kysely/migration";
+
+/**
+ * GitHub's migrations, keyed by the name the database records, each prefixed `github/`
+ * (platform.md §4). They run after every earlier module's (decisions.md D25), so they may rely on
+ * the platform's tables but not on Tasker's. Add `NNNN_name.ts` next to this file and register it
+ * here as `"github/NNNN_name"` (the first is GH-3's `github/0001_github`); never edit a merged migration.
+ *
+ * Each migration runs inside its pass's transaction (decisions.md D29): it can't call `db.transaction()`.
+ */
+export const migrations: Record<string, Migration> = {};
