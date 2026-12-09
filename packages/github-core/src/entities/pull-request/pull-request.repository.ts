@@ -42,8 +42,11 @@ export class PullRequestRepository {
     return db.selectFrom("github_pull_requests").selectAll().where("repo_id", "=", repoId).where("number", "=", number).executeTakeFirst();
   }
 
-  async insert(db: Db, row: GitHubPullRequestsTable): Promise<void> {
-    await db.insertInto("github_pull_requests").values(row).execute();
+  /** Inserts a PR unless one with its repo and number exists (a concurrent write won); true when inserted. */
+  async insert(db: Db, row: GitHubPullRequestsTable): Promise<boolean> {
+    // RETURNING gives no row when the conflict skipped the insert, on SQLite and Postgres alike.
+    const res = await db.insertInto("github_pull_requests").values(row).onConflict((oc) => oc.columns(["repo_id", "number"]).doNothing()).returning("id").executeTakeFirst();
+    return res !== undefined;
   }
 
   async update(db: Db, row: GitHubPullRequestsTable): Promise<void> {
@@ -60,8 +63,10 @@ export class PullRequestRepository {
     return db.selectFrom("github_task_pull_requests").selectAll().where("task_id", "=", taskId).where("pull_request_id", "=", prId).executeTakeFirst();
   }
 
-  async insertLink(db: Db, row: GitHubTaskPullRequestsTable): Promise<void> {
-    await db.insertInto("github_task_pull_requests").values(row).execute();
+  /** Inserts a link unless the task and PR already have one (a concurrent write won); true when inserted. */
+  async insertLink(db: Db, row: GitHubTaskPullRequestsTable): Promise<boolean> {
+    const res = await db.insertInto("github_task_pull_requests").values(row).onConflict((oc) => oc.columns(["task_id", "pull_request_id"]).doNothing()).returning("task_id").executeTakeFirst();
+    return res !== undefined;
   }
 
   async updateLink(db: Db, taskId: string, prId: string, set: Partial<Omit<GitHubTaskPullRequestsTable, "task_id" | "pull_request_id">>): Promise<void> {

@@ -70,8 +70,8 @@ export class PullRequestService {
   /**
    * Links a PR to a task by hand: a PR of the task's space repo, by number, `owner/repo#N`, URL or
    * `github-pr://` link. Fetches it from GitHub once (so the cache is fresh, and its auto links are
-   * recomputed), then makes the link live as `manual`, clearing a tombstone; a PR already linked is
-   * left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
+   * recomputed), then makes the link live as `manual`, clearing a tombstone or turning an auto link
+   * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
    * another repo; NOT_FOUND when GitHub has no such PR.
    */
   async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
@@ -114,10 +114,15 @@ export class PullRequestService {
     return this.db.transaction().execute(async (trx) => {
       const { row } = await this.upsert(trx, pr);
       const link = await this.rows.link(trx, task.id, row.id);
-      if (link?.removed === null) return { task: task.ref, pull_request: taskPullRequestView(row, link.source) };
+      if (link?.removed === null && link.source === "manual") return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
+      // A live auto link becomes manual too, so sync never drops a link someone asked for (D65 (3)).
       const now = this.clock.now();
       if (link) await this.rows.updateLink(trx, task.id, row.id, { source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now });
-      else await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null });
+      else if (!(await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) {
+        // A concurrent write linked it first: make it manual like the rest.
+        await this.rows.updateLink(trx, task.id, row.id, { source: "manual", removed: null });
+        return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
+      }
       await this.log(trx, task.id, "github_pr_linked", manualLinkSummary(this.scope.who, row.number, task.ref), { pull_request: [null, stablePrLink(row.id)] });
       return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
     });
@@ -151,7 +156,7 @@ export class PullRequestService {
    * and a change of its automation state is logged for every live link that wasn't just made.
    */
   private async upsert(trx: Db, pr: GitHubPullRequest): Promise<{ row: GitHubPullRequestsTable; changed: boolean }> {
-    const before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
+    let before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
     const fields: Omit<GitHubPullRequestsTable, "id" | "synced_at"> = {
       repo_id: pr.repo_id,
       owner: pr.owner,
@@ -171,19 +176,25 @@ export class PullRequestService {
       closed_at: pr.closed_at,
       gh_updated_at: pr.updated_at,
     };
-    let row: GitHubPullRequestsTable;
+    let row: GitHubPullRequestsTable | undefined;
     let changed = false;
     if (!before) {
-      row = { id: this.ids.newId("ghp"), ...fields, synced_at: this.clock.now() };
-      await this.rows.insert(trx, row);
-      changed = true;
-    } else if (CACHED.some((c) => before[c] !== fields[c])) {
-      row = { ...before, ...fields, synced_at: this.clock.now() };
-      await this.rows.update(trx, row);
-      changed = true;
-    } else {
-      row = before;
+      const fresh = { id: this.ids.newId("ghp"), ...fields, synced_at: this.clock.now() };
+      // A concurrent write (a manual link racing a sync) may have cached it first: then update that row.
+      if (await this.rows.insert(trx, fresh)) {
+        row = fresh;
+        changed = true;
+      } else before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
     }
+    if (before) {
+      const old = before;
+      if (CACHED.some((c) => old[c] !== fields[c])) {
+        row = { ...old, ...fields, synced_at: this.clock.now() };
+        await this.rows.update(trx, row);
+        changed = true;
+      } else row = old;
+    }
+    if (!row) throw new Error(`Pull request ${pr.owner}/${pr.name}#${pr.number} could be neither inserted nor read.`);
 
     const madeLive = await this.recomputeAutoLinks(trx, row);
     if (madeLive.changed) changed = true;
@@ -205,7 +216,8 @@ export class PullRequestService {
   /**
    * Makes the PR's auto links follow the refs it names now (in the keys of the non-archived spaces
    * that have its repo): a new ref links its task, a returning one makes its dropped link live again,
-   * a tombstone stays, and an auto link whose ref is gone is dropped. Manual links aren't touched.
+   * a tombstone stays, and an auto link whose ref is gone is dropped (only while its task's space is
+   * one of those, so archiving a space or clearing its repo leaves its links be). Manual links aren't touched.
    * Returns the tasks it made live (their link entry stands for any state change) and whether anything changed.
    */
   private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable): Promise<{ tasks: Set<string>; changed: boolean }> {
@@ -222,19 +234,23 @@ export class PullRequestService {
       const link = links.get(taskId);
       if (link && (link.removed === null || link.removed === "unlinked")) continue;
       if (link) await this.rows.updateLink(trx, taskId, row.id, { source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now });
-      else await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null });
+      else if (!(await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) continue;
       await this.log(trx, taskId, "github_pr_linked", autoLinkedSummary(row.number, ref, source), { pull_request: [null, pr] });
       madeLive.add(taskId);
       changed = true;
     }
 
-    const gone = [...links.values()].filter((l) => l.source === "auto" && l.removed === null && !matched.has(l.task_id));
-    const existing = await this.existingTasks(trx, gone.map((l) => l.task_id));
-    for (const l of gone) {
-      await this.rows.updateLink(trx, l.task_id, row.id, { removed: "dropped" });
-      changed = true;
+    // Dropped only when the ref could still match and doesn't: a task whose space was archived, lost
+    // the repo or no longer exists keeps its link as it was, since the PR's text didn't change.
+    const unmatched = [...links.values()].filter((l) => l.source === "auto" && l.removed === null && !matched.has(l.task_id));
+    const existing = await this.existingTasks(trx, unmatched.map((l) => l.task_id));
+    const live = new Set(keys);
+    for (const l of unmatched) {
       const task = existing.get(l.task_id);
-      if (task) await this.log(trx, l.task_id, "github_pr_dropped", droppedSummary(row.number, task), { pull_request: [pr, null] });
+      if (!task || !live.has(task.slice(0, task.lastIndexOf("-")))) continue;
+      await this.rows.updateLink(trx, l.task_id, row.id, { removed: "dropped" });
+      await this.log(trx, l.task_id, "github_pr_dropped", droppedSummary(row.number, task), { pull_request: [pr, null] });
+      changed = true;
     }
     return { tasks: madeLive, changed };
   }

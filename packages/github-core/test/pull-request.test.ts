@@ -130,6 +130,17 @@ describe("PullRequestService.upsertFromGitHub", () => {
     ]);
   });
 
+  it("keeps auto links as they are when their space is archived or loses the repo, since the PR's text didn't change", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 and APP-1" }));
+    await svc.services.spaces.updateSpace({ space: "APP", archived: true });
+    await svc.services.spaceRepos.clear("WEB");
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "WEB-1 and APP-1, renamed" }));
+    expect(await prsOf(svc, "WEB-1")).toHaveLength(1);
+    expect(await prsOf(svc, "APP-1")).toHaveLength(1);
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title"]);
+  });
+
   it("logs state transitions in every linked task's history, but not title, review or checks changes", async () => {
     const svc = await open();
     await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 and APP-1", draft: true }));
@@ -158,6 +169,18 @@ describe("PullRequestService.link and unlink", () => {
     expect((await prsOf(svc, "WEB-3"))?.map((p) => p.number)).toEqual([1, 2]);
     expect(await history(svc, "WEB-3")).toEqual(["Alice linked PR #1 to WEB-3", "Alice linked PR #2 to WEB-3"]);
     expect(await svc.services.pullRequests.forTask("WEB-3")).toEqual(await prsOf(svc, "WEB-3"));
+  });
+
+  it("turns an auto link into a manual one when it is linked by hand, so sync no longer drops it", async () => {
+    const svc = await open();
+    await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1: Login" }));
+    expect((await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" })).pull_request.linked).toBe("manual");
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "Login" }));
+    expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("manual");
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", "Alice linked PR #1 to WEB-1"]);
+    // Linking it by hand again changes nothing.
+    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    expect(await history(svc, "WEB-1")).toHaveLength(2);
   });
 
   it("refuses a PR of another repo, an unknown PR, and a task whose space has no repo", async () => {

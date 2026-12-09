@@ -32,7 +32,8 @@ export class PullRequestLinkResolver implements LinkResolver {
 
   async describe(db: Db, links: readonly ParsedLink[]): Promise<Map<string, LinkTarget>> {
     const out = new Map<string, LinkTarget>();
-    for (const part of chunk([...links])) {
+    // A named link binds three parameters: 250 a query stays under every dialect's limit.
+    for (const part of chunk([...links], 250)) {
       const ids = part.filter((l) => ID.test(l.target)).map((l) => l.target);
       const named = part.flatMap((l) => {
         const m = NAMED.exec(l.target);

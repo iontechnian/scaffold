@@ -15,7 +15,9 @@ describe("refsIn", () => {
   });
 
   it("needs a word boundary on both sides", () => {
-    expect(refsIn("WEB-12a WEB-12_x web-1x _WEB-3")).toEqual([]);
+    expect(refsIn("WEB-12a web-1x 2WEB-3")).toEqual([]);
+    // "_" isn't a letter: branch names and italics joined with it still name the task.
+    expect(refsIn("WEB-12_fix-login feature_WEB-13 _WEB-14_")).toEqual(["WEB-12", "WEB-13", "WEB-14"]);
     // A longer key is another key: XWEB-12 never names WEB-12.
     expect(match({ title: "XWEB-12 and WEB12-1" }, ["WEB"])).toEqual([]);
     expect(refsIn("WEB-12/APP-3,(DOCS-4)")).toEqual(["WEB-12", "APP-3", "DOCS-4"]);
@@ -29,6 +31,8 @@ describe("bodyRefs", () => {
     expect(bodyRefs("Closes WEB-1, WEB-2 and web-3")).toEqual(["WEB-1", "WEB-2", "WEB-3"]);
     expect(bodyRefs("fixes: WEB-4\nresolves `WEB-5` & task://WEB-6")).toEqual(["WEB-4", "WEB-5", "WEB-6"]);
     expect(bodyRefs("**Tasks:**\n- WEB-7\n- WEB-8\n\nNotes follow.")).toEqual(["WEB-7", "WEB-8"]);
+    expect(bodyRefs("Tasks:WEB-1,WEB-2")).toEqual(["WEB-1", "WEB-2"]);
+    expect(bodyRefs("Fixes #88 and WEB-3. Closes _WEB-4_")).toEqual(["WEB-3", "WEB-4"]);
   });
 
   it("ignores tasks a body mentions in passing", () => {

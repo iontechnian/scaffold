@@ -1,8 +1,8 @@
 /**
  * Finding the tasks a pull request names (docs/suite/github.md §5, decisions.md D65). Pure.
  *
- * A ref is `KEY-N` standing as a word of its own (`TASKER-15` in `TASKER-15-folders-between-space-and-list`,
- * not in `XTASKER-15` or `TASKER-15a`), its key matched in any case. Refs count in the head branch and
+ * A ref is `KEY-N` standing as a word of its own (`TASKER-15` in `TASKER-15-folders-between-space-and-list`
+ * or `TASKER-15_fix`, not in `XTASKER-15` or `TASKER-15a`), its key matched in any case. Refs count in the head branch and
  * the title anywhere, and in the body only right after a keyword (`Task:`, `Tasks:`, `Closes`,
  * `Fixes`, `Resolves`, any case), as a list (`Closes WEB-1, WEB-2 and WEB-3`): a body that mentions
  * another task in passing ("depends on WEB-9") doesn't link it, since with the automation on that
@@ -24,13 +24,17 @@ export interface MatchedRef {
 
 /** Task numbers are integer columns; a larger one can't name a task. */
 const MAX_NUMBER = 2_147_483_647;
-const REF_SOURCE = String.raw`(?<![\p{L}\p{N}_])([A-Za-z][A-Za-z0-9]*)-(\d+)(?![\p{L}\p{N}_])`;
+// Letters and digits end a word; "_" doesn't, so `WEB-12_fix-login` and an italic `_WEB-3_` name WEB-12 and WEB-3.
+const REF_SOURCE = String.raw`(?<![\p{L}\p{N}])([A-Za-z][A-Za-z0-9]*)-(\d+)(?![\p{L}\p{N}])`;
 const REF = new RegExp(REF_SOURCE, "gu");
 /** One ref of a keyword's list, at the current position: optionally as a `task://` link. */
 const LIST_REF = new RegExp(String.raw`(?:task:\/\/)?${REF_SOURCE}`, "iuy");
-const KEYWORD = /(?<![\p{L}\p{N}_])(?:tasks?:|closes|fixes|resolves)(?![\p{L}\p{N}_])/giu;
-/** What may sit before and between a keyword's refs: spaces, commas, "and", "&", a colon, markdown emphasis, code ticks, brackets, list bullets. */
-const SEPARATOR = /(?:[\s,&:*_`[\]()-]|and(?![\p{L}\p{N}_]))*/iuy;
+const KEYWORD = /(?<![\p{L}\p{N}_])(?:tasks?:|(?:closes|fixes|resolves)(?![\p{L}\p{N}_]))/giu;
+/**
+ * What may sit before and between a keyword's refs: spaces, commas, "and", "&", a colon, markdown
+ * emphasis, code ticks, brackets, list bullets, and GitHub issue numbers (`Fixes #88 and WEB-3`).
+ */
+const SEPARATOR = /(?:[\s,&:*_`[\]()-]|#\d+(?![\p{L}\p{N}_])|and(?![\p{L}\p{N}_]))*/iuy;
 
 function normalized(key: string, digits: string): { ref: string; key: string; number: number } | null {
   const number = Number(digits);
