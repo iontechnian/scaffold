@@ -3,7 +3,8 @@ import type { RefSource } from "./pr-matching.js";
 
 /**
  * How pull request entries read in a task's history (docs/suite/github.md §5, decisions.md D65): one
- * entry per linked task, each naming the PR by number. Title, review and checks changes aren't logged.
+ * entry per linked task, each naming the PR by number. Title, review and checks changes aren't logged
+ * (D65 (4)); the cache's own entries, with the PR as subject, are written by `PullRequestService`.
  */
 
 const BY: Record<RefSource, string> = { branch: "its branch name", title: "its title", body: "its description" };
@@ -15,6 +16,9 @@ export const autoLinkedSummary = (number: number, task: string, source: RefSourc
 export const droppedSummary = (number: number, task: string) => `PR #${number} unlinked from ${task}: its branch name, title and description no longer name it`;
 
 export const manualLinkSummary = (who: string, number: number, task: string) => `${who} linked PR #${number} to ${task}`;
+
+/** A live auto link someone linked by hand: it stays, now manual, so sync never drops it. */
+export const manualFromAutoSummary = (who: string, number: number, task: string) => `${who} linked PR #${number} to ${task} by hand (it was linked automatically)`;
 
 export const unlinkSummary = (who: string, number: number, task: string) => `${who} unlinked PR #${number} from ${task}`;
 

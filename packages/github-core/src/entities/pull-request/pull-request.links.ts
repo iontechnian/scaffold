@@ -18,6 +18,8 @@ const MAX_NUMBER = 2_147_483_647;
  */
 export class PullRequestLinkResolver implements LinkResolver {
   readonly schemes = ["github-pr"] as const;
+  /** A PR scaffold hasn't cached is missing (D68 (1)). */
+  readonly missingHint = "scaffold knows a pull request once it is linked to a task or synced: link it first (link_pull_request), or use its https:// URL, which is always accepted.";
 
   parse(uri: string): ParsedLink {
     const link = splitLink(uri);

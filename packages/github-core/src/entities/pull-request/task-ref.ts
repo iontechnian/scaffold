@@ -32,6 +32,6 @@ export async function resolveTask(links: LinkRegistry, db: Db, input: string): P
   const spaceKey = ref.slice(0, ref.lastIndexOf("-"));
   const spaceUri = `space://${spaceKey}`;
   const space = (await links.describe([spaceUri], db)).get(spaceUri);
-  if (!space?.stable) throw notFound(`Space "${spaceKey}"`, HINT);
+  if (!space?.stable) throw notFound(`Space "${spaceKey}" of task ${ref}`, "get_overview lists the spaces; if the task's space is listed there, retry (the task may have just moved to another space).");
   return { id: d.stable.slice("task://".length), ref, spaceId: space.stable.slice("space://".length), spaceKey };
 }

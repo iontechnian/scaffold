@@ -105,7 +105,10 @@ export class LinkRegistry {
     const described = await this.describe(uris, db);
     const missing = [...described.values()].filter((d) => d.exists === false).map((d) => d.uri);
     if (to === "stable" && missing.length) {
-      throw notFound(`Linked object${missing.length > 1 ? "s" : ""} ${missing.map((u) => `"${u}"`).join(", ")}`, "Check the references (e.g. with query_tasks or get_overview) and link to objects that exist.");
+      const general = "Check the references (e.g. with query_tasks or get_overview) and link to objects that exist.";
+      // A scheme's own hint, once each, where its resolver gives one (`missingHint`).
+      const hints = [...new Set([...described.values()].filter((d) => d.exists === false).map((d) => this.resolvers.get(d.scheme)?.missingHint ?? general))];
+      throw notFound(`Linked object${missing.length > 1 ? "s" : ""} ${missing.map((u) => `"${u}"`).join(", ")}`, hints.join(" "));
     }
     const out = new Map<string, string>();
     for (const d of described.values()) out.set(d.uri, d[to] ?? d.uri);

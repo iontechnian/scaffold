@@ -141,6 +141,28 @@ describe("PullRequestService.upsertFromGitHub", () => {
     expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title"]);
   });
 
+  it("leaves the cache alone for an older snapshot than the one it has, so nothing reverts", async () => {
+    const svc = await open();
+    const old = fake.addPullRequest("acme/web", { title: "WEB-1: Login" });
+    await upsert(svc, old);
+    fake.advance(60_000);
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { state: "merged" }));
+    const late = await upsert(svc, old);
+    expect(late.changed).toBe(false);
+    expect(late.pull_request.state).toBe("merged");
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", "PR #1 merged"]);
+  });
+
+  it("logs the cache's own changes under the PR, except title, review and checks (D65 (4))", async () => {
+    const svc = await open();
+    const { pull_request } = await upsert(svc, fake.addPullRequest("acme/web", { title: "Cleanup" }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "Cleanup, renamed", checks: "passing", review_decision: "approved" }));
+    await upsert(svc, fake.updatePullRequest("acme/web", 1, { base_branch: "release" }));
+    const entries = (await svc.services.activity.getActivity({ subject: `github-pr://${pull_request.id}` })).entries;
+    expect(entries.map((e) => e.summary).sort()).toEqual(['PR acme/web#1 ("Cleanup") cached from GitHub', "PR acme/web#1 updated from GitHub: base branch"]);
+    expect(entries.find((e) => e.action === "github_pr_updated")?.changes).toEqual({ base_branch: ["main", "release"] });
+  });
+
   it("logs state transitions in every linked task's history, but not title, review or checks changes", async () => {
     const svc = await open();
     await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1 and APP-1", draft: true }));
@@ -177,10 +199,18 @@ describe("PullRequestService.link and unlink", () => {
     expect((await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" })).pull_request.linked).toBe("manual");
     await upsert(svc, fake.updatePullRequest("acme/web", 1, { title: "Login" }));
     expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("manual");
-    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", "Alice linked PR #1 to WEB-1"]);
+    expect(await history(svc, "WEB-1")).toEqual(["PR #1 linked to WEB-1 by its title", "Alice linked PR #1 to WEB-1 by hand (it was linked automatically)"]);
     // Linking it by hand again changes nothing.
     await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
     expect(await history(svc, "WEB-1")).toHaveLength(2);
+  });
+
+  it("logs one entry when the PR linked by hand also names the task, or had been dropped", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "WEB-1: Login" });
+    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
+    expect(await history(svc, "WEB-1")).toEqual(["Alice linked PR #1 to WEB-1"]);
+    expect((await prsOf(svc, "WEB-1"))?.[0]?.linked).toBe("manual");
   });
 
   it("refuses a PR of another repo, an unknown PR, and a task whose space has no repo", async () => {
@@ -243,7 +273,7 @@ describe("github-pr:// links", () => {
     expect(d.get("github-pr://Acme/Web/1")).toMatchObject({ exists: true, kind: "pull_request", title: "#1 Login (merged)", stable: `github-pr://${pull_request.id}`, readable: "github-pr://acme/web/1" });
     expect(d.get(`github-pr://${pull_request.id}`)).toMatchObject({ exists: true, readable: "github-pr://acme/web/1" });
     expect(d.get("github-pr://acme/web/2")).toMatchObject({ exists: false });
-    await expect(links.normalize(["github-pr://acme/web/2"], "stable")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(links.normalize(["github-pr://acme/web/2"], "stable")).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("link_pull_request") });
     expect(() => links.parse("github-pr://acme/web")).toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("https://") }));
   });
 });

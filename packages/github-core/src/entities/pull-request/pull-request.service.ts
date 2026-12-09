@@ -6,7 +6,7 @@ import type { SubjectActivityPort } from "../../subject-activity.port.js";
 import { automationState } from "../automation/automation-state.js";
 import type { GitHubClients } from "../connection/github-clients.js";
 import type { SpaceRepoRepository } from "../space-repo/space-repo.repository.js";
-import { autoLinkedSummary, droppedSummary, manualLinkSummary, transitionSummary, unlinkSummary } from "./pr-activity.js";
+import { autoLinkedSummary, droppedSummary, manualFromAutoSummary, manualLinkSummary, transitionSummary, unlinkSummary } from "./pr-activity.js";
 import { bodyRefs, matchRefs, type MatchedRef } from "./pr-matching.js";
 import { parsePullRequestRef, PULL_REQUEST_FORMS, shownRef, type PullRequestRef } from "./pull-request-ref.js";
 import { pullRequestDto, stablePrLink, taskPullRequestView } from "./pull-request-view.js";
@@ -17,6 +17,8 @@ import type { GitHubPullRequestsTable } from "./pull-request.table.js";
 import { resolveTask } from "./task-ref.js";
 
 const taskLink = (taskId: string) => `task://${taskId}`;
+/** Cached fields whose changes write no entry (D65 (4): title, review and checks; `gh_updated_at` only stamps a change). */
+const UNLOGGED = new Set<string>(["title", "review_decision", "checks", "gh_updated_at"]);
 const LISTED = "get_task lists the task's pull_requests.";
 
 /** The cached fields a GitHub PR sets; a row whose fields all match is unchanged. */
@@ -112,19 +114,25 @@ export class PullRequestService {
       );
     }
     return this.db.transaction().execute(async (trx) => {
-      const { row } = await this.upsert(trx, pr);
+      // The upsert leaves this task's link to us, so one action makes one entry.
+      const { row } = await this.upsert(trx, pr, task.id);
+      const uri = stablePrLink(row.id);
+      const done = { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
       const link = await this.rows.link(trx, task.id, row.id);
-      if (link?.removed === null && link.source === "manual") return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
-      // A live auto link becomes manual too, so sync never drops a link someone asked for (D65 (3)).
       const now = this.clock.now();
-      if (link) await this.rows.updateLink(trx, task.id, row.id, { source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now });
-      else if (!(await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, source: "manual", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) {
-        // A concurrent write linked it first: make it manual like the rest.
-        await this.rows.updateLink(trx, task.id, row.id, { source: "manual", removed: null });
-        return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
+      const linked = { source: "manual" as const, removed: null, linked_by: this.scope.actor.id, linked_at: now };
+      if (link?.removed === null) {
+        if (link.source === "manual") return done;
+        // A live auto link becomes manual, so sync never drops a link someone asked for (D65 (3)).
+        await this.rows.updateLink(trx, task.id, row.id, linked);
+        await this.log(trx, task.id, "github_pr_link_made_manual", manualFromAutoSummary(this.scope.who, row.number, task.ref), { source: ["auto", "manual"], pull_request: [uri, uri] });
+        return done;
       }
-      await this.log(trx, task.id, "github_pr_linked", manualLinkSummary(this.scope.who, row.number, task.ref), { pull_request: [null, stablePrLink(row.id)] });
-      return { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
+      if (link) await this.rows.updateLink(trx, task.id, row.id, linked);
+      // A concurrent write may have linked it first: then make that link this one.
+      else if (!(await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, ...linked, acted_state: null }))) await this.rows.updateLink(trx, task.id, row.id, linked);
+      await this.log(trx, task.id, "github_pr_linked", manualLinkSummary(this.scope.who, row.number, task.ref), { pull_request: [null, uri] });
+      return done;
     });
   }
 
@@ -155,7 +163,7 @@ export class PullRequestService {
    * updated (or left alone when nothing changed), the auto links follow the refs the PR names now,
    * and a change of its automation state is logged for every live link that wasn't just made.
    */
-  private async upsert(trx: Db, pr: GitHubPullRequest): Promise<{ row: GitHubPullRequestsTable; changed: boolean }> {
+  private async upsert(trx: Db, pr: GitHubPullRequest, linkingByHand?: string): Promise<{ row: GitHubPullRequestsTable; changed: boolean }> {
     let before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
     const fields: Omit<GitHubPullRequestsTable, "id" | "synced_at"> = {
       repo_id: pr.repo_id,
@@ -186,20 +194,27 @@ export class PullRequestService {
         changed = true;
       } else before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
     }
+    // An older snapshot than the cached one (a sync page fetched before a link's fresh read) leaves
+    // the row alone: writing it would revert the PR and log transitions that never happened.
+    const stale = before !== undefined && Date.parse(pr.updated_at) < Date.parse(before.gh_updated_at);
     if (before) {
       const old = before;
-      if (CACHED.some((c) => old[c] !== fields[c])) {
+      const differs = CACHED.filter((c) => old[c] !== fields[c]);
+      if (!stale && differs.length) {
         row = { ...old, ...fields, synced_at: this.clock.now() };
         await this.rows.update(trx, row);
+        await this.logCacheChange(trx, row, old, differs);
         changed = true;
       } else row = old;
+    } else if (row) await this.logCacheChange(trx, row, null, []);
+    if (!row) {
+      throw new ScaffoldError("CONFLICT", `Pull request ${pr.owner}/${pr.name}#${pr.number} changed while it was being stored.`, "Another write stored it at the same moment; retry the call.");
     }
-    if (!row) throw new Error(`Pull request ${pr.owner}/${pr.name}#${pr.number} could be neither inserted nor read.`);
 
-    const madeLive = await this.recomputeAutoLinks(trx, row);
+    const madeLive = await this.recomputeAutoLinks(trx, row, linkingByHand);
     if (madeLive.changed) changed = true;
 
-    if (before) {
+    if (before && !stale) {
       const summary = transitionSummary(row.number, automationState(before), automationState(row));
       if (summary) {
         const live = (await this.rows.linksOfPr(trx, row.id)).filter((l) => l.removed === null && !madeLive.tasks.has(l.task_id));
@@ -218,9 +233,10 @@ export class PullRequestService {
    * that have its repo): a new ref links its task, a returning one makes its dropped link live again,
    * a tombstone stays, and an auto link whose ref is gone is dropped (only while its task's space is
    * one of those, so archiving a space or clearing its repo leaves its links be). Manual links aren't touched.
+   * `linkingByHand` is a task `link` is about to link: it isn't linked or revived here.
    * Returns the tasks it made live (their link entry stands for any state change) and whether anything changed.
    */
-  private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable): Promise<{ tasks: Set<string>; changed: boolean }> {
+  private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable, linkingByHand?: string): Promise<{ tasks: Set<string>; changed: boolean }> {
     const keys = await this.liveKeys(trx, row.repo_id);
     const refs = matchRefs({ head_branch: row.head_branch, title: row.title, body_refs: JSON.parse(row.body_refs) as string[] }, keys);
     const matched = await this.tasksOf(trx, refs);
@@ -233,6 +249,8 @@ export class PullRequestService {
     for (const [taskId, { ref, source }] of matched) {
       const link = links.get(taskId);
       if (link && (link.removed === null || link.removed === "unlinked")) continue;
+      // The task being linked by hand gets its link from `link`, not as an auto one.
+      if (taskId === linkingByHand) continue;
       if (link) await this.rows.updateLink(trx, taskId, row.id, { source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now });
       else if (!(await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) continue;
       await this.log(trx, taskId, "github_pr_linked", autoLinkedSummary(row.number, ref, source), { pull_request: [null, pr] });
@@ -253,6 +271,24 @@ export class PullRequestService {
       changed = true;
     }
     return { tasks: madeLive, changed };
+  }
+
+  /**
+   * The cache's own entry, with the PR as subject (no task's history): a PR first cached, or a change
+   * of what it stores other than its title, review decision and checks, which D65 (4) leaves unlogged
+   * (and `gh_updated_at`, which only stamps a change). State changes are also logged in each linked
+   * task's history; this entry keeps them for a PR no task links.
+   */
+  private async logCacheChange(trx: Db, row: GitHubPullRequestsTable, before: GitHubPullRequestsTable | null, differs: readonly (typeof CACHED)[number][]) {
+    const pr = `${row.owner}/${row.name}#${row.number}`;
+    if (!before) {
+      await this.activity.log(trx, { subject: stablePrLink(row.id), action: "github_pr_cached", summary: `PR ${pr} ("${row.title}") cached from GitHub`, changes: { state: [null, automationState(row)] } });
+      return;
+    }
+    const logged = differs.filter((c) => !UNLOGGED.has(c));
+    if (!logged.length) return;
+    const changes = Object.fromEntries(logged.map((c) => [c, [before[c], row[c]] as [unknown, unknown]]));
+    await this.activity.log(trx, { subject: stablePrLink(row.id), action: "github_pr_updated", summary: `PR ${pr} updated from GitHub: ${logged.map((c) => c.replace(/_/g, " ")).join(", ")}`, changes });
   }
 
   /** The keys of the non-archived spaces that have this repo, through their `space://` links. */

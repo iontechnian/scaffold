@@ -33,6 +33,8 @@ describe("bodyRefs", () => {
     expect(bodyRefs("**Tasks:**\n- WEB-7\n- WEB-8\n\nNotes follow.")).toEqual(["WEB-7", "WEB-8"]);
     expect(bodyRefs("Tasks:WEB-1,WEB-2")).toEqual(["WEB-1", "WEB-2"]);
     expect(bodyRefs("Fixes #88 and WEB-3. Closes _WEB-4_")).toEqual(["WEB-3", "WEB-4"]);
+    expect(bodyRefs("Closes (WEB-5), (task://WEB-6)")).toEqual(["WEB-5", "WEB-6"]);
+    expect(bodyRefs("Tasks:\nWEB-7, WEB-8\n1. WEB-9")).toEqual(["WEB-7", "WEB-8", "WEB-9"]);
   });
 
   it("ignores tasks a body mentions in passing", () => {
@@ -40,6 +42,12 @@ describe("bodyRefs", () => {
     expect(bodyRefs("Fixes the login bug that WEB-12 found. Closes #42.")).toEqual([]);
     expect(bodyRefs("Subtask: WEB-13. Prefixes WEB-14")).toEqual([]);
     expect(bodyRefs("Closes WEB-15. See also WEB-16")).toEqual(["WEB-15"]);
+    // A list ends at a blank line, a plain line break or an aside in parentheses.
+    expect(bodyRefs("Closes WEB-1\n\nWEB-9 is the follow-up")).toEqual(["WEB-1"]);
+    expect(bodyRefs("Closes WEB-1\nWEB-9 is the follow-up")).toEqual(["WEB-1"]);
+    expect(bodyRefs("Fixes WEB-1 (WEB-9 builds on it)")).toEqual(["WEB-1"]);
+    expect(bodyRefs("Fixes WEB-1 - WEB-9 is related")).toEqual(["WEB-1"]);
+    expect(bodyRefs("Tasks:\n\nWEB-9 comes next")).toEqual([]);
   });
 });
 
