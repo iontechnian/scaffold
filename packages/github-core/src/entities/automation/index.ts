@@ -6,4 +6,4 @@ export { GITHUB_PERSONA } from "./github-persona.js";
 export type { AutomationRunDTO } from "./automation-run.dto.js";
 export type { AutomationTaskerServices } from "./automation-services.port.js";
 export { PrAutomationService } from "./pr-automation.js";
-export { runPrAutomation, type AutomationHandle, type AutomationHostServices } from "./run-automation.js";
+export { runPrAutomation, settlePrAutomation, type AutomationHandle, type AutomationHostServices } from "./run-automation.js";

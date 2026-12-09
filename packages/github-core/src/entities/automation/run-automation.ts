@@ -33,7 +33,32 @@ async function actAsGitHub<S extends AutomationHostServices>(handle: AutomationH
     return await handle.actingAs(GITHUB_PERSONA.id);
   } catch (err) {
     if (!(err instanceof ScaffoldError) || err.code !== "NOT_FOUND") throw err;
-    await handle.services.actors.registerAgent({ ...GITHUB_PERSONA });
+    try {
+      await handle.services.actors.registerAgent({ ...GITHUB_PERSONA });
+    } catch (registering) {
+      // Another run registered it first (two runs on a fresh instance): its row is there now. Any
+      // other failure surfaces from the retry below, or as the registration's own error.
+      try {
+        return await handle.actingAs(GITHUB_PERSONA.id);
+      } catch {
+        throw registering;
+      }
+    }
     return handle.actingAs(GITHUB_PERSONA.id);
+  }
+}
+
+/**
+ * `runPrAutomation` for an adapter whose own call has already committed (a link, an unlink, a sync
+ * pass): a failure of the run must not turn that call into an error, so it is reported to `warn` and
+ * returns null. The links it didn't handle stay pending, and the next run, whoever starts it, handles
+ * them (github.md §7).
+ */
+export async function settlePrAutomation<S extends AutomationHostServices>(handle: AutomationHandle<S>, warn: (message: string) => void = console.warn): Promise<AutomationRunDTO | null> {
+  try {
+    return await runPrAutomation(handle);
+  } catch (err) {
+    warn(`GitHub PR automation failed (its links stay pending for the next run): ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
 }

@@ -57,7 +57,10 @@ export class PrAutomationService {
       const target = targets.get(taskId);
       try {
         if (target && !target.archived) {
-          const s = await settingsOf(target.spaceKey);
+          // A settings read that fails says nothing about the task: retried by the next run.
+          const s = await settingsOf(target.spaceKey).catch((err: unknown) => {
+            throw new SettingsUnreadable(err);
+          });
           if (s.toReview || s.toDone) await this.act(tasker, taskId, target, s, links, live.get(taskId) ?? [], out);
         }
       } catch (err) {
@@ -70,8 +73,8 @@ export class PrAutomationService {
         }
         out.refused.push({ task: target?.ref ?? taskId, reason });
       }
-      for (const l of links) await this.rows.markHandled(this.db, l);
-      out.handled += links.length;
+      // Counted only where this run wrote: an overlapping run may have marked some first.
+      for (const l of links) if (await this.rows.markHandled(this.db, l)) out.handled++;
     }
     return out;
   }
@@ -82,7 +85,17 @@ export class PrAutomationService {
     const events: LinkEvent[] = links.map((l) => ({ number: l.number, value: l.value }));
     const decision = decide({ category: task.status_category, settings, events, live });
     // The move first: a concurrent change (CONFLICT) then leaves the links pending before anything was written.
-    if (decision.move && decision.because) await this.move(tasker, taskId, target, task, decision.move, decision.because, out);
+    // A refusal (e.g. no review status in the space) still lets the closed-unmerged comments through,
+    // then reaches `run`, which reports it and marks the links.
+    let refusal: ScaffoldError | null = null;
+    if (decision.move && decision.because) {
+      try {
+        await this.move(tasker, taskId, target, task, decision.move, decision.because, out);
+      } catch (err) {
+        if (!(err instanceof ScaffoldError) || err.code === "CONFLICT") throw err;
+        refusal = err;
+      }
+    }
     for (const n of decision.closedUnmerged) {
       await tasker.comments.addComment({ task: taskId, body: closedUnmergedText(n), kind: "comment" });
       out.comments++;
@@ -91,6 +104,7 @@ export class PrAutomationService {
         if (await this.rows.markHandled(this.db, l)) l.acted = l.value;
       }
     }
+    if (refusal) throw refusal;
   }
 
   private async move(tasker: AutomationTaskerServices, taskId: string, target: TaskTarget, task: { ref: string; version: number }, to: "review" | "done", because: LinkEvent, out: AutomationRunDTO) {
@@ -132,4 +146,11 @@ async function readSettings(tasker: AutomationTaskerServices, space: string) {
   const { settings } = await tasker.processSettings.getProcessSettings({ space });
   const on = (name: string) => settings.find((s) => s.name === name)?.value === true;
   return { toReview: on(PR_OPENED_MOVES_TO_REVIEW), toDone: on(PR_MERGED_MOVES_TO_DONE) };
+}
+
+/** A settings read that failed: not a `ScaffoldError`, so `run` leaves the task's links pending rather than counting it a refusal. */
+class SettingsUnreadable extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
 }

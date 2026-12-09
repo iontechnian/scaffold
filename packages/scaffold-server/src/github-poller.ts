@@ -1,7 +1,7 @@
 // The GitHub sync loop (GH-7, docs/suite/github.md §6, decisions.md D66): started by the HTTP server
 // (index.ts) and stopped on shutdown. The stdio MCP server, the admin CLI and tests never start it.
 import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
-import type { Services, SyncReportDTO } from "@scaffold/github-core";
+import { settlePrAutomation, type AutomationHandle, type AutomationHostServices, type Services, type SyncReportDTO } from "@scaffold/github-core";
 
 /** The default pause between passes, in seconds. */
 export const DEFAULT_SYNC_INTERVAL = 120;
@@ -31,9 +31,10 @@ type Log = Pick<Console, "log" | "warn">;
  * runs it again, until stopped; the first pass starts at once. Passes never overlap. A pass that
  * throws is logged and the loop goes on. It logs only what changes: why nothing is synced (not
  * connected, a locked token), once until that changes, and each repo that failed or was rate
- * limited. GH-8 runs the status automation after each pass here, with the same handle.
+ * limited. After each pass the PR automation runs with the same handle, so its moves record the
+ * server's actor as `via` (GH-8, github.md §7).
  */
-export function startGitHubPoller(svc: { services: Pick<Services, "pullRequestSync"> }, intervalSeconds: number, log: Log = console): GitHubPoller {
+export function startGitHubPoller<S extends AutomationHostServices & Pick<Services, "pullRequestSync">>(svc: AutomationHandle<S>, intervalSeconds: number, log: Log = console): GitHubPoller {
   const stopping = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
@@ -61,6 +62,8 @@ export function startGitHubPoller(svc: { services: Pick<Services, "pullRequestSy
     } catch (err) {
       log.warn(`GitHub sync failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    // After every pass, even a failed one: links a crashed or skipped run left pending are handled too.
+    if (!stopping.signal.aborted) await settlePrAutomation(svc, (m) => log.warn(m));
     if (!stopping.signal.aborted) timer = setTimeout(tick, intervalSeconds * 1000);
   };
   const tick = () => {

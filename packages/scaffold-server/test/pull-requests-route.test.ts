@@ -140,4 +140,23 @@ describe("/api/tasks/:ref/pull-requests", () => {
     expect((await call(a, "POST", "/api/tasks/WEB-1/pull-requests", admin, {})).status).toBe(400);
     expect((await call(a, "DELETE", "/api/tasks/WEB-1/pull-requests?pull_request=42", admin)).status).toBe(404);
   });
+
+  it("runs the PR automation after each, with the request's handle (GH-8)", async () => {
+    const a = app();
+    const admin = await issue("alice", "admin");
+    await call(a, "PUT", "/api/github/connection", admin, { token: GOOD });
+    await call(a, "PUT", "/api/spaces/WEB/github", admin, { repo: "acme/web" });
+    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
+    await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Login" }] });
+    const bob = await issue("bob", "member");
+
+    expect((await call(a, "POST", "/api/tasks/WEB-1/pull-requests", bob, { pull_request: "42" })).status).toBe(201);
+    const task = await svc.services.tasks.getTask("WEB-1");
+    expect(task.status_category).toBe("review");
+    expect(task.recent_activity.find((e) => e.action === "status_changed")).toMatchObject({ actor: "github", via: "bob" });
+
+    // The unlink is an event too: the run marks the removed link handled at once.
+    expect((await call(a, "DELETE", "/api/tasks/WEB-1/pull-requests?pull_request=42", bob)).status).toBe(200);
+    expect(await svc.services.prAutomation.run(svc.services)).toMatchObject({ handled: 0 });
+  });
 });

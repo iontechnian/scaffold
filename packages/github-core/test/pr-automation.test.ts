@@ -262,6 +262,41 @@ describe("refusals and overlapping runs", () => {
     expect(await runPrAutomation(svc)).toMatchObject({ handled: 0, refused: [] });
   });
 
+  it("still posts the closed-unmerged comment when the move in the same run is refused", async () => {
+    const svc = await open();
+    await svc.services.spaces.createSpace({ name: "Flow", key: "FLOW", statuses: [{ name: "Ready", category: "todo" }, { name: "Shipped", category: "done" }] });
+    await svc.services.spaceRepos.set("FLOW", { repo: "acme/web" });
+    await svc.services.taskWrites.createTasks({ space: "FLOW", tasks: [{ title: "x" }] });
+    await svc.services.processSettings.setProcessSetting({ name: "pr_opened_moves_to_review", value: true });
+    await svc.services.processSettings.setProcessSetting({ name: "pr_merged_moves_to_done", value: true });
+    const closing = pr("FLOW-1");
+    await upsert(svc, closing);
+    await runPrAutomation(svc);
+    await upsert(svc, pr("FLOW-1", { head_branch: "FLOW-1-again" }));
+    await upsert(svc, update(closing.number, { state: "closed", closed_at: fake.now.toISOString() }));
+    const res = await runPrAutomation(svc);
+    expect(res).toMatchObject({ handled: 2, comments: 1, refused: [{ task: "FLOW-1" }] });
+    expect(await comments(svc, "FLOW-1")).toEqual(["PR #1 was closed without merging."]);
+  });
+
+  it("leaves a task pending when its space's settings can't be read", async () => {
+    const svc = await open();
+    await upsert(svc, pr("WEB-1"));
+    const read = vi.spyOn(svc.services.processSettings.constructor.prototype, "getProcessSettings").mockRejectedValueOnce(new Error("db gone"));
+    expect(await runPrAutomation(svc)).toMatchObject({ handled: 0, pending: [{ task: "WEB-1", reason: "db gone" }] });
+    read.mockRestore();
+    expect(await runPrAutomation(svc)).toMatchObject({ handled: 1, pending: [] });
+  });
+
+  it("two first runs at once both act as github: the second registration finds the first's", async () => {
+    const svc = await open();
+    await set(svc, "pr_opened_moves_to_review", true);
+    await upsert(svc, pr("WEB-1"));
+    const results = await Promise.all([runPrAutomation(svc), runPrAutomation(svc)]);
+    expect(results.flatMap((r) => r.moved)).toEqual([{ task: "WEB-1", to: "review" }]);
+    expect(results.reduce((n, r) => n + r.handled, 0)).toBeLessThanOrEqual(1);
+  });
+
   it("doesn't let a late mark from an older read put a link back to pending", async () => {
     const svc = await open();
     const a = pr("WEB-1");
