@@ -3,3 +3,4 @@ export * from "./actors";
 export * from "./spaces";
 export * from "./tasks";
 export * from "./overview";
+export * from "./github";

@@ -11,6 +11,7 @@ import { docSearchApi } from "./doc-search";
 import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
 import { folderApi } from "./folders";
+import { githubApi } from "./github";
 import { linkApi } from "./links";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
@@ -54,4 +55,5 @@ export const api = {
   ...tokenApi,
   ...linkApi,
   ...diagramApi,
+  ...githubApi,
 };
