@@ -173,9 +173,10 @@ export class FakeGitHub implements GitHubApi {
         .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at) || b.number - a.number);
       const page = all.slice(offset, offset + this.pageSize);
       const kept = stopAtFirstMiss ? page.filter(keep) : page;
-      yield { pull_requests: kept.map((pr) => ({ ...pr })), rate_limit: this.rateLimit && { ...this.rateLimit } };
+      const hasNext = kept.length === page.length && offset + this.pageSize < all.length;
+      yield { pull_requests: kept.map((pr) => ({ ...pr })), rate_limit: this.rateLimit && { ...this.rateLimit }, has_next: hasNext };
       offset += this.pageSize;
-      if (kept.length < page.length || offset >= all.length) return;
+      if (!hasNext) return;
     }
   }
 

@@ -1,7 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import type { Migration } from "kysely/migration";
 
-export const m0004_acted_state: Migration = {
+export const m0005_acted_state: Migration = {
   async up(db: Kysely<any>) {
     // GH-8 (docs/suite/github.md §7, decisions.md D67): the PR automation acts on links whose current
     // value differs from acted_state. Links made before it existed (GH-5 to GH-7) are marked handled

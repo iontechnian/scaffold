@@ -13,3 +13,4 @@ export * from "./entities/connection/index.js";
 export * from "./entities/space-repo/index.js";
 export * from "./entities/pull-request/index.js";
 export * from "./entities/automation/index.js";
+export * from "./entities/sync/index.js";

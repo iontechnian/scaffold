@@ -14,6 +14,8 @@ import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
 import { ERROR_STATUS } from "./error-status.js";
+import { githubSyncInterval, startGitHubPoller } from "./github-poller.js";
+import { syncPasses } from "./github-sync-passes.js";
 import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
@@ -41,6 +43,16 @@ const DATA_DIR = startupDataDir();
 let contentUrls: ContentUrlSigner;
 try {
   contentUrls = new ContentUrlSigner(loadContentUrlKey(DATA_DIR));
+} catch (err) {
+  if (!(err instanceof ScaffoldError)) throw err;
+  console.error(`${err.message}\n  ${err.hint}`);
+  process.exit(1);
+}
+
+// Seconds between GitHub syncs (SCAFFOLD_GITHUB_SYNC_INTERVAL; 0 turns polling off), checked once here.
+let SYNC_INTERVAL: number;
+try {
+  SYNC_INTERVAL = githubSyncInterval();
 } catch (err) {
   if (!(err instanceof ScaffoldError)) throw err;
   console.error(`${err.message}\n  ${err.hint}`);
@@ -134,9 +146,15 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
 });
 
+// Keeps linked pull requests current (docs/suite/github.md §6); without a connection each pass does nothing.
+const poller = startGitHubPoller(svc, SYNC_INTERVAL);
+
 const shutdown = () => {
   server.close();
-  svc.close().finally(() => process.exit(0));
+  // Stop GitHub sync passes (the poller's and any sync now) and let them release their leases first.
+  Promise.all([poller.stop(), syncPasses.stop()])
+    .then(() => svc.close())
+    .finally(() => process.exit(0));
 };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

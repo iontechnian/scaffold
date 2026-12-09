@@ -13,6 +13,11 @@ export class SpaceRepoRepository {
     return rows.map((r) => r.space_id);
   }
 
+  /** Every space's repo, archived spaces included (sync keeps the live ones). */
+  all(db: Db): Promise<GitHubSpaceReposTable[]> {
+    return db.selectFrom("github_space_repos").selectAll().orderBy("space_id").execute();
+  }
+
   /** Stores a space's repo, replacing an earlier one (an insert or update on the space id, both dialects). */
   async put(db: Db, row: GitHubSpaceReposTable): Promise<void> {
     const { space_id: _id, ...rest } = row;

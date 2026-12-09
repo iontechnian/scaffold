@@ -36,6 +36,8 @@ export type {
   TaskAttachment,
   TaskDetail,
   TaskLink,
+  TaskPrSummary,
+  TaskPullRequest,
   TaskSummary,
   UpdateListInput,
   ViewDTO,

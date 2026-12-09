@@ -158,8 +158,9 @@ export class FetchGitHubApi implements GitHubApi {
       if (missing >= 0) throw this.missingNode(what, missing, errors, rate_limit);
       const all = (connection.nodes as GraphQlPullRequest[]).map(normalizePullRequest);
       const kept = cutoff === null ? all : all.filter((pr) => Date.parse(pr.updated_at) >= cutoff);
-      yield withPartial<PullRequestPage>({ pull_requests: kept, rate_limit }, this.partial(errors));
-      if (kept.length < all.length || !connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) return;
+      const hasNext = kept.length === all.length && connection.pageInfo.hasNextPage && !!connection.pageInfo.endCursor;
+      yield withPartial<PullRequestPage>({ pull_requests: kept, rate_limit, has_next: hasNext }, this.partial(errors));
+      if (!hasNext) return;
       after = connection.pageInfo.endCursor;
     }
   }

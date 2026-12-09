@@ -74,18 +74,12 @@ export class PullRequestService {
    * `github-pr://` link. Fetches it from GitHub once (so the cache is fresh, and its auto links are
    * recomputed), then makes the link live as `manual`, clearing a tombstone or turning an auto link
    * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
-   * another repo; NOT_FOUND when GitHub has no such PR.
+   * another repo (the repo is checked again in the link's transaction, as it may change during the fetch); NOT_FOUND when GitHub has no such PR.
    */
   async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
     const task = await resolveTask(this.links, this.db, input.task);
     const repo = await this.spaceRepos.get(this.db, task.spaceId);
-    if (!repo) {
-      throw new ScaffoldError(
-        "VALIDATION",
-        `${task.ref}'s space ${task.spaceKey} has no GitHub repository, so its tasks can't be linked to pull requests.`,
-        `An admin sets the space's repo first (Space settings, or \`scaffold-admin github repo set ${task.spaceKey} <owner/name>\`).`,
-      );
-    }
+    if (!repo) throw noRepo(task);
     const ref = parsePullRequestRef(input.pull_request);
     let wanted: { owner: string; name: string; number: number };
     if ("id" in ref) {
@@ -102,18 +96,20 @@ export class PullRequestService {
       pr = (await api.pullRequest({ owner: wanted.owner, name: wanted.name }, wanted.number)).data;
     } catch (err) {
       if (err instanceof GitHubApiError && err.reason === "not_found") {
-        throw notFound(`Pull request ${full} on GitHub`, `Check the number; ${task.spaceKey}'s repo is ${repo.owner}/${repo.name}. If the repository is private, the connection's token needs read access to it.`);
+        // Read again: the repo may have changed during the fetch, and the hint names the current one.
+        const now = await this.spaceRepos.get(this.db, task.spaceId);
+        if (!now) throw noRepo(task);
+        throw notFound(`Pull request ${full} on GitHub`, `Check the number; ${task.spaceKey}'s repo is ${now.owner}/${now.name}. If the repository is private, the connection's token needs read access to it.`);
       }
       throw err;
     }
-    if (pr.repo_id !== repo.repo_id) {
-      throw new ScaffoldError(
-        "VALIDATION",
-        `${pr.owner}/${pr.name}#${pr.number} isn't in ${task.spaceKey}'s repository ${repo.owner}/${repo.name}.`,
-        `A task links only pull requests of its space's repo; give a PR of ${repo.owner}/${repo.name}.`,
-      );
-    }
+    if (pr.repo_id !== repo.repo_id) throw otherRepo(pr, task, repo);
     return this.db.transaction().execute(async (trx) => {
+      // The repo may have been cleared or changed while GitHub was asked: check it again here. This
+      // read doesn't lock the row, so on Postgres a change committing after it can still slip through.
+      const current = await this.spaceRepos.get(trx, task.spaceId);
+      if (!current) throw noRepo(task);
+      if (pr.repo_id !== current.repo_id) throw otherRepo(pr, task, current);
       // The upsert leaves this task's link to us, so one action makes one entry.
       const { row } = await this.upsert(trx, pr, task.id);
       const uri = stablePrLink(row.id);
@@ -331,6 +327,24 @@ export class PullRequestService {
     const subject = taskLink(taskId);
     await this.activity.log(trx, { ...(await this.subjectActivity?.columns(trx, subject)), subject, action, summary, changes });
   }
+}
+
+/** The refusal for a task whose space has no repo (checked before the GitHub fetch and again in the link's transaction). */
+function noRepo(task: { ref: string; spaceKey: string }): ScaffoldError {
+  return new ScaffoldError(
+    "VALIDATION",
+    `${task.ref}'s space ${task.spaceKey} has no GitHub repository, so its tasks can't be linked to pull requests.`,
+    `An admin sets the space's repo first (Space settings, or \`scaffold-admin github repo set ${task.spaceKey} <owner/name>\`).`,
+  );
+}
+
+/** The refusal for a PR outside the space's repo (checked before the GitHub fetch and again in the link's transaction). */
+function otherRepo(pr: GitHubPullRequest, task: { spaceKey: string }, repo: { owner: string; name: string }): ScaffoldError {
+  return new ScaffoldError(
+    "VALIDATION",
+    `${pr.owner}/${pr.name}#${pr.number} isn't in ${task.spaceKey}'s repository ${repo.owner}/${repo.name}.`,
+    `A task links only pull requests of its space's repo; give a PR of ${repo.owner}/${repo.name}.`,
+  );
 }
 
 /** Whether a cached PR is the one a ref names (number alone: any repo; owner/name: GitHub's spelling, any case). */

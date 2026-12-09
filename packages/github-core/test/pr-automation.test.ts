@@ -6,7 +6,7 @@ import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { sql } from "kysely";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { m0004_acted_state } from "../src/db/migrations/0004_acted_state.js";
+import { m0005_acted_state } from "../src/db/migrations/0005_acted_state.js";
 import { AutomationRepository } from "../src/entities/automation/automation.repository.js";
 import { createGitHubModule, GITHUB_PROCESS_SETTINGS, PullRequestDetail, runPrAutomation, type GitHubPullRequest } from "../src/index.js";
 import { FakeGitHub } from "./fake-github.js";
@@ -85,7 +85,7 @@ describe("the PR automation, settings off", () => {
     await upsert(svc, update(merged.number, { state: "merged", merged_at: fake.now.toISOString() }));
     // As GH-5 to GH-7 left them: acted_state null. Then the migration runs.
     await sql`UPDATE github_task_pull_requests SET acted_state = NULL`.execute(svc.db);
-    await m0004_acted_state.up(svc.db);
+    await m0005_acted_state.up(svc.db);
     const states = await sql<{ acted_state: string }>`SELECT acted_state FROM github_task_pull_requests ORDER BY acted_state`.execute(svc.db);
     expect(states.rows.map((r) => r.acted_state)).toEqual(["draft", "merged", "ready"]);
 
