@@ -17,6 +17,7 @@ import { listApi } from "./lists";
 import { overviewApi } from "./overview";
 import { playbookApi } from "./playbooks";
 import { processSettingApi } from "./process-settings";
+import { pullRequestApi } from "./pull-requests";
 import { spaceApi } from "./spaces";
 import { spaceRepoApi } from "./space-repos";
 import { statusApi } from "./statuses";
@@ -58,4 +59,5 @@ export const api = {
   ...diagramApi,
   ...githubApi,
   ...spaceRepoApi,
+  ...pullRequestApi,
 };

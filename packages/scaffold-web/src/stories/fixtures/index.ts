@@ -5,3 +5,4 @@ export * from "./tasks";
 export * from "./overview";
 export * from "./github";
 export * from "./space-repos";
+export * from "./pull-requests";

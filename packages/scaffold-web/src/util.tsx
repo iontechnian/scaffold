@@ -107,6 +107,7 @@ export function Avatar({ id, kind, name, size = 22 }: { id: string; kind?: strin
 
 const ICONS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5",
   x: "M6 6l12 12M18 6L6 18",
   board: "M4 4h6v16H4zM14 4h6v10h-6z",
   list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",

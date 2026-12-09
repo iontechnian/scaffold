@@ -1,6 +1,7 @@
 import type { FieldDTO, FieldValue, Overview, SpaceDTO, TaskSummary } from "../api";
 import { Avatar, Icon, PriorityFlag, timeAgo } from "../util";
 import { taskDueDay } from "../due-day";
+import { PrCardBadge } from "./github/PrCardBadge";
 import { columnsFor } from "./Board";
 
 interface Props {
@@ -71,6 +72,7 @@ export function ListView({ tasks, space, actors, onOpen }: Props) {
                             ☑ {t.checklist.done}/{t.checklist.total}
                           </span>
                         )}
+                        {t.pr_summary && <PrCardBadge summary={t.pr_summary} />}
                         {t.tags.map((tag) => (
                           <span key={tag} className="chip tag">
                             {tag}
