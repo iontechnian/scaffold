@@ -23,6 +23,22 @@ export class SpaceRepoRepository {
       .execute();
   }
 
+  /**
+   * Locks a space's repo row for the rest of the caller's transaction, if the space still has this
+   * repo (GitHub's id): a no-op UPDATE, so it is dialect-neutral (no FOR UPDATE). True when a row
+   * matched. On Postgres a concurrent clear or set waits for the caller to commit, and one that
+   * committed first makes the WHERE match nothing; SQLite already runs one writer at a time (GH-16).
+   */
+  async lock(db: Db, spaceId: string, repoId: string): Promise<boolean> {
+    const res = await db
+      .updateTable("github_space_repos")
+      .set((eb) => ({ repo_id: eb.ref("repo_id") }))
+      .where("space_id", "=", spaceId)
+      .where("repo_id", "=", repoId)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) > 0;
+  }
+
   /** Deletes a space's repo; true when there was one. */
   async delete(db: Db, spaceId: string): Promise<boolean> {
     const res = await db.deleteFrom("github_space_repos").where("space_id", "=", spaceId).executeTakeFirst();

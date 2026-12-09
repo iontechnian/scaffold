@@ -24,16 +24,27 @@ beforeEach(() => {
   vi.stubEnv("SCAFFOLD_SECRET_KEY", randomBytes(32).toString("base64"));
 });
 
+/** Tasker's subject activity, with a hook a test sets to pause a write's transaction where it logs. */
+class PausableSubjectActivity extends TaskerSubjectActivity {
+  onColumns?: () => Promise<void>;
+  override async columns(...args: Parameters<TaskerSubjectActivity["columns"]>) {
+    await this.onColumns?.();
+    return super.columns(...args);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /**
  * Opened as the server composes it. WEB and APP share acme/web (D64); OPS has acme/ops. WEB-1..3,
  * APP-1 and OPS-1 exist.
  */
-async function open() {
+async function open(subjectActivity = new TaskerSubjectActivity()) {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const modules = [
     withNeeds(taskerModule, { spaceParts: [new SpaceRepoPart()], detailEnrichers: [new PullRequestDetail()], summaryEnrichers: [new PullRequestSummary()] }),
-    withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity: new TaskerSubjectActivity() }),
+    withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity }),
   ] as const;
   const svc = await Scaffold.open({ modules, databaseUrl: db.url, actor: { id: "alice", kind: "human", display_name: "Alice" } });
   cleanups.push(() => svc.close());
@@ -266,6 +277,56 @@ describe("PullRequestService.link and unlink", () => {
       expect(await prsOf(svc, ref)).toBeUndefined();
       expect(await history(svc, ref)).toEqual([]);
     }
+  });
+
+  it("holds the space's repo row until the link commits, so a clear started meanwhile waits for it (GH-16)", async () => {
+    const activity = new PausableSubjectActivity();
+    const svc = await open(activity);
+    fake.addPullRequest("acme/web", { title: "Login" });
+    // Pause the link inside its transaction, after the lock, at its first activity entry.
+    let release!: () => void;
+    const paused = new Promise<void>((reached) => {
+      activity.onColumns = async () => {
+        activity.onColumns = undefined;
+        reached();
+        await new Promise<void>((r) => (release = r));
+      };
+    });
+    const order: string[] = [];
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }).then(() => order.push("link"));
+    await paused;
+    const clearing = svc.services.spaceRepos.clear("WEB").then(() => order.push("clear"));
+    await sleep(300);
+    const whilePaused = [...order];
+    release();
+    await Promise.all([linking, clearing]);
+    expect(whilePaused).toEqual([]);
+    expect(order).toEqual(["link", "clear"]);
+  });
+
+  it("refuses the link when a clear holding the repo row commits before the link's lock gets it, and writes no link (GH-16)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const web = await svc.db.selectFrom("spaces").select("id").where("key", "=", "WEB").executeTakeFirstOrThrow();
+    // A clear on another connection that has deleted the row but not committed yet.
+    let commit!: () => void;
+    let deleted!: () => void;
+    const rowDeleted = new Promise<void>((r) => (deleted = r));
+    const clearing = svc.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom("github_space_repos").where("space_id", "=", web.id).execute();
+      deleted();
+      await new Promise<void>((r) => (commit = r));
+    });
+    await rowDeleted;
+    // Postgres: the link reads the old row, fetches, then waits on the lock until the clear commits.
+    // SQLite: one writer at a time, so the link waits for the clear before it reads.
+    const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }).catch((err: unknown) => err);
+    await sleep(300);
+    commit();
+    await clearing;
+    expect(await linking).toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository") });
+    expect(await svc.db.selectFrom("github_task_pull_requests").selectAll().execute()).toEqual([]);
+    expect(await prsOf(svc, "WEB-1")).toBeUndefined();
   });
 
   it("unlinks into a tombstone sync doesn't re-link, which linking by hand clears", async () => {
