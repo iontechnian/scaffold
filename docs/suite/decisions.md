@@ -67,6 +67,13 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D59](decisions/D59-collections-in-folders-through-folder-links.md) (2026-12-04, SCAFF-5, part 1 of SCAFF-2) Collections in folders, through folder:// links
 - [D60](decisions/D60-one-space-tree-in-the-sidebar-no-docs-section.md) (2026-12-04, SCAFF-6, part 2 of SCAFF-2) One space tree in the sidebar; no Docs section
 - [D61](decisions/D61-attachments-on-lists-milestones-and-list-links.md) (2026-12-05, SCAFF-9; extends D38 (2) and (3)) Attachments on lists (milestones), and list:// links
+- [D62](decisions/D62-github-as-its-own-optional-module.md) (2026-12-09, GH-1) GitHub as its own module, reaching Tasker through links, needs and call-time services
+- [D63](decisions/D63-the-github-connection-an-encrypted-instance-token.md) (2026-12-09, GH-1) The GitHub connection: one encrypted instance-wide token, admin-only, never over MCP
+- [D64](decisions/D64-one-repo-per-space-shared-repos-allowed.md) (2026-12-09, GH-1) One repo per space; several spaces may share a repo
+- [D65](decisions/D65-pull-requests-their-cache-and-links-to-tasks.md) (2026-12-09, GH-1) Pull requests: what is cached, and how they link to tasks
+- [D66](decisions/D66-sync-by-polling-per-repo.md) (2026-12-09, GH-1) Sync by polling, per repo, incremental and rate-limit aware; webhooks wait for Q11
+- [D67](decisions/D67-status-automation-as-the-github-persona.md) (2026-12-09, GH-1) Status automation: two process settings, off by default, run as the github persona under the evidence gate
+- [D68](decisions/D68-github-pr-links-and-the-github-api-port.md) (2026-12-09, GH-1) github-pr:// links, and a fetch-based GitHubApi port
 
 ## Open questions
 
@@ -82,3 +89,4 @@ Settle each in the task named and record the answer in the question's file (and 
 - [Q8](decisions/Q8-edge-routing-react-flow-s-built-in-smooth-step.md) (decided 2026-12-04, see D58) Edge routing: React Flow's built-in smooth-step edges, or ELK's orthogonal routes stored as points?
 - [Q9](decisions/Q9-checking-a-diagram-against-the-code-flag-nodes.md) (later) Checking a diagram against the code: flag nodes whose file:// links no longer exist, or whose code changed a lot since the diagram was...
 - [Q10](decisions/Q10-drop-sqlite-and-support-postgres-only.md) (raised 2026-12-02, TASKER-41; numbered Q10 because Q6 to Q9 were taken) Drop SQLite and support Postgres only?
+- [Q11](decisions/Q11-a-github-webhook-receiver-as-a-third.md) (raised 2026-12-09, GH-1) Accept a GitHub webhook receiver as a third unauthenticated route?

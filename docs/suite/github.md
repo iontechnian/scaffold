@@ -1,0 +1,202 @@
+# GitHub
+
+The GitHub integration connects scaffold to the pull requests where the work on its tasks lands. An admin connects the instance to GitHub once, assigns each space the repository it works against, and from then on the pull requests of that repository link themselves to tasks: a task shows its PRs and their state (draft, open, merged, closed, review decision, checks), and a space can opt in to moving its tasks when their PRs open or merge. Today an agent records its PR by hand in `metadata.pr` and moves the task itself; with this, the tracker sees the PR directly. This is a target; tasks in the **GH** space build it. Decisions D62 to D68 and question Q11 record the choices below with their reasons.
+
+## 1. Where the code lives
+
+A new module, `github`, in two packages, laid out like Docs and Diagram (decisions.md D62). It reaches Tasker only through links, ports and needs, so tasker-core never imports it, and Tasker never needs it: an instance that never connects GitHub has empty tables and no change in behaviour.
+
+```
+packages/github-core/src/
+  module.ts                githubModule: name "github", migrations "github/NNNN_name", links, sharedPersonas ["github"],
+                           linksWith(needs), createServices
+  needs.ts                 GitHubNeeds: subjectActivity (Tasker's TaskerSubjectActivity, as Docs takes it)
+  container.ts             createGitHubServices(root, scope, platform, needs)
+  github-root.ts           github's root dependencies: the GitHubApi factory and the secret box, once per opened database
+  api/
+    github-api.port.ts     GitHubApi: viewer, repo, pull requests updated since, one pull request (§8)
+    fetch-github-api.ts    the fetch implementation (REST + GraphQL), rate-limit headers read here
+    github-api.types.ts    what the port returns: GitHubViewer, GitHubRepo, GitHubPullRequest, RateLimit
+    pr-normalize.ts        GraphQL/REST shapes to GitHubPullRequest (state, draft, review decision, checks)
+  entities/
+    connection/            the instance's token (§3): table, dto, shapes, repository, service, index
+    space-repo/            a space's repo (§4): table, dto, shapes, repository, service, space-repo.extensions.ts
+                           (the SpaceDtoPart Tasker takes as a need), index
+    pull-request/          cached PRs and their task links (§5): table, dto, shapes, repository, service,
+                           pr-matching.ts (pure: refs in branch, title, body), pull-request.links.ts (github-pr://),
+                           pull-request.extensions.ts (PullRequestDetail, PullRequestSummary: Tasker's enrichers), index
+    sync/                  polling (§6): repo-sync.table.ts (cursor, lease, last error per repo), pull-request-sync.service.ts,
+                           rate-limit.ts, index
+    automation/            status moves on PR events (§7): pr-automation.ts, process-setting definitions, index
+  db/schema.ts             GitHubDB extends PlatformDB
+  db/migrations/           github/0001_github, ...
+test/fake-github.ts        the in-memory GitHubApi every test uses; tests never reach the network
+
+packages/github-mcp/src/
+  module.ts                githubMcp
+  context.ts               its Services: the platform's, Tasker's (for task refs) and GitHub's
+  instructions.ts          GitHub's section of the server instructions
+  tools/pull-requests.ts   link_pull_request, unlink_pull_request
+
+packages/platform-core/src/shared/secret-box.ts   AES-256-GCM sealing under SCAFFOLD_SECRET_KEY (§3)
+packages/scaffold-server/src/
+  modules.ts               one line: withNeeds(githubModule, { subjectActivity }), mcp: githubMcp; and Tasker's needs
+                           gain the GitHub enrichers, space part and process settings
+  routes/github.ts         the module's route group: github-connection.ts, github-repos.ts, pull-requests.ts, github-sync.ts
+  admin-github.ts          scaffold-admin github ...
+  github-poller.ts         starts and stops the sync loop with the HTTP server (§6)
+packages/scaffold-web/src/
+  api/github.ts, components/github/ (connection screen, PrList, PrBadge), styles/github.css
+```
+
+The module is always loaded by the server, like the others (decisions.md D40): its migrations run and its link scheme resolves. `SCAFFOLD_MCP_MODULES` without `github` hides its two tools, nothing else. Without a connection, sync does nothing and the tools and routes answer with a hint to connect first.
+
+### Ports and needs
+
+Everything crosses the module boundary through the composition in `scaffold-server/src/modules.ts` (decisions.md D5, D38):
+
+| Direction | What | How |
+| --- | --- | --- |
+| GitHub -> Tasker | Task refs found in a PR (`TASKER-15`) to task ids | the link registry: `task://TASKER-15` normalized to `task://tsk_...` (`platform.links`), in the write's transaction |
+| GitHub -> Tasker | A space's key and its existence | `space://` links, likewise |
+| GitHub -> Tasker | PR entries in the task's history | `GitHubNeeds.subjectActivity`: Tasker's existing `TaskerSubjectActivity` (the `task_id`/`space_id` columns) |
+| GitHub -> Tasker | Moving a task, commenting, reading a process setting | at call time, through the merged services of a handle acting as `github` (§7); never by importing tasker-core |
+| Tasker <- GitHub | `pull_requests` on get_task, `pr_summary` on summaries | `TaskerNeeds.detailEnrichers` / `summaryEnrichers`, as Docs' attachments |
+| Tasker <- GitHub | `github` on SpaceDTO (so on get_overview and `space://`) | a new `TaskerNeeds.spaceParts`, appended to Tasker's own `SpaceDtoPart`s |
+| Tasker <- GitHub | The two automation settings | a new `TaskerNeeds.processSettings`: extra definitions merged into `PROCESS_SETTINGS` (§7) |
+
+`spaceParts` and `processSettings` are new needs; GH-4 and GH-8 add them to tasker-core, each a small change in `needs.ts` and `container.ts`.
+
+## 2. Vocabulary
+
+- **Connection**: the one GitHub credential of the instance (§3).
+- **Space repo**: the repository a space works against, `owner/name` (§4). Several spaces may share one repo.
+- **Pull request** (PR): GitHub's, cached in scaffold with the fields in §5. Identified by repo and number.
+- **Link** (PR to task): a row saying a PR belongs to a task, made automatically (`auto`) or by hand (`manual`). Not to be confused with a platform link (URI); a PR's URI is `github-pr://owner/repo/42`.
+- **Sync**: fetching what changed on GitHub since the last time (§6).
+
+## 3. The connection
+
+Decided in D63.
+
+- **One instance-wide credential**, a GitHub **fine-grained personal access token** with read-only repository access to the repos the spaces use: *Metadata: read* (always included), *Pull requests: read*, *Commit statuses: read*, and *Contents: read* (check runs, for the combined checks state; GH-7's manual run confirms the minimal set and the connection screen lists it). A classic token works too (GitHub accepts it); the docs recommend fine-grained. A GitHub App (per-repo installs, short-lived tokens, built-in webhooks) is the later step (GH-14). A fine-grained token covers one owner (a user or an organisation): spaces whose repos belong to different owners need the App, or a classic token.
+- **Stored encrypted**, in `github_connection` (one row, id `github`): `token_sealed` (text), `key_id`, `login`, `token_last4`, `scopes` (when GitHub reports them: classic tokens' `X-OAuth-Scopes`), `expires_at` (from `GitHub-Authentication-Token-Expiration`, when set), `connected_by`, `connected_at`, `verified_at`.
+- **Encryption** is platform-core's `SecretBox` (`shared/secret-box.ts`), so a later credential (the webhook secret, another forge) reuses it: AES-256-GCM with a random 96-bit IV per seal, the purpose (`"github_connection.token"`) as additional authenticated data, stored as text `v1.<iv>.<tag>.<ciphertext>` (base64url). The key is `SCAFFOLD_SECRET_KEY` (`readEnv("SECRET_KEY")`): 32 bytes as base64 or hex (`openssl rand -base64 32`); anything else is refused at use with a hint. `key_id` is the first 8 hex characters of the key's SHA-256, so a changed key is reported as such ("the token was stored under another SCAFFOLD_SECRET_KEY; reconnect") rather than as a decryption failure. No default value anywhere (compose files, Dockerfile): an install that never connects GitHub needs no key.
+- **Without the key** `connect` refuses (`VALIDATION`, hint naming `envName("SECRET_KEY")` and how to generate one); an existing connection shows `status: "locked"` and sync skips with that reason.
+- **Connect verifies first**: `connect(token)` calls the API's viewer (`GET /user`) and stores only if GitHub accepts it, recording the login, expiry and scopes. A refused token is `VALIDATION` with GitHub's message and a hint (expired, wrong permissions). Reconnecting replaces the token; `disconnect` deletes the row (space repos, cached PRs and links stay; sync reports "not connected").
+- **Never returned**: the DTO is `{ connected, status: "ok" | "locked" | "expired", login, token_last4, scopes, expires_at, connected_by, connected_at, verified_at }`. The decrypted token exists only inside github-core's API client factory: no DTO, activity summary, log line or error message carries it, and errors from GitHub are re-worded without echoing request headers.
+- **Admin-only, humans only, never MCP** (as tokens, D50): `ConnectionService` calls `requireAdmin` and refuses an agent caller or a persona connection (`FORBIDDEN`), so the secret never passes through an agent's transcript and an admin agent token can't replace it. HTTP: `GET`, `PUT` (body `{ token }`, answers with `Cache-Control: no-store`), `DELETE /api/github/connection`; any signed-in caller may `GET` it, members getting only `connected` and `login`. CLI: `scaffold-admin github connect` (token from stdin or `SCAFFOLD_GITHUB_TOKEN`, never argv), `github status`, `github disconnect`. Every change writes activity ("alice connected GitHub as octocat (token ending 9fQ2)"), never the token.
+
+## 4. A space's repo
+
+Decided in D64.
+
+- **One repo per space** (`github_space_repos`: `space_id` primary key, `repo_id` (GitHub's numeric id, as text), `owner`, `name`, `default_branch`, `set_by`, `set_at`). **A repo may serve several spaces**: this repository holds the TASKER, SCAFF, PLAT, DOCS, DIAG and GH spaces' work, so all of them name `iontechnian/scaffold`. Several repos per space, or a repo per list, are GH-14 ideas.
+- **Checked on save**: `set(space, "owner/name")` reads the repo through the connection (`GET /repos/{owner}/{name}`) and stores its id, canonical `owner/name` and default branch. Not connected, unknown repo and no access are each `VALIDATION` with a hint (connect first; check the spelling; give the token access to the repo). The stored `repo_id` keeps the setting valid across a rename on GitHub; sync refreshes `owner`/`name`.
+- **Admin-only** (`requireAdmin`); activity with the space as subject ("alice set WEB's GitHub repo to acme/web"). HTTP `GET`/`PUT`/`DELETE /api/spaces/:space/github`; CLI `scaffold-admin github repo set <SPACE> <owner/name>` and `github repo clear <SPACE>`. Archiving a space keeps the setting; an archived space isn't synced.
+- **Shown on the space**: a `SpaceDtoPart` from github-core adds `github: { repo: "owner/name", url }` to SpaceDTO, so get_overview, `space://KEY` and the web's space settings show it. Absent when the space has no repo, so other spaces look as before (like `folders`).
+
+## 5. Pull requests and their links to tasks
+
+Decided in D65.
+
+### What is cached
+
+`github_pull_requests`, one row per PR scaffold has seen (`id` `ghp_...`, unique on `repo_id` + `number`):
+
+| Column | Meaning |
+| --- | --- |
+| `repo_id`, `owner`, `name`, `number`, `url` | which PR |
+| `title`, `body_refs` | the title, and the task refs found in the body (the body itself isn't kept) |
+| `state` | `open` \| `closed` \| `merged` |
+| `draft` | 0/1 |
+| `head_branch`, `base_branch` | |
+| `author` | the GitHub login |
+| `review_decision` | `approved` \| `changes_requested` \| `review_required` \| null (GitHub's `reviewDecision`) |
+| `checks` | `passing` \| `failing` \| `pending` \| null: the head commit's combined status and check runs (`statusCheckRollup`: SUCCESS; FAILURE or ERROR; PENDING or EXPECTED; none) |
+| `merged_at`, `closed_at`, `gh_updated_at` | GitHub's times (ISO text) |
+| `synced_at` | when scaffold last wrote the row |
+
+Dialect-neutral columns only (text and integer, ISO timestamps).
+
+### Which tasks a PR belongs to
+
+`github_task_pull_requests`: `task_id`, `pull_request_id` (together the key), `source` (`auto` \| `manual`), `unlinked` (0/1: a tombstone), `linked_by`, `linked_at`.
+
+- **Automatic** links come from `pr-matching.ts`, a pure function: it finds task refs in the **head branch** (`TASKER-15-folders-between-space-and-list`, as docs/task-workflow.md names branches), the **title** (`TASKER-15: Folders ...`) and, in the **body**, only after a keyword: `Task:`, `Tasks:`, `Closes`, `Fixes`, `Resolves` (case-insensitive, then a list of refs). A ref is `KEY-N` with word boundaries and a case-insensitive key, and only keys of the spaces that have this repo count. Refs that don't name an existing task are ignored.
+  - Why not any ref in the body: a PR body routinely mentions other tasks (follow-ups, dependencies, the tasks a design PR updates), and with automation on, a stray mention would move someone else's task to review.
+- **Auto links follow the PR**: each upsert recomputes them; a ref that disappears (a corrected title) removes its auto link, with activity. Manual links are never removed by sync.
+- **Manual links** link a PR the text doesn't name (`link(task, url | number)`); the PR must be in a repo of the task's space, and linking fetches it once so the cache is fresh. **Unlinking** an auto link leaves a tombstone (`unlinked = 1`) so the next sync doesn't bring it back; linking it by hand again clears the tombstone.
+- **Many to many**: one PR can link several tasks, and a task can have several PRs.
+- Linking, unlinking and a linked PR's state changes (opened, ready for review, merged, closed, reopened) are logged with the PR's link as subject and the task's `task_id`/`space_id` from `subjectActivity`, so they show in the task's history ("PR #42 merged", "PR #42 linked to TASKER-15 by its branch name"). Title, review and checks changes update the cache without an entry, to keep the history readable.
+
+### How tasks show them
+
+- **get_task** gets `pull_requests` (from `PullRequestDetail`, a `TaskDetailEnricher`), in PR number order: `{ uri, repo, number, url, title, state, draft, review_decision, checks, head_branch, base_branch, author, merged_at, updated_at, linked: "auto" | "manual" }`. Tombstoned links aren't listed. Absent when the task has none.
+- **Task summaries** get `pr_summary: { count, state, checks }` (from `PullRequestSummary`), for board badges: `state` is that of the most active PR (open, then draft, then merged, then closed) and `checks` that PR's checks. Absent when the task has none. One grouped query per batch.
+
+### `github-pr://` links
+
+Decided in D68. `github-pr://owner/repo/42` is the readable form, `github-pr://ghp_...` the stable one (D27), resolved from the cache by `pull-request.links.ts` on `githubModule.links`, one query per batch. `describe` gives the title (`#42 Folders between Space and List`) and whether the PR is closed or merged; it has no `parent`, since a PR may belong to several tasks. A PR scaffold hasn't cached is `NOT_FOUND` with the hint to link it (`link_pull_request`) or use its `https://` URL, which is always accepted unchecked. Docs, evidence `link` sections and diagram nodes can then name PRs; the web app's link table opens `github-pr://` links on GitHub.
+
+## 6. Sync
+
+Decided in D66.
+
+- **Polling is the baseline**: it works for a local install with no public URL. A loop started by the HTTP server (`github-poller.ts`) runs `PullRequestSync.syncAll()` every `SCAFFOLD_GITHUB_SYNC_INTERVAL` seconds (`readEnv`; default 120; `0` turns it off), and stops on shutdown. The stdio MCP server, the admin CLI and tests never start it.
+- **Per repo, not per space**: the distinct repos of non-archived spaces, each with a row in `github_repo_sync` (`repo_id`, `cursor` (GitHub `updated_at` of the newest PR seen), `last_synced_at`, `last_error`, `rate_limited_until`, `lease_until`).
+- **Incremental**: one GraphQL query per page lists the repo's PRs by `UPDATED_AT` descending, with every cached field (review decision and checks included, so no per-PR calls), and stops at the first PR older than the cursor. The first sync of a repo takes every open PR and those updated in the last 30 days. Each changed PR goes through `PullRequestService.upsertFromGitHub`, which updates the cache, recomputes the auto links, logs activity and reports the state transitions for §7.
+- **One poller at a time**: a repo is synced only by the process that took its lease (a conditional update of `lease_until`, dialect-neutral), so two server replicas on one Postgres don't double the work or the activity.
+- **Rate-limit aware**: the client reads `x-ratelimit-remaining`/`x-ratelimit-reset` (and GraphQL's `rateLimit`); below a reserve (100 points) or on a 403/429 with `retry-after`, the repo's `rate_limited_until` is set and the sync stops there until then. One repo's failure (no access, a renamed repo) is recorded in its `last_error` and doesn't stop the others.
+- **Sync now**: `POST /api/github/sync` (optionally `{ space }`) and `scaffold-admin github sync [SPACE]` run the same code at once, taking the same leases; the web's Refresh button calls it. Any signed-in caller may trigger it (it only reads GitHub, and the lease keeps it from piling up); the per-repo status (last synced, last error, rate-limited until) is shown to admins in `GET /api/github/connection`.
+- **Webhooks later**: a `POST /api/github/webhook` receiver for instant updates would check GitHub's signature, re-fetch the PR the event names through the API and feed it to the same `upsertFromGitHub`, with polling as the safety net. It would be a third unauthenticated route in `scaffold-server/src/auth.ts`, which the root `CLAUDE.md` asks to keep narrow, so it waits for the person's answer to Q11 (GH-13).
+
+## 7. Status automation
+
+Decided in D67.
+
+- **Two process settings, off by default**, defined by github-core and passed to Tasker as `TaskerNeeds.processSettings`, so they resolve, show (get_overview's and get_task's `process`, Space settings' Process section) and are set (`scaffold-admin process set`, only by human admins, D46 (6)) exactly like Tasker's own:
+  - `pr_opened_moves_to_review`: when a linked PR is open and not a draft (opened, or marked ready for review), the task moves to its space's first `review` status, if it is in `backlog`, `todo` or `in_progress`.
+  - `pr_merged_moves_to_done`: when a linked PR merges and every other linked PR of the task is merged or closed (at least one merged), the task moves to the first `done` status, if it isn't done or cancelled. A PR closed unmerged only adds a comment ("PR #42 was closed without merging").
+- **Never backwards**: nothing moves a task out of `review` to an earlier category, or out of `done`/`cancelled`; a reopened PR or a new commit changes nothing. Each transition acts once (the upsert reports transitions from the cached state, not the current one).
+- **Who acts**: a built-in **`github`** agent persona ("GitHub"), declared in `githubModule.sharedPersonas`. The automation runs after the upsert's transaction commits, through a handle `actingAs("github")` (`via` records the real connection: the poller's base handle, or the human or agent who pressed Sync or linked the PR), and calls Tasker's own services on that handle (`taskWrites.updateTask` with a `comment`, `comments.addComment`, the process setting read), so every hook, check and activity entry of a normal move applies. github-core types those services structurally; it doesn't import tasker-core.
+- **The evidence gate (D46) still holds**: `github` is an agent, so when the space requires evidence and the task has none, the move to review is refused by the gate as for any agent. The automation catches that `BLOCKED` and leaves a comment instead ("PR #42 is ready for review, but WEB requires evidence before review; add it with add_evidence, then move the task"). It never passes `override_evidence`.
+
+## 8. The API client
+
+Decided in D68.
+
+- A **`GitHubApi` port** (`api/github-api.port.ts`) with what the module needs and nothing more: `viewer()` (login, scopes, token expiry), `repo(owner, name)`, `pullRequestsUpdatedSince(repo, cursor, window)` (an async iterator over pages) and `pullRequest(repo, number)`; each result carries the rate limit it observed.
+- **Plain `fetch`** (`fetch-github-api.ts`): REST for the viewer and the repo (`api.github.com`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version`), GraphQL for pull requests, since only GraphQL gives the review decision and the combined checks in one query. No Octokit: the surface is four calls, and the dependency would bring retries and pagination we want to control for rate limits. The base URL is a constructor argument, so GitHub Enterprise Server is one option away (not exposed yet).
+- **Tests never hit the network**: `test/fake-github.ts` is an in-memory `GitHubApi` (repos, PRs, a clock, scripted errors and rate limits) used by every service test; `fetch-github-api.ts` itself is tested against a stubbed `fetch`. The one manual check against a real repo is GH-7's, noted as evidence.
+
+## 9. Agents (github-mcp)
+
+- **Tools**: `link_pull_request` (`task`, `pull_request`: a URL, `owner/repo#42`, or a number in the task's space repo) and `unlink_pull_request` (`task`, `pull_request`), through `run()` with `actingAsShape`. No tool reads or sets the GitHub token, the space repo or the process settings.
+- **Instructions** (`instructions.ts`, GitHub's section): name your branch `<REF>-<slug>` or put the ref in the PR title (or `Task: REF` in the body) and the PR links itself; get_task shows `pull_requests`; link by hand only what the text doesn't name. `metadata.pr` keeps working but is no longer needed; GH-9 links the PRs older tasks recorded there.
+- `docs/task-workflow.md` and the developer agent's prompt mention the auto-link (GH-6).
+
+## 10. The web app
+
+- **Connection screen** (admins, next to Access tokens): paste a token (a password field, never shown again), see login, expiry, scopes and the last four characters, disconnect, and the per-repo sync status (GH-10).
+- **Space settings, GitHub section**: the repo with a link to it; admins set or clear it; a note when the instance isn't connected. Read-only for members (GH-11).
+- **Task drawer, Pull requests section** (with Evidence and Attachments): each PR's number and title linking to GitHub, state badge, review decision, checks, head branch, author, last update, and whether it was linked automatically; link by URL or number, unlink, Refresh. Hidden when the space has no repo. **Cards** show a small PR state icon from `pr_summary` (GH-12).
+
+## 11. Tasks
+
+| Ref | Task | Depends on |
+| --- | --- | --- |
+| GH-1 | This document and its decisions | |
+| GH-2 | github-core and github-mcp packages, module skeleton, the `GitHubApi` port | GH-1 |
+| GH-3 | The connection: `SecretBox`, encrypted token, admin-only, HTTP and CLI | GH-2 |
+| GH-4 | A space's repo, `TaskerNeeds.spaceParts` | GH-3 |
+| GH-5 | Pull requests, links, matching, get_task and summaries, `github-pr://` | GH-3, GH-4 |
+| GH-6 | MCP: `link_pull_request`, `unlink_pull_request`, instructions | GH-5 |
+| GH-7 | Sync by polling, sync now | GH-5 |
+| GH-8 | Status automation, `TaskerNeeds.processSettings`, the `github` persona | GH-5 |
+| GH-9 | Backfill from `metadata.pr` | GH-5 |
+| GH-10 | Web: connection screen | GH-3 |
+| GH-11 | Web: space repo in Space settings | GH-4 |
+| GH-12 | Web: Pull requests in the task drawer, PR badges on cards | GH-5 |
+| GH-13 | Webhook receiver (Backlog; needs Q11) | GH-7 |
+| GH-14 | Ideas: GitHub App, several repos per space, issues, other forges | |
