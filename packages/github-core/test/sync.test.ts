@@ -211,7 +211,22 @@ describe("PullRequestSync: one process per repo", () => {
     fake.addPullRequest("acme/web", { title: "WEB-1: login" });
     fake.addPullRequest("acme/ops", { title: "OPS-1: deploy" });
     const other = await svc.as({ id: "bob", kind: "human" });
-    const [a, b] = await Promise.all([svc.services.pullRequestSync.syncAll(), other.services.pullRequestSync.syncAll()]);
+    // Each walk holds its lease until the other pass has finished (or 2 s, when each holds one repo),
+    // so the passes really overlap, on Postgres's pool as on SQLite's one connection.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    wrap = (api) => ({
+      ...api,
+      pullRequestsUpdatedSince: (repo, since) =>
+        (async function* (): AsyncGenerator<PullRequestPage> {
+          await Promise.race([gate, new Promise((r) => setTimeout(r, 2000))]);
+          yield* api.pullRequestsUpdatedSince(repo, since);
+        })(),
+    });
+    const pa = svc.services.pullRequestSync.syncAll();
+    const pb = other.services.pullRequestSync.syncAll();
+    void Promise.race([pa, pb]).then(release);
+    const [a, b] = await Promise.all([pa, pb]);
     for (const repo of ["acme/web", "acme/ops"]) {
       expect([repoOf(a, repo).outcome, repoOf(b, repo).outcome].sort()).toEqual(["busy", "synced"]);
     }
