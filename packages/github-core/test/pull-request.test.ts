@@ -227,30 +227,42 @@ describe("PullRequestService.link and unlink", () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "Login" });
     const fetch = fake.pullRequest.bind(fake);
-    /** Links with `during` (an admin's change) run inside GitHub's fetch, before it answers. */
-    const linkDuringFetch = async (task: string, during: () => Promise<unknown>) => {
+    /** Links with `during` (an admin's change) run inside GitHub's fetch, and returns the refusal; the fake's own fetch is put back either way. */
+    const linkDuringFetch = async (task: string, during: () => Promise<unknown>, pull_request = "1") => {
       let ran = false;
       fake.pullRequest = async (repo, number) => {
         ran = true;
         await during();
         return fetch(repo, number);
       };
+      let error: unknown;
       try {
-        return await svc.services.pullRequests.link({ task, pull_request: "1" });
+        await svc.services.pullRequests.link({ task, pull_request });
+      } catch (err) {
+        error = err;
       } finally {
         fake.pullRequest = fetch;
-        expect(ran).toBe(true);
       }
+      // After `link`'s own error is caught, so a refusal before the fetch shows as itself.
+      if (!ran) throw error ?? new Error("link never fetched the pull request");
+      expect(error).toBeDefined();
+      return error;
     };
     const linkRows = async () => (await svc.db.selectFrom("github_task_pull_requests").selectAll().execute()).length;
 
-    await expect(linkDuringFetch("WEB-1", () => svc.services.spaceRepos.clear("WEB"))).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository"), hint: expect.stringContaining("github repo set WEB") });
+    expect(await linkDuringFetch("WEB-1", () => svc.services.spaceRepos.clear("WEB"))).toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository"), hint: expect.stringContaining("github repo set WEB") });
 
     await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
-    await expect(linkDuringFetch("WEB-2", () => svc.services.spaceRepos.set("WEB", { repo: "acme/ops" }))).rejects.toMatchObject({ code: "VALIDATION", message: "acme/web#1 isn't in WEB's repository acme/ops.", hint: expect.stringContaining("give a PR of acme/ops") });
+    expect(await linkDuringFetch("WEB-2", () => svc.services.spaceRepos.set("WEB", { repo: "acme/ops" }))).toMatchObject({ code: "VALIDATION", message: "acme/web#1 isn't in WEB's repository acme/ops.", hint: expect.stringContaining("give a PR of acme/ops") });
+
+    // A PR GitHub doesn't have: the hint names the repo the space has now.
+    expect(await linkDuringFetch("WEB-3", () => svc.services.spaceRepos.set("WEB", { repo: "acme/web" }), "7")).toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("WEB's repo is acme/web") });
+    await svc.services.spaceRepos.set("WEB", { repo: "acme/ops" });
+    // ...and the no-repo refusal when it was cleared.
+    expect(await linkDuringFetch("WEB-3", () => svc.services.spaceRepos.clear("WEB"), "7")).toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("github repo set WEB") });
 
     expect(await linkRows()).toBe(0);
-    for (const ref of ["WEB-1", "WEB-2"]) {
+    for (const ref of ["WEB-1", "WEB-2", "WEB-3"]) {
       expect(await prsOf(svc, ref)).toBeUndefined();
       expect(await history(svc, ref)).toEqual([]);
     }

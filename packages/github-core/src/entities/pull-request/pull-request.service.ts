@@ -96,7 +96,10 @@ export class PullRequestService {
       pr = (await api.pullRequest({ owner: wanted.owner, name: wanted.name }, wanted.number)).data;
     } catch (err) {
       if (err instanceof GitHubApiError && err.reason === "not_found") {
-        throw notFound(`Pull request ${full} on GitHub`, `Check the number; ${task.spaceKey}'s repo is ${repo.owner}/${repo.name}. If the repository is private, the connection's token needs read access to it.`);
+        // Read again: the repo may have changed during the fetch, and the hint names the current one.
+        const now = await this.spaceRepos.get(this.db, task.spaceId);
+        if (!now) throw noRepo(task);
+        throw notFound(`Pull request ${full} on GitHub`, `Check the number; ${task.spaceKey}'s repo is ${now.owner}/${now.name}. If the repository is private, the connection's token needs read access to it.`);
       }
       throw err;
     }
