@@ -11,9 +11,10 @@ import type { GitHubConnectionTable } from "./connection.table.js";
 import type { SecretKeyState } from "./secret-key-state.js";
 import type { RepoSyncStatusDTO } from "../sync/repo-sync.dto.js";
 
-/** What the status reads of sync (`PullRequestSync.statuses`): each live repo's sync state. */
+/** What the connection needs of sync (`PullRequestSync`): each live repo's state, and forgetting the old token's rate limits. */
 export interface RepoSyncStatuses {
   statuses(): Promise<RepoSyncStatusDTO[]>;
+  clearRateLimits(db: Db): Promise<void>;
 }
 
 const NOT_CONNECTED: GitHubConnectionDTO = {
@@ -110,6 +111,8 @@ export class ConnectionService {
     await this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx);
       await this.rows.put(trx, row);
+      // A new token has its own budget: repos waiting on the old one's rate limit sync again.
+      await this.sync.clearRateLimits(trx);
       const was = before ? `reconnected GitHub as ${row.login}` : `connected GitHub as ${row.login}`;
       const replaced = before ? `; it replaces the token ending ${before.token_last4}${before.login !== row.login ? ` (${before.login})` : ""}` : "";
       await this.activity.log(trx, {

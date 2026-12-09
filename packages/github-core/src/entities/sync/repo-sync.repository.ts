@@ -5,8 +5,10 @@ import type { GitHubRepoSyncTable } from "./repo-sync.table.js";
 export interface SyncSuccess {
   cursor: string | null;
   last_synced_at: string;
-  /** What GitHub withheld on the pass (a field the token can't read), or null. */
+  /** What GitHub withheld on the pass, or the PRs that couldn't be stored; null when all went well. */
   last_error: string | null;
+  /** Set when the pass ended below the rate-limit reserve: the repo waits until then. */
+  rate_limited_until: string | null;
 }
 
 /**
@@ -56,7 +58,7 @@ export class RepoSyncRepository {
   async succeed(db: Db, repoId: string, owner: string, done: SyncSuccess): Promise<void> {
     await db
       .updateTable("github_repo_sync")
-      .set({ ...done, rate_limited_until: null, lease_until: null, lease_owner: null })
+      .set({ ...done, lease_until: null, lease_owner: null })
       .where("repo_id", "=", repoId)
       .where("lease_owner", "=", owner)
       .execute();
@@ -72,9 +74,32 @@ export class RepoSyncRepository {
       .execute();
   }
 
-  /** Records a rate limit on a repo the pass didn't lease (the token's budget is shared by every repo). */
-  async rateLimited(db: Db, repoId: string, until: string, error: string): Promise<void> {
-    await db.updateTable("github_repo_sync").set({ rate_limited_until: until, last_error: error }).where("repo_id", "=", repoId).execute();
+  /**
+   * Records a rate limit on a repo the pass didn't lease (the token's budget is shared by every repo).
+   * The one write not made under a lease: it skips a repo whose lease another process holds, so a
+   * running pass's state isn't changed under it.
+   */
+  async rateLimited(db: Db, repoId: string, until: string, error: string, now: string): Promise<void> {
+    await db
+      .updateTable("github_repo_sync")
+      .set({ rate_limited_until: until, last_error: error })
+      .where("repo_id", "=", repoId)
+      .where((eb) => eb.or([eb("lease_until", "is", null), eb("lease_until", "<", now)]))
+      .execute();
+  }
+
+  /** Forgets every repo's rate limit: a new token has its own budget. */
+  async clearRateLimits(db: Db): Promise<void> {
+    await db.updateTable("github_repo_sync").set({ rate_limited_until: null }).where("rate_limited_until", "is not", null).execute();
+  }
+
+  /**
+   * Forgets the repo's cursor, so its next pass is a first pass again (30 days, then every open PR):
+   * a space newly given the repo gets the PRs that already name its tasks linked. Upserts are
+   * idempotent, so PRs already cached change nothing.
+   */
+  async rewind(db: Db, repoId: string): Promise<void> {
+    await db.updateTable("github_repo_sync").set({ cursor: null }).where("repo_id", "=", repoId).execute();
   }
 
   /** Lets go of a lease without recording anything (a pass stopped on shutdown). */

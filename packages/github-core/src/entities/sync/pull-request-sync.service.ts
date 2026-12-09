@@ -11,11 +11,16 @@ import { belowReserve, rateLimitOf, RateLimitReached } from "./rate-limit.js";
 import type { RepoSyncOutcome, RepoSyncResultDTO, RepoSyncStatusDTO, SyncReportDTO } from "./repo-sync.dto.js";
 import type { RepoSyncRepository } from "./repo-sync.repository.js";
 import type { SyncNowInput } from "./repo-sync.shapes.js";
-import { FRESH_MS, LEASE_MS, later, plus, walkSince, within } from "./sync-window.js";
+import { earlier, FRESH_MS, LEASE_MS, later, plus, walkSince, within } from "./sync-window.js";
 
 /** What sync needs of the pull request service: GH-5's idempotent write of a PR as GitHub has it. */
 export interface PullRequestUpserter {
   upsertFromGitHub(pr: GitHubPullRequest): Promise<UpsertedPullRequest>;
+}
+
+/** What sync reads of the pull request cache: whether a repo has open PRs with pending checks. */
+export interface PendingChecks {
+  hasPendingChecks(db: Db, repoId: string): Promise<boolean>;
 }
 
 /** A repo sync works on: GitHub's id, its name as the spaces store it, and the live spaces that have it. */
@@ -64,6 +69,7 @@ export class PullRequestSync {
     private readonly spaceRepos: SpaceRepoRepository,
     private readonly clients: GitHubClients,
     private readonly pullRequests: PullRequestUpserter,
+    private readonly prRows: PendingChecks,
     private readonly links: LinkRegistry,
     private readonly clock: Clock,
   ) {}
@@ -87,13 +93,24 @@ export class PullRequestSync {
     const results: RepoSyncResultDTO[] = [];
     let budget: RateLimitReached | null = null;
     for (const repo of repos) {
-      const result = await this.syncRepo(api, repo, options, budget);
-      if (result.outcome === "rate_limited" && result.rate_limited_until && !budget) {
-        budget = new RateLimitReached(result.rate_limited_until, result.error ?? "GitHub's rate limit was reached.");
+      let result: RepoSyncResultDTO;
+      try {
+        result = await this.syncRepo(api, repo, options, budget);
+      } catch (err) {
+        // A bookkeeping write that failed (the database, not GitHub): this repo failed, the others go on.
+        result = { ...emptyResult(repo, "failed"), error: errorMessage(err) };
+      }
+      if (result.rate_limited_until && !budget && (result.outcome === "rate_limited" || result.outcome === "synced")) {
+        budget = new RateLimitReached(result.rate_limited_until, `GitHub's rate limit is down to its reserve; syncing again after ${result.rate_limited_until}.`);
       }
       results.push(result);
     }
     return { skipped: null, repos: results };
+  }
+
+  /** Forgets every repo's rate limit, on the executor given: connecting a new token (its own budget). */
+  clearRateLimits(db: Db): Promise<void> {
+    return this.rows.clearRateLimits(db);
   }
 
   /** Each live repo's sync state (admins: `GET /api/github/connection`'s `repos`). */
@@ -117,24 +134,14 @@ export class PullRequestSync {
   }
 
   private async syncRepo(api: GitHubApi, repo: LiveRepo, options: SyncOptions, budget: RateLimitReached | null): Promise<RepoSyncResultDTO> {
-    const done = (outcome: RepoSyncOutcome, extra: Partial<RepoSyncResultDTO> = {}): RepoSyncResultDTO => ({
-      repo: `${repo.owner}/${repo.name}`,
-      spaces: repo.spaces,
-      outcome,
-      pull_requests: 0,
-      changed: 0,
-      error: null,
-      rate_limited_until: null,
-      last_synced_at: null,
-      ...extra,
-    });
+    const done = (outcome: RepoSyncOutcome, extra: Partial<RepoSyncResultDTO> = {}): RepoSyncResultDTO => ({ ...emptyResult(repo, outcome), ...extra });
     if (options.signal?.aborted) return done("stopped");
     await this.rows.ensure(this.db, repo.repo_id);
     const state = (await this.rows.get(this.db, repo.repo_id))!;
     const now = this.clock.now();
     const last = { last_synced_at: state.last_synced_at };
     if (budget) {
-      await this.rows.rateLimited(this.db, repo.repo_id, budget.until, budget.message);
+      await this.rows.rateLimited(this.db, repo.repo_id, budget.until, budget.message, now);
       return done("rate_limited", { ...last, error: budget.message, rate_limited_until: budget.until });
     }
     if (state.rate_limited_until && Date.parse(state.rate_limited_until) > Date.parse(now)) return done("rate_limited", { ...last, error: state.last_error, rate_limited_until: state.rate_limited_until });
@@ -145,19 +152,32 @@ export class PullRequestSync {
     const ref = { owner: repo.owner, name: repo.name };
     const seen = new Set<number>();
     const withheld: GitHubPartialError[] = [];
+    const failed: { number: number; message: string }[] = [];
     let newest: string | null = null;
+    /** The oldest `updated_at` of a PR that couldn't be stored: the cursor stops there, so the next pass tries it again. */
+    let oldestFailed: string | null = null;
     let changed = 0;
+    /** Set once a page left less than the reserve: one more page (already paid for) is read, none after it. */
+    let low: string | null = null;
     const walk = async (pages: AsyncIterable<PullRequestPage>) => {
       for await (const page of pages) {
         for (const pr of page.pull_requests) {
           if (seen.has(pr.number)) continue;
           seen.add(pr.number);
-          if ((await this.pullRequests.upsertFromGitHub(pr)).changed) changed++;
           newest = later(newest, pr.updated_at);
+          try {
+            if ((await this.pullRequests.upsertFromGitHub(pr)).changed) changed++;
+          } catch (err) {
+            // One PR that can't be stored doesn't stop the others.
+            failed.push({ number: pr.number, message: errorMessage(err) });
+            oldestFailed = earlier(oldestFailed, pr.updated_at);
+          }
         }
         withheld.push(...(page.partial ?? []));
-        const low = belowReserve(page.rate_limit, this.clock.now());
+        // The reserve is checked before the next page is fetched, not after the last one: a walk that
+        // got everything still completes. Asking for the next page of a finished walk fetches nothing.
         if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
+        low = belowReserve(page.rate_limit, this.clock.now());
         if (options.signal?.aborted) throw new Stopped();
         if (!(await this.rows.renew(this.db, repo.repo_id, owner, plus(this.clock.now(), LEASE_MS)))) throw new LeaseLost();
       }
@@ -166,12 +186,18 @@ export class PullRequestSync {
     try {
       const since = walkSince(state.cursor, now);
       await walk(api.pullRequestsUpdatedSince(ref, since));
-      // A repo's first pass: an open PR untouched for longer than the window still links.
-      if (!state.cursor) await walk(api.openPullRequests(ref));
+      // A repo's first pass lists every open PR, so one untouched for longer than the window still
+      // links. Later passes do too while a cached open PR's checks are pending: CI finishing doesn't
+      // change a PR's updated_at, so the incremental walk wouldn't see it.
+      if (!state.cursor || (await this.prRows.hasPendingChecks(this.db, repo.repo_id))) {
+        if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
+        await walk(api.openPullRequests(ref));
+      }
       const syncedAt = this.clock.now();
-      const error = withheldMessage(withheld);
-      await this.rows.succeed(this.db, repo.repo_id, owner, { cursor: later(state.cursor ?? since, newest), last_synced_at: syncedAt, last_error: error });
-      return done("synced", { ...counts(), error, last_synced_at: syncedAt });
+      const error = [failedMessage(failed), withheldMessage(withheld)].filter(Boolean).join(" ") || null;
+      const reached = oldestFailed ? earlier(newest, oldestFailed) : newest;
+      await this.rows.succeed(this.db, repo.repo_id, owner, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low });
+      return done("synced", { ...counts(), error, last_synced_at: syncedAt, rate_limited_until: low });
     } catch (err) {
       if (err instanceof Stopped) {
         await this.rows.release(this.db, repo.repo_id, owner);
@@ -186,6 +212,9 @@ export class PullRequestSync {
       const message = errorMessage(err);
       await this.rows.fail(this.db, repo.repo_id, owner, message);
       return done("failed", { ...last, ...counts(), error: message });
+    } finally {
+      // Whatever happened above, this pass no longer holds the lease (a no-op once recorded or lost).
+      await this.rows.release(this.db, repo.repo_id, owner).catch(() => undefined);
     }
   }
 
@@ -214,6 +243,18 @@ export class PullRequestSync {
     if (!repo) throw new ScaffoldError("VALIDATION", `${s.key} is archived, so its repo isn't synced for it.`, "Unarchive the space, or sync another space with the same repo.");
     return repo;
   }
+}
+
+/** A result with nothing read yet. */
+function emptyResult(repo: LiveRepo, outcome: RepoSyncOutcome): RepoSyncResultDTO {
+  return { repo: `${repo.owner}/${repo.name}`, spaces: repo.spaces, outcome, pull_requests: 0, changed: 0, error: null, rate_limited_until: null, last_synced_at: null };
+}
+
+/** The PRs a pass couldn't store, or null. They are read again next pass (the cursor stops at them). */
+function failedMessage(failed: readonly { number: number; message: string }[]): string | null {
+  if (!failed.length) return null;
+  const shown = failed.slice(0, 3).map((f) => `#${f.number}: ${f.message}`).join("; ");
+  return `${failed.length} pull request${failed.length === 1 ? "" : "s"} couldn't be stored and will be tried again next pass (${shown}${failed.length > 3 ? "; ..." : ""}).`;
 }
 
 /** A failure as `last_error` keeps it: the message, and the hint when it says what to do. */

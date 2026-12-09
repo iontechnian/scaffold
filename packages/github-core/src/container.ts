@@ -33,8 +33,9 @@ export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platfo
   const clients = new GitHubClients(connectionRows, root.api, root.secretKey, clock);
   const spaceRepoRows = new SpaceRepoRepository();
   const syncRows = new RepoSyncRepository();
-  const pullRequests = new PullRequestService(db, scope, new PullRequestRepository(), spaceRepoRows, clients, platform.links, activity, clock, ids, needs.subjectActivity);
-  const pullRequestSync = new PullRequestSync(db, scope, syncRows, spaceRepoRows, clients, pullRequests, platform.links, clock);
+  const prRows = new PullRequestRepository();
+  const pullRequests = new PullRequestService(db, scope, prRows, spaceRepoRows, clients, platform.links, activity, clock, ids, needs.subjectActivity);
+  const pullRequestSync = new PullRequestSync(db, scope, syncRows, spaceRepoRows, clients, pullRequests, prRows, platform.links, clock);
   return {
     githubConnection: new ConnectionService(db, scope, connectionRows, root.api, root.secretKey, activity, clock, pullRequestSync),
     spaceRepos: new SpaceRepoService(db, scope, spaceRepoRows, clients, platform.links, activity, clock, syncRows),

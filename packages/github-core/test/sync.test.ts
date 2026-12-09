@@ -311,25 +311,108 @@ describe("PullRequestSync: rate limits and failures", () => {
     expect((await status(svc, "acme/web")).rate_limited_until).toBeNull();
   });
 
-  it("stops below the reserve of 100 points, keeping the cursor, until the window resets", async () => {
+  it("below the reserve of 100 points reads one more page, then stops, keeping the cursor, until the window resets", async () => {
     const svc = await open();
     await svc.services.pullRequestSync.syncAll();
     const cursor = (await status(svc, "acme/web")).cursor;
     tick(10 * 60_000);
-    fake.addPullRequest("acme/web", { title: "WEB-1" });
+    for (const title of ["WEB-1", "WEB-2", "APP-1"]) {
+      fake.addPullRequest("acme/web", { title });
+      tick(1000);
+    }
+    fake.pageSize = 1;
     const reset = new Date(Date.now() + 20 * 60_000).toISOString();
     fake.rateLimit = { limit: 5000, remaining: 99, reset_at: reset, resource: "graphql" };
     const report = await svc.services.pullRequestSync.syncAll();
+    // acme/ops's walk got everything (one empty page) and completes; the budget is low, so acme/web
+    // waits without calling GitHub.
     expect(report.repos.map((r) => [r.repo, r.outcome, r.rate_limited_until])).toEqual([
-      ["acme/ops", "rate_limited", reset],
+      ["acme/ops", "synced", reset],
       ["acme/web", "rate_limited", reset],
     ]);
     expect((await status(svc, "acme/web")).cursor).toBe(cursor);
 
+    // After the reset, still low: acme/web reads its first page, one more, and stops before the third.
+    tick(21 * 60_000);
+    fake.rateLimit = { limit: 5000, remaining: 99, reset_at: new Date(Date.now() + 20 * 60_000).toISOString(), resource: "graphql" };
+    const cut = repoOf(await svc.services.pullRequestSync.syncAll({ space: "WEB" }), "acme/web");
+    expect(cut).toMatchObject({ outcome: "rate_limited", pull_requests: 2 });
+    expect((await status(svc, "acme/web")).cursor).toBe(cursor);
+
     fake.rateLimit = { limit: 5000, remaining: 5000, reset_at: null, resource: "graphql" };
     tick(21 * 60_000);
-    expect(repoOf(await svc.services.pullRequestSync.syncAll(), "acme/web")).toMatchObject({ outcome: "synced", pull_requests: 1 });
+    expect(repoOf(await svc.services.pullRequestSync.syncAll(), "acme/web")).toMatchObject({ outcome: "synced", pull_requests: 3, rate_limited_until: null });
     expect(await prsOf(svc, "WEB-1")).toEqual(["acme/web#1 open"]);
+    expect((await status(svc, "acme/web")).rate_limited_until).toBeNull();
+  });
+
+  it("a PR that can't be stored doesn't stop the others; the cursor stops at it, so the next pass tries it again", async () => {
+    const svc = await open();
+    await svc.services.pullRequestSync.syncAll();
+    tick(10 * 60_000);
+    fake.addPullRequest("acme/web", { title: "WEB-1 a" });
+    tick(1000);
+    fake.addPullRequest("acme/web", { title: "WEB-2 b" });
+    const upsert = svc.services.pullRequests.upsertFromGitHub.bind(svc.services.pullRequests);
+    const spy = vi.spyOn(svc.services.pullRequests.constructor.prototype as { upsertFromGitHub: typeof upsert }, "upsertFromGitHub").mockImplementation(async function (this: unknown, pr) {
+      if (pr.number === 1) throw new Error("database hiccup");
+      return upsert(pr);
+    });
+    const report = repoOf(await svc.services.pullRequestSync.syncAll(), "acme/web");
+    expect(report).toMatchObject({ outcome: "synced", pull_requests: 2, changed: 1, error: expect.stringContaining("#1: database hiccup") });
+    expect(await prsOf(svc, "WEB-2")).toEqual(["acme/web#2 open"]);
+    const failedAt = new Date(Date.now() - 1000).toISOString();
+    expect((await status(svc, "acme/web")).cursor).toBe(failedAt);
+
+    spy.mockRestore();
+    tick(60_000);
+    expect(repoOf(await svc.services.pullRequestSync.syncAll(), "acme/web")).toMatchObject({ outcome: "synced", error: null });
+    expect(await prsOf(svc, "WEB-1")).toEqual(["acme/web#1 open"]);
+  });
+
+  it("re-reads the open PRs while a cached one's checks are pending, since CI finishing doesn't change updated_at", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "WEB-1", checks: "pending" });
+    await svc.services.pullRequestSync.syncAll();
+    // A later PR moves the cursor well past the pending one.
+    tick(10 * 60_000);
+    fake.addPullRequest("acme/web", { title: "WEB-2" });
+    await svc.services.pullRequestSync.syncAll();
+    tick(10 * 60_000);
+    // Checks finish on GitHub without touching updated_at.
+    fake.updatePullRequest("acme/web", 1, { checks: "passing", updated_at: pr.updated_at });
+    fake.calls.length = 0;
+    await svc.services.pullRequestSync.syncAll();
+    expect(callsOf("openPullRequests")).toHaveLength(1);
+    expect((await svc.services.tasks.getTask("WEB-1")).pull_requests[0]!.checks).toBe("passing");
+    fake.calls.length = 0;
+    tick(60_000);
+    await svc.services.pullRequestSync.syncAll();
+    expect(callsOf("openPullRequests")).toHaveLength(0);
+  });
+
+  it("connecting a new token forgets the old one's rate limits", async () => {
+    const svc = await open();
+    fake.rateLimitNext("pullRequestsUpdatedSince", new Date(Date.now() + 3600_000).toISOString());
+    await svc.services.pullRequestSync.syncAll();
+    expect((await status(svc, "acme/web")).rate_limited_until).not.toBeNull();
+    await svc.services.githubConnection.connect({ token: TOKEN });
+    expect((await status(svc, "acme/web")).rate_limited_until).toBeNull();
+    expect((await svc.services.pullRequestSync.syncAll()).repos.map((r) => r.outcome)).toEqual(["synced", "synced"]);
+  });
+
+  it("a space newly given a repo another space already syncs gets its open PRs linked on the next pass", async () => {
+    const svc = await open();
+    await svc.services.spaceRepos.clear("APP");
+    fake.addPullRequest("acme/web", { title: "APP-1 old work", updated_at: new Date(Date.now() - 60 * DAY).toISOString() });
+    await svc.services.pullRequestSync.syncAll();
+    tick(60 * 60_000);
+    await svc.services.pullRequestSync.syncAll();
+    expect(await prsOf(svc, "APP-1")).toEqual([]);
+    await svc.services.spaceRepos.set("APP", { repo: "acme/web" });
+    tick(60_000);
+    await svc.services.pullRequestSync.syncAll();
+    expect(await prsOf(svc, "APP-1")).toEqual(["acme/web#1 open"]);
   });
 
   it("one repo's failure is recorded on it and the others go on", async () => {

@@ -13,7 +13,8 @@ describe("githubSyncInterval", () => {
     expect(githubSyncInterval({})).toBe(120);
     expect(githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: "30" })).toBe(30);
     expect(githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: "0" })).toBe(0);
-    for (const bad of ["-5", "2m", "1.5"]) expect(() => githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: bad })).toThrow(/SCAFFOLD_GITHUB_SYNC_INTERVAL/);
+    expect(githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: "86400" })).toBe(86400);
+    for (const bad of ["-5", "2m", "1.5", "86401", "3000000"]) expect(() => githubSyncInterval({ SCAFFOLD_GITHUB_SYNC_INTERVAL: bad })).toThrow(/SCAFFOLD_GITHUB_SYNC_INTERVAL/);
   });
 });
 
@@ -83,6 +84,10 @@ describe("startGitHubPoller", () => {
     const p2 = startGitHubPoller(failing.svc, 120, warnLog);
     await vi.advanceTimersByTimeAsync(0);
     expect(warnLog.warn).toHaveBeenCalledWith("GitHub sync: acme/web failed: no access");
+    // The same problem on later passes isn't logged again.
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(failing.passes.length).toBeGreaterThan(2);
+    expect(warnLog.warn).toHaveBeenCalledTimes(1);
     await p2.stop();
   });
 });

@@ -5,14 +5,16 @@ import type { Services, SyncReportDTO } from "@scaffold/github-core";
 
 /** The default pause between passes, in seconds. */
 export const DEFAULT_SYNC_INTERVAL = 120;
+/** The longest pause, a day: well inside what a timer can wait (about 24.8 days, beyond which Node fires at once). */
+export const MAX_SYNC_INTERVAL = 86_400;
 
 /** `SCAFFOLD_GITHUB_SYNC_INTERVAL` in seconds (default 120; `0` turns polling off). Anything else is a startup error. */
 export function githubSyncInterval(env: NodeJS.ProcessEnv = process.env): number {
   const raw = readEnv("GITHUB_SYNC_INTERVAL", env)?.trim();
   if (!raw) return DEFAULT_SYNC_INTERVAL;
   const n = Number(raw);
-  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(n)) {
-    throw new ScaffoldError("VALIDATION", `Invalid ${envName("GITHUB_SYNC_INTERVAL", env)} "${raw}".`, `Give the seconds between GitHub syncs as a whole number (default ${DEFAULT_SYNC_INTERVAL}), or 0 to turn polling off.`);
+  if (!/^\d+$/.test(raw) || n > MAX_SYNC_INTERVAL) {
+    throw new ScaffoldError("VALIDATION", `Invalid ${envName("GITHUB_SYNC_INTERVAL", env)} "${raw}".`, `Give the seconds between GitHub syncs as a whole number up to ${MAX_SYNC_INTERVAL} (default ${DEFAULT_SYNC_INTERVAL}), or 0 to turn polling off.`);
   }
   return n;
 }
@@ -36,13 +38,18 @@ export function startGitHubPoller(svc: { services: Pick<Services, "pullRequestSy
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> = Promise.resolve();
   let lastSkipped: string | null = null;
+  /** Each repo's last logged problem, so a repo waiting out a rate limit isn't logged every pass. */
+  const lastProblem = new Map<string, string>();
 
   const report = (r: SyncReportDTO) => {
     const skipped = r.skipped?.message ?? null;
     if (skipped !== lastSkipped && skipped) log.log(`GitHub sync: nothing synced: ${skipped}`);
     lastSkipped = skipped;
     for (const repo of r.repos) {
-      if (repo.outcome === "failed" || repo.outcome === "rate_limited") log.warn(`GitHub sync: ${repo.repo} ${repo.outcome.replace("_", " ")}: ${repo.error ?? ""}`.trimEnd());
+      const problem = repo.outcome === "failed" || repo.outcome === "rate_limited" ? `GitHub sync: ${repo.repo} ${repo.outcome.replace("_", " ")}: ${repo.error ?? ""}`.trimEnd() : null;
+      if (problem && problem !== lastProblem.get(repo.repo)) log.warn(problem);
+      if (problem) lastProblem.set(repo.repo, problem);
+      else if (repo.outcome === "synced") lastProblem.delete(repo.repo);
     }
   };
 

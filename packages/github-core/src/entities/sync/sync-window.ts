@@ -21,6 +21,13 @@ export function later(a: string | null, b: string | null): string | null {
   return Date.parse(b) > Date.parse(a) ? b : a;
 }
 
+/** The earlier of two ISO times (null counts as latest). */
+export function earlier(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b) < Date.parse(a) ? b : a;
+}
+
 /** Whether `last` is less than `ms` before `now`. */
 export function within(last: string | null, now: string, ms: number): boolean {
   return last !== null && Date.parse(now) - Date.parse(last) < ms;
