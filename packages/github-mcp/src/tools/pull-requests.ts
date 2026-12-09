@@ -1,11 +1,13 @@
-import { linkPullRequestShape, unlinkPullRequestShape } from "@scaffold/github-core";
+import { linkPullRequestShape, settlePrAutomation, unlinkPullRequestShape } from "@scaffold/github-core";
 import { actingAsShape } from "@scaffold/platform-core";
 import { write, type McpContext } from "../context.js";
 
 /**
  * Linking pull requests to tasks by hand (docs/suite/github.md §5, §9). Most PRs link themselves
  * through their branch, title or body, so these are for the ones the text doesn't name, and for
- * taking back a wrong auto link. Neither reads nor sets the GitHub token or a space's repo.
+ * taking back a wrong auto link. Neither reads nor sets the GitHub token or a space's repo. Each runs
+ * the PR automation after it with the call's handle (`s`, after persona resolution), so a move it makes
+ * records the real connection as `via` (github.md §7).
  */
 export function registerPullRequestTools({ server, run }: McpContext) {
   server.registerTool(
@@ -17,7 +19,11 @@ export function registerPullRequestTools({ server, run }: McpContext) {
       inputSchema: { ...linkPullRequestShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.services.pullRequests.link(a)),
+    run(async (s, a) => {
+      const linked = await s.services.pullRequests.link(a);
+      await settlePrAutomation(s);
+      return linked;
+    }),
   );
 
   server.registerTool(
@@ -29,6 +35,10 @@ export function registerPullRequestTools({ server, run }: McpContext) {
       inputSchema: { ...unlinkPullRequestShape, ...actingAsShape },
       annotations: write,
     },
-    run((s, a) => s.services.pullRequests.unlink(a)),
+    run(async (s, a) => {
+      const unlinked = await s.services.pullRequests.unlink(a);
+      await settlePrAutomation(s);
+      return unlinked;
+    }),
   );
 }

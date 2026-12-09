@@ -3,7 +3,7 @@
 // The token comes from SCAFFOLD_GITHUB_TOKEN or stdin, never from argv (which `ps` and shell
 // history show), and is never printed.
 import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
-import type { GitHubConnectionDTO, Services } from "@scaffold/github-core";
+import type { AutomationHandle, AutomationHostServices, GitHubConnectionDTO, Services } from "@scaffold/github-core";
 import { GITHUB_REPO_USAGE, runGitHubRepoCommand } from "./admin-github-repo.js";
 import { GITHUB_SYNC_USAGE, describeRepoSync, runGitHubSyncCommand } from "./admin-github-sync.js";
 
@@ -73,7 +73,7 @@ const describe = (c: GitHubConnectionDTO, out: Out) => {
 };
 
 /** Runs `github <cmd>`; returns false when the command isn't one of the github commands. */
-export async function runGitHubCommand(svc: { services: Pick<Services, "githubConnection" | "spaceRepos" | "pullRequestSync"> }, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
+export async function runGitHubCommand<S extends AutomationHostServices & Pick<Services, "githubConnection" | "spaceRepos" | "pullRequestSync">>(svc: AutomationHandle<S>, cmd: string | undefined, opts: GitHubCommandOptions, out: Out = console.log): Promise<boolean> {
   const connection = svc.services.githubConnection;
   if (cmd === "connect") {
     describe(await connection.connect({ token: await opts.readToken() }), out);

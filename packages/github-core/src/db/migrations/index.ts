@@ -3,6 +3,7 @@ import { m0001_github } from "./0001_github.js";
 import { m0002_space_repos } from "./0002_space_repos.js";
 import { m0003_pull_requests } from "./0003_pull_requests.js";
 import { m0004_repo_sync } from "./0004_repo_sync.js";
+import { m0005_acted_state } from "./0005_acted_state.js";
 
 /**
  * GitHub's migrations, keyed by the name the database records, each prefixed `github/`
@@ -17,4 +18,5 @@ export const migrations: Record<string, Migration> = {
   "github/0002_space_repos": m0002_space_repos,
   "github/0003_pull_requests": m0003_pull_requests,
   "github/0004_repo_sync": m0004_repo_sync,
+  "github/0005_acted_state": m0005_acted_state,
 };

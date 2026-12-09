@@ -13,6 +13,15 @@ const LABELS: Record<string, { label: string; help: string }> = {
     label: "New tasks start in Backlog",
     help: "Tasks created without a status (by agents, from the board's new-task box, or as subtasks) start in this space's first backlog status instead of its first todo status. A status chosen when creating the task is kept. Spaces without a backlog status are unaffected.",
   },
+  // GitHub's (GH-8, decisions.md D67): they come from github-core through Tasker's needs.
+  pr_opened_moves_to_review: {
+    label: "Move tasks to review when their pull request opens",
+    help: "When a linked pull request is open and not a draft, GitHub moves the task from backlog, to do or in progress to this space's first review status. With evidence required, it leaves a comment instead until the task has evidence.",
+  },
+  pr_merged_moves_to_done: {
+    label: "Move tasks to done when their pull requests merge",
+    help: "When every pull request linked to a task is merged or closed, and at least one merged, GitHub moves the task to this space's first done status. A pull request closed without merging leaves a comment.",
+  },
 };
 
 const from = (s: ProcessSettingDTO) => (s.source === "space" ? "Set for this space" : s.source === "instance" ? "Inherited from the instance-wide setting" : "Default");

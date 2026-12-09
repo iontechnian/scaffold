@@ -139,6 +139,19 @@ describe("POST /api/github/sync", () => {
     expect("repos" in (await call(a, "GET", "/api/github/connection", member)).body).toBe(false);
   });
 
+  it("runs the PR automation after the pass, with the caller's handle (GH-8)", async () => {
+    const a = app();
+    const admin = await issue("alice", "admin");
+    await call(a, "PUT", "/api/github/connection", admin, { token: GOOD });
+    await call(a, "PUT", "/api/spaces/WEB/github", admin, { repo: "acme/web" });
+    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
+    const member = await issue("bob", "member");
+    expect((await call(a, "POST", "/api/github/sync", member, {})).status).toBe(200);
+    const task = await svc.services.tasks.getTask("WEB-1");
+    expect(task.status_category).toBe("review");
+    expect(task.recent_activity.find((e) => e.action === "status_changed")).toMatchObject({ actor: "github", via: "bob" });
+  });
+
   it("answers a space without a repo with 400 and an unknown one with 404", async () => {
     const a = app();
     const admin = await issue("alice", "admin");
@@ -149,12 +162,14 @@ describe("POST /api/github/sync", () => {
 });
 
 describe("scaffold-admin github sync", () => {
-  it("syncs now and prints one line per repo; github status lists the repos", async () => {
+  it("syncs now and prints one line per repo, then runs the PR automation as the CLI; github status lists the repos", async () => {
     await svc.services.githubConnection.connect({ token: GOOD });
     await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
+    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
     const lines: string[] = [];
     await runGitHubCommand(svc, "sync", { readToken: async () => "", args: ["WEB"] }, (l) => lines.push(l));
-    expect(lines).toEqual(["acme/web (WEB): synced, 1 pull request read, 1 changed"]);
+    expect(lines).toEqual(["acme/web (WEB): synced, 1 pull request read, 1 changed", "WEB-1 moved to review (its pull requests)"]);
+    expect((await svc.services.tasks.getTask("WEB-1")).recent_activity.find((e) => e.action === "status_changed")).toMatchObject({ actor: "github", via: "elly" });
     lines.length = 0;
     await runGitHubCommand(svc, "sync", { readToken: async () => "", args: [] }, (l) => lines.push(l));
     expect(lines[0]).toMatch(/^acme\/web \(WEB\): skipped, synced at .* \(less than 30 seconds ago\)$/);

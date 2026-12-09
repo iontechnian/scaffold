@@ -19,11 +19,22 @@ describe("githubSyncInterval", () => {
   });
 });
 
-function stub(report: SyncReportDTO = { skipped: null, repos: [] }, blockSecond = false) {
+function stub(report: SyncReportDTO = { skipped: null, repos: [] }, blockSecond = false, failAutomation = 0) {
   const passes: SyncOptions[] = [];
+  /** GH-8: the PR automation's runs, each after a pass, by the persona the poller's handle switched to. */
+  const automation: string[] = [];
   let release: (() => void) | null = null;
   const svc = {
+    actingAs: async (persona: string) => ({ ...svc, services: { ...svc.services, persona } }),
     services: {
+      persona: "server",
+      prAutomation: {
+        run: async (services: { persona: string }) => {
+          if (failAutomation-- > 0) throw new Error("settings unreadable");
+          automation.push(`${services.persona} after pass ${passes.length}`);
+          return { handled: 0, moved: [], comments: 0, refused: [], pending: [] };
+        },
+      },
       pullRequestSync: {
         syncAll: async (options: SyncOptions = {}) => {
           passes.push(options);
@@ -33,7 +44,7 @@ function stub(report: SyncReportDTO = { skipped: null, repos: [] }, blockSecond 
       },
     },
   };
-  return { svc: svc as never, passes, release: () => release?.() };
+  return { svc: svc as never, passes, automation, release: () => release?.() };
 }
 
 const quiet = () => ({ log: vi.fn(), warn: vi.fn() });
@@ -61,6 +72,27 @@ describe("startGitHubPoller", () => {
     await stopping;
     await vi.advanceTimersByTimeAsync(1_000_000);
     expect(s.passes).toHaveLength(2);
+  });
+
+  it("runs the PR automation after each pass, as github on the poller's handle (GH-8)", async () => {
+    vi.useFakeTimers();
+    const s = stub();
+    const poller = startGitHubPoller(s.svc, 10, quiet());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(s.automation).toEqual(["github after pass 1", "github after pass 2"]);
+    await poller.stop();
+  });
+
+  it("logs a failing PR automation once until it changes or succeeds", async () => {
+    vi.useFakeTimers();
+    const log = quiet();
+    const s = stub(undefined, false, 3);
+    const poller = startGitHubPoller(s.svc, 1, log);
+    await vi.advanceTimersByTimeAsync(4_500);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("settings unreadable"));
+    expect(s.automation.length).toBeGreaterThan(0);
+    await poller.stop();
   });
 
   it("never syncs with an interval of 0", async () => {

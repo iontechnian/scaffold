@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createGitHubModule, githubModule, PullRequestDetail, PullRequestSummary, SpaceRepoPart } from "@scaffold/github-core";
+import { createGitHubModule, GITHUB_PROCESS_SETTINGS, githubModule, PullRequestDetail, PullRequestSummary, SpaceRepoPart } from "@scaffold/github-core";
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
@@ -45,7 +45,7 @@ async function connect() {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const modules = [
-    withNeeds(taskerModule, { spaceParts: [new SpaceRepoPart()], detailEnrichers: [new PullRequestDetail()], summaryEnrichers: [new PullRequestSummary()] }),
+    withNeeds(taskerModule, { spaceParts: [new SpaceRepoPart()], detailEnrichers: [new PullRequestDetail()], summaryEnrichers: [new PullRequestSummary()], processSettings: GITHUB_PROCESS_SETTINGS }),
     withNeeds(createGitHubModule({ api: fake.factory }), { subjectActivity: new TaskerSubjectActivity() }),
   ] as const;
   const svc = await Scaffold.open({ modules, databaseUrl: db.url, actor: { id: "alice", kind: "human", display_name: "Alice" } });
@@ -163,5 +163,27 @@ describe("unlink_pull_request", () => {
     const res = await call("unlink_pull_request", { task: "WEB-1", pull_request: "acme/web#9" });
     expect(res).toMatchObject({ isError: true, data: { error: "NOT_FOUND" } });
     expect(res.data.hint).toBeTruthy();
+  });
+});
+
+describe("the PR automation after link_pull_request and unlink_pull_request (GH-8)", () => {
+  const moves = async (svc: Awaited<ReturnType<typeof connect>>["svc"], ref: string) =>
+    (await svc.services.tasks.getTask(ref)).recent_activity.filter((e) => e.action === "status_changed").map((e) => ({ actor: e.actor, via: e.via, status: e.changes?.status?.[1] }));
+
+  it("runs with the call's handle: a persona's link and unlink move the task as github, via the real connection", async () => {
+    const { svc, call } = await connect();
+    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
+    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_merged_moves_to_done", value: true });
+    expect((await call("register_agent", { id: "helper", display_name: "Helper" })).isError).toBe(false);
+    fake.addPullRequest("acme/web", { title: "Login form", head_branch: "misc" });
+    expect((await call("link_pull_request", { task: "WEB-1", pull_request: "1", actor: "helper" })).isError).toBe(false);
+    expect(await moves(svc, "WEB-1")).toEqual([{ actor: "github", via: "dev", status: "In Review" }]);
+
+    // A merged PR beside the open one: unlinking the open one leaves only finished PRs.
+    fake.addPullRequest("acme/web", { title: "WEB-1 follow-up", head_branch: "WEB-1-more", state: "merged", merged_at: fake.now.toISOString(), closed_at: fake.now.toISOString() });
+    expect((await call("link_pull_request", { task: "WEB-1", pull_request: "2" })).isError).toBe(false);
+    expect((await call("unlink_pull_request", { task: "WEB-1", pull_request: "1" })).isError).toBe(false);
+    expect(await moves(svc, "WEB-1")).toEqual(expect.arrayContaining([{ actor: "github", via: "dev", status: "Done" }]));
+    expect(await moves(svc, "WEB-1")).toHaveLength(2);
   });
 });

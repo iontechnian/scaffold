@@ -1,7 +1,5 @@
-import type { ProcessSettingName } from "./process-settings.js";
-
 /** Process settings as `process` shows them: a setting appears when someone set it, false included. */
-export type ProcessSettingValues = Partial<Record<ProcessSettingName, boolean>>;
+export type ProcessSettingValues = Partial<Record<string, boolean>>;
 
 /**
  * The one rule get_overview's and get_task's `process` share for what a space shows: the settings
