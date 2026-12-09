@@ -7,6 +7,8 @@ export interface SyncSuccess {
   last_synced_at: string;
   /** What GitHub withheld on the pass, or the PRs that couldn't be stored; null when all went well. */
   last_error: string | null;
+  /** 1 when an open PR older than the cursor couldn't be stored, so the next pass lists the open PRs again. */
+  relist_open: number;
   /** Set when the pass ended below the rate-limit reserve: the repo waits until then. */
   rate_limited_until: string | null;
 }
@@ -21,7 +23,7 @@ export class RepoSyncRepository {
   async ensure(db: Db, repoId: string): Promise<void> {
     await db
       .insertInto("github_repo_sync")
-      .values({ repo_id: repoId, cursor: null, last_synced_at: null, last_error: null, rate_limited_until: null, lease_until: null, lease_owner: null })
+      .values({ repo_id: repoId, cursor: null, last_synced_at: null, last_attempt_at: null, relist_open: 0, last_error: null, rate_limited_until: null, lease_until: null, lease_owner: null })
       .onConflict((oc) => oc.column("repo_id").doNothing())
       .execute();
   }
@@ -41,7 +43,7 @@ export class RepoSyncRepository {
   async lease(db: Db, repoId: string, owner: string, now: string, until: string): Promise<boolean> {
     const res = await db
       .updateTable("github_repo_sync")
-      .set({ lease_until: until, lease_owner: owner })
+      .set({ lease_until: until, lease_owner: owner, last_attempt_at: now })
       .where("repo_id", "=", repoId)
       .where((eb) => eb.or([eb("lease_until", "is", null), eb("lease_until", "<", now)]))
       .executeTakeFirst();
@@ -54,14 +56,22 @@ export class RepoSyncRepository {
     return Number(res.numUpdatedRows) === 1;
   }
 
-  /** A complete pass: the new cursor and time, rate limit cleared, lease released. */
-  async succeed(db: Db, repoId: string, owner: string, done: SyncSuccess): Promise<void> {
-    await db
+  /**
+   * A complete pass: the new cursor and time, the lease released. `before` is the cursor the pass
+   * started from: if it changed meanwhile (`rewind`, a space newly given the repo), the cursor stays
+   * as rewound, so the next pass is still a first pass; everything else is recorded.
+   */
+  async succeed(db: Db, repoId: string, owner: string, before: string | null, done: SyncSuccess): Promise<void> {
+    const res = await db
       .updateTable("github_repo_sync")
       .set({ ...done, lease_until: null, lease_owner: null })
       .where("repo_id", "=", repoId)
       .where("lease_owner", "=", owner)
-      .execute();
+      .where((eb) => (before === null ? eb("cursor", "is", null) : eb("cursor", "=", before)))
+      .executeTakeFirst();
+    if (Number(res.numUpdatedRows) === 1) return;
+    const { cursor: _rewound, ...rest } = done;
+    await db.updateTable("github_repo_sync").set({ ...rest, lease_until: null, lease_owner: null }).where("repo_id", "=", repoId).where("lease_owner", "=", owner).execute();
   }
 
   /** A pass cut short: the cursor stays; the error (and rate limit) are recorded and the lease released. */
@@ -88,9 +98,9 @@ export class RepoSyncRepository {
       .execute();
   }
 
-  /** Forgets every repo's rate limit: a new token has its own budget. */
+  /** Forgets every repo's rate limit, and the error that reported it: a new token has its own budget. */
   async clearRateLimits(db: Db): Promise<void> {
-    await db.updateTable("github_repo_sync").set({ rate_limited_until: null }).where("rate_limited_until", "is not", null).execute();
+    await db.updateTable("github_repo_sync").set({ rate_limited_until: null, last_error: null }).where("rate_limited_until", "is not", null).execute();
   }
 
   /**

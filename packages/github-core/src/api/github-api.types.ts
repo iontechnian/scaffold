@@ -98,6 +98,11 @@ export interface GitHubPullRequest {
 export interface PullRequestPage {
   pull_requests: GitHubPullRequest[];
   rate_limit: RateLimit | null;
+  /**
+   * Whether asking for the next page would call GitHub again: false on the last page (or the page
+   * that reached the `since` cutoff). Sync stops below the rate-limit reserve only when more follow.
+   */
+  has_next: boolean;
   /** Errors GitHub returned beside this page: fields of its pull requests it left null. Absent when there were none. */
   partial?: GitHubPartialError[];
 }

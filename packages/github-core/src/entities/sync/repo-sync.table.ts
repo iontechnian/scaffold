@@ -6,6 +6,10 @@ export interface GitHubRepoSyncTable {
   cursor: string | null;
   /** When the last complete pass ended. */
   last_synced_at: string | null;
+  /** When a pass last took the lease, whatever came of it: sync now's 30-second skip reads it. */
+  last_attempt_at: string | null;
+  /** 1 when the next pass must list the open PRs again: one older than the cursor couldn't be stored. */
+  relist_open: number;
   /** Why the last pass failed, or what GitHub withheld on the last complete one; null when all went well. */
   last_error: string | null;
   /** Until when the repo isn't synced, after GitHub's rate limit (or the reserve) was reached. */

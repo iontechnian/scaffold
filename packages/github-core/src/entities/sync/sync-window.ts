@@ -4,6 +4,8 @@ export const CURSOR_OVERLAP_MS = 5 * 60_000;
 export const FIRST_SYNC_WINDOW_MS = 30 * 24 * 60 * 60_000;
 /** A repo synced less than this long ago is skipped by "sync now" and reported fresh. */
 export const FRESH_MS = 30_000;
+/** Open PRs are listed again while one updated within this long has pending checks; older pending ones (a check that never reports) don't count. */
+export const PENDING_CHECKS_MS = 24 * 60 * 60_000;
 /** How long a lease lasts; a pass renews it after every page, so only a process that died lets it run out. */
 export const LEASE_MS = 10 * 60_000;
 

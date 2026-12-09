@@ -34,9 +34,21 @@ const PR_COLUMNS = [
 
 /** Cached pull requests and their links to tasks. Stateless; every method takes the executor. */
 export class PullRequestRepository {
-  /** Whether the repo has a cached open PR whose checks were still pending: CI finishing doesn't bump a PR's `updated_at`, so sync re-reads the open PRs then (GH-7). */
-  async hasPendingChecks(db: Db, repoId: string): Promise<boolean> {
-    const row = await db.selectFrom("github_pull_requests").select("id").where("repo_id", "=", repoId).where("state", "=", "open").where("checks", "=", "pending").limit(1).executeTakeFirst();
+  /**
+   * Whether the repo has a cached open PR, updated on GitHub after `since`, whose checks were still
+   * pending: CI finishing doesn't bump a PR's `updated_at`, so sync re-reads the open PRs then (GH-7).
+   * `since` bounds it, so a check that never reports doesn't make every pass list every open PR.
+   */
+  async hasPendingChecks(db: Db, repoId: string, since: string): Promise<boolean> {
+    const row = await db
+      .selectFrom("github_pull_requests")
+      .select("id")
+      .where("repo_id", "=", repoId)
+      .where("state", "=", "open")
+      .where("checks", "=", "pending")
+      .where("gh_updated_at", ">", since)
+      .limit(1)
+      .executeTakeFirst();
     return !!row;
   }
 

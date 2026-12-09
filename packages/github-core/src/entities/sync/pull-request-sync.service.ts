@@ -11,7 +11,7 @@ import { belowReserve, rateLimitOf, RateLimitReached } from "./rate-limit.js";
 import type { RepoSyncOutcome, RepoSyncResultDTO, RepoSyncStatusDTO, SyncReportDTO } from "./repo-sync.dto.js";
 import type { RepoSyncRepository } from "./repo-sync.repository.js";
 import type { SyncNowInput } from "./repo-sync.shapes.js";
-import { earlier, FRESH_MS, LEASE_MS, later, plus, walkSince, within } from "./sync-window.js";
+import { earlier, FRESH_MS, LEASE_MS, later, PENDING_CHECKS_MS, plus, walkSince, within } from "./sync-window.js";
 
 /** What sync needs of the pull request service: GH-5's idempotent write of a PR as GitHub has it. */
 export interface PullRequestUpserter {
@@ -20,7 +20,7 @@ export interface PullRequestUpserter {
 
 /** What sync reads of the pull request cache: whether a repo has open PRs with pending checks. */
 export interface PendingChecks {
-  hasPendingChecks(db: Db, repoId: string): Promise<boolean>;
+  hasPendingChecks(db: Db, repoId: string, since: string): Promise<boolean>;
 }
 
 /** A repo sync works on: GitHub's id, its name as the spaces store it, and the live spaces that have it. */
@@ -34,7 +34,7 @@ interface LiveRepo {
 export interface SyncOptions {
   /** Only this space's repo (key, id or `space://` link). */
   space?: string;
-  /** Skip a repo whose last complete pass ended less than this long ago (`fresh`). */
+  /** Skip a repo a pass started on (or completed) less than this long ago (`fresh`). */
   freshMs?: number;
   /** Stops the pass between pages (the server shutting down); the cursor stays. */
   signal?: AbortSignal;
@@ -74,9 +74,12 @@ export class PullRequestSync {
     private readonly clock: Clock,
   ) {}
 
-  /** "Sync now" (any signed-in caller): the same pass, skipping repos synced in the last 30 seconds. */
-  syncNow(input: SyncNowInput = {}): Promise<SyncReportDTO> {
-    return this.syncAll({ space: input.space, freshMs: FRESH_MS });
+  /**
+   * "Sync now" (any signed-in caller): the same pass, skipping repos a pass started on in the last
+   * 30 seconds, whatever came of it. `signal` lets the server stop it on shutdown.
+   */
+  syncNow(input: SyncNowInput = {}, options: Pick<SyncOptions, "signal"> = {}): Promise<SyncReportDTO> {
+    return this.syncAll({ space: input.space, freshMs: FRESH_MS, signal: options.signal });
   }
 
   /** One pass over every live repo (or one space's), in turn. Not connected, or a locked or expired token, skips it with the reason. */
@@ -145,7 +148,8 @@ export class PullRequestSync {
       return done("rate_limited", { ...last, error: budget.message, rate_limited_until: budget.until });
     }
     if (state.rate_limited_until && Date.parse(state.rate_limited_until) > Date.parse(now)) return done("rate_limited", { ...last, error: state.last_error, rate_limited_until: state.rate_limited_until });
-    if (options.freshMs && within(state.last_synced_at, now, options.freshMs)) return done("fresh", last);
+    // Fresh counts any recent pass, failed or cut short too, so repeated presses can't spend the budget.
+    if (options.freshMs && within(later(state.last_synced_at, state.last_attempt_at), now, options.freshMs)) return done("fresh", last);
     const owner = randomUUID();
     if (!(await this.rows.lease(this.db, repo.repo_id, owner, now, plus(now, LEASE_MS)))) return done("busy", last);
 
@@ -156,6 +160,9 @@ export class PullRequestSync {
     let newest: string | null = null;
     /** The oldest `updated_at` of a PR that couldn't be stored: the cursor stops there, so the next pass tries it again. */
     let oldestFailed: string | null = null;
+    /** Where the cursor can't reach back to (set before the open-PR listing): a failed PR older than it needs that listing again. */
+    let floor: string | null = null;
+    let relist = 0;
     let changed = 0;
     /** Set once a page left less than the reserve: one more page (already paid for) is read, none after it. */
     let low: string | null = null;
@@ -168,16 +175,18 @@ export class PullRequestSync {
           try {
             if ((await this.pullRequests.upsertFromGitHub(pr)).changed) changed++;
           } catch (err) {
-            // One PR that can't be stored doesn't stop the others.
+            // One PR that can't be stored doesn't stop the others. One older than the walk's reach
+            // (from the open-PR listing) is retried by listing the open PRs again next pass.
             failed.push({ number: pr.number, message: errorMessage(err) });
-            oldestFailed = earlier(oldestFailed, pr.updated_at);
+            if (floor && Date.parse(pr.updated_at) < Date.parse(floor)) relist = 1;
+            else oldestFailed = earlier(oldestFailed, pr.updated_at);
           }
         }
         withheld.push(...(page.partial ?? []));
-        // The reserve is checked before the next page is fetched, not after the last one: a walk that
-        // got everything still completes. Asking for the next page of a finished walk fetches nothing.
-        if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
-        low = belowReserve(page.rate_limit, this.clock.now());
+        // Below the reserve, the walk stops before fetching another page; a page that was the last
+        // one (has_next false) still completes the walk, so nothing it read is thrown away.
+        low = belowReserve(page.rate_limit, this.clock.now()) ?? low;
+        if (low && page.has_next) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
         if (options.signal?.aborted) throw new Stopped();
         if (!(await this.rows.renew(this.db, repo.repo_id, owner, plus(this.clock.now(), LEASE_MS)))) throw new LeaseLost();
       }
@@ -186,17 +195,21 @@ export class PullRequestSync {
     try {
       const since = walkSince(state.cursor, now);
       await walk(api.pullRequestsUpdatedSince(ref, since));
+      floor = since;
       // A repo's first pass lists every open PR, so one untouched for longer than the window still
-      // links. Later passes do too while a cached open PR's checks are pending: CI finishing doesn't
-      // change a PR's updated_at, so the incremental walk wouldn't see it.
-      if (!state.cursor || (await this.prRows.hasPendingChecks(this.db, repo.repo_id))) {
+      // links; so does a pass after one whose open PR couldn't be stored (relist_open). Otherwise the
+      // open PRs are listed again while a recently updated one's checks are pending: CI finishing
+      // doesn't change a PR's updated_at, so the incremental walk wouldn't see it. That last re-read
+      // is optional: below the reserve it is skipped and the pass completes.
+      const mustList = !state.cursor || state.relist_open === 1;
+      if (mustList || (!low && (await this.prRows.hasPendingChecks(this.db, repo.repo_id, plus(now, -PENDING_CHECKS_MS))))) {
         if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
         await walk(api.openPullRequests(ref));
       }
       const syncedAt = this.clock.now();
       const error = [failedMessage(failed), withheldMessage(withheld)].filter(Boolean).join(" ") || null;
       const reached = oldestFailed ? earlier(newest, oldestFailed) : newest;
-      await this.rows.succeed(this.db, repo.repo_id, owner, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low });
+      await this.rows.succeed(this.db, repo.repo_id, owner, state.cursor, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low, relist_open: relist });
       return done("synced", { ...counts(), error, last_synced_at: syncedAt, rate_limited_until: low });
     } catch (err) {
       if (err instanceof Stopped) {
