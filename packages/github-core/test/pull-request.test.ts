@@ -283,6 +283,7 @@ describe("PullRequestService.link and unlink", () => {
     const activity = new PausableSubjectActivity();
     const svc = await open(activity);
     fake.addPullRequest("acme/web", { title: "Login" });
+    // Checks the lock on Postgres only: SQLite's one connection already makes the clear wait.
     // Pause the link inside its transaction, after the lock, at its first activity entry.
     let release!: () => void;
     const paused = new Promise<void>((reached) => {

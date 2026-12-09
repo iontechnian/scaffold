@@ -74,7 +74,8 @@ export class PullRequestService {
    * `github-pr://` link. Fetches it from GitHub once (so the cache is fresh, and its auto links are
    * recomputed), then makes the link live as `manual`, clearing a tombstone or turning an auto link
    * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
-   * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits); NOT_FOUND when GitHub has no such PR.
+   * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits); NOT_FOUND when GitHub has no such PR; CONFLICT
+   * when the repo row was replaced by the same repo during the link (Postgres only; linking again works).
    */
   async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
     const task = await resolveTask(this.links, this.db, input.task);

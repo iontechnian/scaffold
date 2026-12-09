@@ -28,6 +28,8 @@ export class SpaceRepoRepository {
    * repo (GitHub's id): a no-op UPDATE, so it is dialect-neutral (no FOR UPDATE). True when a row
    * matched. On Postgres a concurrent clear or set waits for the caller to commit, and one that
    * committed first makes the WHERE match nothing; SQLite already runs one writer at a time (GH-16).
+   * Manual links in one space therefore run one after another on Postgres, which is fine for a rare,
+   * hand-made action.
    */
   async lock(db: Db, spaceId: string, repoId: string): Promise<boolean> {
     const res = await db
