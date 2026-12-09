@@ -65,7 +65,7 @@ One task per step below, in Tasker: the **PLAT**, **DOCS**, **DIAG** and **GH** 
 | GH-6 | MCP: `link_pull_request` / `unlink_pull_request` and agent instructions | GH-5 |
 | GH-7 | Sync by polling, plus "sync now" | GH-5 |
 | GH-8 | Process settings: move tasks when their PRs open or merge | GH-5 |
-| GH-9 | Link existing tasks' `metadata.pr` URLs | GH-5 |
+| GH-9 | Link existing tasks' `metadata.pr` URLs | GH-8 |
 | GH-10 | Web: GitHub connection settings for admins | GH-3 |
 | GH-11 | Web: GitHub repo in Space settings | GH-4 |
 | GH-12 | Web: Pull requests in the task drawer, PR badges on cards | GH-5 |
@@ -76,7 +76,7 @@ One task per step below, in Tasker: the **PLAT**, **DOCS**, **DIAG** and **GH** 
 
 ## Parallelism
 
-Phase 1 is a chain from PLAT-8 to PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8). In phase 5, GH-6 to GH-9 and GH-12 can run at once after GH-5; the web tasks GH-10 and GH-11 can run alongside the backend once their API exists.
+Phase 1 is a chain from PLAT-8 to PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8). In phase 5, GH-6, GH-7, GH-8 and GH-12 can run at once after GH-5, and GH-9 follows GH-8 (its backfilled links must be marked handled by the automation's `acted_state`, github.md §7); the web tasks GH-10 and GH-11 can run alongside the backend once their API exists.
 
 ## Rough size
 

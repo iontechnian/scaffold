@@ -1,6 +1,6 @@
 # The scaffold suite: Platform, Docs, Evidence and Diagram
 
-scaffold is a suite of tools that help an agent work on a project. Each tool tracks and represents project information in a way that serves both the agents doing the work and the humans contributing alongside them: agents get structured data over MCP, humans get a readable view of the same data in the web UI. Tasker is the first tool. This folder plans the next three, and the shared layer they need.
+scaffold is a suite of tools that help an agent work on a project. Each tool tracks and represents project information in a way that serves both the agents doing the work and the humans contributing alongside them: agents get structured data over MCP, humans get a readable view of the same data in the web UI. Tasker is the first tool. This folder holds the design of the tools after it, and of the shared layer they need.
 
 Platform, Docs, Evidence and Diagram are built; the GitHub integration is planned. These notes hold the context that the tasks in the **PLAT**, **DOCS**, **DIAG** and **GH** spaces (and the *Evidence* list of **TASKER**) need, so an agent or person can pick one up later without re-deriving the design. Read this file first, then the one the task points at.
 
