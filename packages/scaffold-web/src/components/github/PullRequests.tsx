@@ -32,6 +32,8 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
   const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  // What Refresh's sync gave (refused, rate limited, ...), kept apart from `error` so neither clears the other.
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   // A refused link or unlink, shown in the section (the drawer's banner may be scrolled out of view) until the next try.
   const [error, setError] = useState<string | null>(null);
   // PRs unlinked here, hidden until a reread no longer lists them: a reread started before the unlink
@@ -64,16 +66,16 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
     }
   };
   const refresh = async () => {
-    setError(null);
+    setSyncNote(null);
     setSyncing(true);
     let reread = true;
     try {
-      setError(syncProblem(await client.syncPullRequests(task.space)));
+      setSyncNote(syncProblem(await client.syncPullRequests(task.space)));
     } catch (e) {
       const message = failureMessage(e, onAuthRequired);
       // An expired session asks for sign-in instead; rereading would only fail the same way.
       reread = message !== null;
-      setError(message);
+      setSyncNote(message);
     } finally {
       setSyncing(false);
     }
@@ -116,6 +118,7 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
           }}
         />
       )}
+      {syncNote && <div className="banner error pr-error">{syncNote}</div>}
       {error && <div className="banner error pr-error">{error}</div>}
       {prs.length > 0 ? (
         <ul className="pr-list">
