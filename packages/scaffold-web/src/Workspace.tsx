@@ -96,9 +96,15 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       </Sidebar>
       <main className="main">
         {route.view === "tokens" ? (
-          <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          <>
+            {banner}
+            <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
         ) : route.view === "github" ? (
-          <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          <>
+            {banner}
+            <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
         ) : route.view === "docs" ? (
           <>
             {banner}

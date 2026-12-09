@@ -27,7 +27,7 @@ export function useTasks({ route, space, showSubtasks, tick, refresh, onAuthRequ
   const folder = route.view === "space" ? activeFolder(space, !!route.list, route.filters.folder)?.id : undefined;
 
   useEffect(() => {
-    // Docs and Access tokens show no tasks, and a reload there would clear their error banner (onError(null)).
+    // Docs, Access tokens and GitHub show no tasks, and a reload there would clear their error banner (onError(null)).
     if (route.view === "activity" || route.view === "settings" || route.view === "docs" || route.view === "tokens" || route.view === "github") return;
     let cancelled = false;
     setLoading(true);

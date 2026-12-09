@@ -21,6 +21,7 @@ const isFull = (c: GitHubConnectionDTO | GitHubConnectionSummaryDTO): c is GitHu
  * GitHub (GH-10, docs/suite/github.md §3 and §10): the instance's connection, for admins next to Access
  * tokens. Connect by pasting a token (verified with GitHub, then never shown again), see whose it is, its
  * state, last four characters, scopes and expiry, reconnect when it is locked or expired, and disconnect.
+ * The per-repo sync status joins it with sync (GH-7).
  */
 export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
   const [conn, setConn] = useState<GitHubConnectionDTO | GitHubConnectionSummaryDTO | null>(null);
@@ -59,6 +60,8 @@ export function GitHubPage({ you, tick, onAuthRequired, client = api }: Props) {
     setError(null);
     try {
       setConn(await fn());
+      // A reload that started while the change was in flight may have read the state before it: drop it.
+      latest.current++;
       return true;
     } catch (e) {
       fail(e, at);

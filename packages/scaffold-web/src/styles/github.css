@@ -20,3 +20,4 @@
 .github-permissions a { color: var(--accent-text); }
 .github-permissions .settings-help.small { margin: 0 0 12px; }
 .settings.github > .banner, .settings.github .settings-section > .banner { max-width: 720px; margin-bottom: 4px; }
+.github-connect-form input.masked { -webkit-text-security: disc; }

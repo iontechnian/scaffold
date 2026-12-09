@@ -189,7 +189,7 @@ Decided in D68.
 
 ## 10. The web app
 
-- **Connection screen** (admins, next to Access tokens): paste a token (a password field, never shown again), see login, expiry, scopes and the last four characters, disconnect, and the per-repo sync status (GH-10).
+- **Connection screen** (admins, next to Access tokens): paste a token (a password field, never shown again), see login, expiry, scopes and the last four characters, and disconnect (GH-10); the per-repo sync status is added to it with sync (GH-7).
 - **Space settings, GitHub section**: the repo with a link to it; admins set or clear it; a note when the instance isn't connected. Read-only for members (GH-11).
 - **Task drawer, Pull requests section** (with Evidence and Attachments): each PR's number and title linking to GitHub, state badge, review decision, checks, head branch, author, last update, and whether it was linked automatically; link by URL or number, unlink, Refresh. Hidden when the space has no repo. **Cards** show a small PR state icon from `pr_summary` (GH-12).
 
