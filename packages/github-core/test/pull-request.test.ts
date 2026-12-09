@@ -223,6 +223,35 @@ describe("PullRequestService.link and unlink", () => {
     await expect(svc.services.pullRequests.link({ task: "OPS-1", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("github repo set OPS") });
   });
 
+  it("refuses the link when the space's repo is cleared or changed while GitHub is asked, and writes no link (GH-15)", async () => {
+    const svc = await open();
+    fake.addPullRequest("acme/web", { title: "Login" });
+    const fetch = fake.pullRequest.bind(fake);
+    /** The next fetch runs `during` (an admin's change) before it answers. */
+    const duringFetch = (during: () => Promise<unknown>) => {
+      fake.pullRequest = async (repo, number) => {
+        fake.pullRequest = fetch;
+        await during();
+        return fetch(repo, number);
+      };
+    };
+    const linkRows = async () =>
+      (await (svc as unknown as { opened: { root: { db: import("kysely").Kysely<any> } } }).opened.root.db.selectFrom("github_task_pull_requests").selectAll().execute()).length;
+
+    duringFetch(() => svc.services.spaceRepos.clear("WEB"));
+    await expect(svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("has no GitHub repository"), hint: expect.stringContaining("github repo set WEB") });
+
+    await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
+    duringFetch(() => svc.services.spaceRepos.set("WEB", { repo: "acme/ops" }));
+    await expect(svc.services.pullRequests.link({ task: "WEB-2", pull_request: "1" })).rejects.toMatchObject({ code: "VALIDATION", message: "acme/web#1 isn't in WEB's repository acme/ops.", hint: expect.stringContaining("give a PR of acme/ops") });
+
+    expect(await linkRows()).toBe(0);
+    for (const ref of ["WEB-1", "WEB-2"]) {
+      expect(await prsOf(svc, ref)).toBeUndefined();
+      expect(await history(svc, ref)).toEqual([]);
+    }
+  });
+
   it("unlinks into a tombstone sync doesn't re-link, which linking by hand clears", async () => {
     const svc = await open();
     await upsert(svc, fake.addPullRequest("acme/web", { title: "WEB-1: Login" }));
