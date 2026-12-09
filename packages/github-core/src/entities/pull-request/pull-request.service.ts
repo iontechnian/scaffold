@@ -54,7 +54,8 @@ export class PullRequestService {
 
   /**
    * Writes a PR as GitHub has it into the cache and recomputes its auto links, in one transaction.
-   * Idempotent: the same PR again writes nothing and logs nothing (`changed: false`).
+   * Idempotent: the same PR again changes nothing and logs nothing (`changed: false`); it still locks
+   * the repo rows of the spaces sharing the repo with no-op updates for the length of its transaction.
    */
   async upsertFromGitHub(pr: GitHubPullRequest): Promise<UpsertedPullRequest> {
     return this.db.transaction().execute(async (trx) => {

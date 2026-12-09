@@ -503,7 +503,10 @@ describe("PullRequestService.link and unlink", () => {
       svc.services.pullRequests.link({ task: "APP-1", pull_request: "1" }),
     ]);
     expect(results.map((r) => r.task)).toEqual(["WEB-1", "APP-1"]);
-    expect(locks.mock.calls.map(([, spaceId]) => spaceId)).toEqual([...ids, ...ids]);
+    // Each link's transaction took both rows in id order (on Postgres the two transactions' calls interleave).
+    const byTrx = new Map<unknown, string[]>();
+    for (const [trx, spaceId] of locks.mock.calls) byTrx.set(trx, [...(byTrx.get(trx) ?? []), spaceId]);
+    expect([...byTrx.values()]).toEqual([ids, ids]);
     expect((await prsOf(svc, "APP-1"))?.map((p) => p.number)).toEqual([1]);
   });
 
