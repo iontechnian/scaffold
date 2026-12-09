@@ -34,6 +34,8 @@ FROM node:${NODE_VERSION}-bookworm-slim
 # TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
 # Docs' files (the data dir) default to the SQLite file's directory, /data, so they share its volume; a custom
 # SQLite path takes them along. With Postgres, set SCAFFOLD_DATA_DIR (compose.postgres.yaml sets /data).
+# SCAFFOLD_SECRET_KEY (the key the GitHub token is encrypted with, `openssl rand -base64 32`) deliberately has
+# no default here: set it at run time (compose.yaml passes it from .env) only when connecting GitHub.
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \

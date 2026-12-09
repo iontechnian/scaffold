@@ -1,6 +1,7 @@
 import type { App } from "../env.js";
 import { registerDiagramRoutes } from "./diagram.js";
 import { registerDocsRoutes } from "./docs.js";
+import { registerGitHubRoutes } from "./github.js";
 import { registerPlatformRoutes } from "./platform.js";
 import { registerTaskerRoutes } from "./tasker.js";
 
@@ -13,4 +14,5 @@ export function registerApiRoutes(app: App) {
   registerTaskerRoutes(app);
   registerDocsRoutes(app);
   registerDiagramRoutes(app);
+  registerGitHubRoutes(app);
 }
