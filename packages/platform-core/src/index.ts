@@ -6,7 +6,7 @@ export { ScaffoldError, TaskerError, notFound, invalid, type ScaffoldErrorCode, 
 export { newId, defaultIdGenerator, type IdPrefix, type IdGenerator } from "./shared/ids.js";
 export { systemClock, type Clock } from "./shared/clock.js";
 export { asPlatformDb, type Db } from "./shared/db.js";
-export { requireAdmin } from "./shared/permissions.js";
+export { requireAdmin, requireOwnHuman } from "./shared/permissions.js";
 export { SecretBox, SECRET_KEY_ENV } from "./shared/secret-box.js";
 export type { PlatformDB } from "./db/schema.js";
 export { normalizeDate } from "./shared/dates.js";

@@ -116,6 +116,10 @@ describe("/api/github/connection", () => {
     expect(bad.text).not.toContain("ghp_notright1234");
     expect(bad.headers.get("cache-control")).toBe("no-store");
     expect((await call(a, "PUT", admin, {})).status).toBe(400);
+    // Refused by the auth middleware before the route: still never cached.
+    const unauthenticated = await call(a, "PUT", "scf_not_a_token", { token: GOOD });
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get("cache-control")).toBe("no-store");
     expect((await call(a, "PUT", admin, { token: " " })).status).toBe(400);
     expect((await call(a, "GET", admin)).body).toMatchObject({ connected: false });
   });

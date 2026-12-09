@@ -92,9 +92,18 @@ describe("ConnectionService", () => {
     expect(await svc.services.githubConnection.status()).toMatchObject({ connected: false });
     await expect(svc.services.githubConnection.connect({ token: "  " })).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(svc.services.githubConnection.connect({ token: "ghp_a b" })).rejects.toMatchObject({ code: "VALIDATION" });
-    // GitHub unreachable: BLOCKED, nothing stored.
+    // Other failures of the viewer call are about the token too, with the connect hint, not a repository hint.
+    for (const reason of ["not_found", "invalid"] as const) {
+      fake.failNext("viewer", reason);
+      const other = await svc.services.githubConnection.connect({ token: TOKEN }).catch((e: unknown) => e);
+      expect(other).toMatchObject({ code: "VALIDATION", message: expect.stringContaining("GitHub couldn't check the token"), hint: expect.stringContaining("connect again"), details: { reason } });
+      expect((other as { hint: string }).hint).not.toMatch(/repository name|values given/);
+    }
+    // GitHub unreachable or rate-limited: BLOCKED, nothing stored.
     fake.failNext("viewer", "unavailable");
     await expect(svc.services.githubConnection.connect({ token: TOKEN })).rejects.toMatchObject({ code: "BLOCKED" });
+    fake.failNext("viewer", "rate_limited", "API rate limit exceeded", "2030-01-01T00:00:00.000Z");
+    await expect(svc.services.githubConnection.connect({ token: TOKEN })).rejects.toMatchObject({ code: "BLOCKED", details: { reason: "rate_limited" } });
     expect(await svc.services.githubConnection.status()).toMatchObject({ connected: false });
   });
 

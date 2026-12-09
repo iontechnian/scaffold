@@ -58,7 +58,18 @@ describe("readGitHubToken", () => {
     await expect(readGitHubToken({}, tty)).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("SCAFFOLD_GITHUB_TOKEN") });
     // A stdin left open with nothing on it fails instead of hanging.
     const open = Object.assign(new PassThrough(), { isTTY: false }) as unknown as NodeJS.ReadStream;
-    await expect(readGitHubToken({}, open, 50)).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("No GitHub token arrived"), hint: expect.stringContaining("-T") });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      await expect(readGitHubToken({}, open, 50)).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("No GitHub token arrived"), hint: expect.stringContaining("-T") });
+      // Destroying the stream ends the pending read with ERR_STREAM_PREMATURE_CLOSE; that must not surface as unhandled.
+      await new Promise((r) => setTimeout(r, 50));
+      expect(open.destroyed).toBe(true);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });
 

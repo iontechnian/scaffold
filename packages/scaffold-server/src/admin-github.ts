@@ -40,6 +40,9 @@ export async function readGitHubToken(env: NodeJS.ProcessEnv = process.env, stdi
     for await (const c of stdin) chunks.push(c as Buffer);
     return Buffer.concat(chunks).toString("utf8");
   })();
+  // After the timeout, destroying stdin makes this read reject (ERR_STREAM_PREMATURE_CLOSE) once the
+  // race is already settled; it is expected, so it is handled here and never reported as unhandled.
+  read.catch(() => undefined);
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       stdin.destroy();

@@ -1,4 +1,4 @@
-import { ScaffoldError, requireAdmin, SecretBox, type ActivityLogger, type ActorScope, type Clock } from "@scaffold/platform-core";
+import { ScaffoldError, requireAdmin, requireOwnHuman, SecretBox, type ActivityLogger, type ActorScope, type Clock } from "@scaffold/platform-core";
 import { GitHubApiError } from "../../api/github-api-error.js";
 import type { GitHubApiFactory } from "../../api/github-api.port.js";
 import type { Db } from "../../shared/db.js";
@@ -22,6 +22,9 @@ const NOT_CONNECTED: GitHubConnectionDTO = {
   connected_at: null,
   verified_at: null,
 };
+
+/** Where a person connects instead, for `requireOwnHuman`'s refusal (agents and personas, as for tokens, D50). */
+const HUMANS_ONLY_HINT = `A human admin connects GitHub with \`${CONNECT_CLI}\` on the server or PUT /api/github/connection, so the token never passes through an agent.`;
 
 /**
  * The instance's GitHub connection (docs/suite/github.md §3, decisions.md D63): connect with a token
@@ -55,7 +58,7 @@ export class ConnectionService {
    * GitHub's reason; GitHub unreachable or rate-limited is BLOCKED, and nothing is stored either way.
    */
   async connect(input: ConnectGitHubInput): Promise<GitHubConnectionDTO> {
-    this.requireOwnHuman("Connecting GitHub");
+    requireOwnHuman(this.scope, "Connecting GitHub", HUMANS_ONLY_HINT);
     requireAdmin(this.scope, "Connecting GitHub", CONNECT_CLI);
     const token = input.token.trim();
     if (!token || /\s/.test(token)) {
@@ -69,10 +72,17 @@ export class ConnectionService {
     try {
       viewer = (await this.api(token).viewer()).data;
     } catch (err) {
-      if (err instanceof GitHubApiError && (err.reason === "unauthorized" || err.reason === "forbidden")) {
-        throw new ScaffoldError("VALIDATION", `GitHub refused the token: ${err.message}`, `${err.hint} Check that it hasn't expired and has read access to the repositories (Metadata, Pull requests, Commit statuses, Contents), then connect again.`, { reason: err.reason });
-      }
-      throw err;
+      // Only GitHub being unreachable or rate-limited passes through (BLOCKED, try again later); any
+      // other failure of the viewer call is about the token, so it gets the connect hint, not the
+      // repository-call hints GitHubApiError carries for not_found and invalid.
+      if (!(err instanceof GitHubApiError) || err.code === "BLOCKED") throw err;
+      const refused = err.reason === "unauthorized" || err.reason === "forbidden";
+      throw new ScaffoldError(
+        "VALIDATION",
+        `${refused ? "GitHub refused the token" : "GitHub couldn't check the token"}: ${err.message}`,
+        `${refused ? `${err.hint} ` : ""}Check that it is a GitHub personal access token that hasn't expired and has read access to the repositories (Metadata, Pull requests, Commit statuses, Contents), then connect again.`,
+        { reason: err.reason },
+      );
     }
     const now = this.clock.now();
     if (viewer.token_expires_at && viewer.token_expires_at <= now) {
@@ -105,7 +115,7 @@ export class ConnectionService {
 
   /** Removes the token. Space repos, cached pull requests and their links stay (github.md §3). */
   async disconnect(): Promise<GitHubConnectionDTO> {
-    this.requireOwnHuman("Disconnecting GitHub");
+    requireOwnHuman(this.scope, "Disconnecting GitHub", HUMANS_ONLY_HINT);
     requireAdmin(this.scope, "Disconnecting GitHub", "scaffold-admin github disconnect");
     await this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx);
@@ -133,14 +143,4 @@ export class ConnectionService {
     };
   }
 
-  /** Only a person on their own connection changes it: not an agent, and not through a persona (as tokens, D50). */
-  private requireOwnHuman(what: string) {
-    const { actor, via } = this.scope;
-    if (!via && actor.kind === "human") return;
-    throw new ScaffoldError(
-      "FORBIDDEN",
-      `${what} is for people signed in as themselves; ${via ? `${via} is acting as ${actor.id}` : `${actor.id} is an agent`}.`,
-      `A human admin connects GitHub with \`${CONNECT_CLI}\` on the server or PUT /api/github/connection, so the token never passes through an agent.`,
-    );
-  }
 }
