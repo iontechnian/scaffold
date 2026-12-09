@@ -2,6 +2,7 @@
 // and a repository, GraphQL for pull requests with pagination, rate-limit headers, and errors that
 // never echo the token.
 import { describe, expect, it } from "vitest";
+import { ScaffoldError } from "@scaffold/platform-core";
 import { FetchGitHubApi, GitHubApiError, parseExpiry, type GraphQlPullRequest } from "../src/index.js";
 
 const TOKEN = "github_pat_SECRET123456789";
@@ -218,6 +219,28 @@ describe("FetchGitHubApi over GraphQL", () => {
     expect((await failure(api.pullRequest(repo, 1))).retryAt).toEqual(expect.any(String));
   });
 
+  it("waits a minute on a GraphQL secondary limit, whose window isn't spent", async () => {
+    const { fetch } = stub(
+      json({ data: { rateLimit: { limit: 5000, remaining: 4000, resetAt: "2026-12-09T06:00:00Z" }, repository: null }, errors: [{ type: "RATE_LIMITED", message: "secondary rate limit" }] }),
+    );
+    const api = new FetchGitHubApi({ token: TOKEN, fetch, now: () => new Date("2026-12-09T05:00:00Z") });
+    expect(await failure(api.pullRequest({ owner: "acme", name: "web" }, 1))).toMatchObject({ reason: "rate_limited", retryAt: "2026-12-09T05:01:00.000Z" });
+  });
+
+  it("fails on an untyped error beside data, and on a pull request a page left out", async () => {
+    const connection = (nodes: (GraphQlPullRequest | null)[]) => ({ rateLimit: null, repository: { pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } });
+    const { fetch } = stub(
+      json({ data: connection([pr(3, "2026-12-09T05:00:00Z")]), errors: [{ message: "Something went wrong while executing your query." }] }),
+      json({ data: connection([pr(3, "2026-12-09T05:00:00Z"), null]), errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequests", "nodes", 1], message: "Resource not accessible" }] }),
+      json({ data: connection([null]) }),
+    );
+    const api = new FetchGitHubApi({ token: TOKEN, fetch });
+    const repo = { owner: "acme", name: "web" };
+    expect(await failure(collect(api.openPullRequests(repo)))).toMatchObject({ reason: "unavailable" });
+    expect(await failure(collect(api.openPullRequests(repo)))).toMatchObject({ reason: "forbidden", message: expect.stringContaining("left out a pull request") });
+    expect(await failure(collect(api.openPullRequests(repo)))).toMatchObject({ reason: "unavailable" });
+  });
+
   it("returns the data of a partial error, such as checks the token may not read", async () => {
     const node = pr(3, "2026-12-09T05:00:00Z", { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } });
     const { fetch } = stub(
@@ -228,11 +251,28 @@ describe("FetchGitHubApi over GraphQL", () => {
     );
     const [first] = await collect(new FetchGitHubApi({ token: TOKEN, fetch }).openPullRequests({ owner: "acme", name: "web" }));
     expect(first!.pull_requests).toMatchObject([{ number: 3, checks: null }]);
+    // The error comes with the page, so a null `checks` GitHub withheld can be told from an empty one.
+    expect(first!.partial).toEqual([{ type: "FORBIDDEN", path: "repository.pullRequests.nodes.0.commits", message: "Resource not accessible by personal access token" }]);
   });
 
-  it("refuses a `since` that isn't a time", () => {
-    const api = new FetchGitHubApi({ token: TOKEN, fetch: stub().fetch });
-    expect(() => api.pullRequestsUpdatedSince({ owner: "acme", name: "web" }, "yesterday")).toThrow(GitHubApiError);
+  it("reports no partial errors when there were none", async () => {
+    const { fetch } = stub(json({ data: { rateLimit: null, repository: { pullRequest: pr(1, "2026-12-09T05:00:00Z") } } }));
+    expect(await new FetchGitHubApi({ token: TOKEN, fetch }).pullRequest({ owner: "acme", name: "web" }, 1)).not.toHaveProperty("partial");
+  });
+
+  it("refuses a `since` that isn't a time before calling GitHub, naming the format", () => {
+    const { sent, fetch } = stub();
+    const api = new FetchGitHubApi({ token: TOKEN, fetch });
+    let err: unknown;
+    try {
+      api.pullRequestsUpdatedSince({ owner: "acme", name: "web" }, "yesterday");
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ScaffoldError);
+    expect(err).not.toBeInstanceOf(GitHubApiError);
+    expect(err).toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("ISO-8601") });
+    expect(sent).toEqual([]);
   });
 
   it("derives the GraphQL endpoint of a GitHub Enterprise Server base URL", async () => {
@@ -290,6 +330,13 @@ describe("FetchGitHubApi errors", () => {
       new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof globalThis.fetch;
     const err = await failure(new FetchGitHubApi({ token: TOKEN, fetch: hang, timeoutMs: 20 }).viewer());
     expect(err).toMatchObject({ reason: "unavailable", message: "Could not reach GitHub reading the token's user: no answer within 0.02 s" });
+  });
+
+  it("falls back to the default timeout for an unusable one", async () => {
+    const { fetch } = stub(json({ login: "octocat" }), json({ login: "octocat" }));
+    for (const timeoutMs of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      expect((await new FetchGitHubApi({ token: TOKEN, fetch, timeoutMs }).viewer()).data.login).toBe("octocat");
+    }
   });
 
   it("falls back to the default page size for an unusable one", async () => {

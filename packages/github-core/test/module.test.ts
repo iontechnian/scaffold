@@ -63,7 +63,7 @@ describe("FakeGitHub", () => {
     fake.validTokens = new Set(["good"]);
     await expect(fake.factory("bad").viewer()).rejects.toMatchObject({ reason: "unauthorized" });
     expect((await api.viewer()).data.login).toBe("octocat");
-    expect(() => api.pullRequestsUpdatedSince({ owner: "acme", name: "web" }, "yesterday")).toThrow(GitHubApiError);
+    expect(() => api.pullRequestsUpdatedSince({ owner: "acme", name: "web" }, "yesterday")).toThrow(expect.objectContaining({ code: "VALIDATION", hint: expect.stringContaining("ISO-8601") }));
   });
 
   it("pages pull requests newest first, stopping at the cutoff, and lists open ones", async () => {
@@ -86,6 +86,9 @@ describe("FakeGitHub", () => {
     expect(open.flatMap((p) => p.pull_requests.map((pr) => pr.number))).toEqual([3, 1]);
     expect((await fake.pullRequest(repo, 2)).data).toMatchObject({ state: "merged", merged_at: fake.now.toISOString() });
     expect(fake.calls.map((c) => c.method)).toEqual(["pullRequestsUpdatedSince", "pullRequestsUpdatedSince", "openPullRequests", "pullRequest"]);
+    // Reopening clears the close and merge times, as on GitHub.
+    fake.updatePullRequest("acme/web", 1, { state: "closed" });
+    expect(fake.updatePullRequest("acme/web", 1, { state: "open" })).toMatchObject({ state: "open", closed_at: null, merged_at: null });
   });
 
   it("fails scripted calls once, including rate limits with a retry time", async () => {
@@ -94,8 +97,9 @@ describe("FakeGitHub", () => {
     fake.rateLimitNext("repo", "2026-12-01T13:00:00.000Z");
     const err = await fake.repo("acme", "web").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(GitHubApiError);
-    expect(err).toMatchObject({ reason: "rate_limited", retryAt: "2026-12-01T13:00:00.000Z" });
-    expect((await fake.repo("acme", "web")).rate_limit?.remaining).toBe(0);
+    expect(err).toMatchObject({ reason: "rate_limited", retryAt: "2026-12-01T13:00:00.000Z", rateLimit: { remaining: 0 } });
+    // Only the scripted call is limited: the next one reports the budget as before.
+    expect((await fake.repo("acme", "web")).rate_limit?.remaining).toBe(4999);
     fake.failNext("*", "unavailable");
     await expect(collect(fake.openPullRequests({ owner: "acme", name: "web" }))).rejects.toMatchObject({ reason: "unavailable" });
   });

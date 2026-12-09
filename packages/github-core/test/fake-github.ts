@@ -3,6 +3,7 @@
 // Build a module on it with `createGitHubModule({ api: fake.factory })`.
 import { GitHubApiError, type GitHubFailure } from "../src/api/github-api-error.js";
 import type { GitHubApi, GitHubApiFactory } from "../src/api/github-api.port.js";
+import { invalidSince } from "../src/api/invalid-since.js";
 import type { GitHubPullRequest, GitHubRepo, GitHubRepoRef, GitHubResult, GitHubViewer, PullRequestPage, RateLimit } from "../src/api/github-api.types.js";
 
 export type FakeMethod = keyof GitHubApi;
@@ -108,13 +109,17 @@ export class FakeGitHub implements GitHubApi {
     return { ...created };
   }
 
-  /** Changes a pull request and stamps `updated_at` now (merging sets `merged_at` and `closed_at` unless given). */
+  /**
+   * Changes a pull request and stamps `updated_at` now. Merging sets `merged_at` and `closed_at`,
+   * closing `closed_at`, and reopening clears both, as GitHub does, unless the changes give them.
+   */
   updatePullRequest(fullName: string, number: number, changes: Partial<GitHubPullRequest>): GitHubPullRequest {
     const pr = this.findPr(fullName, number);
     const at = this.now.toISOString();
     Object.assign(pr, changes, { updated_at: changes.updated_at ?? at });
     if (changes.state === "merged") Object.assign(pr, { merged_at: changes.merged_at ?? at, closed_at: changes.closed_at ?? at });
     if (changes.state === "closed") pr.closed_at = changes.closed_at ?? at;
+    if (changes.state === "open") Object.assign(pr, { merged_at: changes.merged_at ?? null, closed_at: changes.closed_at ?? null });
     return { ...pr };
   }
 
@@ -123,10 +128,13 @@ export class FakeGitHub implements GitHubApi {
     this.failures.push({ method, error: new GitHubApiError(reason, message, null, retryAt, this.rateLimit) });
   }
 
-  /** Makes the next call fail as rate limited until `until` (ISO), reporting nothing remaining. */
+  /**
+   * Makes the next call fail as rate limited until `until` (ISO), its error reporting nothing
+   * remaining. Only that error does: `rateLimit` is left as it is, so later results report it.
+   */
   rateLimitNext(method: FakeMethod | "*", until: string): void {
-    this.rateLimit = { limit: 5000, remaining: 0, reset_at: until, resource: "graphql" };
-    this.failNext(method, "rate_limited", "API rate limit exceeded", until);
+    const spent: RateLimit = { limit: 5000, remaining: 0, reset_at: until, resource: "graphql" };
+    this.failures.push({ method, error: new GitHubApiError("rate_limited", "API rate limit exceeded", null, until, spent) });
   }
 
   async viewer(): Promise<GitHubResult<GitHubViewer>> {
@@ -142,7 +150,7 @@ export class FakeGitHub implements GitHubApi {
   pullRequestsUpdatedSince(repo: GitHubRepoRef, since: string): AsyncIterable<PullRequestPage> {
     const cutoff = Date.parse(since);
     // As the real client: refused before iterating.
-    if (Number.isNaN(cutoff)) throw new GitHubApiError("invalid", `"${since}" is not an ISO-8601 time.`);
+    if (Number.isNaN(cutoff)) throw invalidSince(since);
     return this.pages("pullRequestsUpdatedSince", [repo, since], repo, (pr) => Date.parse(pr.updated_at) >= cutoff, true);
   }
 

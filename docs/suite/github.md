@@ -15,7 +15,7 @@ packages/github-core/src/
   github-root.ts           github's root dependencies: the GitHubApi factory and the secret box, once per opened database
   api/
     github-api.port.ts     GitHubApi: viewer, repo, PRs updated since, open PRs, one PR (§8)
-    fetch-github-api.ts    the fetch implementation (REST + GraphQL), rate-limit headers read here
+    fetch-github-api.ts    the fetch implementation (REST + GraphQL); rate-limit-headers.ts and token-expiry.ts read its headers
     github-api.types.ts    what the port returns: GitHubViewer, GitHubRepo, GitHubPullRequest, RateLimit
     pr-normalize.ts        GraphQL/REST shapes to GitHubPullRequest (state, draft, review decision, checks)
   entities/

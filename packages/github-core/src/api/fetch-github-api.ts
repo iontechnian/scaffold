@@ -1,7 +1,10 @@
 import { GitHubApiError, type GitHubFailure } from "./github-api-error.js";
 import type { GitHubApi } from "./github-api.port.js";
-import type { GitHubPullRequest, GitHubRepo, GitHubRepoRef, GitHubResult, GitHubViewer, PullRequestPage, RateLimit } from "./github-api.types.js";
+import type { GitHubPartialError, GitHubPullRequest, GitHubRepo, GitHubRepoRef, GitHubResult, GitHubViewer, PullRequestPage, RateLimit } from "./github-api.types.js";
 import { normalizePullRequest, PULL_REQUEST_FIELDS, type GraphQlPullRequest } from "./pr-normalize.js";
+import { invalidSince } from "./invalid-since.js";
+import { rateLimitFromHeaders } from "./rate-limit-headers.js";
+import { parseExpiry } from "./token-expiry.js";
 
 export const GITHUB_API_URL = "https://api.github.com";
 /** The REST API version every request asks for. */
@@ -9,6 +12,8 @@ export const GITHUB_API_VERSION = "2022-11-28";
 const DEFAULT_PAGE_SIZE = 50;
 /** How long one call (request and body) may take before it fails as `unavailable`. */
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** The longest timer Node keeps (about 24.8 days). */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 /** How long to wait on a secondary rate limit that names no time (GitHub's advice: at least a minute). */
 const SECONDARY_LIMIT_WAIT_MS = 60_000;
 /** GitHub's own messages are quoted in errors up to this length. */
@@ -44,6 +49,7 @@ interface PullRequestConnection {
 interface GraphQlError {
   type?: string;
   message?: string;
+  path?: (string | number)[];
 }
 
 interface GraphQlRateLimit {
@@ -77,7 +83,9 @@ export class FetchGitHubApi implements GitHubApi {
     this.graphqlUrl = options.graphqlUrl ?? graphqlUrlFor(this.baseUrl);
     const size = Math.trunc(options.pageSize ?? DEFAULT_PAGE_SIZE);
     this.pageSize = Number.isFinite(size) ? Math.min(Math.max(size, 1), 100) : DEFAULT_PAGE_SIZE;
-    this.timeoutMs = options.timeoutMs !== undefined && options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+    const timeout = options.timeoutMs;
+    // Timers fire at once past 2^31 - 1 ms, and AbortSignal.timeout throws on Infinity: clamp, or use the default.
+    this.timeoutMs = timeout !== undefined && Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
     this.fetch = options.fetch ?? globalThis.fetch;
     this.now = options.now ?? (() => new Date());
   }
@@ -107,7 +115,7 @@ export class FetchGitHubApi implements GitHubApi {
 
   pullRequestsUpdatedSince(repo: GitHubRepoRef, since: string): AsyncIterable<PullRequestPage> {
     const cutoff = Date.parse(since);
-    if (Number.isNaN(cutoff)) throw new GitHubApiError("invalid", `"${since}" is not an ISO-8601 time.`);
+    if (Number.isNaN(cutoff)) throw invalidSince(since);
     return this.pages(repo, null, cutoff);
   }
 
@@ -124,7 +132,7 @@ export class FetchGitHubApi implements GitHubApi {
     const { data, rate_limit, errors } = await this.graphql<{ repository: { pullRequest: GraphQlPullRequest | null } | null }>(query, { owner: repo.owner, name: repo.name, number }, what);
     const pr = data.repository?.pullRequest;
     if (!pr) throw this.notFound(what, errors, rate_limit);
-    return { data: normalizePullRequest(pr), rate_limit };
+    return withPartial<GitHubResult<GitHubPullRequest>>({ data: normalizePullRequest(pr), rate_limit }, this.partial(errors));
   }
 
   /** Pages of pull requests by `updated_at`, newest first; with `cutoff`, only those updated at or after it, stopping at the first older one. */
@@ -145,9 +153,12 @@ export class FetchGitHubApi implements GitHubApi {
       const { data, rate_limit, errors } = await this.graphql<{ repository: { pullRequests: PullRequestConnection } | null }>(query, variables, what);
       const connection = data.repository?.pullRequests;
       if (!connection) throw this.notFound(what, errors, rate_limit);
-      const all = connection.nodes.filter((n): n is GraphQlPullRequest => n !== null).map(normalizePullRequest);
+      // A pull request GitHub left out would be skipped for good once a sync moves past this page.
+      const missing = connection.nodes.findIndex((n) => n === null);
+      if (missing >= 0) throw this.missingNode(what, missing, errors, rate_limit);
+      const all = (connection.nodes as GraphQlPullRequest[]).map(normalizePullRequest);
       const kept = cutoff === null ? all : all.filter((pr) => Date.parse(pr.updated_at) >= cutoff);
-      yield { pull_requests: kept, rate_limit };
+      yield withPartial<PullRequestPage>({ pull_requests: kept, rate_limit }, this.partial(errors));
       if (kept.length < all.length || !connection.pageInfo.hasNextPage || !connection.pageInfo.endCursor) return;
       after = connection.pageInfo.endCursor;
     }
@@ -158,10 +169,11 @@ export class FetchGitHubApi implements GitHubApi {
   }
 
   /**
-   * One GraphQL query. Errors fail the call when GitHub sent no data, or when one is a rate limit;
-   * otherwise they are partial (a field the token can't read comes back null, such as the checks
-   * without the Commit statuses permission) and the data is returned with them, for the caller to
-   * judge what is missing. An error without a type (a timeout inside GitHub) counts as `unavailable`.
+   * One GraphQL query. Errors fail the call when GitHub sent no data, when one is a rate limit, or
+   * when one has no type (GitHub failing inside the query, such as a timeout: `unavailable`, even
+   * beside data, since what it left out can't be told). Typed errors beside data are partial (a field
+   * the token can't read comes back null, such as the checks without the Commit statuses permission)
+   * and are returned with the data, for the caller to judge what is missing (`partial` on results).
    */
   private async graphql<T>(query: string, variables: Record<string, unknown>, what: string): Promise<GitHubResult<T> & { errors: GraphQlError[] }> {
     const res = await this.send(this.graphqlUrl, { method: "POST", body: JSON.stringify({ query, variables }) }, what);
@@ -169,10 +181,16 @@ export class FetchGitHubApi implements GitHubApi {
     const rateLimit = graphqlRateLimit(body.data?.rateLimit) ?? rateLimitFromHeaders(res.headers);
     const errors = body.errors ?? [];
     const limited = errors.find((e) => e.type === "RATE_LIMITED");
-    const error = limited ?? (body.data ? undefined : errors[0]);
+    const error = limited ?? (body.data ? errors.find((e) => !e.type) : errors[0]);
     if (error) {
-      const reason = GRAPHQL_REASONS[error.type ?? ""] ?? (error.type ? "invalid" : "unavailable");
-      const retryAt = reason === "rate_limited" ? rateLimit?.reset_at ?? new Date(this.now().getTime() + SECONDARY_LIMIT_WAIT_MS).toISOString() : null;
+      const reason = graphqlReason(error);
+      // The primary window's reset only when it is spent; otherwise a secondary limit, which names no time.
+      const retryAt =
+        reason !== "rate_limited"
+          ? null
+          : rateLimit?.remaining === 0 && rateLimit.reset_at
+            ? rateLimit.reset_at
+            : new Date(this.now().getTime() + SECONDARY_LIMIT_WAIT_MS).toISOString();
       throw new GitHubApiError(reason, `GitHub refused ${what}: ${this.quote(error.message)}`, null, retryAt, rateLimit);
     }
     if (!body.data) throw new GitHubApiError("unavailable", `GitHub sent no data ${what}.`, res.status, null, rateLimit);
@@ -183,8 +201,19 @@ export class FetchGitHubApi implements GitHubApi {
   private notFound(what: string, errors: GraphQlError[], rateLimit: RateLimit | null): GitHubApiError {
     const error = errors.find((e) => e.type === "NOT_FOUND") ?? errors[0];
     if (!error) return new GitHubApiError("not_found", `GitHub found nothing ${what}.`, null, null, rateLimit);
-    const reason = GRAPHQL_REASONS[error.type ?? ""] ?? (error.type ? "invalid" : "unavailable");
-    return new GitHubApiError(reason, `GitHub refused ${what}: ${this.quote(error.message)}`, null, null, rateLimit);
+    return new GitHubApiError(graphqlReason(error), `GitHub refused ${what}: ${this.quote(error.message)}`, null, null, rateLimit);
+  }
+
+  /** A null pull request in a page: the error GitHub gave for it, or `unavailable`. */
+  private missingNode(what: string, index: number, errors: GraphQlError[], rateLimit: RateLimit | null): GitHubApiError {
+    const error = errors.find((e) => e.path?.[3] === index && e.path[2] === "nodes");
+    const message = `GitHub left out a pull request ${what}${error ? `: ${this.quote(error.message)}` : "."}`;
+    return new GitHubApiError(error ? graphqlReason(error) : "unavailable", message, null, null, rateLimit);
+  }
+
+  /** Typed errors beside data, as results report them. */
+  private partial(errors: GraphQlError[]): GitHubPartialError[] {
+    return errors.map((e) => ({ type: e.type ?? "", path: e.path?.length ? e.path.join(".") : null, message: this.quote(e.message) }));
   }
 
   private async send(url: string, init: { method: string; body?: string }, what: string): Promise<ParsedResponse> {
@@ -260,35 +289,20 @@ const GRAPHQL_REASONS: Record<string, GitHubFailure> = {
   INSUFFICIENT_SCOPES: "forbidden",
 };
 
-function graphqlUrlFor(baseUrl: string): string {
-  return /\/api\/v3$/.test(baseUrl) ? baseUrl.replace(/\/api\/v3$/, "/api/graphql") : `${baseUrl}/graphql`;
+function graphqlReason(error: GraphQlError): GitHubFailure {
+  return GRAPHQL_REASONS[error.type ?? ""] ?? (error.type ? "invalid" : "unavailable");
 }
 
-/** REST's `x-ratelimit-*` headers; null when the response has none. */
-export function rateLimitFromHeaders(headers: Headers): RateLimit | null {
-  const remaining = headers.get("x-ratelimit-remaining");
-  if (remaining === null) return null;
-  const num = (v: string | null) => (v === null || v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
-  const reset = num(headers.get("x-ratelimit-reset"));
-  return {
-    limit: num(headers.get("x-ratelimit-limit")),
-    remaining: num(remaining),
-    reset_at: reset === null ? null : new Date(reset * 1000).toISOString(),
-    resource: headers.get("x-ratelimit-resource"),
-  };
+/** A result with `partial` only when there is something in it. */
+function withPartial<R extends { partial?: GitHubPartialError[] }>(result: R, partial: GitHubPartialError[]): R {
+  return partial.length ? { ...result, partial } : result;
+}
+
+function graphqlUrlFor(baseUrl: string): string {
+  return /\/api\/v3$/.test(baseUrl) ? baseUrl.replace(/\/api\/v3$/, "/api/graphql") : `${baseUrl}/graphql`;
 }
 
 function graphqlRateLimit(r: GraphQlRateLimit | null | undefined): RateLimit | null {
   if (!r) return null;
   return { limit: r.limit, remaining: r.remaining, reset_at: new Date(r.resetAt).toISOString(), resource: "graphql" };
-}
-
-/** `GitHub-Authentication-Token-Expiration` ("2026-12-31 00:00:00 UTC", or with an offset) to ISO; null when absent or unreadable. */
-export function parseExpiry(value: string | null): string | null {
-  if (!value) return null;
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s*(UTC|Z|[+-]\d{2}:?\d{2})?$/.exec(value.trim());
-  if (!m) return null;
-  const zone = !m[3] || m[3] === "UTC" || m[3] === "Z" ? "Z" : m[3].includes(":") ? m[3] : `${m[3].slice(0, 3)}:${m[3].slice(3)}`;
-  const t = Date.parse(`${m[1]}T${m[2]}${zone}`);
-  return Number.isNaN(t) ? null : new Date(t).toISOString();
 }

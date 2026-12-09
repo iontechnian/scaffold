@@ -22,10 +22,27 @@ export interface RateLimit {
   resource: string | null;
 }
 
+/**
+ * An error GitHub returned beside data (GraphQL's partial result): a field the token may not read
+ * comes back null, such as a pull request's checks without the Commit statuses permission. `path`
+ * names the field (`repository.pullRequests.nodes.0.commits`), so a caller can tell a null that
+ * GitHub withheld from one that is really empty.
+ */
+export interface GitHubPartialError {
+  /** GraphQL's error type (`FORBIDDEN`, `INSUFFICIENT_SCOPES`, ...). */
+  type: string;
+  /** The field the error is about, dot-separated; null when GitHub named none. */
+  path: string | null;
+  /** GitHub's message, shortened and without the token. */
+  message: string;
+}
+
 /** One call's result, with the rate limit that call observed (null when GitHub sent none). */
 export interface GitHubResult<T> {
   data: T;
   rate_limit: RateLimit | null;
+  /** Errors GitHub returned beside the data: fields in `data` it left null. Absent when there were none. */
+  partial?: GitHubPartialError[];
 }
 
 /** The token's user (`GET /user`). */
@@ -81,4 +98,6 @@ export interface GitHubPullRequest {
 export interface PullRequestPage {
   pull_requests: GitHubPullRequest[];
   rate_limit: RateLimit | null;
+  /** Errors GitHub returned beside this page: fields of its pull requests it left null. Absent when there were none. */
+  partial?: GitHubPartialError[];
 }
