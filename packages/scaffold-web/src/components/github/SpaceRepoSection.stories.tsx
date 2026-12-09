@@ -25,10 +25,23 @@ function stubClient(initial: SpaceRepoDTO, connection: GitHubConnectionDTO = git
   };
 }
 
+/** The client, whose first read of the repo fails as an unreachable server's would. */
+function failingOnce(client: SpaceRepoClient): SpaceRepoClient {
+  let failed = false;
+  return {
+    ...client,
+    spaceRepo: async (space) => {
+      if (failed) return client.spaceRepo(space);
+      failed = true;
+      throw new ApiError("The server didn't answer.", "Check that it is running, then retry.");
+    },
+  };
+}
+
 const meta = {
   title: "GitHub/SpaceRepoSection",
   component: SpaceRepoSection,
-  args: { spaceKey: "WEB", tick: 0, admin: true, onChanged: fn(), onAuthRequired: fn(), client: stubClient(spaceRepo()) },
+  args: { spaceKey: "WEB", tick: 0, admin: true, canConnect: true, onChanged: fn(), onAuthRequired: fn(), client: stubClient(spaceRepo()) },
   decorators: [(Story) => <div className="settings">{Story()}</div>],
 } satisfies Meta<typeof SpaceRepoSection>;
 export default meta;
@@ -42,6 +55,10 @@ export const NotSet: Story = { args: { client: stubClient(noSpaceRepo) } };
 export const NotConnected: Story = { args: { client: stubClient(noSpaceRepo, notConnected) } };
 /** A repo kept while GitHub is disconnected: it can be cleared but not changed. */
 export const SetButNotConnected: Story = { args: { client: stubClient(spaceRepo(), notConnected) } };
+/** An admin through an agent token or a persona: the connection screen isn't theirs, so the note doesn't link to it. */
+export const NotConnectedAdminViaPersona: Story = { args: { canConnect: false, client: stubClient(noSpaceRepo, notConnected) } };
+/** The first read failed: its error stays, with Retry, which reads again (and works this time). */
+export const LoadFailed: Story = { args: { client: failingOnce(stubClient(spaceRepo())) } };
 /** Members see the repo read-only. */
-export const Member: Story = { args: { admin: false } };
-export const MemberNotSet: Story = { args: { admin: false, client: stubClient(noSpaceRepo, notConnected) } };
+export const Member: Story = { args: { admin: false, canConnect: false } };
+export const MemberNotSet: Story = { args: { admin: false, canConnect: false, client: stubClient(noSpaceRepo, notConnected) } };
