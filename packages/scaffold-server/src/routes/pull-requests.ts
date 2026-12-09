@@ -1,7 +1,7 @@
 import { linkPullRequestShape, unlinkPullRequestShape } from "@scaffold/github-core";
-import { z } from "zod";
 import type { App } from "../env.js";
 import { body } from "./body.js";
+import { query } from "./query.js";
 
 /**
  * A task's pull requests (GH-12, docs/suite/github.md §5 and §10): the task drawer links one by hand
@@ -11,5 +11,5 @@ import { body } from "./body.js";
  */
 export function registerPullRequestRoutes(app: App) {
   app.post("/api/tasks/:ref/pull-requests", async (c) => c.json(await c.get("svc").services.pullRequests.link(await body(c, linkPullRequestShape, { task: c.req.param("ref") })), 201));
-  app.delete("/api/tasks/:ref/pull-requests", async (c) => c.json(await c.get("svc").services.pullRequests.unlink(z.object(unlinkPullRequestShape).parse({ ...c.req.query(), task: c.req.param("ref") }))));
+  app.delete("/api/tasks/:ref/pull-requests", async (c) => c.json(await c.get("svc").services.pullRequests.unlink(query(c, unlinkPullRequestShape, { task: c.req.param("ref") }))));
 }

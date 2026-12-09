@@ -202,6 +202,8 @@ describe("pull request links (GH-12)", () => {
   it("opens a readable github-pr:// link on GitHub, with no route in the app", () => {
     expect(linkHref("github-pr://acme/web/42")).toBe("https://github.com/acme/web/pull/42");
     expect(linkHref("github-pr://Acme-Co/web.site_2/7")).toBe("https://github.com/Acme-Co/web.site_2/pull/7");
+    // Enterprise Managed Users' logins and orgs carry an underscore.
+    expect(linkHref("github-pr://octocat_acme/web/42")).toBe("https://github.com/octocat_acme/web/pull/42");
     expect(linkRoute("github-pr://acme/web/42")).toBeNull();
   });
 

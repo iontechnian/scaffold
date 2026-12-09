@@ -29,9 +29,11 @@ interface Props {
   /** Called once per mount, when the first loaded task's ref differs from the form it was opened by (a task://tsk_... link), to show the ref in the URL. The drawer keeps taskRef as it was opened. */
   onResolved: (ref: string) => void;
   onChanged: () => void;
+  /** Called when a request finds the session expired, so the app asks for sign-in. */
+  onAuthRequired?: () => void;
 }
 
-export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolved, onChanged }: Props) {
+export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolved, onChanged, onAuthRequired }: Props) {
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -191,7 +193,7 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
 
             <Attachments subject={`task://${task.id}`} attachments={task.attachments} onChanged={onChanged} onError={setError} />
 
-            <PullRequests task={task} github={space?.github} onChanged={onChanged} />
+            <PullRequests task={task} github={space?.github} onChanged={onChanged} onAuthRequired={onAuthRequired} />
 
             <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 

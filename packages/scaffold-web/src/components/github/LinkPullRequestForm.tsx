@@ -27,6 +27,13 @@ export function LinkPullRequestForm({ repo, onLink, onCancel }: Props) {
   return (
     <form
       className="pr-link-form"
+      // Escape cancels the form wherever its focus is (the field or a button), and never reaches the
+      // drawer, which closes on Escape; while a link is in flight it does nothing.
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        if (!busy) onCancel();
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -39,7 +46,6 @@ export function LinkPullRequestForm({ repo, onLink, onCancel }: Props) {
         placeholder={`#42 in ${repo}, or a pull request URL`}
         aria-label="Pull request to link"
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onCancel())}
         readOnly={busy}
       />
       <button className="btn primary small" type="submit" disabled={!text.trim() || busy}>

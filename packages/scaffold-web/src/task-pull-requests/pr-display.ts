@@ -35,3 +35,15 @@ export function unlinkConfirmText(pr: Pick<TaskPullRequest, "number" | "linked">
 
 /** The text of the drawer's link field as the routes take it: a number ("#42" or "42"), "owner/repo#42", a URL or a github-pr:// link. */
 export const pullRequestInput = (text: string) => text.trim().replace(/^#(?=\d+$)/, "");
+
+/**
+ * Of the PRs the drawer hides after unlinking them, those a reread still lists (a reread started
+ * before the unlink); the rest are gone from the task and needn't be hidden any more. The same set
+ * when nothing changed, so React keeps its state.
+ */
+export function stillListed(hidden: ReadonlySet<string>, listed: readonly Pick<TaskPullRequest, "uri">[] | undefined): ReadonlySet<string> {
+  if (!hidden.size) return hidden;
+  const uris = new Set((listed ?? []).map((p) => p.uri));
+  const kept = [...hidden].filter((u) => uris.has(u));
+  return kept.length === hidden.size ? hidden : new Set(kept);
+}

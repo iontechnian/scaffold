@@ -45,7 +45,7 @@ type LinkTarget = Partial<Route> | { external: string };
 
 /** A pull request's readable link, `github-pr://owner/repo/42`, on GitHub (GH-12, github.md §5); the stable `github-pr://ghp_...` form needs the server, so it has none. */
 function githubPr(target: string, fragment: string | null): LinkTarget | null {
-  const m = /^([a-z0-9](?:[a-z0-9-]{0,38}))\/([a-z0-9._-]{1,100})\/([1-9]\d{0,9})$/i.exec(target);
+  const m = /^([a-z0-9_](?:[a-z0-9_-]{0,38}))\/([a-z0-9._-]{1,100})\/([1-9]\d{0,9})$/i.exec(target);
   if (!m || fragment !== null || /^\.\.?$/.test(m[2]!)) return null;
   return { external: `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}` };
 }

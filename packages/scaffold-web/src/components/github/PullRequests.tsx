@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type SpaceDTO, type TaskDetail } from "../../api";
 import type { PullRequestClient } from "../../api/pull-requests";
 import { failureMessage } from "../../api-failure";
-import { pullRequestInput, unlinkConfirmText } from "../../task-pull-requests/pr-display";
+import { pullRequestInput, stillListed, unlinkConfirmText } from "../../task-pull-requests/pr-display";
 import { Icon } from "../../util";
 import { LinkPullRequestForm } from "./LinkPullRequestForm";
 import { PullRequestRow } from "./PullRequestRow";
@@ -31,9 +31,11 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
   const [busy, setBusy] = useState(false);
   // A refused link or unlink, shown in the section (the drawer's banner may be scrolled out of view) until the next try.
   const [error, setError] = useState<string | null>(null);
-  // PRs unlinked here, hidden until the task is reread (so their x can't be pressed twice).
+  // PRs unlinked here, hidden until a reread no longer lists them: a reread started before the unlink
+  // may still carry one, and showing it again would let its x be pressed twice. Linking one again here
+  // shows it at once.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => setGone(new Set()), [task.pull_requests]);
+  useEffect(() => setGone((g) => stillListed(g, task.pull_requests)), [task.pull_requests]);
   if (!github) return null;
   const prs = (task.pull_requests ?? []).filter((p) => !gone.has(p.uri));
   const repos = new Set(prs.map((p) => p.repo));
@@ -44,7 +46,13 @@ export function PullRequests({ task, github, onChanged, onAuthRequired, client =
   const link = async (text: string) => {
     setError(null);
     try {
-      await client.linkPullRequest(task.ref, pullRequestInput(text));
+      const { pull_request } = await client.linkPullRequest(task.ref, pullRequestInput(text));
+      setGone((g) => {
+        if (!g.has(pull_request.uri)) return g;
+        const next = new Set(g);
+        next.delete(pull_request.uri);
+        return next;
+      });
       setLinking(false);
       onChanged();
     } catch (e) {
