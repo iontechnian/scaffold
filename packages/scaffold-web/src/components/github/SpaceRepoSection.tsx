@@ -32,18 +32,32 @@ export function SpaceRepoSection({ spaceKey, tick, admin, onChanged, onAuthRequi
   // null until read, or when the read failed: then no note is shown rather than a wrong one.
   const [connected, setConnected] = useState<boolean | null>(null);
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // A failed load's message is cleared by the next good load; a refused change's stays until dismissed.
+  const [error, setError] = useState<{ text: string; from: "load" | "change" } | null>(null);
   const [busy, setBusy] = useState(false);
   const authRequired = useRef(onAuthRequired);
   authRequired.current = onAuthRequired;
-  const fail = (e: unknown) => setError(failureMessage(e, () => authRequired.current()));
+  const fail = (e: unknown, from: "load" | "change") => {
+    const text = failureMessage(e, () => authRequired.current());
+    setError(text === null ? null : { text, from });
+  };
 
-  // Only the latest load's answer is kept, so a slow read can't overwrite what a change just returned.
+  // Only the latest read's answer is kept, so a slow read can't overwrite what a change just returned.
+  // The connection has its own counter: a change doesn't touch it, so it never drops its read.
   const latest = useRef(0);
+  const latestConnection = useRef(0);
   useEffect(() => {
     const n = ++latest.current;
-    void client.spaceRepo(spaceKey).then((r) => n === latest.current && setRepo(r), (e) => n === latest.current && fail(e));
-    void client.githubConnection().then((c) => n === latest.current && setConnected(c.connected), () => n === latest.current && setConnected(null));
+    const c = ++latestConnection.current;
+    void client.spaceRepo(spaceKey).then(
+      (r) => {
+        if (n !== latest.current) return;
+        setRepo(r);
+        setError((was) => (was?.from === "load" ? null : was));
+      },
+      (e) => n === latest.current && fail(e, "load"),
+    );
+    void client.githubConnection().then((r) => c === latestConnection.current && setConnected(r.connected), () => c === latestConnection.current && setConnected(null));
   }, [spaceKey, tick, client]);
 
   /** Runs one change and shows what it returned; true when it worked. */
@@ -58,7 +72,7 @@ export function SpaceRepoSection({ spaceKey, tick, admin, onChanged, onAuthRequi
       onChanged();
       return true;
     } catch (e) {
-      fail(e);
+      fail(e, "change");
       return false;
     } finally {
       setBusy(false);
@@ -79,7 +93,7 @@ export function SpaceRepoSection({ spaceKey, tick, admin, onChanged, onAuthRequi
       )}
       {error && (
         <div className="banner error" role="alert" onClick={() => setError(null)}>
-          {error}
+          {error.text}
         </div>
       )}
       {repo === null ? (
