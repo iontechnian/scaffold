@@ -1,8 +1,8 @@
 # The scaffold suite: Platform, Docs, Evidence and Diagram
 
-scaffold is a suite of tools that help an agent work on a project. Each tool tracks and represents project information in a way that serves both the agents doing the work and the humans contributing alongside them: agents get structured data over MCP, humans get a readable view of the same data in the web UI. Tasker is the first tool. This folder plans the next three, and the shared layer they need.
+scaffold is a suite of tools that help an agent work on a project. Each tool tracks and represents project information in a way that serves both the agents doing the work and the humans contributing alongside them: agents get structured data over MCP, humans get a readable view of the same data in the web UI. Tasker is the first tool. This folder holds the design of the tools after it, and of the shared layer they need.
 
-Nothing here is built yet. These notes hold the context that the tasks in the **PLAT**, **DOCS** and **DIAG** spaces (and the *Evidence* list of **TASKER**) need, so an agent or person can pick one up later without re-deriving the design. Read this file first, then the one the task points at.
+Platform, Docs, Evidence and Diagram are built; the GitHub integration is planned. These notes hold the context that the tasks in the **PLAT**, **DOCS**, **DIAG** and **GH** spaces (and the *Evidence* list of **TASKER**) need, so an agent or person can pick one up later without re-deriving the design. Read this file first, then the one the task points at.
 
 | File | What it holds |
 | --- | --- |
@@ -10,6 +10,7 @@ Nothing here is built yet. These notes hold the context that the tasks in the **
 | [docs.md](docs.md) | Docs: collections, markdown pages, assets and file storage, agent uploads, attachments, the web UI. |
 | [evidence.md](evidence.md) | Evidence: structured proof of work on a Tasker task, stored in Tasker, with images kept in Docs. |
 | [diagram.md](diagram.md) | Diagram: nodes and arrows with documented meaning, stored as a doc, edited on a canvas, readable by agents. |
+| [github.md](github.md) | GitHub: an instance-wide connection, a repo per space, pull requests linked to tasks, polling sync and optional status automation. |
 | [decisions.md](decisions.md) | The index of decisions taken so far and of the open questions each task must settle; each one, with its reasons, is a file in [decisions/](decisions/). |
 | [plan.md](plan.md) | The phases, how the tasks map onto them, and the order to build them in. |
 
@@ -19,6 +20,7 @@ Nothing here is built yet. These notes hold the context that the tasks in the **
 - **Docs** stores markdown pages and files (images, video, anything else). Pages are organised into collections as a knowledge base, like ClickUp Docs. Files are also the asset store for the other tools. Docs and files can be attached to tasks.
 - **Evidence** is a structured record an agent attaches to a task to show what it did: before/after screenshots, test runs with their output, notes and links. It is part of Tasker. Its images are Docs assets.
 - **Diagram** draws text nodes and arrows to explain a system visually. Every node and arrow can carry a description and links to code, docs and tasks, so an agent can read a diagram as a structured model of the architecture. A diagram is a doc of kind `diagram`; Docs stores it and the Diagram tool views and edits it.
+- **GitHub** links the pull requests of a space's repository to its tasks: a task shows its PRs and their state, and a space can opt in to moving tasks when their PRs open or merge. An admin connects the instance once with a token stored encrypted. It is a module like the others, planned in the **GH** space.
 
 ```
             web UI (one app)           MCP (one endpoint)          HTTP API
