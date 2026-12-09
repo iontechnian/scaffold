@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { ROLES, ScaffoldError, legacyEnvNotice, readEnv, type ActorKind, type Role } from "@scaffold/platform-core";
+import { GITHUB_USAGE, readGitHubToken, runGitHubCommand } from "./admin-github.js";
 import { PROMPT_OPTIONS, PROMPT_USAGE, runPromptCommand } from "./admin-prompts.js";
 import { openServer } from "./modules.js";
 
@@ -36,6 +37,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
       Set a process setting instance-wide or for one space (inherit removes that level's value),
       e.g. scaffold-admin process set evidence_required_for_review on --space WEB
 ${PROMPT_USAGE}
+${GITHUB_USAGE}
 
 Uses SCAFFOLD_DATABASE_URL like the server. Actions are logged as SCAFFOLD_ADMIN (default "admin").
 (tasker-admin is an alias of this command; the old TASKER_ variable names still work.)`;
@@ -131,6 +133,8 @@ try {
     console.log(`${x.name} is now ${x.value ? "on" : "off"} for ${p.space ?? "the whole instance"} (from the ${x.source}).`);
   } else if (group === "prompt" && (await runPromptCommand(svc, cmd, arg, { ...values, readBody }))) {
     // handled in admin-prompts.ts
+  } else if (group === "github" && (await runGitHubCommand(svc, cmd, { readToken: () => readGitHubToken() }))) {
+    // handled in admin-github.ts
   } else if (group === "actors") {
     table((await svc.services.actors.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, owner: a.owner, last_seen: a.last_seen_at?.slice(0, 16) })));
   } else {

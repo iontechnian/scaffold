@@ -13,6 +13,10 @@ services:
       - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"
     environment:
       SCAFFOLD_AUTH: token
+      # The key stored secrets (the GitHub token) are encrypted with: 32 random bytes, e.g. from
+      # `openssl rand -base64 32`, set in a .env file next to this one. No default: unset, GitHub
+      # can't be connected (everything else works). Keep it; changing it means reconnecting GitHub.
+      SCAFFOLD_SECRET_KEY: ${SCAFFOLD_SECRET_KEY:-}
     volumes:
       # The SQLite file and Docs' files (the data dir, /data/blobs): back up the whole volume.
       - tasker-data:/data

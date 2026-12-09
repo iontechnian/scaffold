@@ -15,3 +15,15 @@ export function requireAdmin(scope: ActorScope, what: string, cli?: string): voi
     `Ask an admin to do it${cli ? `, e.g. with \`${cli}\` on the server` : ""}. Admins issue admin tokens with \`scaffold-admin token create <id> --role admin\`.`,
   );
 }
+
+/**
+ * Refuses the call unless a person makes it on their own connection: not an agent, and not a human
+ * acting through a persona (decisions.md D50). Secrets (access tokens, the GitHub connection's token)
+ * are managed this way, so they never pass through an agent's transcript. `what` names the operation;
+ * `hint` says where a person does it instead.
+ */
+export function requireOwnHuman(scope: ActorScope, what: string, hint: string): void {
+  const { actor, via } = scope;
+  if (!via && actor.kind === "human") return;
+  throw new ScaffoldError("FORBIDDEN", `${what} is for people signed in as themselves; ${via ? `${via} is acting as ${actor.id}` : `${actor.id} is an agent`}.`, hint);
+}

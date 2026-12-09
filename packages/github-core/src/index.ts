@@ -9,3 +9,4 @@ export { createGitHubServices, type GitHubServices, type Services } from "./cont
 export { migrations as githubMigrations } from "./db/migrations/index.js";
 export { githubRoots, type GitHubRoot } from "./github-root.js";
 export * from "./api/index.js";
+export * from "./entities/connection/index.js";

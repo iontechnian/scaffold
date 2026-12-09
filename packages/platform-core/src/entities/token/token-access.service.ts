@@ -1,7 +1,7 @@
 import { notFound, ScaffoldError } from "../../shared/errors.js";
 import type { Clock } from "../../shared/clock.js";
 import type { Db } from "../../shared/db.js";
-import { requireAdmin } from "../../shared/permissions.js";
+import { requireAdmin, requireOwnHuman } from "../../shared/permissions.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import type { ActorScope } from "../actor/actor-scope.js";
 import { MAX_OWNER_DEPTH } from "../actor/actor-principal.js";
@@ -31,7 +31,7 @@ export class TokenAccessService {
 
   /** The caller's tokens and their agents' (`all`: everyone's, admins only), newest first. */
   async listAccessTokens(input: ListAccessTokensInput = {}): Promise<AccessTokenDTO[]> {
-    this.requireOwnHuman("Listing access tokens");
+    requireOwnHuman(this.scope, "Listing access tokens", TOKENS_HINT);
     if (input.all) requireAdmin(this.scope, "Listing everyone's access tokens", "scaffold-admin token list");
     const rows = input.all
       ? await this.tokenRows.list(this.db, { includeRevoked: input.revoked })
@@ -41,19 +41,19 @@ export class TokenAccessService {
 
   /** An agent token that works for the caller (`TokenService.createAgentToken`); the secret is returned once. */
   async createAgentToken(input: CreateAgentTokenInput): Promise<AccessTokenDTO & { token: string }> {
-    this.requireOwnHuman("Creating an access token");
+    requireOwnHuman(this.scope, "Creating an access token", TOKENS_HINT);
     return this.tokens.createAgentToken(input);
   }
 
   /** A token for anyone (admins only), as `scaffold-admin token create` issues it. */
   async issueToken(input: IssueTokenInput): Promise<AccessTokenDTO & { token: string }> {
-    this.requireOwnHuman("Issuing an access token");
+    requireOwnHuman(this.scope, "Issuing an access token", TOKENS_HINT);
     return this.tokens.createToken({ actor: input.actor, kind: input.kind, role: input.role, display_name: input.display_name, label: input.label, owner: input.for });
   }
 
   /** Revoke one token: the caller's own or their agent's, or any token for an admin. */
   async revokeAccessToken(id: string): Promise<AccessTokenDTO> {
-    this.requireOwnHuman("Revoking an access token");
+    requireOwnHuman(this.scope, "Revoking an access token", TOKENS_HINT);
     return this.db.transaction().execute(async (trx) => {
       const token = await this.tokenRows.get(trx, id);
       // Someone else's token reads as unknown to a member, so its id isn't confirmed.
@@ -102,18 +102,10 @@ export class TokenAccessService {
     }
     return out;
   }
-
-  /** Only a human on their own connection manages tokens: not an agent, and not through a persona. */
-  private requireOwnHuman(what: string) {
-    const { actor, via } = this.scope;
-    if (!via && actor.kind === "human") return;
-    throw new ScaffoldError(
-      "FORBIDDEN",
-      `${what} is for people signed in as themselves; ${via ? `${via} is acting as ${actor.id}` : `${actor.id} is an agent`}.`,
-      "A person manages tokens in the web app (Access tokens), including their agents' tokens; an admin can also use `scaffold-admin token` on the server.",
-    );
-  }
 }
+
+/** Where a person manages tokens instead, for `requireOwnHuman`'s refusal (agents and personas). */
+const TOKENS_HINT = "A person manages tokens in the web app (Access tokens), including their agents' tokens; an admin can also use `scaffold-admin token` on the server.";
 
 const alreadyRevoked = (id: string, when: string) =>
   new ScaffoldError("CONFLICT", `Access token ${id} was already revoked ${when}.`, "Nothing to do; list tokens without `revoked` to see the active ones.");
