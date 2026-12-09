@@ -153,7 +153,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       </main>
 
       {drawer.taskRef && overview && (
-        <TaskDrawer key={drawer.taskRef} taskRef={drawer.taskRef} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={drawer.onResolved} onChanged={refresh} />
+        <TaskDrawer key={drawer.taskRef} taskRef={drawer.taskRef} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={drawer.onResolved} onChanged={refresh} onAuthRequired={onAuthRequired} />
       )}
 
       <WorkspaceDialogs

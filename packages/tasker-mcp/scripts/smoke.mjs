@@ -212,6 +212,11 @@ check((await callDocs("list_attachments", { subject: "list://SMK/Smoke milestone
 await callDocs("detach", { subject: "list://SMK/Smoke milestone", target: asset.uri });
 check((await callDocs("list_attachments", { subject: "list://SMK/Smoke milestone" })).length === 0, "detach removes it from the milestone");
 
+// GitHub (GH-6): the PR tools are listed; SMK has no repo, so linking one is refused with how to set it.
+const GITHUB_TOOLS = ["link_pull_request", "unlink_pull_request"];
+check(GITHUB_TOOLS.every((n) => toolNames.includes(n)), "stdio lists GitHub's tools");
+await callDocs("link_pull_request", { task: "SMK-1", pull_request: "acme/web#1" }, "VALIDATION");
+
 // Diagrams (DIAG-4): create one with nodes and an edge, add to it with ops, read it back as an outline.
 const DIAGRAM_TOOLS = ["get_diagram", "create_diagram", "edit_diagram"];
 check(DIAGRAM_TOOLS.every((n) => toolNames.includes(n)), "stdio lists Diagram's tools");
@@ -309,7 +314,7 @@ try {
     const remote = await connectHttp(base);
     const remoteTools = (await remote.listTools()).tools.map((t) => t.name);
     check(remote.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold too");
-    check([...DOCS_TOOLS, ...DIAGRAM_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs, diagram and tasker tools, without stdio's upload_file");
+    check([...DOCS_TOOLS, ...DIAGRAM_TOOLS, ...GITHUB_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs, diagram, github and tasker tools, without stdio's upload_file");
     const callHttp = callOn(remote, "/mcp ");
     // Custom prompts (TASKER-21): defined with scaffold-admin, listed by /mcp on the next request
     // (a server per request) and rendered with the given arguments.
