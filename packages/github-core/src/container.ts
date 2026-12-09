@@ -1,4 +1,6 @@
-import type { ActorScope, PlatformServices, Root as PlatformRoot } from "@scaffold/platform-core";
+import { ActivityLogger, type ActorScope, type PlatformServices, type Root as PlatformRoot } from "@scaffold/platform-core";
+import { ConnectionRepository } from "./entities/connection/connection.repository.js";
+import { ConnectionService } from "./entities/connection/connection.service.js";
 import type { GitHubDB } from "./db/schema.js";
 import type { GitHubRoot } from "./github-root.js";
 import type { GitHubNeeds } from "./needs.js";
@@ -13,11 +15,17 @@ export type Root = PlatformRoot<GitHubDB>;
  * registry, through which GitHub reaches Tasker's tasks and spaces (`task://`, `space://`) without
  * importing tasker-core (decisions.md D62).
  *
- * No services yet: the connection (GH-3), space repos (GH-4), pull requests (GH-5), sync (GH-7)
- * and the automation (GH-8) each construct theirs below and add them to the returned object.
+ * The connection is GH-3's; space repos (GH-4), pull requests (GH-5), sync (GH-7) and the automation
+ * (GH-8) construct theirs below, taking the API client from `GitHubClients`
+ * (`entities/connection/github-clients.ts`, the one place the token is decrypted).
  */
-export function createGitHubServices(_root: GitHubRoot, _scope: ActorScope, _platform: PlatformServices, _needs: GitHubNeeds = {}) {
-  return {};
+export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platform: PlatformServices, _needs: GitHubNeeds = {}) {
+  const { db, clock, ids } = root;
+  const activity = new ActivityLogger(scope, clock, ids, platform.links);
+  const connectionRows = new ConnectionRepository();
+  return {
+    githubConnection: new ConnectionService(db, scope, connectionRows, root.api, root.secretKey, activity, clock),
+  };
 }
 
 /** GitHub's own services, as its module contributes them. */

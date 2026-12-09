@@ -1,4 +1,5 @@
 import type { Migration } from "kysely/migration";
+import { m0001_github } from "./0001_github.js";
 
 /**
  * GitHub's migrations, keyed by the name the database records, each prefixed `github/`
@@ -8,4 +9,6 @@ import type { Migration } from "kysely/migration";
  *
  * Each migration runs inside its pass's transaction (decisions.md D29): it can't call `db.transaction()`.
  */
-export const migrations: Record<string, Migration> = {};
+export const migrations: Record<string, Migration> = {
+  "github/0001_github": m0001_github,
+};
