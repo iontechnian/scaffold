@@ -1,5 +1,6 @@
 // Story fixtures: a task's linked pull requests, as get_task's `pull_requests` lists them (GH-12).
 import type { TaskPrSummary, TaskPullRequest } from "../../api";
+import type { SyncReportDTO } from "../../api/pull-requests";
 
 export function pullRequest(patch: Partial<TaskPullRequest> & Pick<TaskPullRequest, "number">): TaskPullRequest {
   const repo = patch.repo ?? "acme/web";
@@ -39,3 +40,11 @@ export const prSummaries: Record<TaskPrSummary["state"], TaskPrSummary> = {
   merged: { count: 1, state: "merged", checks: "passing" },
   closed: { count: 1, state: "closed", checks: null },
 };
+
+/** A sync now answer for WEB's repo, acme/web (GH-18): `synced` by default; pass another outcome and its fields. */
+export function syncReport(patch: Partial<SyncReportDTO["repos"][number]> = {}): SyncReportDTO {
+  return {
+    skipped: null,
+    repos: [{ repo: "acme/web", spaces: ["WEB"], outcome: "synced", pull_requests: 3, changed: 1, error: null, rate_limited_until: null, last_synced_at: "2026-12-09T09:31:00.000Z", ...patch }],
+  };
+}
