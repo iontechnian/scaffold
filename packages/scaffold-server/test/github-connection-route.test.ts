@@ -114,6 +114,7 @@ describe("/api/github/connection", () => {
     expect(bad.status).toBe(400);
     expect(bad.body).toMatchObject({ error: "VALIDATION", message: expect.stringContaining("Bad credentials"), hint: expect.any(String) });
     expect(bad.text).not.toContain("ghp_notright1234");
+    expect(bad.headers.get("cache-control")).toBe("no-store");
     expect((await call(a, "PUT", admin, {})).status).toBe(400);
     expect((await call(a, "PUT", admin, { token: " " })).status).toBe(400);
     expect((await call(a, "GET", admin)).body).toMatchObject({ connected: false });
@@ -132,7 +133,9 @@ describe("/api/github/connection", () => {
     await call(a, "PUT", await issue("alice", "admin"), { token: GOOD });
     const member = await issue("bob", "member");
     expect((await call(a, "GET", member)).body).toEqual({ connected: true, login: "octocat" });
-    expect((await call(a, "PUT", member, { token: GOOD })).status).toBe(403);
+    const forbidden = await call(a, "PUT", member, { token: GOOD });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.headers.get("cache-control")).toBe("no-store");
     expect((await call(a, "DELETE", member)).status).toBe(403);
 
     const agent = await issue("ci-bot", "admin", "agent");

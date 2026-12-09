@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createGitHubModule } from "@scaffold/github-core";
 import { Scaffold } from "@scaffold/platform-core";
@@ -56,6 +56,9 @@ describe("readGitHubToken", () => {
     expect(await readGitHubToken({}, piped("ghp_stdin\n"))).toBe("ghp_stdin\n");
     const tty = Object.assign(Readable.from([]), { isTTY: true }) as unknown as NodeJS.ReadStream;
     await expect(readGitHubToken({}, tty)).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("SCAFFOLD_GITHUB_TOKEN") });
+    // A stdin left open with nothing on it fails instead of hanging.
+    const open = Object.assign(new PassThrough(), { isTTY: false }) as unknown as NodeJS.ReadStream;
+    await expect(readGitHubToken({}, open, 50)).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining("No GitHub token arrived"), hint: expect.stringContaining("-T") });
   });
 });
 

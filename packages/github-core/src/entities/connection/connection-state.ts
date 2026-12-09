@@ -17,7 +17,7 @@ export interface ConnectionState {
  */
 export function connectionState(row: GitHubConnectionTable, key: SecretKeyState, now: string): ConnectionState {
   const name = envName(SECRET_KEY_ENV);
-  const reconnect = `reconnect GitHub (Settings, or \`${CONNECT_CLI}\`)`;
+  const reconnect = `reconnect GitHub (\`${CONNECT_CLI}\`, or PUT /api/github/connection)`;
   if (!key.box) {
     return key.error
       ? { status: "locked", reason: `${key.error.message} Fix it, or ${reconnect} once it is valid.` }

@@ -2,8 +2,6 @@ import { connectGitHubShape } from "@scaffold/github-core";
 import type { App } from "../env.js";
 import { body } from "./body.js";
 
-/** A response to a request that carried a secret is never cached. */
-const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * The instance's GitHub connection (GH-3, docs/suite/github.md §3, decisions.md D63). Any signed-in
@@ -11,7 +9,12 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * human admins, checked by the service. Never over MCP, so the token never passes through an agent.
  */
 export function registerGitHubConnectionRoutes(app: App) {
+  // A request that carried the token is never cached, refusals included (set after the error handler has built them).
+  app.use("/api/github/connection", async (c, next) => {
+    await next();
+    if (c.req.method === "PUT") c.res.headers.set("Cache-Control", "no-store");
+  });
   app.get("/api/github/connection", async (c) => c.json(await c.get("svc").services.githubConnection.status()));
-  app.put("/api/github/connection", async (c) => c.json(await c.get("svc").services.githubConnection.connect(await body(c, connectGitHubShape)), 200, NO_STORE));
+  app.put("/api/github/connection", async (c) => c.json(await c.get("svc").services.githubConnection.connect(await body(c, connectGitHubShape))));
   app.delete("/api/github/connection", async (c) => c.json(await c.get("svc").services.githubConnection.disconnect()));
 }

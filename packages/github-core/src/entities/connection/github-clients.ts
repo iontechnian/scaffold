@@ -24,7 +24,7 @@ export class GitHubClients {
   async client(db: Db): Promise<GitHubApi> {
     const row = await this.rows.get(db);
     if (!row) {
-      throw new ScaffoldError("VALIDATION", "GitHub isn't connected.", `An admin connects it first, in the web app's GitHub settings or with \`${CONNECT_CLI}\`.`);
+      throw new ScaffoldError("VALIDATION", "GitHub isn't connected.", `An admin connects it first, with \`${CONNECT_CLI}\` on the server (or PUT /api/github/connection).`);
     }
     const key = this.secretKey();
     const state = connectionState(row, key, this.clock.now());

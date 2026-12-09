@@ -3,7 +3,7 @@ import { GitHubApiError } from "../../api/github-api-error.js";
 import type { GitHubApiFactory } from "../../api/github-api.port.js";
 import type { Db } from "../../shared/db.js";
 import { connectionState } from "./connection-state.js";
-import { CONNECT_CLI, CONNECTION_TOKEN_PURPOSE } from "./connection-token.js";
+import { CONNECT_CLI, CONNECTION_ID, CONNECTION_TOKEN_PURPOSE } from "./connection-token.js";
 import type { GitHubConnectionDTO, GitHubConnectionSummaryDTO } from "./connection.dto.js";
 import type { ConnectionRepository } from "./connection.repository.js";
 import type { ConnectGitHubInput } from "./connection.shapes.js";
@@ -100,7 +100,7 @@ export class ConnectionService {
         summary: `${this.scope.who} ${was} (token ending ${row.token_last4}${row.expires_at ? `, expires ${row.expires_at.slice(0, 10)}` : ""})${replaced}`,
       });
     });
-    return this.toDto({ id: "github", ...row });
+    return this.toDto({ id: CONNECTION_ID, ...row });
   }
 
   /** Removes the token. Space repos, cached pull requests and their links stay (github.md §3). */
@@ -110,7 +110,7 @@ export class ConnectionService {
     await this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx);
       if (!before || !(await this.rows.delete(trx))) {
-        throw new ScaffoldError("CONFLICT", "GitHub isn't connected.", `Nothing to disconnect; connect with \`${CONNECT_CLI}\` or the GitHub settings screen.`);
+        throw new ScaffoldError("CONFLICT", "GitHub isn't connected.", `Nothing to disconnect; connect with \`${CONNECT_CLI}\` (or PUT /api/github/connection).`);
       }
       await this.activity.log(trx, { action: "github_disconnected", summary: `${this.scope.who} disconnected GitHub (was ${before.login}, token ending ${before.token_last4})` });
     });
@@ -140,7 +140,7 @@ export class ConnectionService {
     throw new ScaffoldError(
       "FORBIDDEN",
       `${what} is for people signed in as themselves; ${via ? `${via} is acting as ${actor.id}` : `${actor.id} is an agent`}.`,
-      `A human admin connects GitHub in the web app's GitHub settings or with \`${CONNECT_CLI}\` on the server, so the token never passes through an agent.`,
+      `A human admin connects GitHub with \`${CONNECT_CLI}\` on the server or PUT /api/github/connection, so the token never passes through an agent.`,
     );
   }
 }

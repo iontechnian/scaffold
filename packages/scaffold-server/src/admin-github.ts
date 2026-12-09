@@ -21,16 +21,36 @@ export interface GitHubCommandOptions {
   readToken: () => Promise<string>;
 }
 
-/** The token for `connect`: `SCAFFOLD_GITHUB_TOKEN` (`readEnv`), else piped stdin; a terminal is refused, so the token isn't echoed. */
-export async function readGitHubToken(env: NodeJS.ProcessEnv = process.env, stdin: NodeJS.ReadStream = process.stdin): Promise<string> {
+/**
+ * The token for `connect`: `SCAFFOLD_GITHUB_TOKEN` (`readEnv`), else piped stdin; a terminal is
+ * refused, so the token isn't echoed, and a stdin left open with nothing on it fails after `timeoutMs`
+ * instead of hanging.
+ */
+export async function readGitHubToken(env: NodeJS.ProcessEnv = process.env, stdin: NodeJS.ReadStream = process.stdin, timeoutMs = 30_000): Promise<string> {
   const fromEnv = readEnv("GITHUB_TOKEN", env);
   if (fromEnv?.trim()) return fromEnv;
   if (stdin.isTTY) {
     throw new ScaffoldError("VALIDATION", "No GitHub token given.", `Pipe it on stdin (scaffold-admin github connect < token.txt) or set ${envName("GITHUB_TOKEN", env)}; it is never taken as an argument.`);
   }
-  const chunks: Buffer[] = [];
-  for await (const c of stdin) chunks.push(c as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  const noInput = () =>
+    new ScaffoldError("VALIDATION", `No GitHub token arrived on stdin within ${timeoutMs / 1000} s.`, `Pipe it in (scaffold-admin github connect < token.txt; with docker compose exec, add -T) or set ${envName("GITHUB_TOKEN", env)}.`);
+  let timer: NodeJS.Timeout | undefined;
+  const read = (async () => {
+    const chunks: Buffer[] = [];
+    for await (const c of stdin) chunks.push(c as Buffer);
+    return Buffer.concat(chunks).toString("utf8");
+  })();
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      stdin.destroy();
+      reject(noInput());
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const describe = (c: GitHubConnectionDTO, out: Out) => {

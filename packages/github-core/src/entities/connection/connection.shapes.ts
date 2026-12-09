@@ -9,4 +9,4 @@ export const connectGitHubShape = {
     .max(1000)
     .describe("A GitHub personal access token (fine-grained recommended) with read access to the spaces' repositories: Metadata, Pull requests, Commit statuses and Contents. Verified with GitHub, then stored encrypted; never returned."),
 };
-export type ConnectGitHubInput = { token: string };
+export type ConnectGitHubInput = z.infer<z.ZodObject<typeof connectGitHubShape>>;
