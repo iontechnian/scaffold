@@ -61,7 +61,7 @@ describe("ConnectionService", () => {
     });
     expect(fake.token).toBe(TOKEN);
     expect(fake.calls.map((c) => c.method)).toEqual(["viewer"]);
-    expect(await svc.services.githubConnection.status()).toEqual(dto);
+    expect(await svc.services.githubConnection.status()).toEqual({ ...dto, repos: [] });
     expect(JSON.stringify(dto)).not.toContain(TOKEN);
 
     const activity = await svc.services.activity.getActivity({});

@@ -9,6 +9,12 @@ import type { ConnectionRepository } from "./connection.repository.js";
 import type { ConnectGitHubInput } from "./connection.shapes.js";
 import type { GitHubConnectionTable } from "./connection.table.js";
 import type { SecretKeyState } from "./secret-key-state.js";
+import type { RepoSyncStatusDTO } from "../sync/repo-sync.dto.js";
+
+/** What the status reads of sync (`PullRequestSync.statuses`): each live repo's sync state. */
+export interface RepoSyncStatuses {
+  statuses(): Promise<RepoSyncStatusDTO[]>;
+}
 
 const NOT_CONNECTED: GitHubConnectionDTO = {
   connected: false,
@@ -43,13 +49,14 @@ export class ConnectionService {
     private readonly secretKey: () => SecretKeyState,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
+    private readonly sync: RepoSyncStatuses,
   ) {}
 
-  /** The connection: in full for an admin, only `connected` and `login` for a member. */
+  /** The connection: in full, with each repo's sync state (`repos`, GH-7), for an admin; only `connected` and `login` for a member. */
   async status(): Promise<GitHubConnectionDTO | GitHubConnectionSummaryDTO> {
     const row = await this.rows.get(this.db);
     if (this.scope.role !== "admin") return { connected: !!row, login: row?.login ?? null };
-    return row ? this.toDto(row) : NOT_CONNECTED;
+    return { ...(row ? this.toDto(row) : NOT_CONNECTED), repos: await this.sync.statuses() };
   }
 
   /**
