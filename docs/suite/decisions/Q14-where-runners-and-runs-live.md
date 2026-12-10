@@ -1,0 +1,1 @@
+**Q14 (raised 2026-12-10, RUN space; settle in RUN-1).** Where do runners, runs and stages live: a `runner` module with its own tables and packages (`runner-core`, linking to `task://`, like Docs and GitHub), or entities inside Tasker? Lean: a module, so an instance without runners has empty tables and Tasker stays unaware of it (the pattern of D62).

@@ -1,6 +1,6 @@
 # The build pipeline: spending fewer tokens, then moving it into scaffold
 
-The sandbox build loop ([build-loop.md](build-loop.md), [sandbox.md](sandbox.md)) works, but it spends a lot of tokens. This note records where they go (measured on 2026-12-04), what to change, and how the loop could become part of scaffold. Tasks: the *Sandbox & pipeline* list in the `SCAFF` space (SCAFF-16 to SCAFF-29).
+The sandbox build loop ([build-loop.md](build-loop.md), [sandbox.md](sandbox.md)) works, but it spends a lot of tokens. This note records where they go (measured on 2026-12-04), what to change, and how the loop could become part of scaffold. Tasks: the *Sandbox & pipeline* list in the `SCAFF` space (SCAFF-16 to SCAFF-29); phase 3 moved to the `RUN` space ([suite/runner.md](suite/runner.md)).
 
 ## 1. Where the tokens go
 
@@ -36,7 +36,7 @@ Phase 1 changes only docs and configuration; phase 2 adds scripts and a small tr
 | SCAFF-18 | `decisions.md` becomes an index; one file per decision and question | 2 (conflicts), 4 |
 | SCAFF-19 | Coordinator: background CI waits, review at medium by default, short templated developer prompts, per-task model (`model:sonnet` tag), restart with a handover on long runs | 4, 6 |
 | SCAFF-20 | The developer runs `/code-review medium` on its own diff before the PR and fixes findings while its context is warm | 2 |
-| SCAFF-21 (phase 2) | `scripts/task/start`, `check`, `ship`: the routine steps as scripts with short output | 3 |
+| RUN-2 (was SCAFF-21; phase 2) | `scripts/task/start`, `check`, `ship`: the routine steps as scripts with short output | 3 |
 | SCAFF-22 (phase 2) | A `brief` response for Tasker's write tools | 5 |
 | SCAFF-23 (phase 2) | `claim_task` refuses unknown arguments | 7 |
 
@@ -44,11 +44,4 @@ Model choice is the largest single lever (a smaller model costs a fraction per t
 
 ## 3. Phase 3: the pipeline as part of scaffold
 
-The loop's control flow is fixed rules, so it need not be an LLM. Outline, to be settled by SCAFF-24:
-
-- **A runner instead of the coordinator.** It picks ready tasks and walks each through stages: *prepare* (script), *build* (a fresh agent, `claude -p` with a focused prompt), *check* (script), *review* (a fresh agent that didn't write the code), *merge* (script, behind gates: CI green, findings resolved, evidence when the space requires it). Retry limits and "stop and ask the person" are build-loop.md's rules as code. Each agent starts with a small context and ends with its stage.
-- **Runs in the tracker.** A run per task build, with stages, attempts, status, session id, and tokens and cost per stage (from `claude -p --output-format json`), linked to the task. The web UI shows them on the task and in a pipeline view, with budgets per task and per run (SCAFF-25, SCAFF-28).
-- **The runner lives in the sandbox.** Agents with permission prompts off stay in the container; the scaffold server on the person's machine stores state and shows it but never starts agents. The runner talks to the tracker over its HTTP API with the sandbox's token (SCAFF-26).
-- **Briefings.** Scaffold assembles what a build agent needs up front: the task, the decisions and docs it links, files that related tasks touched, open PRs on the same files. That replaces much of the exploration agents do now (SCAFF-27).
-
-Open points for SCAFF-24: a `pipeline` module with its own tables or an entity in Tasker (lean: a module, linking to `task://`); `claude -p` or the Agent SDK, and auth with the person's Claude login; what happens when a budget is hit (lean: park the task with a `question` comment, like the retry limit).
+Moved to its own space and design note: [suite/runner.md](suite/runner.md) (the `RUN` space, decisions D69 to D71). A runner program in each sandbox replaces the LLM coordinator; sandboxes are made by a host launcher from definitions stored in scaffold; spaces are assigned to sandboxes, and scaffold shows runners and runs. SCAFF-21 and SCAFF-24 to SCAFF-28 became RUN-2, RUN-1, RUN-4, RUN-5, RUN-8 and RUN-7/RUN-12.
