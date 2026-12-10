@@ -11,6 +11,7 @@ Platform, Docs, Evidence and Diagram are built; the GitHub integration is planne
 | [evidence.md](evidence.md) | Evidence: structured proof of work on a Tasker task, stored in Tasker, with images kept in Docs. |
 | [diagram.md](diagram.md) | Diagram: nodes and arrows with documented meaning, stored as a doc, edited on a canvas, readable by agents. |
 | [github.md](github.md) | GitHub: an instance-wide connection, a repo per space, pull requests linked to tasks, polling sync and optional status automation. |
+| [runner.md](runner.md) | Runners and sandboxes: a host launcher makes sandboxes from definitions stored in scaffold, spaces are assigned to them, and the runner inside builds, reviews and merges released tasks (the `RUN` space). |
 | [decisions.md](decisions.md) | The index of decisions taken so far and of the open questions each task must settle; each one, with its reasons, is a file in [decisions/](decisions/). |
 | [plan.md](plan.md) | The phases, how the tasks map onto them, and the order to build them in. |
 
