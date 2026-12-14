@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitHubApi, GitHubApiFactory } from "../src/api/github-api.port.js";
 import type { PullRequestPage } from "../src/api/github-api.types.js";
 import { createGitHubModule, PullRequestDetail, RelistOnUnarchive, SpaceRepoPart, type GitHubConnectionDTO } from "../src/index.js";
+import { RepoSyncRepository } from "../src/entities/sync/repo-sync.repository.js";
 import { FakeGitHub } from "./fake-github.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
@@ -105,6 +106,38 @@ describe("unarchiving a space catches up its repo's older open PRs", () => {
 
   it("an unarchive while a pass runs survives the pass, so the next pass still lists the open PRs", async () => {
     const svc = await open();
+    wrap = (api) => ({
+      ...api,
+      pullRequestsUpdatedSince: (repo, since) =>
+        (async function* (): AsyncGenerator<PullRequestPage> {
+          yield* api.pullRequestsUpdatedSince(repo, since);
+          await svc.services.spaces.updateSpace({ space: "APP", archived: false });
+        })(),
+    });
+    tick(60_000);
+    fake.calls.length = 0;
+    await svc.services.pullRequestSync.syncAll();
+    expect(openListings()).toBe(0);
+    wrap = (api) => api;
+    tick(60_000);
+    await svc.services.pullRequestSync.syncAll();
+    expect(openListings()).toBe(1);
+    expect(await prsOf(svc, "APP-1")).toEqual(["acme/web#1 open"]);
+  });
+
+  it("a pass works from the row as it is under its lease, so another pass ending just before can't make it drop an unarchive", async () => {
+    const svc = await open();
+    // A relist is pending (APP unarchived and archived again) when this pass reads the row; another
+    // pass completes it (relist_open back to 0) between that read and this pass's lease.
+    await svc.services.spaces.updateSpace({ space: "APP", archived: false });
+    await svc.services.spaces.updateSpace({ space: "APP", archived: true });
+    const lease = RepoSyncRepository.prototype.lease;
+    const spy = vi.spyOn(RepoSyncRepository.prototype, "lease").mockImplementationOnce(async function (this: RepoSyncRepository, db, ...rest) {
+      await db.updateTable("github_repo_sync").set({ relist_open: 0 }).execute();
+      return lease.call(this, db, ...rest);
+    });
+    cleanups.push(() => spy.mockRestore());
+    // APP is unarchived while the pass runs: that request must outlive the pass.
     wrap = (api) => ({
       ...api,
       pullRequestsUpdatedSince: (repo, since) =>

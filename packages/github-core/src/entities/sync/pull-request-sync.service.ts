@@ -193,7 +193,11 @@ export class PullRequestSync {
     };
     const counts = () => ({ pull_requests: seen.size, changed });
     try {
-      const since = walkSince(state.cursor, now);
+      // The cursor and relist_open the pass works from are read under the lease: a pass that ended
+      // between the read above and the lease may have moved them, and `succeed` compares against these
+      // to keep a rewind or a relist request made while this pass runs.
+      const start = (await this.rows.get(this.db, repo.repo_id))!;
+      const since = walkSince(start.cursor, now);
       await walk(api.pullRequestsUpdatedSince(ref, since));
       floor = since;
       // A repo's first pass lists every open PR, so one untouched for longer than the window still
@@ -201,7 +205,7 @@ export class PullRequestSync {
       // open PRs are listed again while a recently updated one's checks are pending: CI finishing
       // doesn't change a PR's updated_at, so the incremental walk wouldn't see it. That last re-read
       // is optional: below the reserve it is skipped and the pass completes.
-      const mustList = !state.cursor || state.relist_open > 0;
+      const mustList = !start.cursor || start.relist_open > 0;
       if (mustList || (!low && (await this.prRows.hasPendingChecks(this.db, repo.repo_id, plus(now, -PENDING_CHECKS_MS))))) {
         if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
         await walk(api.openPullRequests(ref));
@@ -209,7 +213,7 @@ export class PullRequestSync {
       const syncedAt = this.clock.now();
       const error = [failedMessage(failed), withheldMessage(withheld)].filter(Boolean).join(" ") || null;
       const reached = oldestFailed ? earlier(newest, oldestFailed) : newest;
-      await this.rows.succeed(this.db, repo.repo_id, owner, state, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low, relist_open: relist });
+      await this.rows.succeed(this.db, repo.repo_id, owner, start, { cursor: later(start.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low, relist_open: relist });
       return done("synced", { ...counts(), error, last_synced_at: syncedAt, rate_limited_until: low });
     } catch (err) {
       if (err instanceof Stopped) {
