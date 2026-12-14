@@ -374,7 +374,7 @@ describe("PullRequestService.link and unlink", () => {
     expect(await prsOf(svc, "WEB-1")).toBeUndefined();
   });
 
-  it("locks the new row and links when the repo row is replaced by the same repo while the lock waits (GH-16)", async () => {
+  it("links when the repo row is replaced by the same repo while the lock waits, running the transaction again so every lock is taken in space id order (GH-16, GH-17)", async () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "Login" });
     const row = await repoRow(svc, "WEB");
@@ -394,9 +394,14 @@ describe("PullRequestService.link and unlink", () => {
     expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
     // On Postgres the first lock of WEB's row missed the deleted row and the second took the new one; SQLite ran the replace first.
     expect(locks.mock.calls.filter(([, spaceId]) => spaceId === row.space_id)).toHaveLength(testDialect === "postgres" ? 2 : 1);
+    // The second was in a new transaction: no transaction locked a row after a higher space id's, or
+    // locked one twice, which could deadlock with a sync upsert taking the new row first.
+    const byTrx = new Map<unknown, string[]>();
+    for (const [trx, spaceId] of locks.mock.calls) byTrx.set(trx, [...(byTrx.get(trx) ?? []), spaceId]);
+    for (const ids of byTrx.values()) expect(ids).toEqual([...new Set(ids)].sort());
   });
 
-  it("locks again when the first lock misses but the space has the repo, and refuses with CONFLICT only when that misses too (GH-16)", async () => {
+  it("runs the link's transaction again when its lock misses but the space has the repo, and refuses with CONFLICT after three misses (GH-16, GH-17)", async () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "Login" });
     const web = (await repoRow(svc, "WEB")).space_id;
@@ -415,11 +420,14 @@ describe("PullRequestService.link and unlink", () => {
     expect(webLocks()).toBe(2);
     expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
 
+    // Each try is its own transaction.
+    expect(new Set(locks.mock.calls.filter(([, spaceId]) => spaceId === web).map(([trx]) => trx)).size).toBe(2);
+
     locks.mockClear();
-    misses = 2;
+    misses = 3;
     const error = await svc.services.pullRequests.link({ task: "WEB-2", pull_request: "1" }).catch((err: unknown) => err);
-    expect(error).toMatchObject({ code: "CONFLICT", message: "WEB's GitHub repo changed more than once while WEB-2 was being linked.", hint: "Link the pull request again." });
-    expect(webLocks()).toBe(2);
+    expect(error).toMatchObject({ code: "CONFLICT", message: "WEB's GitHub repo kept changing while WEB-2 was being linked.", hint: "Link the pull request again." });
+    expect(webLocks()).toBe(3);
     expect(await prsOf(svc, "WEB-2")).toBeUndefined();
   });
 
@@ -491,6 +499,24 @@ describe("PullRequestService.link and unlink", () => {
     expect(order).toEqual(["upsert", "clear"]);
     // The link was made while APP had the repo; clearing it afterwards leaves it be.
     expect((await prsOf(svc, "APP-1"))?.map((p) => p.number)).toEqual([1]);
+  });
+
+  it("answers an upsert that would change nothing from reads, without locking the spaces' rows (GH-17)", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "WEB-1: x" });
+    await upsert(svc, pr);
+    const locks = vi.spyOn(SpaceRepoRepository.prototype, "lock");
+    expect(await upsert(svc, pr)).toMatchObject({ changed: false, pull_request: { number: 1 } });
+    expect(locks).not.toHaveBeenCalled();
+    // A title change, even one that writes no entry, and an auto link to make both take the locks.
+    const renamed = fake.updatePullRequest("acme/web", 1, { title: "WEB-1: y" });
+    expect(await upsert(svc, renamed)).toMatchObject({ changed: true });
+    expect(locks).toHaveBeenCalled();
+    locks.mockClear();
+    await svc.db.deleteFrom("github_task_pull_requests").execute();
+    expect(await upsert(svc, renamed)).toMatchObject({ changed: true });
+    expect(locks).toHaveBeenCalled();
+    expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
   });
 
   it("locks the rows of the spaces sharing a repo in space id order, so links into both spaces at once both succeed (GH-17)", async () => {
