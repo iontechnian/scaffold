@@ -41,14 +41,14 @@ describe("runGitHubCommand backfill", () => {
     expect(lines).toEqual([
       "WEB (acme/web): 2 tasks with metadata.pr",
       "linked acme/web#1 to WEB-1 (ready)",
-      "skipped WEB-2 https://github.com/acme/api/pull/4: another repo (acme/api#4 isn't in WEB's repo acme/web)",
+      "skipped WEB-2 https://github.com/acme/api/pull/4: another repo (acme/api#4 isn't in WEB's repo acme/web: GitHub has no repo acme/api the token can read)",
       "1 linked, 1 skipped.",
     ]);
     lines.length = 0;
     await backfill("WEB");
     expect(lines.slice(1)).toEqual([
       "skipped WEB-1 https://github.com/acme/web/pull/1: already linked",
-      "skipped WEB-2 https://github.com/acme/api/pull/4: another repo (acme/api#4 isn't in WEB's repo acme/web)",
+      "skipped WEB-2 https://github.com/acme/api/pull/4: another repo (acme/api#4 isn't in WEB's repo acme/web: GitHub has no repo acme/api the token can read)",
       "0 linked, 2 skipped (1 already linked).",
     ]);
     expect(GITHUB_USAGE).toContain("scaffold-admin github backfill [SPACE]");

@@ -23,7 +23,7 @@ export function describeBackfillReport(report: PrBackfillReportDTO, out: Out): v
   if (!report.spaces.length) return out("No non-archived space has a GitHub repo; set one with `scaffold-admin github repo set <SPACE> <owner/name>`.");
   for (const s of report.spaces) {
     out(`${s.space} (${s.repo}): ${s.tasks_with_pr} task${s.tasks_with_pr === 1 ? "" : "s"} with metadata.pr`);
-    if (!s.complete) out(`  only its first 5000 tasks were read; the rest were not backfilled`);
+    if (!s.complete) out(`  it has 5000 tasks or more, the most one query reads: some tasks may not have been backfilled`);
   }
   for (const l of report.linked) out(`linked ${l.pull_request} to ${l.task} (${l.state})`);
   for (const s of report.skipped) out(`skipped ${s.task} ${s.value}: ${REASON[s.reason]}${s.reason === "already_linked" ? "" : ` (${s.detail})`}`);

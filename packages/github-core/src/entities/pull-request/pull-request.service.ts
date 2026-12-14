@@ -10,10 +10,10 @@ import { autoLinkedSummary, backfillLinkSummary, droppedSummary, manualFromAutoS
 import { bodyRefs, matchRefs, type MatchedRef } from "./pr-matching.js";
 import { parsePullRequestRef, PULL_REQUEST_FORMS, shownRef, type PullRequestRef } from "./pull-request-ref.js";
 import { pullRequestDto, stablePrLink, taskPullRequestView } from "./pull-request-view.js";
-import type { LinkedPullRequestDTO, TaskPullRequestView, UnlinkedPullRequestDTO, UpsertedPullRequest } from "./pull-request.dto.js";
+import type { TaskPullRequestView, UnlinkedPullRequestDTO, UpsertedPullRequest } from "./pull-request.dto.js";
 import type { PullRequestRepository } from "./pull-request.repository.js";
 import type { LinkPullRequestInput, UnlinkPullRequestInput } from "./pull-request.shapes.js";
-import type { LinkOptions } from "./link-options.js";
+import type { LinkOptions, LinkResult } from "./link-options.js";
 import type { GitHubPullRequestsTable } from "./pull-request.table.js";
 import { resolveTask } from "./task-ref.js";
 
@@ -79,7 +79,7 @@ export class PullRequestService {
    * when the repo row kept changing during the link (Postgres only; linking again works).
    * `options.backfill` is GH-9's backfill from `metadata.pr` (`link-options.ts`).
    */
-  async link(input: LinkPullRequestInput, options: LinkOptions = {}): Promise<LinkedPullRequestDTO> {
+  async link(input: LinkPullRequestInput, options: LinkOptions = {}): Promise<LinkResult> {
     const task = await resolveTask(this.links, this.db, input.task);
     const repo = await this.spaceRepos.get(this.db, task.spaceId);
     if (!repo) throw noRepo(task);
@@ -122,9 +122,9 @@ export class PullRequestService {
       }
       // The upsert leaves this task's link to us, so one action makes one entry.
       const { row, madeLive } = await this.upsert(trx, pr, task.id);
-      // The backfill's links, and the auto links its fetch made, start handled (github.md §7).
+      // The backfill's links start handled, and so do the auto links its fetch made to a merged or closed PR (github.md §7).
       const settled = options.backfill ? automationState(row) : null;
-      for (const t of settled ? madeLive : []) await this.rows.updateLink(trx, t, row.id, { acted_state: settled });
+      for (const t of settled === "merged" || settled === "closed" ? madeLive : []) await this.rows.updateLink(trx, t, row.id, { acted_state: settled });
       const uri = stablePrLink(row.id);
       const done = { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
       const link = await this.rows.link(trx, task.id, row.id);
@@ -132,12 +132,15 @@ export class PullRequestService {
       const linked = { source: "manual" as const, removed: null, linked_by: this.scope.actor.id, linked_at: now };
       if (link?.removed === null) {
         // The backfill leaves a live link as it is, as it skips one it sees before the fetch.
-        if (link.source === "manual" || options.backfill) return done;
+        if (options.backfill) return { ...done, left: "already_linked" };
+        if (link.source === "manual") return done;
         // A live auto link becomes manual, so sync never drops a link someone asked for (D65 (3)).
         await this.rows.updateLink(trx, task.id, row.id, linked);
         await this.log(trx, task.id, "github_pr_link_made_manual", manualFromAutoSummary(this.scope.who, row.number, task.ref), { source: ["auto", "manual"], pull_request: [uri, uri] });
         return done;
       }
+      // Nor does it revive a tombstone (one unlinked by hand during its fetch).
+      if (options.backfill && link?.removed === "unlinked") return { ...done, left: "unlinked" };
       const made = settled ? { ...linked, acted_state: settled } : linked;
       if (link) await this.rows.updateLink(trx, task.id, row.id, made);
       // A concurrent write may have linked it first: then make that link this one.

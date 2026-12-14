@@ -1,5 +1,6 @@
 import { invalid, requireAdmin, ScaffoldError, type ActorScope, type LinkRegistry } from "@scaffold/platform-core";
 import { GitHubApiError } from "../../api/github-api-error.js";
+import type { GitHubApi } from "../../api/github-api.port.js";
 import type { Db } from "../../shared/db.js";
 import { automationState } from "../automation/automation-state.js";
 import type { GitHubClients } from "../connection/github-clients.js";
@@ -13,8 +14,7 @@ import { inRepo, metadataPullRequests } from "./metadata-pr.js";
 import type { PrBackfillReportDTO } from "./pr-backfill.dto.js";
 
 export const BACKFILL_CLI = "scaffold-admin github backfill [SPACE]";
-const PAGE = 200;
-/** `queryTasks` reads at most this many tasks per query. */
+/** `queryTasks` reads at most this many tasks per query; the backfill reads a space's tasks in one. */
 const QUERY_CAP = 5000;
 
 interface BackfillSpace {
@@ -32,8 +32,9 @@ interface BackfillSpace {
  * status automation never acts on these old PRs. Admin-only.
  *
  * Idempotent: a PR the task already has a live link to is skipped before GitHub is called, and so is
- * one someone unlinked by hand (its tombstone stands). Other repos' URLs and values that aren't PR
- * URLs are reported as skipped. A failed link (GitHub has no such PR) is reported and the run goes
+ * one someone unlinked by hand (its tombstone stands). A URL naming another owner/name is looked up
+ * on GitHub once per run (GitHub follows renamed and transferred repos): one that is the space's repo
+ * under an old name is linked; other repos' URLs, and values that aren't PR URLs, are reported as skipped. A failed link (GitHub has no such PR) is reported and the run goes
  * on, except that once GitHub refuses access to a space's repo its other PRs aren't tried; GitHub
  * unreachable, rate-limited or refusing the token stops the run, since every later link would fail
  * the same way, and running it again carries on from there.
@@ -57,7 +58,9 @@ export class PrBackfillService {
     const spaces = await this.spaces(input.space);
     const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [] };
     // Not connected (or a locked or expired token) fails every link alike: say so once, up front.
-    if (spaces.length) await this.clients.client(this.db);
+    const api = spaces.length ? await this.clients.client(this.db) : null;
+    // Other owner/names the URLs give, by lowercased name: the repo id GitHub resolves each to, or why not.
+    const named = new Map<string, { repo_id: string } | { error: string }>();
     for (const space of spaces) {
       const repo = `${space.repo.owner}/${space.repo.name}`;
       const { tasks, complete } = await this.tasksWithPr(tasker, space.key);
@@ -74,8 +77,16 @@ export class PrBackfillService {
           }
           const full = `${pr.owner}/${pr.name}#${pr.number}`;
           if (!inRepo(pr, space.repo)) {
-            skip("other_repo", `${full} isn't in ${space.key}'s repo ${repo}`);
-            continue;
+            // The space's repo under an old name (renamed or transferred) is still the space's repo.
+            const found = await resolveRepo(api!, named, pr);
+            if ("error" in found) {
+              skip("other_repo", `${full} isn't in ${space.key}'s repo ${repo}: ${found.error}`);
+              continue;
+            }
+            if (found.repo_id !== space.repo.repo_id) {
+              skip("other_repo", `${full} isn't in ${space.key}'s repo ${repo}`);
+              continue;
+            }
           }
           // The same PR twice in one task (its URL and its /files page, say) is linked once.
           if (seen.has(pr.number)) {
@@ -99,7 +110,10 @@ export class PrBackfillService {
           }
           try {
             const done = await this.pullRequests.link({ task: task.id, pull_request: `${space.repo.owner}/${space.repo.name}#${pr.number}` }, { backfill: true });
-            out.linked.push({ task: task.ref, pull_request: `${done.pull_request.repo}#${done.pull_request.number}`, state: automationState(done.pull_request) });
+            // Linked or unlinked by someone else between the check above and the link's transaction.
+            if (done.left === "already_linked") skip("already_linked", `${full} was linked to ${task.ref} while the backfill ran`);
+            else if (done.left === "unlinked") skip("unlinked", `${full} was unlinked from ${task.ref} by hand while the backfill ran`);
+            else out.linked.push({ task: task.ref, pull_request: `${done.pull_request.repo}#${done.pull_request.number}`, state: automationState(done.pull_request) });
           } catch (err) {
             if (!(err instanceof ScaffoldError) || stops(err)) throw err;
             const why = err.hint ? `${err.message} ${err.hint}` : err.message;
@@ -135,26 +149,40 @@ export class PrBackfillService {
 
   /**
    * The space's tasks (closed ones included, archived ones not) that have a `metadata.pr`, by number.
-   * `complete` is false when the query's cap (`queryTasks` reads at most 5000 tasks) cut the list short.
+   * One query, so the list is one snapshot: paging by offset could skip a task whose priority or due
+   * date changed between pages. `complete` is false when the query reached its cap of 5000 tasks,
+   * which can't tell exactly 5000 from more, so some tasks may not have been read.
    */
   private async tasksWithPr(tasker: BackfillTaskerServices, space: string): Promise<{ tasks: { id: string; ref: string; metadata: Record<string, unknown> | null }[]; complete: boolean }> {
-    // "priority" ends on the task number, so pages don't shift between queries.
-    const refs = new Set<string>();
-    let total = 0;
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await tasker.tasks.queryTasks({ space, include_closed: true, sort: "priority", limit: PAGE, offset });
-      for (const t of page.tasks) refs.add(t.ref);
-      total = page.total;
-      if (!page.has_more || !page.tasks.length) break;
-    }
+    const all = await tasker.tasks.queryTasks({ space, include_closed: true, limit: QUERY_CAP });
     const out = [];
     const number = (ref: string) => Number(ref.slice(ref.lastIndexOf("-") + 1));
-    for (const ref of [...refs].sort((a, b) => number(a) - number(b))) {
+    for (const ref of all.tasks.map((t) => t.ref).sort((a, b) => number(a) - number(b))) {
       const t = await tasker.tasks.getTask({ task: ref, comments: "none", activity: false });
       if (t.metadata?.pr !== undefined && t.metadata.pr !== null) out.push(t);
     }
-    return { tasks: out, complete: total < QUERY_CAP };
+    return { tasks: out, complete: all.total < QUERY_CAP };
   }
+}
+
+/**
+ * The repo GitHub resolves a URL's owner/name to, asked once per name per run. A name GitHub has no
+ * repo for, or refuses, is reported as another repo; failures that stop the run are rethrown.
+ */
+async function resolveRepo(api: GitHubApi, named: Map<string, { repo_id: string } | { error: string }>, pr: { owner: string; name: string }): Promise<{ repo_id: string } | { error: string }> {
+  const key = `${pr.owner}/${pr.name}`.toLowerCase();
+  let found = named.get(key);
+  if (!found) {
+    try {
+      found = { repo_id: (await api.repo(pr.owner, pr.name)).data.id };
+    } catch (err) {
+      if (!(err instanceof ScaffoldError) || stops(err)) throw err;
+      const name = `${pr.owner}/${pr.name}`;
+      found = { error: err.code === "NOT_FOUND" ? `GitHub has no repo ${name} the token can read` : `GitHub refused ${name}: ${err.message}` };
+    }
+    named.set(key, found);
+  }
+  return found;
 }
 
 /** Failures that would fail every later link too: GitHub unreachable, rate-limited, or the token refused. */

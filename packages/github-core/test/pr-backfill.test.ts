@@ -158,34 +158,64 @@ describe("the backfill", () => {
       [1, "auto", null],
       [2, "manual", "unlinked"],
     ]);
-    // A link that went live after the backfill looked (a sync in between) is left as it is too.
-    await svc.services.pullRequests.link({ task: "WEB-1", pull_request: String(auto.number) }, { backfill: true });
-    expect((await links(svc))[0]).toMatchObject({ number: 1, source: "auto", removed: null });
+    // A link that went live, or was unlinked by hand, after the backfill looked is left as it is too,
+    // and the answer says so, so the report doesn't count it as linked.
+    expect(await svc.services.pullRequests.link({ task: "WEB-1", pull_request: String(auto.number) }, { backfill: true })).toMatchObject({ left: "already_linked" });
+    expect(await svc.services.pullRequests.link({ task: "WEB-2", pull_request: String(unlinked.number) }, { backfill: true })).toMatchObject({ left: "unlinked" });
+    expect((await links(svc)).map((l) => [l.number, l.source, l.removed])).toEqual([
+      [1, "auto", null],
+      [2, "manual", "unlinked"],
+    ]);
   });
 
-  it("doesn't move tasks with the automation settings on, including tasks the fetched PRs name", async () => {
+  it("doesn't move tasks with the automation settings on, including tasks a fetched merged PR names", async () => {
     const svc = await open();
     for (const name of ["pr_opened_moves_to_review", "pr_merged_moves_to_done"] as const) {
       await svc.services.processSettings.setProcessSetting({ space: "WEB", name, value: true });
     }
-    const ready = fake.addPullRequest("acme/web", { title: "Login" });
+    // Its body names WEB-4, an open PR: that auto link is acted on as a sync would act on it.
+    const ready = fake.addPullRequest("acme/web", { title: "Login", body: "Tasks: WEB-4" });
     // Its body names WEB-3 too, so its fetch auto-links WEB-3: that link is an old PR as well.
     const merged = fake.addPullRequest("acme/web", { title: "Signup", body: "Tasks: WEB-3", state: "merged", merged_at: fake.now.toISOString(), closed_at: fake.now.toISOString() });
-    await tasks(svc, "WEB", { pr: ready.url }, { pr: merged.url }, undefined);
+    await tasks(svc, "WEB", { pr: ready.url }, { pr: merged.url }, undefined, undefined);
 
     expect((await backfill(svc)).linked).toHaveLength(2);
     expect((await links(svc)).map((l) => [l.number, l.source, l.acted_state])).toEqual([
       [1, "manual", "ready"],
+      [1, "auto", null],
       [2, "manual", "merged"],
       [2, "auto", "merged"],
     ]);
-    expect(await runPrAutomation(svc)).toEqual({ handled: 0, moved: [], comments: 0, refused: [], pending: [] });
+    expect((await runPrAutomation(svc)).moved).toEqual([{ task: "WEB-4", to: "review" }]);
     for (const ref of ["WEB-1", "WEB-2", "WEB-3"]) expect((await svc.services.tasks.getTask(ref)).status_category).toBe("todo");
 
     // What happens afterwards is acted on as usual: the ready PR merges.
     fake.advance(1000);
     await svc.services.pullRequests.upsertFromGitHub(fake.updatePullRequest("acme/web", ready.number, { state: "merged" }));
-    expect((await runPrAutomation(svc)).moved).toEqual([{ task: "WEB-1", to: "done" }]);
+    expect((await runPrAutomation(svc)).moved).toEqual([
+      { task: "WEB-1", to: "done" },
+      { task: "WEB-4", to: "done" },
+    ]);
+  });
+
+  it("links a URL with the repo's old name after a rename, and looks each other name up once", async () => {
+    const svc = await open();
+    const pr = fake.addPullRequest("acme/web", { title: "Login" });
+    const oldUrl = pr.url;
+    fake.renameRepo("acme/web", "acme/site");
+    await svc.services.spaceRepos.set("WEB", { repo: "acme/site" });
+    await tasks(svc, "WEB", { pr: oldUrl }, { pr: "https://github.com/acme/other/pull/1" }, { pr: "https://github.com/acme/other/pull/2" }, { pr: "https://github.com/acme/gone/pull/3" });
+    const calls = fake.calls.length;
+
+    const report = await backfill(svc, "WEB");
+    expect(report.linked).toEqual([{ task: "WEB-1", pull_request: "acme/site#1", state: "ready" }]);
+    expect(report.skipped.map((s) => [s.task, s.reason, s.detail])).toEqual([
+      ["WEB-2", "other_repo", "acme/other#1 isn't in WEB's repo acme/site"],
+      ["WEB-3", "other_repo", "acme/other#2 isn't in WEB's repo acme/site"],
+      ["WEB-4", "other_repo", "acme/gone#3 isn't in WEB's repo acme/site: GitHub has no repo acme/gone the token can read"],
+    ]);
+    // acme/web and acme/other looked up once each, acme/gone once; one PR fetched.
+    expect(fake.calls.slice(calls).map((c) => c.method).sort()).toEqual(["pullRequest", "repo", "repo", "repo"]);
   });
 
   it("reports a PR GitHub doesn't have and goes on; stops when GitHub is unreachable", async () => {
