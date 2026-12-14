@@ -97,7 +97,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const { actors, activity: activityService } = platform;
   const playbooks = new PlaybookService(db, scope, spaceRepo, playbookRepo, activity, clock, ids);
   const processSettings = new ProcessSettingService(db, scope, spaceRepo, processSettingRepo, processSettingRegistry, activity, clock, ids);
-  const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids);
+  const spaces = new SpaceService(db, scope, spaceRepo, new SpaceMapper(statusRepo, spaceParts), activity, clock, ids, needs.spaceUnarchiveHooks);
   const statuses = new StatusService(db, scope, spaceRepo, statusRepo, spaces, activity, clock, ids);
   const lists = new ListService(db, scope, spaceRepo, listRepo, folderRepo, activity, clock, ids);
   const folders = new FolderService(db, scope, spaceRepo, folderRepo, listRepo, activity, clock, ids);
