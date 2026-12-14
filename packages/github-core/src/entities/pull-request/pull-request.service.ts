@@ -6,13 +6,14 @@ import type { SubjectActivityPort } from "../../subject-activity.port.js";
 import { automationState } from "../automation/automation-state.js";
 import type { GitHubClients } from "../connection/github-clients.js";
 import type { SpaceRepoRepository } from "../space-repo/space-repo.repository.js";
-import { autoLinkedSummary, droppedSummary, manualFromAutoSummary, manualLinkSummary, transitionSummary, unlinkSummary } from "./pr-activity.js";
+import { autoLinkedSummary, backfillLinkSummary, droppedSummary, manualFromAutoSummary, manualLinkSummary, transitionSummary, unlinkSummary } from "./pr-activity.js";
 import { bodyRefs, matchRefs, type MatchedRef } from "./pr-matching.js";
 import { parsePullRequestRef, PULL_REQUEST_FORMS, shownRef, type PullRequestRef } from "./pull-request-ref.js";
 import { pullRequestDto, stablePrLink, taskPullRequestView } from "./pull-request-view.js";
-import type { LinkedPullRequestDTO, TaskPullRequestView, UnlinkedPullRequestDTO, UpsertedPullRequest } from "./pull-request.dto.js";
+import type { TaskPullRequestView, UnlinkedPullRequestDTO, UpsertedPullRequest } from "./pull-request.dto.js";
 import type { PullRequestRepository } from "./pull-request.repository.js";
 import type { LinkPullRequestInput, UnlinkPullRequestInput } from "./pull-request.shapes.js";
+import type { LinkOptions, LinkResult } from "./link-options.js";
 import type { GitHubPullRequestsTable } from "./pull-request.table.js";
 import { resolveTask } from "./task-ref.js";
 
@@ -80,8 +81,9 @@ export class PullRequestService {
    * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
    * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits, with those of the other spaces sharing the repo); NOT_FOUND when GitHub has no such PR; CONFLICT
    * when the repo row kept changing during the link (Postgres only; linking again works).
+   * `options.backfill` is GH-9's backfill from `metadata.pr` (`link-options.ts`).
    */
-  async link(input: LinkPullRequestInput): Promise<LinkedPullRequestDTO> {
+  async link(input: LinkPullRequestInput, options: LinkOptions = {}): Promise<LinkResult> {
     const task = await resolveTask(this.links, this.db, input.task);
     const repo = await this.spaceRepos.get(this.db, task.spaceId);
     if (!repo) throw noRepo(task);
@@ -129,23 +131,32 @@ export class PullRequestService {
         spaces.push(task.spaceId);
       }
       // The upsert leaves this task's link to us, so one action makes one entry.
-      const { row } = await this.upsert(trx, pr, spaces, task.id);
+      const { row, madeLive } = await this.upsert(trx, pr, spaces, task.id);
+      // The backfill's links start handled, and so do the auto links its fetch made to a merged or closed PR (github.md §7).
+      const settled = options.backfill ? automationState(row) : null;
+      for (const t of settled === "merged" || settled === "closed" ? madeLive : []) await this.rows.updateLink(trx, t, row.id, { acted_state: settled });
       const uri = stablePrLink(row.id);
       const done = { task: task.ref, pull_request: taskPullRequestView(row, "manual") };
       const link = await this.rows.link(trx, task.id, row.id);
       const now = this.clock.now();
       const linked = { source: "manual" as const, removed: null, linked_by: this.scope.actor.id, linked_at: now };
       if (link?.removed === null) {
+        // The backfill leaves a live link as it is, as it skips one it sees before the fetch.
+        if (options.backfill) return { ...done, left: "already_linked" };
         if (link.source === "manual") return done;
         // A live auto link becomes manual, so sync never drops a link someone asked for (D65 (3)).
         await this.rows.updateLink(trx, task.id, row.id, linked);
         await this.log(trx, task.id, "github_pr_link_made_manual", manualFromAutoSummary(this.scope.who, row.number, task.ref), { source: ["auto", "manual"], pull_request: [uri, uri] });
         return done;
       }
-      if (link) await this.rows.updateLink(trx, task.id, row.id, linked);
+      // Nor does it revive a tombstone (one unlinked by hand during its fetch).
+      if (options.backfill && link?.removed === "unlinked") return { ...done, left: "unlinked" };
+      const made = settled ? { ...linked, acted_state: settled } : linked;
+      if (link) await this.rows.updateLink(trx, task.id, row.id, made);
       // A concurrent write may have linked it first: then make that link this one.
-      else if (!(await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, ...linked, acted_state: null }))) await this.rows.updateLink(trx, task.id, row.id, linked);
-      await this.log(trx, task.id, "github_pr_linked", manualLinkSummary(this.scope.who, row.number, task.ref), { pull_request: [null, uri] });
+      else if (!(await this.rows.insertLink(trx, { task_id: task.id, pull_request_id: row.id, ...linked, acted_state: settled }))) await this.rows.updateLink(trx, task.id, row.id, made);
+      const summary = options.backfill ? backfillLinkSummary(this.scope.who, row.number, task.ref) : manualLinkSummary(this.scope.who, row.number, task.ref);
+      await this.log(trx, task.id, "github_pr_linked", summary, { pull_request: [null, uri] });
       return done;
     });
   }
@@ -179,7 +190,7 @@ export class PullRequestService {
    * `spaces` are the spaces whose repo rows the caller locked (`lockSpacesOfRepo`): auto links go
    * only into those, and are dropped only there.
    */
-  private async upsert(trx: Db, pr: GitHubPullRequest, spaces: readonly string[], linkingByHand?: string): Promise<{ row: GitHubPullRequestsTable; changed: boolean }> {
+  private async upsert(trx: Db, pr: GitHubPullRequest, spaces: readonly string[], linkingByHand?: string): Promise<{ row: GitHubPullRequestsTable; changed: boolean; madeLive: Set<string> }> {
     let before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
     const fields: Omit<GitHubPullRequestsTable, "id" | "synced_at"> = {
       repo_id: pr.repo_id,
@@ -241,7 +252,7 @@ export class PullRequestService {
         }
       }
     }
-    return { row, changed };
+    return { row, changed, madeLive: madeLive.tasks };
   }
 
   /**

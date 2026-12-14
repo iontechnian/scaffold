@@ -1,7 +1,7 @@
 // `scaffold-admin github sync [SPACE]`: sync pull requests now (GH-7, docs/suite/github.md §6,
 // decisions.md D66), and the per-repo sync state `github status` prints. Kept apart from
 // admin-github.ts, the connection's commands, which dispatches here.
-import type { RepoSyncResultDTO, RepoSyncStatusDTO, Services, SyncReportDTO } from "@scaffold/github-core";
+import { settlePrAutomation, type AutomationHandle, type AutomationHostServices, type RepoSyncResultDTO, type RepoSyncStatusDTO, type Services, type SyncReportDTO } from "@scaffold/github-core";
 
 export const GITHUB_SYNC_USAGE = `  scaffold-admin github sync [SPACE]     Sync pull requests from GitHub now (every space's repo, or one space's);
       a repo synced in the last 30 seconds is skipped. The server also syncs every
@@ -44,7 +44,9 @@ export function describeRepoSync(repos: readonly RepoSyncStatusDTO[] | undefined
   }
 }
 
-/** Runs `github sync [SPACE]`. */
-export async function runGitHubSyncCommand(svc: { services: Pick<Services, "pullRequestSync"> }, space: string | undefined, out: Out): Promise<void> {
+/** Runs `github sync [SPACE]`, then the PR automation with the CLI's handle (GH-8, github.md §7). */
+export async function runGitHubSyncCommand<S extends AutomationHostServices & Pick<Services, "pullRequestSync">>(svc: AutomationHandle<S>, space: string | undefined, out: Out): Promise<void> {
   describeSyncReport(await svc.services.pullRequestSync.syncNow({ space }), out);
+  const moved = (await settlePrAutomation(svc, (m) => out(m)))?.moved ?? [];
+  for (const m of moved) out(`${m.task} moved to ${m.to} (its pull requests)`);
 }

@@ -8,7 +8,10 @@ export interface GitHubRepoSyncTable {
   last_synced_at: string | null;
   /** When a pass last took the lease, whatever came of it: sync now's 30-second skip reads it. */
   last_attempt_at: string | null;
-  /** 1 when the next pass must list the open PRs again: one older than the cursor couldn't be stored. */
+  /**
+   * Above 0 when the next pass must list the open PRs again: one older than the cursor couldn't be
+   * stored (1), or a space with the repo was unarchived (counted up by `requestRelist`, GH-19).
+   */
   relist_open: number;
   /** Why the last pass failed, or what GitHub withheld on the last complete one; null when all went well. */
   last_error: string | null;

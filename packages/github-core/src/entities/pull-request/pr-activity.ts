@@ -17,6 +17,9 @@ export const droppedSummary = (number: number, task: string) => `PR #${number} u
 
 export const manualLinkSummary = (who: string, number: number, task: string) => `${who} linked PR #${number} to ${task}`;
 
+/** A link the backfill made from the PR URL the task recorded in `metadata.pr` (GH-9). */
+export const backfillLinkSummary = (who: string, number: number, task: string) => `${who} linked PR #${number} to ${task} from its metadata.pr`;
+
 /** A live auto link someone linked by hand: it stays, now manual, so sync never drops it. */
 export const manualFromAutoSummary = (who: string, number: number, task: string) => `${who} linked PR #${number} to ${task} by hand (it was linked automatically)`;
 

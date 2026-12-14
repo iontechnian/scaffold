@@ -1,5 +1,6 @@
 import type { AssetPort } from "./entities/evidence/asset.port.js";
-import type { SpaceDtoPart } from "./entities/space/space-extensions.js";
+import type { ProcessSettingDefinition } from "./entities/playbook/process-setting-definition.js";
+import type { SpaceDtoPart, SpaceUnarchiveHook } from "./entities/space/space-extensions.js";
 import type { TaskDetailEnricher, TaskSummaryEnricher } from "./entities/task/task-extensions.js";
 
 /**
@@ -22,4 +23,12 @@ export interface TaskerNeeds {
    * `SpaceRepoPart`, the space's repo as `github`). Run after Tasker's own parts.
    */
   spaceParts?: readonly SpaceDtoPart[];
+  /**
+   * Process settings other modules define (GitHub: `pr_opened_moves_to_review`,
+   * `pr_merged_moves_to_done`, decisions.md D67). They resolve, show in `process` and Space
+   * settings, and are set (human admins only) exactly like Tasker's own, after them.
+   */
+  processSettings?: readonly ProcessSettingDefinition[];
+  /** Run when a space is unarchived, in its transaction (GitHub: `RelistOnUnarchive`, GH-19). */
+  spaceUnarchiveHooks?: readonly SpaceUnarchiveHook[];
 }

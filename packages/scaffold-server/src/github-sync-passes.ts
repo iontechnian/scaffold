@@ -1,6 +1,7 @@
 // Sync-now passes in flight (GH-7, docs/suite/github.md §6): `POST /api/github/sync` runs its pass
 // through here, so shutdown can stop it between pages and wait for it to release its lease before the
-// database closes (index.ts), as the poller's own pass does.
+// database closes (index.ts), as the poller's own pass does. The PR automation runs that sync now and
+// the drawer's link and unlink routes start are tracked here too (GH-8), so shutdown waits for them.
 
 /** The running passes and the signal that stops them. */
 export class SyncPasses {

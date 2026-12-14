@@ -4,7 +4,9 @@
 import { Scaffold } from "@scaffold/platform-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { taskerModule } from "../src/index.js";
+import { ProcessSettingRegistry } from "../src/entities/playbook/process-setting-registry.js";
 import { ProcessSettingRepository } from "../src/entities/playbook/process-setting.repository.js";
+import { TASKER_PROCESS_SETTINGS } from "../src/entities/playbook/process-settings.js";
 import { spaceProcessSettings } from "../src/entities/playbook/process-view.js";
 import { freshDatabase } from "./db.js";
 
@@ -111,7 +113,7 @@ describe("process settings in get_overview and get_task", () => {
 describe("ProcessSettingRepository.effectiveAll", () => {
   it("returns nothing for an empty list of names, without querying", async () => {
     const db = { selectFrom: vi.fn() } as unknown as Parameters<ProcessSettingRepository["effectiveAll"]>[0];
-    expect(await new ProcessSettingRepository().effectiveAll(db, null, [])).toEqual({});
+    expect(await new ProcessSettingRepository(new ProcessSettingRegistry(TASKER_PROCESS_SETTINGS)).effectiveAll(db, null, [])).toEqual({});
     expect(db.selectFrom).not.toHaveBeenCalled();
   });
 
