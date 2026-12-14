@@ -1,6 +1,7 @@
 import { ActivityLogger, type ActorScope, type PlatformServices, type Root as PlatformRoot } from "@scaffold/platform-core";
 import { AutomationRepository } from "./entities/automation/automation.repository.js";
 import { PrAutomationService } from "./entities/automation/pr-automation.js";
+import { PrBackfillService } from "./entities/backfill/pr-backfill.service.js";
 import { ConnectionRepository } from "./entities/connection/connection.repository.js";
 import { ConnectionService } from "./entities/connection/connection.service.js";
 import { GitHubClients } from "./entities/connection/github-clients.js";
@@ -44,6 +45,7 @@ export function createGitHubServices(root: GitHubRoot, scope: ActorScope, platfo
     pullRequests,
     pullRequestSync,
     prAutomation: new PrAutomationService(db, new AutomationRepository(), prRows, platform.links),
+    prBackfill: new PrBackfillService(db, scope, spaceRepoRows, prRows, pullRequests, clients, platform.links),
   };
 }
 
