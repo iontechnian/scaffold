@@ -15,12 +15,17 @@ import type { PullRequestRepository } from "./pull-request.repository.js";
 import type { LinkPullRequestInput, UnlinkPullRequestInput } from "./pull-request.shapes.js";
 import type { LinkOptions, LinkResult } from "./link-options.js";
 import type { GitHubPullRequestsTable } from "./pull-request.table.js";
-import { resolveTask } from "./task-ref.js";
+import { resolveTask, type TaskRef } from "./task-ref.js";
 
 const taskLink = (taskId: string) => `task://${taskId}`;
 /** Cached fields whose changes write no entry (D65 (4): title, review and checks; `gh_updated_at` only stamps a change). */
 const UNLOGGED = new Set<string>(["title", "review_decision", "checks", "gh_updated_at"]);
 const LISTED = "get_task lists the task's pull_requests.";
+/** How many times `link` runs its transaction while the task's space's repo row keeps being replaced. */
+const LINK_ATTEMPTS = 3;
+
+/** `link`'s transaction missed the task's space's row, replaced by the same repo: roll back and run it again. */
+class RelockNeeded extends Error {}
 
 /** The cached fields a GitHub PR sets; a row whose fields all match is unchanged. */
 const CACHED = ["repo_id", "owner", "name", "url", "title", "body_refs", "state", "draft", "head_branch", "base_branch", "author", "review_decision", "checks", "merged_at", "closed_at", "gh_updated_at"] as const;
@@ -55,11 +60,20 @@ export class PullRequestService {
 
   /**
    * Writes a PR as GitHub has it into the cache and recomputes its auto links, in one transaction.
-   * Idempotent: the same PR again writes nothing and logs nothing (`changed: false`).
+   * Idempotent: the same PR again changes nothing and logs nothing (`changed: false`). A PR whose
+   * cache and auto links would stay as they are is answered from reads first, with no transaction,
+   * so a sync pass listing unchanged PRs writes nothing; any other takes the locks below.
    */
   async upsertFromGitHub(pr: GitHubPullRequest): Promise<UpsertedPullRequest> {
+    // Not atomic with the write below, and needn't be: when it finds nothing to do, nothing is written;
+    // otherwise the locked transaction works it out again.
+    const cached = await this.rows.byRepoNumber(this.db, pr.repo_id, pr.number);
+    if (cached && !(await this.wouldWrite(cached, pr))) return { pull_request: pullRequestDto(cached), changed: false };
     return this.db.transaction().execute(async (trx) => {
-      const { row, changed } = await this.upsert(trx, pr);
+      // Lock the repo rows of the spaces that have the PR's repo, so none of them loses it before the
+      // auto links into it commit (GH-17).
+      const spaces = await this.spaceRepos.lockSpacesOfRepo(trx, pr.repo_id);
+      const { row, changed } = await this.upsert(trx, pr, spaces);
       return { pull_request: pullRequestDto(row), changed };
     });
   }
@@ -75,7 +89,7 @@ export class PullRequestService {
    * `github-pr://` link. Fetches it from GitHub once (so the cache is fresh, and its auto links are
    * recomputed), then makes the link live as `manual`, clearing a tombstone or turning an auto link
    * into a manual one (sync never drops those); a PR already linked by hand is left as it is. VALIDATION when the space has no repo, GitHub isn't connected or the PR is in
-   * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits); NOT_FOUND when GitHub has no such PR; CONFLICT
+   * another repo (the repo is checked again in the link's transaction, as it may change during the fetch, and its row stays locked until the link commits, with those of the other spaces sharing the repo); NOT_FOUND when GitHub has no such PR; CONFLICT
    * when the repo row kept changing during the link (Postgres only; linking again works).
    * `options.backfill` is GH-9's backfill from `metadata.pr` (`link-options.ts`).
    */
@@ -107,21 +121,38 @@ export class PullRequestService {
       throw err;
     }
     if (pr.repo_id !== repo.repo_id) throw otherRepo(pr, task, repo);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.linkLocked(task, pr, options);
+      } catch (err) {
+        if (!(err instanceof RelockNeeded)) throw err;
+        if (attempt === LINK_ATTEMPTS) {
+          throw new ScaffoldError("CONFLICT", `${task.spaceKey}'s GitHub repo kept changing while ${task.ref} was being linked.`, "Link the pull request again.");
+        }
+      }
+    }
+  }
+
+  /**
+   * `link`'s transaction. The repo may have been cleared or changed while GitHub was asked: the repo
+   * rows of every space that has the PR's repo are locked, in space id order, so a clear or set can't
+   * commit under the link (GH-16) and the link's auto links go only into spaces that keep the repo
+   * (GH-17). Throws `RelockNeeded`, rolling back, when the task's space's row was replaced by the same
+   * repo while its lock waited (a clear, then a set): `link` runs it again, whose `lockSpacesOfRepo`
+   * then reads the new row. Locking that row here instead would take it after a higher space id's,
+   * and a sync upsert taking the new row and then that one could deadlock with it on Postgres.
+   */
+  private async linkLocked(task: TaskRef, pr: GitHubPullRequest, options: LinkOptions): Promise<LinkResult> {
     return this.db.transaction().execute(async (trx) => {
-      // The repo may have been cleared or changed while GitHub was asked: lock its row, if the space
-      // still has the PR's repo, so a clear or set can't commit under the link (GH-16).
-      if (!(await this.spaceRepos.lock(trx, task.spaceId, pr.repo_id))) {
+      const spaces = await this.spaceRepos.lockSpacesOfRepo(trx, pr.repo_id);
+      if (!spaces.includes(task.spaceId)) {
         const current = await this.spaceRepos.get(trx, task.spaceId);
         if (!current) throw noRepo(task);
         if (pr.repo_id !== current.repo_id) throw otherRepo(pr, task, current);
-        // The row was replaced by the same repo while the lock waited (a clear, then a set): lock the
-        // new row. Only a further change in between leaves the link without one.
-        if (!(await this.spaceRepos.lock(trx, task.spaceId, pr.repo_id))) {
-          throw new ScaffoldError("CONFLICT", `${task.spaceKey}'s GitHub repo changed more than once while ${task.ref} was being linked.`, "Link the pull request again.");
-        }
+        throw new RelockNeeded();
       }
       // The upsert leaves this task's link to us, so one action makes one entry.
-      const { row, madeLive } = await this.upsert(trx, pr, task.id);
+      const { row, madeLive } = await this.upsert(trx, pr, spaces, task.id);
       // The backfill's links start handled, and so do the auto links its fetch made to a merged or closed PR (github.md §7).
       const settled = options.backfill ? automationState(row) : null;
       for (const t of settled === "merged" || settled === "closed" ? madeLive : []) await this.rows.updateLink(trx, t, row.id, { acted_state: settled });
@@ -177,28 +208,12 @@ export class PullRequestService {
    * The cache write and auto-link recompute, on the caller's transaction: the row is inserted or
    * updated (or left alone when nothing changed), the auto links follow the refs the PR names now,
    * and a change of its automation state is logged for every live link that wasn't just made.
+   * `spaces` are the spaces whose repo rows the caller locked (`lockSpacesOfRepo`): auto links go
+   * only into those, and are dropped only there.
    */
-  private async upsert(trx: Db, pr: GitHubPullRequest, linkingByHand?: string): Promise<{ row: GitHubPullRequestsTable; changed: boolean; madeLive: Set<string> }> {
+  private async upsert(trx: Db, pr: GitHubPullRequest, spaces: readonly string[], linkingByHand?: string): Promise<{ row: GitHubPullRequestsTable; changed: boolean; madeLive: Set<string> }> {
     let before = await this.rows.byRepoNumber(trx, pr.repo_id, pr.number);
-    const fields: Omit<GitHubPullRequestsTable, "id" | "synced_at"> = {
-      repo_id: pr.repo_id,
-      owner: pr.owner,
-      name: pr.name,
-      number: pr.number,
-      url: pr.url,
-      title: pr.title,
-      body_refs: JSON.stringify(bodyRefs(pr.body)),
-      state: pr.state,
-      draft: pr.draft ? 1 : 0,
-      head_branch: pr.head_branch,
-      base_branch: pr.base_branch,
-      author: pr.author,
-      review_decision: pr.review_decision,
-      checks: pr.checks,
-      merged_at: pr.merged_at,
-      closed_at: pr.closed_at,
-      gh_updated_at: pr.updated_at,
-    };
+    const fields = cachedFields(pr);
     let row: GitHubPullRequestsTable | undefined;
     let changed = false;
     if (!before) {
@@ -211,7 +226,7 @@ export class PullRequestService {
     }
     // An older snapshot than the cached one (a sync page fetched before a link's fresh read) leaves
     // the row alone: writing it would revert the PR and log transitions that never happened.
-    const stale = before !== undefined && Date.parse(pr.updated_at) < Date.parse(before.gh_updated_at);
+    const stale = before !== undefined && isStale(before, pr);
     if (before) {
       const old = before;
       const differs = CACHED.filter((c) => old[c] !== fields[c]);
@@ -226,7 +241,7 @@ export class PullRequestService {
       throw new ScaffoldError("CONFLICT", `Pull request ${pr.owner}/${pr.name}#${pr.number} changed while it was being stored.`, "Another write stored it at the same moment; retry the call.");
     }
 
-    const madeLive = await this.recomputeAutoLinks(trx, row, linkingByHand);
+    const madeLive = await this.recomputeAutoLinks(trx, row, spaces, linkingByHand);
     if (madeLive.changed) changed = true;
 
     if (before && !stale) {
@@ -245,47 +260,78 @@ export class PullRequestService {
 
   /**
    * Makes the PR's auto links follow the refs it names now (in the keys of the non-archived spaces
-   * that have its repo): a new ref links its task, a returning one makes its dropped link live again,
+   * that have its repo, among `spaces`, the ones whose repo rows are locked): a new ref links its task, a returning one makes its dropped link live again,
    * a tombstone stays, and an auto link whose ref is gone is dropped (only while its task's space is
    * one of those, so archiving a space or clearing its repo leaves its links be). Manual links aren't touched.
    * `linkingByHand` is a task `link` is about to link: it isn't linked or revived here.
    * Returns the tasks it made live (their link entry stands for any state change) and whether anything changed.
    */
-  private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable, linkingByHand?: string): Promise<{ tasks: Set<string>; changed: boolean }> {
-    const keys = await this.liveKeys(trx, row.repo_id);
-    const refs = matchRefs({ head_branch: row.head_branch, title: row.title, body_refs: JSON.parse(row.body_refs) as string[] }, keys);
-    const matched = await this.tasksOf(trx, refs);
-    const links = new Map((await this.rows.linksOfPr(trx, row.id)).map((l) => [l.task_id, l]));
+  private async recomputeAutoLinks(trx: Db, row: GitHubPullRequestsTable, spaces: readonly string[], linkingByHand?: string): Promise<{ tasks: Set<string>; changed: boolean }> {
+    const plan = await this.planAutoLinks(trx, row, spaces, linkingByHand);
     const madeLive = new Set<string>();
     let changed = false;
     const now = this.clock.now();
     const pr = stablePrLink(row.id);
+
+    for (const { taskId, ref, source, revive } of plan.link) {
+      if (revive) await this.rows.updateLink(trx, taskId, row.id, { source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now });
+      else if (!(await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) continue;
+      await this.log(trx, taskId, "github_pr_linked", autoLinkedSummary(row.number, ref, source), { pull_request: [null, pr] });
+      madeLive.add(taskId);
+      changed = true;
+    }
+    for (const { taskId, ref } of plan.drop) {
+      await this.rows.updateLink(trx, taskId, row.id, { removed: "dropped" });
+      await this.log(trx, taskId, "github_pr_dropped", droppedSummary(row.number, ref), { pull_request: [pr, null] });
+      changed = true;
+    }
+    return { tasks: madeLive, changed };
+  }
+
+  /**
+   * What `recomputeAutoLinks` would do, from reads only: the tasks to link (new, or `revive` a
+   * dropped link) and the live auto links to drop.
+   */
+  private async planAutoLinks(db: Db, row: GitHubPullRequestsTable, spaces: readonly string[], linkingByHand?: string): Promise<AutoLinkPlan> {
+    const keys = await this.liveKeys(db, spaces);
+    const refs = matchRefs({ head_branch: row.head_branch, title: row.title, body_refs: JSON.parse(row.body_refs) as string[] }, keys);
+    const matched = await this.tasksOf(db, refs);
+    const links = new Map((await this.rows.linksOfPr(db, row.id)).map((l) => [l.task_id, l]));
+    const plan: AutoLinkPlan = { link: [], drop: [] };
 
     for (const [taskId, { ref, source }] of matched) {
       const link = links.get(taskId);
       if (link && (link.removed === null || link.removed === "unlinked")) continue;
       // The task being linked by hand gets its link from `link`, not as an auto one.
       if (taskId === linkingByHand) continue;
-      if (link) await this.rows.updateLink(trx, taskId, row.id, { source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now });
-      else if (!(await this.rows.insertLink(trx, { task_id: taskId, pull_request_id: row.id, source: "auto", removed: null, linked_by: this.scope.actor.id, linked_at: now, acted_state: null }))) continue;
-      await this.log(trx, taskId, "github_pr_linked", autoLinkedSummary(row.number, ref, source), { pull_request: [null, pr] });
-      madeLive.add(taskId);
-      changed = true;
+      plan.link.push({ taskId, ref, source, revive: link !== undefined });
     }
 
     // Dropped only when the ref could still match and doesn't: a task whose space was archived, lost
     // the repo or no longer exists keeps its link as it was, since the PR's text didn't change.
     const unmatched = [...links.values()].filter((l) => l.source === "auto" && l.removed === null && !matched.has(l.task_id));
-    const existing = await this.existingTasks(trx, unmatched.map((l) => l.task_id));
+    const existing = await this.existingTasks(db, unmatched.map((l) => l.task_id));
     const live = new Set(keys);
     for (const l of unmatched) {
       const task = existing.get(l.task_id);
       if (!task || !live.has(task.slice(0, task.lastIndexOf("-")))) continue;
-      await this.rows.updateLink(trx, l.task_id, row.id, { removed: "dropped" });
-      await this.log(trx, l.task_id, "github_pr_dropped", droppedSummary(row.number, task), { pull_request: [pr, null] });
-      changed = true;
+      plan.drop.push({ taskId: l.task_id, ref: task });
     }
-    return { tasks: madeLive, changed };
+    return plan;
+  }
+
+  /**
+   * Whether `upsertFromGitHub` would write anything for this PR, from unlocked reads: a newer
+   * snapshot whose cached fields differ, or an auto link to make or drop in the spaces that have the
+   * repo now.
+   */
+  private async wouldWrite(cached: GitHubPullRequestsTable, pr: GitHubPullRequest): Promise<boolean> {
+    if (!isStale(cached, pr)) {
+      const fields = cachedFields(pr);
+      if (CACHED.some((c) => cached[c] !== fields[c])) return true;
+    }
+    const plan = await this.planAutoLinks(this.db, cached, await this.spaceRepos.spacesOfRepo(this.db, pr.repo_id));
+    return plan.link.length > 0 || plan.drop.length > 0;
   }
 
   /**
@@ -306,9 +352,9 @@ export class PullRequestService {
     await this.activity.log(trx, { subject: stablePrLink(row.id), action: "github_pr_updated", summary: `PR ${pr} updated from GitHub: ${logged.map((c) => c.replace(/_/g, " ")).join(", ")}`, changes });
   }
 
-  /** The keys of the non-archived spaces that have this repo, through their `space://` links. */
-  private async liveKeys(trx: Db, repoId: string): Promise<string[]> {
-    const uris = (await this.spaceRepos.spacesOfRepo(trx, repoId)).map((id) => `space://${id}`);
+  /** The keys of the non-archived spaces among these (the locked spaces that have the PR's repo), through their `space://` links. */
+  private async liveKeys(trx: Db, spaceIds: readonly string[]): Promise<string[]> {
+    const uris = spaceIds.map((id) => `space://${id}`);
     if (!uris.length) return [];
     const spaces = await this.links.describe(uris, trx);
     return [...spaces.values()].filter((d) => d.exists && !d.archived && d.readable).map((d) => d.readable!.slice("space://".length));
@@ -346,6 +392,40 @@ export class PullRequestService {
     const subject = taskLink(taskId);
     await this.activity.log(trx, { ...(await this.subjectActivity?.columns(trx, subject)), subject, action, summary, changes });
   }
+}
+
+/** What a recompute of a PR's auto links would change (`planAutoLinks`). */
+interface AutoLinkPlan {
+  link: { taskId: string; ref: string; source: MatchedRef["source"]; revive: boolean }[];
+  drop: { taskId: string; ref: string }[];
+}
+
+/** The cached fields a PR from GitHub sets. */
+function cachedFields(pr: GitHubPullRequest): Omit<GitHubPullRequestsTable, "id" | "synced_at"> {
+  return {
+    repo_id: pr.repo_id,
+    owner: pr.owner,
+    name: pr.name,
+    number: pr.number,
+    url: pr.url,
+    title: pr.title,
+    body_refs: JSON.stringify(bodyRefs(pr.body)),
+    state: pr.state,
+    draft: pr.draft ? 1 : 0,
+    head_branch: pr.head_branch,
+    base_branch: pr.base_branch,
+    author: pr.author,
+    review_decision: pr.review_decision,
+    checks: pr.checks,
+    merged_at: pr.merged_at,
+    closed_at: pr.closed_at,
+    gh_updated_at: pr.updated_at,
+  };
+}
+
+/** An older snapshot than the cached one (a sync page fetched before a link's fresh read): it doesn't overwrite the row. */
+function isStale(cached: GitHubPullRequestsTable, pr: GitHubPullRequest): boolean {
+  return Date.parse(pr.updated_at) < Date.parse(cached.gh_updated_at);
 }
 
 /** The refusal for a task whose space has no repo (checked before the GitHub fetch and again in the link's transaction). */

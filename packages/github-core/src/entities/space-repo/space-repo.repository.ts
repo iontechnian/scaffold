@@ -46,6 +46,21 @@ export class SpaceRepoRepository {
     return Number(res.numUpdatedRows) > 0;
   }
 
+  /**
+   * Locks the repo rows of every space that has this repo (GitHub's id), one by one in space id
+   * order, so two writes on one repo take them in the same order and can't deadlock (GH-17). Returns
+   * the spaces whose row it locked, in that order: a space whose repo was cleared or changed by a
+   * write that committed first is left out, and no clear or change of a returned one can commit
+   * before the caller does. A space set to the repo after the read isn't locked or returned.
+   */
+  async lockSpacesOfRepo(db: Db, repoId: string): Promise<string[]> {
+    const locked: string[] = [];
+    for (const spaceId of await this.spacesOfRepo(db, repoId)) {
+      if (await this.lock(db, spaceId, repoId)) locked.push(spaceId);
+    }
+    return locked;
+  }
+
   /** Deletes a space's repo; true when there was one. */
   async delete(db: Db, spaceId: string): Promise<boolean> {
     const res = await db.deleteFrom("github_space_repos").where("space_id", "=", spaceId).executeTakeFirst();
