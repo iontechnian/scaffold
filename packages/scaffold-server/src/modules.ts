@@ -2,7 +2,7 @@ import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
 import { diagramMcp } from "@scaffold/diagram-mcp";
 import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
-import { GITHUB_PROCESS_SETTINGS, PullRequestDetail, PullRequestSummary, SpaceRepoPart, githubModule } from "@scaffold/github-core";
+import { GITHUB_PROCESS_SETTINGS, PullRequestDetail, PullRequestSummary, RelistOnUnarchive, SpaceRepoPart, githubModule } from "@scaffold/github-core";
 import { githubMcp } from "@scaffold/github-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
@@ -43,6 +43,7 @@ export const serverModules = [
       assets: new DocsAssetPort(systemClock),
       spaceParts: [new SpaceRepoPart()],
       processSettings: GITHUB_PROCESS_SETTINGS,
+      spaceUnarchiveHooks: [new RelistOnUnarchive()],
     }),
     mcp: taskerMcp,
   },

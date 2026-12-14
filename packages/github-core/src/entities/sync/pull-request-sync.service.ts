@@ -201,7 +201,7 @@ export class PullRequestSync {
       // open PRs are listed again while a recently updated one's checks are pending: CI finishing
       // doesn't change a PR's updated_at, so the incremental walk wouldn't see it. That last re-read
       // is optional: below the reserve it is skipped and the pass completes.
-      const mustList = !state.cursor || state.relist_open === 1;
+      const mustList = !state.cursor || state.relist_open > 0;
       if (mustList || (!low && (await this.prRows.hasPendingChecks(this.db, repo.repo_id, plus(now, -PENDING_CHECKS_MS))))) {
         if (low) throw new RateLimitReached(low, `GitHub's rate limit is down to its reserve; syncing again after ${low}.`);
         await walk(api.openPullRequests(ref));
@@ -209,7 +209,7 @@ export class PullRequestSync {
       const syncedAt = this.clock.now();
       const error = [failedMessage(failed), withheldMessage(withheld)].filter(Boolean).join(" ") || null;
       const reached = oldestFailed ? earlier(newest, oldestFailed) : newest;
-      await this.rows.succeed(this.db, repo.repo_id, owner, state.cursor, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low, relist_open: relist });
+      await this.rows.succeed(this.db, repo.repo_id, owner, state, { cursor: later(state.cursor ?? since, reached), last_synced_at: syncedAt, last_error: error, rate_limited_until: low, relist_open: relist });
       return done("synced", { ...counts(), error, last_synced_at: syncedAt, rate_limited_until: low });
     } catch (err) {
       if (err instanceof Stopped) {
