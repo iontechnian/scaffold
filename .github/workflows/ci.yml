@@ -53,6 +53,8 @@ jobs:
         run: node packages/tasker-mcp/scripts/smoke.mjs
         env:
           SCAFFOLD_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
+      - name: Task scripts' tests
+        run: node --test scripts/task/test/
 
   # Storybook (packages/storybook): the stories bundle, and every story renders in Chromium with its
   # play function and accessibility checks. Its own job so the browser install runs beside the test suites.
