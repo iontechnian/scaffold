@@ -52,12 +52,12 @@ describe("RunnerService.remove", () => {
       ["runner_registered", "sandbox-bot registered runner sandbox-1 (version 0.1.0)"],
       ["runner_space_assigned", "Alice assigned WEB to runner sandbox-1"],
       ["runner_space_assigned", "Alice assigned APP to runner sandbox-1"],
-      ["runner_space_unassigned", "Alice unassigned WEB from runner sandbox-1, removing it"],
-      ["runner_space_unassigned", "Alice unassigned APP from runner sandbox-1, removing it"],
+      ["runner_space_unassigned", "Alice unassigned WEB from runner sandbox-1 (removing the runner)"],
+      ["runner_space_unassigned", "Alice unassigned APP from runner sandbox-1 (removing the runner)"],
       ["runner_removed", "Alice removed runner sandbox-1 (registered by sandbox-bot); its name is free again"],
     ]);
     expect(history.every((e) => e.subject === `runner://${registered.id}`)).toBe(true);
-    expect((await svc.services.activity.getActivity({ space: "APP" })).entries.map((e) => e.summary)).toContain("Alice unassigned APP from runner sandbox-1, removing it");
+    expect((await svc.services.activity.getActivity({ space: "APP" })).entries.map((e) => e.summary)).toContain("Alice unassigned APP from runner sandbox-1 (removing the runner)");
   });
 
   it("refuses members, unknown runners, and a runner with an open run until the runner ends it; ended runs stay", async () => {

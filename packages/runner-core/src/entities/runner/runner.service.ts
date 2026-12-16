@@ -1,9 +1,9 @@
-import { requireAdmin, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
+import { notFound, requireAdmin, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { RunRepository } from "../run/run.repository.js";
 import type { RunnerSpaceRepository } from "../runner-space/runner-space.repository.js";
 import { runnerName } from "./runner-name.js";
-import { resolveRunner } from "./runner-ref.js";
+import { LIST_RUNNERS_HINT, lockRunner, resolveRunner } from "./runner-ref.js";
 import type { RunnerDTO } from "./runner.dto.js";
 import type { RunnerRepository } from "./runner.repository.js";
 import type { RegisterRunnerInput } from "./runner.shapes.js";
@@ -67,6 +67,10 @@ export class RunnerService {
         before = await this.rows.byName(trx, name);
         if (!before) throw new ScaffoldError("CONFLICT", `Runner "${name}" couldn't be registered just now.`, "Register again.");
       }
+      // Locked and read again, so a removal (D79) that committed meanwhile isn't updated as if it were there.
+      const locked = (await this.rows.lock(trx, before.id)) ? await this.rows.byId(trx, before.id) : undefined;
+      if (!locked) throw new ScaffoldError("CONFLICT", `Runner "${name}" was removed while registering it.`, "Register again: the name is free now.");
+      before = locked;
       if (before.actor_id !== me) {
         throw new ScaffoldError(
           "CONFLICT",
@@ -92,6 +96,8 @@ export class RunnerService {
     const row = await resolveRunner(this.rows, this.db, runner);
     const now = this.clock.now();
     if (!(await this.rows.beat(this.db, row.id, this.scope.actor.id, now))) {
+      // Removed meanwhile (D79): NOT_FOUND rather than blaming the caller's token.
+      if (!(await this.rows.byId(this.db, row.id))) throw notFound(`Runner "${row.name}"`, `It was removed just now; register it again (POST /api/runners). ${LIST_RUNNERS_HINT}`);
       throw new ScaffoldError("FORBIDDEN", `Runner "${row.name}" is registered by ${row.actor_id}; ${this.scope.actor.id} may not send its heartbeats.`, `Send heartbeats with the token the runner registered with (${row.actor_id}'s).`);
     }
     return this.view.one(this.db, { ...row, last_heartbeat_at: now });
@@ -107,10 +113,9 @@ export class RunnerService {
   async remove(runner: string): Promise<RunnerDTO> {
     requireAdmin(this.scope, "Removing a runner", `scaffold-admin runner remove ${runner}`);
     return this.db.transaction().execute(async (trx) => {
-      const found = await resolveRunner(this.rows, trx, runner);
-      // Locked as opening a run locks it, so a run can't open for it between the check and the delete.
-      await this.rows.lock(trx, found.id);
-      const row = await resolveRunner(this.rows, trx, found.id);
+      // Locked as opening a run, assigning a space and registering lock it, so none of them can slip
+      // in between the check and the delete.
+      const row = await lockRunner(this.rows, trx, await resolveRunner(this.rows, trx, runner));
       const open = await this.runRows.openOfRunner(trx, row.id);
       if (open.length) {
         const ids = open.map((r) => `${r.id} (${r.status})`).join(", ");
@@ -130,7 +135,7 @@ export class RunnerService {
           space_id: a.space_id,
           subject: `runner://${row.id}`,
           action: "runner_space_unassigned",
-          summary: `${this.scope.who} unassigned ${key} from runner ${row.name}, removing it`,
+          summary: `${this.scope.who} unassigned ${key} from runner ${row.name} (removing the runner)`,
           changes: { runner_space: [key, null] },
         });
       }
