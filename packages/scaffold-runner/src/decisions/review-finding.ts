@@ -22,10 +22,10 @@ export type ReviewFindingReply = z.infer<typeof reviewFindingReply>;
 export const REVIEW_FINDING_SCHEMA = replySchema(
   ["follow_up", "defer", "dismiss", "park"],
   {
-    title: { type: "string", description: "defer: the new task's title." },
-    description: { type: "string", description: "defer: the new task's description in markdown, at most 8000 characters: the finding, where, and what done looks like." },
+    title: { type: "string", minLength: 1, maxLength: 300, description: "defer: the new task's title, at most 300 characters." },
+    description: { type: "string", minLength: 1, maxLength: 8_000, description: "defer: the new task's description in markdown, at most 8000 characters: the finding, where, and what done looks like." },
   },
-  "Required for defer (the new task); leave it out otherwise.",
+  "Required for defer, with both title and description (the new task); a defer without them is rejected. Leave it out otherwise.",
 );
 
 /** The finding the build agent disputed, as the review gave it (or just its title, when the notes lost it). */

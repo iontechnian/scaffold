@@ -31,7 +31,7 @@ describe("SdkAgents", () => {
   it("gives a decision agent a turn limit, no file edits and no tracker (RUN-6)", async () => {
     const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
     await agents.run({ prompt: "decide", model: "sonnet", maxTurns: 30, readOnly: true, tracker: false });
-    expect(seen.at(-1)!.options).toMatchObject({ model: "sonnet", maxTurns: 30, disallowedTools: ["Write", "Edit", "NotebookEdit", "Bash"], mcpServers: {} });
+    expect(seen.at(-1)!.options).toMatchObject({ model: "sonnet", maxTurns: 30, disallowedTools: ["Write", "Edit", "NotebookEdit", "Bash", "Agent", "Task"], mcpServers: {} });
     await agents.run({ prompt: "build", model: "opus" });
     const build = seen.at(-1)!.options;
     expect(build.maxTurns).toBeUndefined();

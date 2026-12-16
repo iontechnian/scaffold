@@ -25,19 +25,21 @@ export const OVERSIZED_TASK_SCHEMA = replySchema(
   {
     tasks: {
       type: "array",
+      minItems: 2,
+      maxItems: 8,
       description: "split: the parts, 2 to 8, in the order to build them.",
       items: {
         type: "object",
         properties: {
-          title: { type: "string" },
-          description: { type: "string", description: "Markdown, at most 4000 characters: what this part does and its own \"Done when:\" line." },
+          title: { type: "string", minLength: 1, maxLength: 300, description: "At most 300 characters." },
+          description: { type: "string", minLength: 1, maxLength: 4_000, description: "Markdown, at most 4000 characters: what this part does and its own \"Done when:\" line." },
           after_previous: { type: "boolean", description: "True when this part needs the previous one done first." },
         },
         required: ["title", "description"],
       },
     },
   },
-  "Required for split; leave it out for park.",
+  "Required for split, with tasks (2 to 8 parts); a split without it is rejected. Leave it out for park.",
 );
 
 /** Why the run is at this point: the build agent said blocked, or the follow-ups reached the retry limit. */

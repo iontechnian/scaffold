@@ -16,13 +16,13 @@ export async function conflictStage(ctx: RunContext, files: string[]): Promise<v
   const { repo, config } = ctx.deps;
   const stage = await ctx.startStage("follow-up", { model: config.decisionModel });
   const prefix = SUMMARY.catchUp;
+  // A parked conflict leaves the worktree as it was before the merge, so the next attempt (or a
+  // person) starts clean; the conflict comes back with the next merge of main.
+  const abort = () => repo.abortMerge(ctx.ref).catch((e) => ctx.deps.log.error(`${ctx.label}: merge not aborted: ${(e as Error).message}`));
   try {
     const diffs = await repo.conflictCase(ctx.ref, files);
     const d = await decide(ctx, mergeConflictCase(ctx.task, ctx.worktree, files, diffs));
     if (d.kind === "aborted") return void (await stage.end("skipped", SUMMARY.restart));
-    // A parked conflict leaves the worktree as it was before the merge, so the next attempt (or a
-    // person) starts clean; the conflict comes back with the next merge of main.
-    const abort = () => repo.abortMerge(ctx.ref).catch((e) => ctx.deps.log.error(`${ctx.label}: merge not aborted: ${(e as Error).message}`));
     if (d.kind === "park") {
       await abort();
       return void (await ctx.fail(stage, `${prefix}: decision park: ${d.reason}`, `A decision agent looked at the conflict with main in ${files.join(", ")} and parked it: ${d.reason}\n\nThe merge was aborted in the worktree; it comes back the next time main is merged in.`));
@@ -36,6 +36,8 @@ export async function conflictStage(ctx: RunContext, files: string[]): Promise<v
     await stage.end("succeeded", `${prefix}: resolved by a decision agent: ${d.reply.reason}`);
   } catch (e) {
     rethrowTransient(e);
-    await ctx.fail(stage, `${prefix}: error: ${(e as Error).message}`);
+    // An unexpected error parks the run too, so the merge goes as well.
+    await abort();
+    await ctx.fail(stage, `${prefix}: error: ${(e as Error).message}`, `The conflict with main in ${files.join(", ")} couldn't be settled: ${(e as Error).message}\n\nThe merge was aborted in the worktree; it comes back the next time main is merged in.`);
   }
 }

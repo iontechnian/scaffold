@@ -3,8 +3,11 @@ import type { AgentRequest, AgentResult, Agents } from "./agents.js";
 import type { Log } from "../log.js";
 import { sessionTotals } from "./session-usage.js";
 
-/** The tools a read-only agent loses (`AgentRequest.readOnly`): every edit, and the shell, which could edit too. */
-export const READ_ONLY_DENIED = ["Write", "Edit", "NotebookEdit", "Bash"] as const;
+/**
+ * The tools a read-only agent loses (`AgentRequest.readOnly`): every edit, the shell, which could
+ * edit too, and subagents (`Agent`, and its old name `Task`), which could have both.
+ */
+export const READ_ONLY_DENIED = ["Write", "Edit", "NotebookEdit", "Bash", "Agent", "Task"] as const;
 
 export interface SdkAgentsOptions {
   /** The agents' working directory: the main checkout, so its root `CLAUDE.md` and settings load (a worktree's root `CLAUDE.md` is excluded by `claudeMdExcludes`). */

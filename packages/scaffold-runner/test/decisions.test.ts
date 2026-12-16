@@ -63,6 +63,16 @@ describe("each decision point's schema and canned replies", () => {
     expect(c.body).toContain("PR stays open");
   });
 
+  it("the JSON schemas carry the zod limits, so the structured output steers clear of a reply the runner refuses", () => {
+    type Props = Record<string, { maxLength?: number; minItems?: number; maxItems?: number; properties?: Props; items?: { properties: Props } }>;
+    const props = (schema: Record<string, unknown>) => (schema as { properties: Props }).properties;
+    for (const s of [MERGE_CONFLICT_SCHEMA, REVIEW_FINDING_SCHEMA, OVERSIZED_TASK_SCHEMA, OVERLAPPING_TASKS_SCHEMA]) expect(props(s).reason!.maxLength).toBe(4000);
+    const tasks = props(OVERSIZED_TASK_SCHEMA).payload!.properties!.tasks!;
+    expect(tasks).toMatchObject({ minItems: 2, maxItems: 8 });
+    expect(tasks.items!.properties).toMatchObject({ title: { maxLength: 300 }, description: { maxLength: 4000 } });
+    expect(props(REVIEW_FINDING_SCHEMA).payload!.properties).toMatchObject({ title: { maxLength: 300 }, description: { maxLength: 8000 } });
+  });
+
   it("overlapping_tasks: serialize, parallel or park", () => {
     expect(overlappingTasksReply.safeParse({ decision: "serialize", reason: "Same file." }).success).toBe(true);
     expect(overlappingTasksReply.safeParse({ decision: "parallel", reason: "Different packages." }).success).toBe(true);
@@ -134,6 +144,19 @@ describe("merge_conflict: a conflict when catching up a waiting PR", () => {
     expect((await getTask("WEB-1")).status_category).toBe("review");
     expect(h!.repo.aborted).toBe(1);
   });
+
+  it("an unexpected error parks the run with the merge aborted", async () => {
+    await waitingWithConflict();
+    h!.repo.conflictCase = async () => {
+      throw new Error("git merge-base failed");
+    };
+    await h!.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect(run!.stages[5]!.summary).toBe("catch-up: error: git merge-base failed");
+    expect(h!.repo.aborted).toBe(1);
+    expect((await lastComment("WEB-1")).body).toContain("The merge was aborted in the worktree");
+  });
 });
 
 describe("review_finding: findings the build agent disputes", () => {
@@ -163,6 +186,8 @@ describe("review_finding: findings the build agent disputes", () => {
     expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["review_finding dismiss", "review_finding defer", "review_finding follow_up"]);
     expect(h.agents.decisionRequests.every((r) => r.readOnly === true && r.tracker === false && r.model === "sonnet")).toBe(true);
     expect(h.agents.decisionRequests[0]!.prompt).toContain("A map is faster.");
+    // Read-only agents read the task's code in its worktree, not the main checkout they run in.
+    expect(h.agents.decisionRequests[0]!.prompt).toContain(`checked out in its worktree, ${h.repo.worktree("WEB-1")}: read its files there`);
 
     // The deferred finding is a new task in WEB's list.
     const created = await h.svc.services.tasks.queryTasks({ space: "WEB", text: "Cache the login session" });

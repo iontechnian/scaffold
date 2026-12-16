@@ -13,7 +13,7 @@ export const DECISION_PROMPT_START = "Decision for the scaffold runner";
 
 /** Clips a diff or log for a decision prompt; the agent can read the rest from the repo. */
 export const clip = (text: string, max = 20_000) =>
-  text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters cut; read the rest from the repo)` : text || "(empty)";
+  text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters cut; read the files themselves in the worktree)` : text || "(empty)";
 
 /** A reply as every decision point's schema has it (runner.md §6). */
 export interface DecisionReply {
@@ -58,7 +58,7 @@ function prompt(ctx: RunContext, c: DecisionCase<DecisionReply>): string {
     `You are a short-lived decision agent. While building ${ctx.ref} (${ctx.label}) the runner hit a judgment call, and hands you only this case. Decide, then answer with the JSON reply: the runner checks it and acts on it.`,
     c.writes
       ? `You may change files only in the task's worktree, ${ctx.worktree}, and only as your decision needs. Don't push, and don't touch the tracker or GitHub.`
-      : "Read the files you need (you have no shell and can't edit), and don't touch the tracker or GitHub: the runner acts on your reply.",
+      : `The task's branch is checked out in its worktree, ${ctx.worktree}: read its files there, by absolute path (your working directory is the main checkout, without the task's changes). You have no shell, can't edit and can't start subagents; don't touch the tracker or GitHub: the runner acts on your reply.`,
     "",
     c.body,
     "",

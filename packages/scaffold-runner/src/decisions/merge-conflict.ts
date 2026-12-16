@@ -13,7 +13,7 @@ export const mergeConflictReply = z.discriminatedUnion("decision", [
 ]);
 export type MergeConflictReply = z.infer<typeof mergeConflictReply>;
 
-export const MERGE_CONFLICT_SCHEMA = replySchema(["resolve", "park"], { summary: { type: "string", description: "resolve: how each conflicted file was resolved." } }, "Optional; for resolve, a summary of the resolution.");
+export const MERGE_CONFLICT_SCHEMA = replySchema(["resolve", "park"], { summary: { type: "string", maxLength: 4000, description: "resolve: how each conflicted file was resolved." } }, "Optional; for resolve, a summary of the resolution.");
 
 /**
  * The merge-conflict decision point (runner.md §6, D75 (3)): merging `origin/main` into a waiting
