@@ -37,7 +37,8 @@ jobs:
       # The `typescript` package is TypeScript 6 (for Storybook's prop docs) and `tsc` must stay 7
       # (@typescript/native); TypeScript 6 also ships a `tsc`, so check which one npm linked.
       - name: tsc is TypeScript 7
-        run: npx tsc -v | grep -q "Version 7" || { npx tsc -v; echo "tsc is not TypeScript 7: see packages/storybook/CLAUDE.md"; exit 1; }
+        run: |
+          npx tsc -v | grep -q "Version 7" || { npx tsc -v; echo "tsc is not TypeScript 7: see packages/storybook/CLAUDE.md"; exit 1; }
       - run: npm run build
       # Also typechecks what the build doesn't (scaffold-server's tests).
       - name: Typecheck
