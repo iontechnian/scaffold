@@ -1,0 +1,151 @@
+import { ScaffoldError, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
+import type { Db } from "../../shared/db.js";
+import type { RunStageRepository } from "../run-stage/run-stage.repository.js";
+import type { RunSpaceCheck } from "./run-space-check.js";
+import type { RunnerRepository } from "../runner/runner.repository.js";
+import { resolveRunner } from "../runner/runner-ref.js";
+import { requireRunnerActor, writableRun } from "./run-access.js";
+import type { RunActivity } from "./run-activity.js";
+import { resolveRun } from "./run-ref.js";
+import { isOpenRun, type RunStatus } from "./run-status.js";
+import type { RunDTO } from "./run.dto.js";
+import type { RunRepository } from "./run.repository.js";
+import type { ListRunsInput, OpenRunInput, UpdateRunInput } from "./run.shapes.js";
+import type { RunsTable } from "./run.table.js";
+import type { RunView } from "./run-view.js";
+import { resolveTask } from "./task-ref.js";
+
+/**
+ * Runs (docs/suite/runner.md §5 and §7, decisions.md D74, D75, D78): one per task attempt. The
+ * runner opens one for a task in one of its spaces, moves it through its statuses, and lists its
+ * open runs to carry on after a restart; only the actor that registered the runner writes them, and
+ * anyone signed in reads them. Every change is logged in the task's history (`RunActivity`).
+ */
+export class RunService {
+  constructor(
+    private readonly db: Db,
+    private readonly scope: ActorScope,
+    private readonly rows: RunRepository,
+    private readonly runners: RunnerRepository,
+    private readonly stages: RunStageRepository,
+    private readonly spaces: RunSpaceCheck,
+    private readonly view: RunView,
+    private readonly log: RunActivity,
+    private readonly links: LinkRegistry,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  /** One run, with its stages and decisions. */
+  async get(run: string): Promise<RunDTO> {
+    return this.view.one(this.db, await resolveRun(this.rows, this.db, run));
+  }
+
+  /** A task's runs, by attempt. */
+  async listForTask(input: ListRunsInput): Promise<RunDTO[]> {
+    const task = await resolveTask(this.links, this.db, input.task);
+    return this.view.many(this.db, await this.rows.ofTask(this.db, task.id));
+  }
+
+  /** A runner's open runs (`active` and `waiting`), oldest first: what it resumes after a restart. */
+  async listOpen(runner: string): Promise<RunDTO[]> {
+    const r = await resolveRunner(this.runners, this.db, runner);
+    return this.view.many(this.db, await this.rows.openOfRunner(this.db, r.id));
+  }
+
+  /**
+   * Opens a run for a task in one of the runner's spaces, as its next attempt. CONFLICT when this
+   * runner already has an open run for the task (resume that one); another runner's doesn't block.
+   */
+  async open(runner: string, input: OpenRunInput): Promise<RunDTO> {
+    const now = this.clock.now();
+    return this.db.transaction().execute(async (trx) => {
+      const r = await resolveRunner(this.runners, trx, runner);
+      requireRunnerActor(this.scope, r, "Opening a run");
+      const task = await resolveTask(this.links, trx, input.task);
+      await this.spaces.require(trx, r, task);
+      const mine = (await this.rows.ofTask(trx, task.id)).find((x) => x.runner_id === r.id && isOpenRun(x.status));
+      if (mine) {
+        throw new ScaffoldError(
+          "CONFLICT",
+          `Runner ${r.name} already has an open run for ${task.ref}: ${mine.id} (attempt ${mine.attempt}, ${mine.status}).`,
+          `Carry on with ${mine.id} (GET /api/runners/${r.name}/runs lists your open runs), or end it (PATCH /api/runs/${mine.id} with a status such as failed) before opening another.`,
+        );
+      }
+      const row: RunsTable = {
+        id: this.ids.newId("run"),
+        task_id: task.id,
+        runner_id: r.id,
+        attempt: (await this.rows.lastAttempt(trx, task.id)) + 1,
+        status: "active",
+        pr: input.pr ?? null,
+        build_session_id: input.build_session_id ?? null,
+        opened_by: this.scope.actor.id,
+        opened_at: now,
+        updated_at: now,
+        ended_at: null,
+      };
+      if (!(await this.rows.insert(trx, row))) {
+        throw new ScaffoldError("CONFLICT", `Another run of ${task.ref} was opened at the same moment.`, "Open the run again: it gets the next attempt number.");
+      }
+      await this.log.log(trx, row, "run_opened", (label) => `opened ${label} on runner ${r.name}`, { run: [null, row.id], status: [null, row.status] });
+      return this.view.one(trx, row);
+    });
+  }
+
+  /**
+   * Changes a run's status, PR or build session. A status may move between `active` and `waiting`
+   * and from either to an ending; an ended run can't change (CONFLICT), nor can a run end while one
+   * of its stages is still running. Nothing changed logs nothing.
+   */
+  async update(run: string, input: UpdateRunInput): Promise<RunDTO> {
+    const now = this.clock.now();
+    return this.db.transaction().execute(async (trx) => {
+      const { run: before } = await writableRun(trx, this.scope, this.rows, this.runners, run, "Changing a run");
+      const set: Partial<RunsTable> = {};
+      const changes: Record<string, [unknown, unknown]> = {};
+      const status: RunStatus | undefined = input.status !== undefined && input.status !== before.status ? input.status : undefined;
+      if (status) {
+        set.status = status;
+        changes.status = [before.status, status];
+      }
+      if (input.pr !== undefined && input.pr !== before.pr) {
+        set.pr = input.pr;
+        changes.pr = [before.pr, input.pr];
+      }
+      if (input.build_session_id !== undefined && input.build_session_id !== before.build_session_id) {
+        set.build_session_id = input.build_session_id;
+        changes.build_session_id = [before.build_session_id, input.build_session_id];
+      }
+      if (Object.keys(changes).length && !isOpenRun(before.status)) {
+        throw new ScaffoldError(
+          "CONFLICT",
+          `Run ${before.id} has ended (${before.status}); it can't change.`,
+          "An ended run never changes, its status, PR and build session included: open a new run for another attempt (POST /api/runners/<runner>/runs).",
+        );
+      }
+      if (status && !isOpenRun(status)) {
+        const running = await this.stages.running(trx, before.id);
+        if (running) {
+          throw new ScaffoldError("CONFLICT", `Run ${before.id} can't end while its ${running.stage} stage (${running.id}) is still running.`, `Record how that stage ended first (PATCH /api/runs/${before.id}/stages/${running.id} with a status), then end the run.`);
+        }
+        set.ended_at = now;
+      }
+      if (!Object.keys(changes).length) return this.view.one(trx, before);
+      set.updated_at = now;
+      await this.rows.update(trx, before.id, set);
+      const after = { ...before, ...set };
+      await this.log.log(trx, after, status ? "run_status_changed" : "run_updated", (label) => runSummary(label, changes, input.reason), changes);
+      return this.view.one(trx, after);
+    });
+  }
+}
+
+/** "moved run 2 of WEB-12 to waiting (PR handed over)", or "updated run 2 of WEB-12: PR https://..., build session sess-1". */
+function runSummary(label: string, changes: Record<string, [unknown, unknown]>, reason: string | undefined): string {
+  const head = changes.status ? `moved ${label} to ${changes.status[1]}${reason ? ` (${reason})` : ""}` : `updated ${label}`;
+  const fields: string[] = [];
+  if (changes.pr) fields.push(`PR ${changes.pr[1] ?? "cleared"}`);
+  if (changes.build_session_id) fields.push(`build session ${changes.build_session_id[1] ?? "cleared"}`);
+  return fields.length ? `${head}: ${fields.join(", ")}` : head;
+}

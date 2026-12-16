@@ -31,7 +31,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * `spaceParts` (a space's repo as SpaceDTO's `github`, D64) and its `PullRequestDetail`/`PullRequestSummary` into
  * Tasker's enrichers (get_task's `pull_requests`, summaries' `pr_summary`, D65), and its two PR automation
  * settings into Tasker's `processSettings` (D67), followed by the runner module's `runner_merges_prs` (D75);
- * the runner module needs nothing else (it reads tasks through Tasker's services at call time, D74). Docs' `DocsAssetPort` is Tasker's
+ * the runner module takes Tasker's `TaskerSubjectActivity` too (run entries in the task's history, D78) and reads
+ * tasks through Tasker's services at call time (D74). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
@@ -53,7 +54,7 @@ export const serverModules = [
   { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
   { core: withNeeds(githubModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: githubMcp },
-  { core: runnerModule, mcp: runnerMcp },
+  { core: withNeeds(runnerModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: runnerMcp },
 ] as const;
 
 type ServerModules = typeof serverModules;

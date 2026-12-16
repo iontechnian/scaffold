@@ -1,14 +1,16 @@
 import type { McpModule } from "@scaffold/platform-mcp";
 import type { Services } from "./context.js";
+import { RUNNER_INSTRUCTIONS } from "./instructions.js";
+import { registerRunTools } from "./tools/runs.js";
 
 /**
- * The runner module's MCP part (docs/suite/runner.md §7, decisions.md D74), composed after GitHub's.
- * Empty for now, as GitHub's was before its first tool (GH-2): registering, heartbeats and assigning
- * spaces are HTTP and CLI only (D74 (2)). RUN-4 adds the read-only view of a task's runs, one file
- * per entity under `tools/`, registered here with one line, plus an instructions section.
+ * The runner module's MCP part (docs/suite/runner.md §7, decisions.md D74), composed after GitHub's:
+ * the read-only view of a task's runs (RUN-4). Registering, heartbeats, assigning spaces and writing
+ * runs are HTTP (and the CLI) only (D74 (2)). One file per entity under `tools/`; register each with
+ * one line here.
  */
 export const runnerMcp: McpModule<Services> = {
   name: "runner",
-  instructions: "",
-  tools: [],
+  instructions: RUNNER_INSTRUCTIONS,
+  tools: [registerRunTools],
 };

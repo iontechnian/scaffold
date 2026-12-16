@@ -10,3 +10,7 @@ export * from "./entities/runner/index.js";
 export * from "./entities/runner-space/index.js";
 export * from "./entities/work/index.js";
 export * from "./entities/merge-mode/index.js";
+export * from "./entities/run/index.js";
+export * from "./entities/run-stage/index.js";
+export * from "./entities/run-decision/index.js";
+export type { SubjectActivityPort, SubjectActivityColumns } from "./subject-activity.port.js";
