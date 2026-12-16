@@ -1,4 +1,3 @@
-import { ScaffoldApiError } from "../scaffold/scaffold-api.js";
 import { buildStage } from "./build-stage.js";
 import { checkStage } from "./check-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
@@ -14,18 +13,30 @@ import { SUMMARY } from "./stage-summaries.js";
  * Drives one active run through its stages (runner.md §5) until it is `waiting` or ended. Each step
  * is read from the run's record in scaffold (`nextStep`), so a restart carries on where the last
  * process stopped. Scaffold being unreachable propagates (the run stays as it is and the next poll
- * resumes it); every other failure ends the stage as failed, which parks the run.
+ * resumes it); every other failure inside a stage ends it as failed, which parks the run.
  */
 export class RunPipeline {
+  /** The ref of the task being driven, for the runner's lease renewal. */
+  current: string | null = null;
+
   constructor(private readonly deps: RunnerDeps) {}
 
   async drive(runId: string, stop: () => boolean = () => false): Promise<void> {
+    try {
+      await this.steps(runId, stop);
+    } finally {
+      this.current = null;
+    }
+  }
+
+  private async steps(runId: string, stop: () => boolean): Promise<void> {
     const { api, config, notes } = this.deps;
     for (;;) {
       const run = await api.getRun(runId);
       if (!run.open || run.status === "waiting") return;
       const task = await api.getTask(run.task.id);
       const ctx = new RunContext(this.deps, run, task);
+      this.current = task.ref;
       const step = nextStep(run, config.retryLimit);
       if (step.kind !== "close-interrupted" && step.kind !== "park" && step.kind !== "finish-hand-off") {
         // Renew the lease at every stage; a task in review (catching up a waiting PR) is leased too.
@@ -75,6 +86,3 @@ export class RunPipeline {
     }
   }
 }
-
-/** Whether an error means scaffold couldn't be reached or refused the runner, rather than a stage failing. */
-export const isScaffoldError = (e: unknown) => e instanceof ScaffoldApiError || (e instanceof TypeError && /fetch/i.test(e.message));

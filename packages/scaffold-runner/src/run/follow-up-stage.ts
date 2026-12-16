@@ -3,6 +3,7 @@ import { BUILD_REPLY_SCHEMA, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt, type FollowUpReason } from "../prompts/follow-up-prompt.js";
 import type { RunContext } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 
 /** The summary prefix of each kind of follow-up (`stage-summaries.ts`). */
 const PREFIX: Record<FollowUpReason["kind"], string> = {
@@ -34,6 +35,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
       schema: BUILD_REPLY_SCHEMA,
     });
     const extra = { usage: result.usage, ...(result.model ? { model: result.model } : {}) };
+    if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
     if (!result.ok) return await ctx.fail(stage, `${prefix}: agent error: ${result.error}`, `The follow-up agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${reply.summary}`, `The follow-up agent stopped: ${reply.summary}`, extra);
@@ -43,6 +45,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
     }
     await stage.end("succeeded", `${prefix}: ${reply.summary}`, extra);
   } catch (e) {
+    rethrowTransient(e);
     await ctx.fail(stage, `${prefix}: error: ${(e as Error).message}`);
   }
 }

@@ -3,6 +3,7 @@ import { lastLines } from "../exec.js";
 import { prBodyFile } from "./build-stage.js";
 import type { RunContext } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 
 /** The `FAIL` lines of check.mjs's output: which steps failed, in a line. */
 const failedSteps = (output: string) =>
@@ -44,11 +45,12 @@ export async function checkStage(ctx: RunContext): Promise<void> {
     if (!pr) return void (await ctx.fail(stage, "ship printed no PR URL"));
     if (!ctx.run.pr) await api.updateRun(ctx.run.id, { pr });
     await stage.update({ summary: "checks passed, pushed; waiting for CI" });
-    const ci = await gh.waitForChecks(pr, config.ciMinutes * 60_000);
+    const ci = await gh.waitForChecks(await repo.head(ctx.ref), config.ciMinutes * 60_000);
     if (ci.green) return void (await stage.end("succeeded", ci.summary));
     if (ci.failing.length) return void (await ctx.fail(stage, ci.summary));
     await ctx.fail(stage, `CI didn't finish: ${ci.summary}`);
   } catch (e) {
+    rethrowTransient(e);
     await ctx.fail(stage, `error: ${(e as Error).message}`);
   }
 }

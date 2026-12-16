@@ -10,7 +10,7 @@ export interface PrStatus {
 export interface ChecksResult {
   green: boolean;
   failing: string[];
-  /** e.g. "3 checks passed" or "no checks reported in 10 minutes". */
+  /** e.g. "CI green: 3 checks passed" or "no CI checks reported in 15 minutes". */
   summary: string;
 }
 
@@ -19,8 +19,8 @@ export interface GitHub {
   /** The open PR on a branch, if there is one. */
   findPr(branch: string): Promise<{ number: number; url: string } | null>;
   prStatus(pr: string): Promise<PrStatus>;
-  /** Waits until no check is pending, or the timeout. */
-  waitForChecks(pr: string, timeoutMs: number): Promise<ChecksResult>;
+  /** Waits until no check run on commit `sha` (the head just pushed) is pending, or the timeout. */
+  waitForChecks(sha: string, timeoutMs: number): Promise<ChecksResult>;
   /** `gh pr merge --merge` (never `--admin`); throws with gh's message when GitHub refuses. */
   merge(pr: string): Promise<void>;
   comment(pr: string, body: string): Promise<void>;

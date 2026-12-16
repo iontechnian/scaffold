@@ -99,9 +99,9 @@ describe("findings", () => {
 });
 
 describe("checksOutcome", () => {
-  it("waits while a check is pending, then is green or red with the failing names", () => {
-    expect(checksOutcome([{ name: "test", bucket: "pending" }, { name: "docker", bucket: "pass" }])).toBeNull();
-    expect(checksOutcome([{ name: "test", bucket: "pass" }, { name: "docker", bucket: "skipping" }])).toEqual({ green: true, failing: [], summary: "CI green: 1 check passed" });
-    expect(checksOutcome([{ name: "test", bucket: "fail" }, { name: "docker", bucket: "cancel" }])).toMatchObject({ green: false, failing: ["test", "docker"], summary: "CI red: test, docker" });
+  it("waits while a check run hasn't completed, then is green or red with the failing names", () => {
+    expect(checksOutcome([{ name: "test", status: "in_progress", conclusion: null }, { name: "docker", status: "completed", conclusion: "success" }])).toBeNull();
+    expect(checksOutcome([{ name: "test", status: "completed", conclusion: "success" }, { name: "docker", status: "completed", conclusion: "skipped" }])).toEqual({ green: true, failing: [], summary: "CI green: 1 check passed" });
+    expect(checksOutcome([{ name: "test", status: "completed", conclusion: "failure" }, { name: "docker", status: "completed", conclusion: "cancelled" }])).toMatchObject({ green: false, failing: ["test", "docker"], summary: "CI red: test, docker" });
   });
 });

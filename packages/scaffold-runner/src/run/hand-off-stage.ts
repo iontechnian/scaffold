@@ -1,5 +1,6 @@
 import type { RunContext } from "./run-context.js";
 import { resultComment } from "./result-comment.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 
 const setting = async (ctx: RunContext, name: string) => (await ctx.deps.api.processSettings(ctx.task.space)).settings.find((s) => s.name === name)?.value ?? false;
 
@@ -22,10 +23,13 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
       if ((await setting(ctx, "evidence_required_for_review")) && !(await api.evidence(ctx.ref)).some((e) => e.status === "current")) {
         return void (await ctx.fail(stage, "evidence required: the space requires evidence and the task has none", "The space requires evidence before review, and the build added none. Add evidence, then move the task back to To Do."));
       }
-      try {
-        await gh.merge(pr);
-      } catch (e) {
-        return void (await ctx.fail(stage, `merge refused: ${(e as Error).message}`));
+      // A restart after the merge but before the stage ended finds it merged already.
+      if ((await gh.prStatus(pr)).state !== "MERGED") {
+        try {
+          await gh.merge(pr);
+        } catch (e) {
+          return void (await ctx.fail(stage, `merge refused: ${(e as Error).message}`));
+        }
       }
       await stage.end("succeeded", `merged ${pr}`);
       const run = await api.getRun(ctx.run.id);
@@ -39,7 +43,8 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
       return;
     }
     const task = await api.getTask(ctx.ref);
-    if (task.status_category !== "review") {
+    // A task a person closed meanwhile keeps its status; one already in review gets no second result comment.
+    if (!["review", "done", "cancelled"].includes(task.status_category)) {
       const run = await api.getRun(ctx.run.id);
       try {
         await api.updateTask(ctx.ref, { status: "review", comment: resultComment(run, ctx.ref, pr, false), comment_kind: "result", metadata: { pr } });
@@ -52,6 +57,7 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
     await stage.end("succeeded", `PR handed to the person${removed ? "" : " (worktree left: git refused to remove it)"}`);
     await api.updateRun(ctx.run.id, { status: "waiting", reason: "waiting for the person to merge" });
   } catch (e) {
+    rethrowTransient(e);
     await ctx.fail(stage, `error: ${(e as Error).message}`);
   }
 }

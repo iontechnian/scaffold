@@ -2,6 +2,8 @@ import { REVIEW_REPLY_SCHEMA, findingsComment, reviewFindings } from "../review/
 import { reviewEffort } from "../review/review-effort.js";
 import { reviewPrompt } from "../prompts/review-prompt.js";
 import type { RunContext } from "./run-context.js";
+import { SUMMARY } from "./stage-summaries.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 
 /**
  * Review (runner.md §5): a new agent that didn't write the code, at the effort D76 (3) picks,
@@ -19,6 +21,7 @@ export async function reviewStage(ctx: RunContext, reReview: boolean): Promise<v
     const since = reReview ? (ctx.notes.reviewedHead ?? null) : null;
     const result = await agents.run({ prompt: reviewPrompt({ ref: ctx.ref, pr, worktree: ctx.worktree, effort, since }), model: config.reviewModel, effort, schema: REVIEW_REPLY_SCHEMA });
     const extra = { usage: result.usage, ...(result.sessionId ? { session_id: result.sessionId } : {}), ...(result.model ? { model: result.model } : {}) };
+    if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
     const findings = result.ok ? reviewFindings(result.structured) : null;
     if (!findings) return void (await ctx.fail(stage, `review failed: ${result.error ?? "the answer had no findings list"}`, undefined, extra));
     await gh.comment(pr, findingsComment(findings, effort, ctx.label));
@@ -26,6 +29,7 @@ export async function reviewStage(ctx: RunContext, reReview: boolean): Promise<v
     if (findings.length) return void (await stage.end("failed", `${findings.length} finding${findings.length === 1 ? "" : "s"} (${effort}): ${findings.map((f) => f.title).join("; ")}`, extra));
     await stage.end("succeeded", `no findings (${effort})`, extra);
   } catch (e) {
+    rethrowTransient(e);
     await ctx.fail(stage, `error: ${(e as Error).message}`);
   }
 }

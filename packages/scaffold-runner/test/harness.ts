@@ -147,6 +147,7 @@ export class FakeAgents implements Agents {
       sessionId,
       model: "claude-opus-test",
       ok: true,
+      aborted: false,
       error: null,
       text: "",
       // As the SDK reports it: this query's tokens, the session's cost; added up as SdkAgents does.

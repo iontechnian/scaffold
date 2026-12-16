@@ -112,6 +112,7 @@ describe("a released task, end to end", () => {
     [run] = await runsOf("WEB-1");
     expect(run!.status).toBe("closed");
     expect((await lastComment("WEB-1")).body).toContain("closed without merging");
+    expect((await lastComment("WEB-1")).body).toContain("create a new task");
   });
 });
 
@@ -132,7 +133,7 @@ describe("follow-ups and parking", () => {
     expect(followUp.priorUsage).toMatchObject({ input_tokens: 100, total_cost_usd: 0.5 });
     expect(run!.stages[4]!.usage.input_tokens).toBe(200);
     expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
-    expect(h.agents.reviewRequests[1]!.prompt).toContain("commits after sha1");
+    expect(h.agents.reviewRequests[1]!.prompt).toContain("commits after sha2");
   });
 
   it("failing checks and red CI go to follow-ups; past the retry limit the task is parked with a question", async () => {
@@ -220,16 +221,73 @@ describe("restarts", () => {
     expect((await lastComment("WEB-1")).body).toContain("git is broken");
   });
 
-  it("a waiting run whose poll keeps failing outside a stage is parked after three tries", async () => {
+  it("a waiting run whose poll keeps failing (GitHub down) stays waiting and is polled again", async () => {
     h = await harness();
     await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
     await h.runner.tick();
+    const prStatus = h.gh.prStatus.bind(h.gh);
     h.gh.prStatus = async () => {
       throw new Error("gh: HTTP 502");
     };
-    for (let i = 0; i < 3; i++) await h.runner.tick();
+    for (let i = 0; i < 4; i++) expect(await h.runner.tick()).toBe(false);
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("waiting");
+    h.gh.prStatus = prStatus;
+    h.gh.prs.get("https://github.com/acme/web/pull/1")!.state = "MERGED";
+    await h.runner.tick();
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("merged");
+  });
+
+  it("a stop while an agent runs leaves its stage to resume, not parked", async () => {
+    h = await harness({ merges: true });
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    h.agents.builds.push({ ok: false, aborted: true, error: "aborted by user" });
+    await h.runner.tick();
+    let [run] = await runsOf("WEB-1");
+    // The stage is skipped and the next step resumes the session; the runner went on doing so.
+    expect(stageLines(run!).slice(0, 3)).toEqual(["prepare succeeded", "build skipped", "build succeeded"]);
+    expect(run!.status).toBe("merged");
+    expect(h.agents.buildRequests[1]).toMatchObject({ resume: "ses-1" });
+  });
+
+  it("a parked run keeps its worktree, and the next attempt builds on it and its PR", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    h.agents.reviews.push({ structured: { findings: [{ title: "x", severity: "low", detail: "x" }] } });
+    h.agents.builds.push({}, { structured: { status: "blocked", summary: "Needs a decision." } });
+    await h.runner.tick();
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("parked");
+    expect(h.repo.worktrees.has("WEB-1")).toBe(true);
+
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo", comment: "Do it the simple way." });
+    await h.runner.tick();
+    const runs = await runsOf("WEB-1");
+    const second = runs.find((r) => r.attempt === 2)!;
+    expect(second).toMatchObject({ status: "waiting", pr: "https://github.com/acme/web/pull/1" });
+    expect(second.stages[0]!.summary).toContain("worktree already there");
+    expect(h.agents.buildRequests[2]!.prompt).toContain("An earlier attempt was parked and left work (https://github.com/acme/web/pull/1)");
+  });
+
+  it("a waiting run whose task was closed by a person ends, and the PR is left alone", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "cancelled" });
+    h.repo.behind.add("WEB-1-the-task");
+    await h.runner.tick();
     const [run] = await runsOf("WEB-1");
-    expect(run!.status).toBe("parked");
-    expect((await lastComment("WEB-1")).body).toContain("hit the same error 3 times: gh: HTTP 502");
+    expect(run!.status).toBe("closed");
+    expect((await task("WEB-1")).status_category).toBe("cancelled");
+  });
+
+  it("a hand-off that finds its PR merged already (a restart after the merge) doesn't merge again", async () => {
+    h = await harness({ merges: true });
+    h.gh.merge = async () => {
+      throw new Error("already merged");
+    };
+    h.gh.prStatus = async () => ({ state: "MERGED", mergeable: "UNKNOWN", headRefName: "WEB-1-the-task" });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    expect((await task("WEB-1")).status_category).toBe("done");
   });
 });

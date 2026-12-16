@@ -1,12 +1,16 @@
 import type { RunDTO } from "@scaffold/runner-core";
 import { RUNNER_HEARTBEAT_INTERVAL_MS } from "@scaffold/runner-core";
-import { isScaffoldError, RunPipeline } from "./run/pipeline.js";
+import { RunPipeline } from "./run/pipeline.js";
+import { isTransient } from "./scaffold/transient.js";
 import { RunContext, type RunnerDeps } from "./run/run-context.js";
 import { park } from "./run/park.js";
 import { WaitingRun } from "./run/waiting-run.js";
 
 /** Errors in a row on one run before the runner parks it rather than retrying it forever. */
 export const MAX_RUN_ERRORS = 3;
+
+/** How often the lease of the task being worked on is renewed while a stage runs (a build or a CI wait can outlast it). */
+export const LEASE_RENEW_MS = 10 * 60_000;
 
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -52,12 +56,20 @@ export class Runner {
     log.info(`runner ${r.name} registered on ${config.scaffoldUrl} as ${r.actor}; spaces: ${r.spaces.map((s) => s.key).join(", ") || "none yet (an admin assigns them)"}`);
   }
 
-  /** Beats every 30 s until stopped; a missed beat is logged, never fatal. */
+  /**
+   * Beats every 30 s until stopped, and renews the lease of the task being worked on every
+   * LEASE_RENEW_MS, since one stage (a build, a CI wait) may outlast it. Misses are logged, never fatal.
+   */
   heartbeats(): void {
-    const beat = () => this.deps.api.heartbeat(this.deps.config.name).catch((e) => this.deps.log.error(`heartbeat failed: ${(e as Error).message}`));
-    const t = setInterval(beat, RUNNER_HEARTBEAT_INTERVAL_MS);
-    t.unref();
-    this.stopper.signal.addEventListener("abort", () => clearInterval(t), { once: true });
+    const { api, config, log } = this.deps;
+    const beat = () => api.heartbeat(config.name).catch((e) => log.error(`heartbeat failed: ${(e as Error).message}`));
+    const renew = () => {
+      const ref = this.pipeline.current;
+      if (ref) api.claimTask(ref, config.leaseMinutes).catch((e) => log.error(`${ref}: lease not renewed: ${(e as Error).message}`));
+    };
+    const timers = [setInterval(beat, RUNNER_HEARTBEAT_INTERVAL_MS), setInterval(renew, LEASE_RENEW_MS)];
+    for (const t of timers) t.unref();
+    this.stopper.signal.addEventListener("abort", () => timers.forEach(clearInterval), { once: true });
   }
 
   /** One poll. True when it did work, so the loop polls again at once. */
@@ -70,12 +82,16 @@ export class Runner {
     }
     for (const run of open.filter((r) => r.status === "waiting")) {
       if (this.stopped) return false;
-      let outcome = "unchanged";
-      await this.guard(run, async () => {
-        outcome = await this.waiting.poll(run);
-        if (outcome === "active") await this.pipeline.drive(run.id, () => this.stopped);
+      // A failed poll (GitHub or git unreachable) changes nothing and is retried next time, so it
+      // isn't counted; once the poll made the run active, its work is.
+      const outcome = await this.waiting.poll(run).catch((e) => {
+        if (isTransient(e)) throw e;
+        log.error(`run ${run.attempt} of ${run.task.ref ?? run.task.id}: waiting poll failed: ${(e as Error).message}`);
+        return "unchanged" as const;
       });
-      if (outcome === "active") return true;
+      if (outcome !== "active") continue;
+      await this.guard(run, () => this.pipeline.drive(run.id, () => this.stopped));
+      return true;
     }
     if (this.stopped) return false;
     const busy = new Set(open.map((r) => r.task.id));
@@ -98,15 +114,15 @@ export class Runner {
   }
 
   /**
-   * Runs one run's work; an error other than scaffold being unreachable is counted, and after
-   * MAX_RUN_ERRORS in a row the run is parked with it.
+   * Runs one run's work outside its stages' own error handling; an error other than a transient
+   * scaffold one (unreachable, 5xx) is counted, and after MAX_RUN_ERRORS in a row the run is parked with it.
    */
   private async guard(run: RunDTO, work: () => Promise<unknown>): Promise<void> {
     try {
       await work();
       this.errors.delete(run.id);
     } catch (e) {
-      if (isScaffoldError(e)) throw e;
+      if (isTransient(e)) throw e;
       const n = (this.errors.get(run.id) ?? 0) + 1;
       this.errors.set(run.id, n);
       this.deps.log.error(`run ${run.attempt} of ${run.task.ref ?? run.task.id}: ${(e as Error).message} (${n} of ${MAX_RUN_ERRORS})`);

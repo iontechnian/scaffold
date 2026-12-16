@@ -3,6 +3,10 @@ import { join } from "node:path";
 import { exec, lastLines } from "../exec.js";
 import type { MainMerge, Repo, ScriptResult } from "./repo.js";
 
+const MIN = 60_000;
+/** How long each command may run before it is stopped, so a hung build or test can't stall the runner. */
+export const TIMEOUTS = { git: 10 * MIN, start: 30 * MIN, check: 60 * MIN, ship: 15 * MIN } as const;
+
 /** `Repo` through git and `scripts/task/{start,check,ship}.mjs` in the main checkout. */
 export class ScriptsRepo implements Repo {
   constructor(readonly root: string) {}
@@ -16,13 +20,13 @@ export class ScriptsRepo implements Repo {
   }
 
   private async git(cwd: string, args: string[]): Promise<string> {
-    const r = await exec("git", args, { cwd });
+    const r = await exec("git", args, { cwd, timeoutMs: TIMEOUTS.git });
     if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${lastLines(r.output, 10)}`);
     return r.stdout.trim();
   }
 
-  private script(name: string, args: string[], cwd = this.root): Promise<ScriptResult> {
-    return exec(process.execPath, [join(this.root, "scripts", "task", `${name}.mjs`), ...args], { cwd });
+  private script(name: "start" | "check" | "ship", args: string[], cwd = this.root): Promise<ScriptResult> {
+    return exec(process.execPath, [join(this.root, "scripts", "task", `${name}.mjs`), ...args], { cwd, timeoutMs: TIMEOUTS[name] });
   }
 
   async pullMain() {
@@ -48,7 +52,7 @@ export class ScriptsRepo implements Repo {
 
   async removeWorktree(ref: string) {
     if (!existsSync(this.worktree(ref))) return true;
-    const r = await exec("git", ["worktree", "remove", this.worktree(ref)], { cwd: this.root });
+    const r = await exec("git", ["worktree", "remove", this.worktree(ref)], { cwd: this.root, timeoutMs: TIMEOUTS.git });
     return r.code === 0;
   }
 
@@ -67,7 +71,7 @@ export class ScriptsRepo implements Repo {
 
   async isBehindMain(branch: string) {
     await this.git(this.root, ["fetch", "--quiet", "origin"]);
-    const r = await exec("git", ["merge-base", "--is-ancestor", "origin/main", `origin/${branch}`], { cwd: this.root });
+    const r = await exec("git", ["merge-base", "--is-ancestor", "origin/main", `origin/${branch}`], { cwd: this.root, timeoutMs: TIMEOUTS.git });
     if (r.code !== 0 && r.code !== 1) throw new Error(`git merge-base failed: ${lastLines(r.output, 10)}`);
     return r.code === 1;
   }
@@ -75,9 +79,9 @@ export class ScriptsRepo implements Repo {
   async mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }> {
     const wt = this.worktree(ref);
     await this.git(wt, ["fetch", "--quiet", "origin"]);
-    const behind = await exec("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: wt });
+    const behind = await exec("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });
     if (behind.code === 0) return { result: "up-to-date", conflicted: [] };
-    const r = await exec("git", ["merge", "--no-edit", "origin/main"], { cwd: wt });
+    const r = await exec("git", ["merge", "--no-edit", "origin/main"], { cwd: wt, timeoutMs: TIMEOUTS.git });
     if (r.code === 0) return { result: "merged", conflicted: [] };
     const files = await this.git(wt, ["diff", "--name-only", "--diff-filter=U"]);
     if (!files) throw new Error(`git merge origin/main failed: ${lastLines(r.output, 10)}`);
@@ -90,7 +94,7 @@ export class ScriptsRepo implements Repo {
   }
 
   async deleteBranch(branch: string) {
-    await exec("git", ["push", "--quiet", "origin", "--delete", branch], { cwd: this.root });
-    await exec("git", ["branch", "-d", branch], { cwd: this.root });
+    await exec("git", ["push", "--quiet", "origin", "--delete", branch], { cwd: this.root, timeoutMs: TIMEOUTS.git });
+    await exec("git", ["branch", "-d", branch], { cwd: this.root, timeoutMs: TIMEOUTS.git });
   }
 }

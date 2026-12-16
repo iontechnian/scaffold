@@ -5,6 +5,8 @@ export interface ExecResult {
   code: number | null;
   stdout: string;
   output: string;
+  /** True when it was killed for running past `timeoutMs` (its output ends with a line saying so). */
+  timedOut: boolean;
 }
 
 export interface ExecOptions {
@@ -37,14 +39,21 @@ export function exec(cmd: string, args: string[], opts: ExecOptions = {}): Promi
     child.stderr.on("data", (d: Buffer) => {
       output += d.toString();
     });
-    const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs) : null;
+    let timedOut = false;
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGTERM");
+        }, opts.timeoutMs)
+      : null;
     child.on("error", (e) => {
       if (timer) clearTimeout(timer);
       reject(e);
     });
     child.on("close", (code) => {
       if (timer) clearTimeout(timer);
-      resolve({ code, stdout, output });
+      if (timedOut) output += `\n${cmd} timed out after ${Math.round(opts.timeoutMs! / 60_000)} min and was stopped`;
+      resolve({ code: timedOut ? null : code, stdout, output, timedOut });
     });
     child.stdin.end(opts.input ?? "");
   });

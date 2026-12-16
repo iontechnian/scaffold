@@ -22,6 +22,8 @@ export interface AgentResult {
   /** The model the session reported. */
   model: string | null;
   ok: boolean;
+  /** True when the runner stopped it (shutdown): the stage is left to resume, not failed. */
+  aborted: boolean;
   /** Why it failed (the SDK's error subtype or the thrown error); never contains the token. */
   error: string | null;
   text: string;

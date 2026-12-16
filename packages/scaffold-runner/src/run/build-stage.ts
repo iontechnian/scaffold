@@ -4,6 +4,8 @@ import { priorSessionUsage } from "../agents/session-usage.js";
 import { BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt } from "../prompts/follow-up-prompt.js";
 import type { RunContext } from "./run-context.js";
+import { SUMMARY } from "./stage-summaries.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 
 /** Where the build agent writes the PR body: under the state dir, outside the worktree. */
 export function prBodyFile(ctx: RunContext): string {
@@ -38,7 +40,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     const brief = session ? null : await briefing(ctx);
     const prompt = session
       ? followUpPrompt({ kind: "interrupted" }, ctx.worktree)
-      : buildPrompt({ ref: ctx.ref, worktree: ctx.worktree, branch: await repo.branch(ctx.ref), description: ctx.task.description, bodyFile: prBodyFile(ctx), briefing: brief });
+      : buildPrompt({ ref: ctx.ref, worktree: ctx.worktree, branch: await repo.branch(ctx.ref), description: ctx.task.description, bodyFile: prBodyFile(ctx), briefing: brief, earlier: ctx.run.attempt > 1 ? (ctx.run.pr ?? "the commits in its worktree, if any") : null });
     const result = await agents.run({
       prompt,
       model: config.buildModel,
@@ -52,12 +54,14 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
       },
     });
     const extra = { usage: result.usage, ...(result.sessionId ? { session_id: result.sessionId } : {}), ...(result.model ? { model: result.model } : {}) };
+    if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
     const tag = session ? "resumed" : `briefing: ${brief ? "yes" : "no"}`;
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);
   } catch (e) {
+    rethrowTransient(e);
     await ctx.fail(stage, `error: ${(e as Error).message}`);
   }
 }

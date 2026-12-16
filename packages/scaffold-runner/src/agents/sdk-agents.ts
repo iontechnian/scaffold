@@ -63,13 +63,13 @@ export class SdkAgents implements Agents {
           await req.onSession?.(m.session_id);
         } else if (m.type === "result") {
           const usage = sessionTotals(req.priorUsage ?? null, m.usage ?? {}, m.total_cost_usd);
-          if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, error: null, text: m.result, structured: m.structured_output ?? null, usage };
-          return { sessionId: m.session_id, model, ok: false, error: m.subtype, text: "", structured: null, usage };
+          if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text: m.result, structured: m.structured_output ?? null, usage };
+          return { sessionId: m.session_id, model, ok: false, aborted: abortController.signal.aborted, error: m.subtype, text: "", structured: null, usage };
         }
       }
-      return { sessionId, model, ok: false, error: "the agent ended without a result", text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: "the agent ended without a result", text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
     } catch (e) {
-      return { sessionId, model, ok: false, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
     } finally {
       if (this.current === abortController) this.current = null;
     }

@@ -36,9 +36,16 @@ export class WaitingRun {
     }
     if (pr.state === "CLOSED") {
       await api.updateRun(run.id, { status: "closed", reason: "PR closed without merging" });
-      await api.addComment(task.ref, `${run.pr} was closed without merging, so the runner closed ${ctx.label}. The task stays where it is; move it to To Do for a new attempt.`, "comment");
+      // scripts/task/start won't build a task whose PR was closed (a finished branch gets no other build).
+      await api.addComment(task.ref, `${run.pr} was closed without merging, so the runner closed ${ctx.label}. The task stays where it is. The task scripts don't build a task again once its PR is closed; for more work, create a new task.`, "comment");
       this.deps.notes.drop(run.id);
       log.info(`${ctx.label}: PR closed; run closed`);
+      return "ended";
+    }
+    if (task.status_category === "done" || task.status_category === "cancelled") {
+      await api.updateRun(run.id, { status: "closed", reason: `task ${task.status_category} with its PR still open` });
+      this.deps.notes.drop(run.id);
+      log.info(`${ctx.label}: task ${task.status_category}; run closed, PR left open`);
       return "ended";
     }
     if (task.status_category === "todo") return this.changesRequested(ctx, run);
@@ -46,7 +53,11 @@ export class WaitingRun {
     return "unchanged";
   }
 
-  /** Recreates the worktree from the PR's branch; false (and the run parked) when it can't. */
+  /**
+   * Recreates the worktree from the PR's branch, while the run is still `waiting`: false when it
+   * can't (the run is then parked). Done before the run turns `active`, so a failure or a restart
+   * here leaves the run waiting and the next poll tries again.
+   */
   private async worktree(ctx: RunContext): Promise<boolean> {
     const { repo } = this.deps;
     await repo.pullMain();
@@ -58,38 +69,33 @@ export class WaitingRun {
     return false;
   }
 
+  /** Makes the run active again and reads it back; the caller starts a stage right after, so a restart finds it. */
+  private async activate(ctx: RunContext, run: RunDTO, reason: string): Promise<RunContext> {
+    await this.deps.api.updateRun(run.id, { status: "active", reason });
+    return new RunContext(this.deps, await this.deps.api.getRun(run.id), ctx.task);
+  }
+
   private async changesRequested(ctx: RunContext, run: RunDTO): Promise<WaitingOutcome> {
     const { api, config } = this.deps;
+    if (!(await this.worktree(ctx))) return "ended";
     const claim = await api.claimTask(ctx.ref, config.leaseMinutes).catch(() => null);
     if (!claim?.claimed) return "unchanged";
-    await api.updateRun(run.id, { status: "active", reason: "moved back to To Do: changes requested" });
-    const active = new RunContext(this.deps, await api.getRun(run.id), ctx.task);
-    if (!(await this.worktree(active))) return "ended";
     const since = run.stages.findLast((s) => s.stage === "hand-off")?.ended_at ?? run.updated_at;
+    const active = await this.activate(ctx, run, "moved back to To Do: changes requested");
     await followUpStage(active, { kind: "changes-requested", pr: run.pr!, since });
     return "active";
   }
 
   private async catchUp(ctx: RunContext, run: RunDTO): Promise<WaitingOutcome> {
-    const { api, repo } = this.deps;
-    await api.updateRun(run.id, { status: "active", reason: "main moved on: bringing the PR up to date" });
-    const active = new RunContext(this.deps, await api.getRun(run.id), ctx.task);
-    if (!(await this.worktree(active))) return "ended";
-    let merge;
-    try {
-      merge = await repo.mergeMain(active.ref);
-    } catch (e) {
-      const stage = await active.startStage("follow-up");
-      await active.fail(stage, `${SUMMARY.catchUp}: error: ${(e as Error).message}`);
-      return "active";
-    }
+    if (!(await this.worktree(ctx))) return "ended";
+    // A merge left in progress by a restart reports the same conflicts again.
+    const merge = await this.deps.repo.mergeMain(ctx.ref);
+    const active = await this.activate(ctx, run, "main moved on: bringing the PR up to date");
     if (merge.result !== "conflict") {
       const stage = await active.startStage("follow-up");
       await stage.end("succeeded", `${SUMMARY.catchUpClean}: ${merge.result === "merged" ? "merged main without conflicts" : "already up to date"}`);
       return "active";
     }
-    // The merge stays in progress in the worktree for the build session; a restart before it starts
-    // finds the run handed off again, and the next poll's merge reports the same conflicts.
     await followUpStage(active, { kind: "conflict", files: merge.conflicted });
     return "active";
   }
