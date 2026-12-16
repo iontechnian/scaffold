@@ -55,3 +55,13 @@ export const RefusedAssign: Story = {
     await expect(await canvas.findByRole("alert")).toHaveTextContent("for admins");
   },
 };
+/** The questions read fails: the runner's work still shows, with the failure above it. */
+export const QuestionsFail: Story = {
+  args: {
+    client: { ...stubClient(), runnerQuestions: async () => { throw new ApiError("Reading WEB-7 failed.", "Retry in a moment."); } },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/Rate-limit the sign-in form/)).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Reading WEB-7 failed.");
+  },
+};

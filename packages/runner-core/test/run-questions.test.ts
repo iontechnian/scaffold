@@ -62,8 +62,17 @@ describe("a runner's open questions", () => {
     // The person answers WEB-1 by moving it back to To Do; the runner's next attempt closes the question.
     await svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo" });
     expect(await questions(svc)).toEqual([["WEB-2", "Which provider: Google or GitHub?"]]);
-    await runner.services.runs.open("sandbox-1", { task: "WEB-1" });
+    const second = await runner.services.runs.open("sandbox-1", { task: "WEB-1" });
     await svc.services.taskWrites.updateTask({ task: "WEB-1", status: "review" });
+    expect(await questions(svc)).toEqual([["WEB-2", "Which provider: Google or GitHub?"]]);
+    // Attempt 2 parks without asking again: attempt 1's question isn't shown as its question.
+    await runner.services.runs.update(second.id, { status: "parked" });
+    expect(await questions(svc)).toEqual([
+      ["WEB-2", "Which provider: Google or GitHub?"],
+      ["WEB-1", null],
+    ]);
+    // Archived by the person: no question left.
+    await svc.services.taskWrites.updateTask({ task: "WEB-1", archived: true });
     expect(await questions(svc)).toEqual([["WEB-2", "Which provider: Google or GitHub?"]]);
 
     // Finished by the person instead: no question left. An unknown runner is NOT_FOUND.

@@ -8,6 +8,6 @@ export interface RunQuestionDTO {
   run: RunDTO;
   /** The task as it is now. */
   task: { ref: string; title: string; status: string; status_category: string };
-  /** The task's latest `question` comment, null when none is among its recent comments. */
+  /** The task's latest `question` comment posted since the run opened, null when none is among its recent comments. */
   question: { author: string; body: string; created_at: string } | null;
 }

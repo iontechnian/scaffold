@@ -8,6 +8,9 @@ import { RunnerList } from "./RunnerList";
 /** How often the screen rereads: heartbeats write no activity (D77), so the live tick alone wouldn't show a runner going offline. */
 const POLL_MS = 30_000;
 
+/** Where a failure came from: one of the screen's reads, or an assignment. */
+type Source = "runners" | "runs" | "questions" | "change";
+
 interface Props {
   you: Overview["you"] | undefined;
   /** The spaces an admin may assign (the overview's). */
@@ -31,12 +34,15 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
   const [runners, setRunners] = useState<RunnerDTO[] | null>(null);
   const [runs, setRuns] = useState<RunDTO[] | null>(null);
   const [questions, setQuestions] = useState<RunQuestionDTO[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // A failure per source, each cleared by that source's next success, so one recovering doesn't hide another still failing.
+  const [errors, setErrors] = useState<Partial<Record<Source, string>>>({});
   const [busy, setBusy] = useState(false);
   const [poll, setPoll] = useState(0);
   const authRequired = useRef(onAuthRequired);
   authRequired.current = onAuthRequired;
-  const fail = (e: unknown) => setError(failureMessage(e, () => authRequired.current()));
+  const report = (source: Source, text: string | null) => setErrors((es) => (es[source] === (text ?? undefined) ? es : { ...es, [source]: text ?? undefined }));
+  const fail = (source: Source) => (e: unknown) => report(source, failureMessage(e, () => authRequired.current()));
+  const ok = (source: Source) => report(source, null);
 
   useEffect(() => {
     const t = setInterval(() => setPoll((p) => p + 1), POLL_MS);
@@ -45,21 +51,23 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
 
   const current = runners?.find((r) => r.name === selected) ?? runners?.[0];
   const name = current?.name;
-  // Only the latest load's answers are kept, so a slow read can't overwrite a newer one.
+  // Only the latest load's answers are kept, so a slow read can't overwrite a newer one or a change.
   const latest = useRef(0);
   useEffect(() => {
     const n = ++latest.current;
-    void client.runners().then((rs) => n === latest.current && setRunners(rs), (e) => n === latest.current && fail(e));
+    void client.runners().then(
+      (rs) => n === latest.current && (setRunners(rs), ok("runners")),
+      (e) => n === latest.current && fail("runners")(e),
+    );
   }, [tick, poll, client]);
   // A newly selected runner shows Loading, not the previous runner's lists.
   useEffect(() => (setRuns(null), setQuestions(null)), [name]);
+  // Its open runs and its questions load apart, so one failing doesn't hide the other.
   useEffect(() => {
     if (!name) return;
     let live = true;
-    void Promise.all([client.runnerOpenRuns(name), client.runnerQuestions(name)]).then(
-      ([r, q]) => live && (setRuns(r), setQuestions(q)),
-      (e) => live && fail(e),
-    );
+    void client.runnerOpenRuns(name).then((r) => live && (setRuns(r), ok("runs")), (e) => live && fail("runs")(e));
+    void client.runnerQuestions(name).then((q) => live && (setQuestions(q), ok("questions")), (e) => live && fail("questions")(e));
     return () => {
       live = false;
     };
@@ -68,12 +76,14 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
   const change = async (fn: () => Promise<RunnerDTO>) => {
     latest.current++;
     setBusy(true);
-    setError(null);
+    ok("change");
     try {
       const saved = await fn();
+      // A load that started while the change was in flight may have read the state before it: drop it.
+      latest.current++;
       setRunners((rs) => rs?.map((r) => (r.id === saved.id ? saved : r)) ?? rs);
     } catch (e) {
-      fail(e);
+      fail("change")(e);
     } finally {
       setBusy(false);
     }
@@ -87,13 +97,13 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
         </div>
       </header>
       <div className="settings runners">
-        {error && (
-          <div className="banner error" role="alert" onClick={() => setError(null)}>
-            {error}
+        {Object.entries(errors).filter(([, text]) => text).map(([source, text]) => (
+          <div key={source} className="banner error" role="alert" onClick={() => ok(source as Source)}>
+            {text}
           </div>
-        )}
+        ))}
         {runners === null ? (
-          !error && <div className="empty small">Loading…</div>
+          !errors.runners && <div className="empty small">Loading…</div>
         ) : runners.length === 0 ? (
           <p className="settings-help">
             No runners yet. A runner registers itself with its agent token when it starts in a sandbox (<code>POST /api/runners</code>).
