@@ -101,6 +101,8 @@ Where the coordinator really used judgment, the runner starts one short-lived ag
 
 Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`, so `park` can be recorded at every point (D78 (5)). Each decision is recorded on the run, with its tokens.
 
+How the runner asks and acts (RUN-6, D82): each agent runs on Sonnet with a turn limit and without the tracker, read-only except for a conflict's `resolve`. A conflict when catching up a waiting PR goes to the decision agent instead of the build session; disputed findings are settled one by one (`defer` creates the task, `follow_up` goes back to the build session once); a blocked build and the retry limit ask before parking, and `split` creates the parts as subtasks of the task, which waits for them in To Do. The overlapping-tasks point is ready for when the runner runs more than one task at a time. Every decision is recorded before the runner acts on it.
+
 ## 7. Runs in the tracker, and what scaffold shows
 
 - **Runner** (RUN-3): name, version, the definition it was made from and that definition's version (RUN-9, D83 (6)), last heartbeat (shown as online or offline), its spaces. An admin removes one (RUN-15, D79), freeing its name; not while it has open runs (an admin can end a lost runner's runs first, D80).

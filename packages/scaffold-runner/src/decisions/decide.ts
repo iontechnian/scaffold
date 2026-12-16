@@ -1,0 +1,128 @@
+import type { DecisionPoint, RunDecisionDTO } from "@scaffold/runner-core";
+import type { z } from "zod";
+import type { RunContext } from "../run/run-context.js";
+
+/** Turns a decision agent may take: one that only reads, and one that resolves a conflict in the worktree. */
+export const DECISION_TURNS = { read: 30, write: 80 } as const;
+
+/** How much of an invalid reply is kept on the recorded `park` (scaffold refuses payloads over 64k). */
+const MAX_INVALID_REPLY = 20_000;
+
+/** Every decision prompt starts with this, so a decision agent's request is easy to tell apart (tests, logs). */
+export const DECISION_PROMPT_START = "Decision for the scaffold runner";
+
+/** Clips a diff or log for a decision prompt; the agent can read the rest from the repo. */
+export const clip = (text: string, max = 20_000) =>
+  text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters cut; read the files themselves in the worktree)` : text || "(empty)";
+
+/** A reply as every decision point's schema has it (runner.md §6). */
+export interface DecisionReply {
+  decision: string;
+  reason: string;
+  payload?: unknown;
+}
+
+/** One decision point's case, as each point's module builds it. */
+export interface DecisionCase<R extends DecisionReply> {
+  point: DecisionPoint;
+  /** The case itself, in markdown. */
+  body: string;
+  /** What each decision means and what its payload holds, for the prompt. */
+  guide: string;
+  /** The JSON schema the agent's answer must match (the SDK's structured output). */
+  schema: Record<string, unknown>;
+  /** The reply as the runner accepts it; anything else counts as `park` (runner.md §6). */
+  reply: z.ZodType<R>;
+  /** Whether the agent may change files in the worktree (a conflict's `resolve`); otherwise it only reads. */
+  writes?: boolean;
+  /**
+   * Names the case within its point (a finding's title, say), so a decision recorded before a restart
+   * is reused rather than asked again: stored in the recorded payload as `case`.
+   */
+  key: string;
+  /** Recorded decisions of this point and key at or after this time are reused; null never reuses. */
+  reuseSince: string | null;
+}
+
+/** What came of asking: a valid reply other than park, a park (the agent's, or an invalid reply), or the runner stopping the agent. */
+export type Decision<R extends DecisionReply> =
+  | { kind: "decided"; reply: R; record: RunDecisionDTO }
+  | { kind: "park"; reason: string; invalid: boolean; record: RunDecisionDTO }
+  | { kind: "aborted" };
+
+const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "reply"}: ${i.message}`).join("; ");
+
+function prompt(ctx: RunContext, c: DecisionCase<DecisionReply>): string {
+  return [
+    `${DECISION_PROMPT_START} (${c.point}), in the sandbox (SANDBOX=1); no person is watching.`,
+    `You are a short-lived decision agent. While building ${ctx.ref} (${ctx.label}) the runner hit a judgment call, and hands you only this case. Decide, then answer with the JSON reply: the runner checks it and acts on it.`,
+    c.writes
+      ? `You may change files only in the task's worktree, ${ctx.worktree}, and only as your decision needs. Don't push, and don't touch the tracker or GitHub.`
+      : `The task's branch is checked out in its worktree, ${ctx.worktree}: read its files there, by absolute path (your working directory is the main checkout, without the task's changes). You have no shell, can't edit and can't start subagents; don't touch the tracker or GitHub: the runner acts on your reply.`,
+    "",
+    c.body,
+    "",
+    "## Your reply",
+    "",
+    c.guide,
+    "Give the reason in a few sentences, for the person who reads the run later. If you can't decide with confidence, or the case needs the person, answer park and say what they should decide.",
+  ].join("\n");
+}
+
+/** A decision recorded before a restart for the same case, read back as a reply. */
+function recorded<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>): Exclude<Decision<R>, { kind: "aborted" }> | null {
+  if (!c.reuseSince) return null;
+  const since = c.reuseSince;
+  const rec = (ctx.run.decisions ?? []).findLast((d) => d.point === c.point && d.created_at >= since && (d.payload as { case?: unknown } | null)?.case === c.key);
+  if (!rec) return null;
+  if (rec.decision === "park") return { kind: "park", reason: rec.reason, invalid: false, record: rec };
+  const { case: _key, ...payload } = (rec.payload ?? {}) as Record<string, unknown>;
+  const parsed = c.reply.safeParse({ decision: rec.decision, reason: rec.reason, payload });
+  return parsed.success ? { kind: "decided", reply: parsed.data, record: rec } : null;
+}
+
+/**
+ * Asks a decision agent (runner.md §6, D72, D76 (2)): a new, short-lived session on the decision
+ * model with only the case, answering `{ decision, reason, payload }`. The reply is checked with
+ * zod; an agent error or a reply that doesn't match counts as `park`. Every outcome but a stop is
+ * recorded on the run, with the agent's session, model and usage, before the caller acts on it, and
+ * a decision recorded for the same case before a restart is reused instead of asked again.
+ */
+export async function decide<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>): Promise<Decision<R>> {
+  const again = recorded(ctx, c);
+  if (again) {
+    ctx.deps.log.info(`${ctx.label}: ${c.point} (${c.key}): reusing the recorded decision ${again.record.decision}`);
+    return again;
+  }
+  const { agents, api, config, log } = ctx.deps;
+  const result = await agents.run({
+    prompt: prompt(ctx, c as DecisionCase<DecisionReply>),
+    model: config.decisionModel,
+    schema: c.schema,
+    maxTurns: c.writes ? DECISION_TURNS.write : DECISION_TURNS.read,
+    readOnly: !c.writes,
+    tracker: false,
+  });
+  if (result.aborted) return { kind: "aborted" };
+  const meta = { session_id: result.sessionId, model: result.model, usage: result.usage };
+  const record = (decision: string, reason: string, payload: unknown) =>
+    api.recordDecision(ctx.run.id, { point: c.point, decision, reason: reason.slice(0, 4000), payload: { ...(payload && typeof payload === "object" ? payload : {}), case: c.key }, ...meta });
+  let invalid: string;
+  if (!result.ok) invalid = `the decision agent stopped with an error: ${result.error}`;
+  else {
+    const parsed = c.reply.safeParse(result.structured);
+    if (parsed.success) {
+      const reply = parsed.data;
+      const rec = await record(reply.decision, reply.reason, reply.payload);
+      log.info(`${ctx.label}: ${c.point} (${c.key}): ${reply.decision}`);
+      if (reply.decision === "park") return { kind: "park", reason: reply.reason, invalid: false, record: rec };
+      return { kind: "decided", reply, record: rec };
+    }
+    invalid = `the decision agent's reply was invalid (${issues(parsed.error)})`;
+  }
+  log.info(`${ctx.label}: ${c.point} (${c.key}): ${invalid}; parking`);
+  // Scaffold keeps at most 64k of payload; a long invalid reply is kept clipped, as text.
+  const raw = JSON.stringify(result.structured ?? null);
+  const rec = await record("park", invalid, { invalid_reply: raw.length > MAX_INVALID_REPLY ? `${raw.slice(0, MAX_INVALID_REPLY)}…` : (result.structured ?? null) });
+  return { kind: "park", reason: invalid, invalid: true, record: rec };
+}

@@ -12,6 +12,12 @@ export interface AgentRequest {
   priorUsage?: UsageInput | null;
   /** A JSON schema the final answer must match (the SDK's structured output). */
   schema?: Record<string, unknown>;
+  /** At most this many turns (decision agents are short-lived, runner.md §6); unlimited when absent. */
+  maxTurns?: number;
+  /** No file edits and no shell (Write, Edit, NotebookEdit and Bash are taken away): a decision agent that only reads. */
+  readOnly?: boolean;
+  /** Whether the agent gets the scaffold MCP server (default true); decision agents don't, since the runner acts on their reply. */
+  tracker?: boolean;
   /** Called once the session id is known, before the agent finishes, so a restart can resume it. An error it throws is logged, and the agent goes on. */
   onSession?: (sessionId: string) => void | Promise<void>;
 }

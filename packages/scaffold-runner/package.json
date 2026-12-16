@@ -1,7 +1,7 @@
 {
   "name": "@scaffold/scaffold-runner",
   "version": "0.1.0",
-  "description": "The runner: a plain Node program in a sandbox that builds, checks, reviews and hands off a space's released tasks with Agent SDK agents, recording each run in scaffold (docs/suite/runner.md §5).",
+  "description": "The runner: a plain Node program in a sandbox that builds, checks, reviews and hands off a space's released tasks with Agent SDK agents, recording each run in scaffold (docs/suite/runner.md \u00a75).",
   "type": "module",
   "bin": {
     "scaffold-runner": "./dist/main.js"
@@ -26,7 +26,8 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.349",
     "@scaffold/platform-core": "0.1.0",
-    "@scaffold/runner-core": "0.1.0"
+    "@scaffold/runner-core": "0.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@scaffold/tasker-core": "0.1.0",
@@ -34,7 +35,6 @@
     "@types/pg": "^8.15.0",
     "hono": "^4.13.17",
     "pg": "^8.23.1",
-    "zod": "^4.6.7",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.0"

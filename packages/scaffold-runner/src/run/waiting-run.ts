@@ -1,5 +1,6 @@
 import type { RunDTO } from "@scaffold/runner-core";
 import { lastLines } from "../exec.js";
+import { conflictStage } from "./conflict-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
 import { park } from "./park.js";
 import { RunContext, type RunnerDeps } from "./run-context.js";
@@ -13,7 +14,7 @@ export type WaitingOutcome = "unchanged" | "ended" | "active";
  * closes the run and the task (unless D67's automation already did); closed unmerged closes the run
  * with a comment; moved back to To Do starts a follow-up build on the PR; behind main
  * (its branch on origin lacking commits of origin/main, which a conflict also means) merges main in (the runner itself when it
- * merges cleanly, the build session when it conflicts),
+ * merges cleanly, a merge-conflict decision agent when it conflicts, D82 (1)),
  * never force-pushing. Catching up doesn't count against the retry limit.
  */
 export class WaitingRun {
@@ -102,7 +103,7 @@ export class WaitingRun {
       await stage.end("succeeded", `${SUMMARY.catchUpClean}: ${merge.result === "merged" ? "merged main without conflicts" : "main already merged in the worktree, not pushed yet"}`);
       return "active";
     }
-    await followUpStage(active, { kind: "conflict", files: merge.conflicted });
+    await conflictStage(active, merge.conflicted);
     return "active";
   }
 }

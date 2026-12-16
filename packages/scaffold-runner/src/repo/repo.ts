@@ -7,6 +7,23 @@ export interface ScriptResult {
 /** How merging `origin/main` into a task's branch went. */
 export type MainMerge = "up-to-date" | "merged" | "conflict";
 
+/** A merge in the worktree: whether one is in progress, the files still unmerged, whether HEAD contains `origin/main`. */
+export interface MergeState {
+  inProgress: boolean;
+  unmerged: string[];
+  containsMain: boolean;
+}
+
+/** What a merge-conflict decision agent gets (runner.md §6: both diffs and the conflict), each clipped. */
+export interface ConflictCase {
+  /** The branch's own changes since it and main parted (`merge-base..HEAD`), to the conflicted files. */
+  ours: string;
+  /** Main's changes since then (`merge-base..MERGE_HEAD`), to the conflicted files. */
+  theirs: string;
+  /** `git diff` of the conflicted files as they are now, conflict markers included. */
+  conflict: string;
+}
+
 /**
  * The repository side of a run: the main checkout and the task's worktree, through git and the
  * task scripts (RUN-2). Task scripts run from the main checkout; they change only the task's
@@ -35,6 +52,14 @@ export interface Repo {
   isBehindMain(branch: string): Promise<boolean>;
   /** Merges `origin/main` into the worktree's branch; a conflict is left in place for the agent. */
   mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }>;
+  /** The merge state of the worktree (after a decision agent said it resolved a conflict). */
+  mergeState(ref: string): Promise<MergeState>;
+  /** `git merge --abort` when a merge is in progress (a parked conflict leaves the worktree clean). */
+  abortMerge(ref: string): Promise<void>;
+  /** The case a merge-conflict decision agent gets, while the merge is in progress. */
+  conflictCase(ref: string, files: string[]): Promise<ConflictCase>;
+  /** The branch's diff against `origin/main` (a review-finding decision's case). */
+  diff(ref: string): Promise<string>;
   /** Commits since `since` that aren't merges (what a re-review needs to see). */
   ownCommitsSince(ref: string, since: string): Promise<number>;
   /** Deletes a merged task branch locally and on origin; best effort. */

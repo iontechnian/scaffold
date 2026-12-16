@@ -2,9 +2,10 @@
 // briefly down) without ending the agent. The Agent SDK's query() is mocked.
 import { describe, expect, it, vi } from "vitest";
 
+const seen: { options: Record<string, unknown> }[] = [];
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
-  query: () =>
-    (async function* () {
+  query: (q: { options: Record<string, unknown> }) =>
+    (seen.push(q), async function* () {
       yield { type: "system", subtype: "init", session_id: "ses-1", model: "claude-test" };
       yield { type: "result", subtype: "success", session_id: "ses-1", result: "done", structured_output: { status: "done", summary: "ok" }, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0.1 };
     })(),
@@ -25,5 +26,16 @@ describe("SdkAgents", () => {
     });
     expect(r).toMatchObject({ ok: true, sessionId: "ses-1", structured: { status: "done" } });
     expect(errors[0]).toContain("not recorded: PATCH /api/runs/x: 503");
+  });
+
+  it("gives a decision agent a turn limit, no file edits and no tracker (RUN-6)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
+    await agents.run({ prompt: "decide", model: "sonnet", maxTurns: 30, readOnly: true, tracker: false });
+    expect(seen.at(-1)!.options).toMatchObject({ model: "sonnet", maxTurns: 30, disallowedTools: ["Write", "Edit", "NotebookEdit", "Bash", "Agent", "Task"], mcpServers: {} });
+    await agents.run({ prompt: "build", model: "opus" });
+    const build = seen.at(-1)!.options;
+    expect(build.maxTurns).toBeUndefined();
+    expect(build.disallowedTools).toBeUndefined();
+    expect(Object.keys(build.mcpServers as object)).toEqual(["scaffold"]);
   });
 });

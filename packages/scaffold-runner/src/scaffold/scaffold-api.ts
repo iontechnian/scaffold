@@ -1,6 +1,8 @@
 import type {
   BriefingDTO,
   OpenRunInput,
+  RecordRunDecisionInput,
+  RunDecisionDTO,
   RunDTO,
   RunStageDTO,
   RunnerDTO,
@@ -9,7 +11,7 @@ import type {
   UpdateRunInput,
   UpdateRunStageInput,
 } from "@scaffold/runner-core";
-import type { ClaimView, EvidenceView, ProcessSettingsView, TaskView } from "./task-view.js";
+import type { ClaimView, CreatedTasksView, EvidenceView, NewTaskInput, ProcessSettingsView, TaskView } from "./task-view.js";
 
 /** What the runner asks of scaffold, over HTTP with its own token (decisions.md D70: outward only). */
 export interface ScaffoldApi {
@@ -22,10 +24,16 @@ export interface ScaffoldApi {
   updateRun(run: string, input: UpdateRunInput): Promise<RunDTO>;
   startStage(run: string, input: StartRunStageInput): Promise<RunStageDTO>;
   updateStage(run: string, stage: string, input: UpdateRunStageInput): Promise<RunStageDTO>;
+  /** Records a decision agent's reply on an open run (runner.md §6, D78 (5)). */
+  recordDecision(run: string, input: RecordRunDecisionInput): Promise<RunDecisionDTO>;
   getTask(ref: string): Promise<TaskView>;
   claimTask(ref: string, leaseMinutes: number): Promise<ClaimView>;
   releaseTask(ref: string, input?: { status?: string; comment?: string }): Promise<unknown>;
   updateTask(ref: string, input: { status?: string; comment?: string; comment_kind?: "comment" | "progress" | "question" | "decision" | "result"; metadata?: Record<string, unknown> }): Promise<unknown>;
+  /** Creates tasks: subtasks of `parent`, or in `space` and `list` (a decision's `split` and `defer`). */
+  createTasks(input: { parent?: string; space?: string; list?: string; tasks: NewTaskInput[] }): Promise<CreatedTasksView>;
+  /** Open tasks of a space whose title or description contains `text`. */
+  findTasks(space: string, text: string): Promise<{ ref: string; title: string }[]>;
   addComment(ref: string, body: string, kind: "comment" | "progress" | "question" | "decision" | "result"): Promise<unknown>;
   briefing(ref: string, comments?: number): Promise<BriefingDTO>;
   processSettings(space: string): Promise<ProcessSettingsView>;
@@ -89,10 +97,14 @@ export class HttpScaffoldApi implements ScaffoldApi {
   updateRun = (run: string, input: UpdateRunInput) => this.call<RunDTO>("PATCH", `/api/runs/${enc(run)}`, input);
   startStage = (run: string, input: StartRunStageInput) => this.call<RunStageDTO>("POST", `/api/runs/${enc(run)}/stages`, input);
   updateStage = (run: string, stage: string, input: UpdateRunStageInput) => this.call<RunStageDTO>("PATCH", `/api/runs/${enc(run)}/stages/${enc(stage)}`, input);
+  recordDecision = (run: string, input: RecordRunDecisionInput) => this.call<RunDecisionDTO>("POST", `/api/runs/${enc(run)}/decisions`, input);
   getTask = (ref: string) => this.call<TaskView>("GET", `/api/tasks/${enc(ref)}`);
   claimTask = (ref: string, leaseMinutes: number) => this.call<ClaimView>("POST", `/api/tasks/${enc(ref)}/claim`, { lease_minutes: leaseMinutes });
   releaseTask = (ref: string, input: { status?: string; comment?: string } = {}) => this.call<unknown>("POST", `/api/tasks/${enc(ref)}/release`, input);
   updateTask = (ref: string, input: Parameters<ScaffoldApi["updateTask"]>[1]) => this.call<unknown>("PATCH", `/api/tasks/${enc(ref)}`, input);
+  createTasks = (input: Parameters<ScaffoldApi["createTasks"]>[0]) => this.call<CreatedTasksView>("POST", "/api/tasks", { ...input, detail: "compact" });
+  findTasks = async (space: string, text: string) =>
+    (await this.call<{ tasks: { ref: string; title: string }[] }>("POST", "/api/tasks/query", { space, text, limit: 200 })).tasks;
   addComment = (ref: string, body: string, kind: Parameters<ScaffoldApi["addComment"]>[2]) => this.call<unknown>("POST", `/api/tasks/${enc(ref)}/comments`, { body, kind });
   briefing = (ref: string, comments = 10) => this.call<BriefingDTO>("GET", `/api/briefings/${enc(ref)}?comments=${comments}`);
   processSettings = (space: string) => this.call<ProcessSettingsView>("GET", `/api/spaces/${enc(space)}/process`);

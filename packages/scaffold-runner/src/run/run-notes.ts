@@ -14,6 +14,8 @@ export interface RunNotes {
   reviewEffort?: string;
   reviewedHead?: string;
   checkOutput?: string;
+  /** Titles of findings decision agents dismissed or deferred, which a re-review doesn't raise again. */
+  settled?: string[];
   /** The full reason a stage failed, for the `question` comment when the run is parked. */
   parkDetail?: string;
 }

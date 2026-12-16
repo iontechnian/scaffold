@@ -3,6 +3,7 @@ import { BUILD_REPLY_SCHEMA, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt, type FollowUpReason } from "../prompts/follow-up-prompt.js";
 import type { RunContext } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
+import { settleDisputed, settlementComment, settlementLine } from "./disputed-findings.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 
 /** The summary prefix of each kind of follow-up (`stage-summaries.ts`). */
@@ -10,15 +11,15 @@ const PREFIX: Record<FollowUpReason["kind"], string> = {
   findings: SUMMARY.findings,
   check: SUMMARY.check,
   ci: SUMMARY.ci,
-  conflict: SUMMARY.catchUp,
   "changes-requested": SUMMARY.changesRequested,
+  upheld: SUMMARY.findings,
   interrupted: SUMMARY.interrupted,
 };
 
 /**
  * Follow-up (runner.md §5): the same build session resumed with the findings, the failing checks,
- * a conflict with main or the person's requested changes. Findings the agent disputes park the run
- * with a `question` comment until decision agents exist (RUN-6).
+ * or the person's requested changes. Findings the agent disputes go to decision agents
+ * (`disputed-findings.ts`, D82 (2)); the ones they uphold go back to the same session once.
  */
 export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Promise<void> {
   const { agents, config } = ctx.deps;
@@ -40,8 +41,30 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${reply.summary}`, `The follow-up agent stopped: ${reply.summary}`, extra);
     if (reply.disputed?.length) {
-      const list = reply.disputed.map((d) => `- **${d.finding}**: ${d.reason}`).join("\n");
-      return await ctx.fail(stage, `${prefix}: ${reply.disputed.length} finding(s) disputed`, `The build agent disputes review findings (decision agents, RUN-6, will settle these; until then a person does):\n\n${list}`, extra);
+      const s = await settleDisputed(ctx, reply.disputed);
+      if (s.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
+      if (s.parked) return await ctx.fail(stage, `${prefix}: disputed finding parked: ${s.parked}`, `The build agent disputed a review finding, and a decision agent parked it: ${s.parked}`, extra);
+      // Recorded before the upheld findings go back to the agent, so a stop there loses none of it.
+      const comment = settlementComment(s, ctx.label);
+      ctx.note({ settled: [...(ctx.notes.settled ?? []), ...s.dismissed.map((d) => d.title), ...s.deferred.map((d) => d.title)] });
+      if (ctx.run.pr) await ctx.deps.gh.comment(ctx.run.pr, comment).catch((e) => ctx.deps.log.error(`${ctx.label}: settlement not posted on the PR: ${(e as Error).message}`));
+      await ctx.deps.api.addComment(ctx.ref, comment, "decision");
+      let usage = result.usage;
+      if (s.upheld.length) {
+        // The upheld findings go back to the same session once; disputing them again parks.
+        const again = await agents.run({ prompt: followUpPrompt({ kind: "upheld", findings: s.upheld }, ctx.worktree), model: config.buildModel, resume: session, priorUsage: usage, schema: BUILD_REPLY_SCHEMA });
+        usage = again.usage;
+        const more = { ...extra, usage };
+        if (again.aborted) return void (await stage.end("skipped", SUMMARY.restart, more));
+        if (!again.ok) return await ctx.fail(stage, `${prefix}: agent error: ${again.error}`, `The follow-up agent stopped with an error: ${again.error}`, more);
+        const second = buildReply(again.structured);
+        if (second.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${second.summary}`, `The follow-up agent stopped: ${second.summary}`, more);
+        if (second.disputed?.length) {
+          const list = second.disputed.map((d) => `- **${d.finding}**: ${d.reason}`).join("\n");
+          return await ctx.fail(stage, `${prefix}: upheld finding(s) disputed again`, `A decision agent upheld review findings the build agent disputed, and it disputes them again:\n\n${list}`, more);
+        }
+      }
+      return void (await stage.end("succeeded", `${prefix}: ${reply.summary} (disputed: ${settlementLine(s)})`, { ...extra, usage }));
     }
     await stage.end("succeeded", `${prefix}: ${reply.summary}`, extra);
   } catch (e) {

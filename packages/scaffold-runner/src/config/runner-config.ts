@@ -30,6 +30,8 @@ export interface RunnerConfig {
   buildModel: string;
   /** Review agents' model (`SCAFFOLD_RUNNER_REVIEW_MODEL`, default `opus`). */
   reviewModel: string;
+  /** Decision agents' model (`SCAFFOLD_RUNNER_DECISION_MODEL`, default `sonnet`: D76 (2)). */
+  decisionModel: string;
   /** A fixed review effort (`SCAFFOLD_RUNNER_REVIEW_EFFORT`: low, medium or high), or null for D76 (3)'s choice (the default, `auto`). */
   reviewEffort: Effort | null;
   /** Follow-up builds for findings or failing checks per hand-off round before parking (`SCAFFOLD_RUNNER_RETRY_LIMIT`, default 2: D76 (4)). */
@@ -73,6 +75,7 @@ export function readRunnerConfig(env: NodeJS.ProcessEnv = process.env, cwd = pro
     pollSeconds: int("RUNNER_POLL_SECONDS", 60, 5, 3600, env),
     buildModel: readEnv("RUNNER_BUILD_MODEL", env)?.trim() || "opus",
     reviewModel: readEnv("RUNNER_REVIEW_MODEL", env)?.trim() || "opus",
+    decisionModel: readEnv("RUNNER_DECISION_MODEL", env)?.trim() || "sonnet",
     reviewEffort: effort === "auto" ? null : (effort as Effort),
     retryLimit: int("RUNNER_RETRY_LIMIT", 2, 0, 10, env),
     leaseMinutes: int("RUNNER_LEASE_MINUTES", 120, 10, 1440, env),
