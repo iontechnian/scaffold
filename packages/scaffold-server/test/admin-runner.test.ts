@@ -80,6 +80,7 @@ describe("scaffold-admin run end", () => {
     await expect(run(["end"])).rejects.toMatchObject({ code: "VALIDATION", message: "run end needs <RUN>." });
     await expect(run(["end", first.id])).rejects.toMatchObject({ code: "VALIDATION", message: "run end needs --reason." });
     await expect(run(["end", first.id], { reason: "x", status: "done" })).rejects.toMatchObject({ code: "VALIDATION", message: 'run end: --status "done" is not valid.' });
+    await expect(run(["end", first.id, second.id], { reason: "x" })).rejects.toMatchObject({ code: "VALIDATION", message: `run end takes one run; got "${first.id}" and "${second.id}".` });
     await expect(run(["frob"])).rejects.toMatchObject({ code: "VALIDATION", message: "Unknown command: run frob" });
     await run(["end", first.id], { reason: "token lost", stage: "skipped" });
     expect(lines.pop()).toBe(`Ended run 1 of WEB-1 (${first.id}) as parked, for runner sandbox-1.`);

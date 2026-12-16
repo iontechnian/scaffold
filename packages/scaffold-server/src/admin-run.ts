@@ -27,8 +27,10 @@ export async function runRunCommand(
   opts: { status?: string; reason?: string; stage?: string },
   out: Out = console.log,
 ): Promise<void> {
-  const [cmd, run] = args;
-  if (cmd === "end" && run) {
+  const [cmd, run, extra] = args;
+  if (cmd === "end" && run && extra !== undefined) {
+    throw new ScaffoldError("VALIDATION", `run end takes one run; got "${run}" and "${extra}".`, "End each run with its own run end command.");
+  } else if (cmd === "end" && run) {
     const parsed = endRun.safeParse({ status: opts.status, reason: opts.reason, stage_status: opts.stage });
     if (!parsed.success) {
       const field = String(parsed.error.issues[0]!.path[0]);

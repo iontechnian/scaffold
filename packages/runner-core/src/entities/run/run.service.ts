@@ -175,14 +175,21 @@ export class RunService {
       if (!isOpenRun(before.status)) {
         throw new ScaffoldError("CONFLICT", `Run ${before.id} has already ended (${before.status}).`, "An ended run never changes; nothing to end. GET /api/runners/<runner>/runs lists a runner's open runs.");
       }
-      // A run's runner can't be removed while the run is open (D79), so it is still there.
-      const runner = await this.runners.byId(trx, before.runner_id);
+      const status = input.status ?? "parked";
+      if ((status === "merged" || status === "closed") && !before.pr) {
+        throw new ScaffoldError("CONFLICT", `Run ${before.id} has no PR, so it can't end as ${status}.`, "End it as parked or failed instead.");
+      }
+      // A run's runner can't be removed while the run is open (D79), so it is still there. Its row is
+      // locked (after the run's, an order nothing else takes both in), so a heartbeat landing now is
+      // either seen here or waits for this end to commit.
+      const row = await this.runners.byId(trx, before.runner_id);
+      const runner = row ? await lockRunner(this.runners, trx, row) : undefined;
       const name = runner?.name ?? before.runner_id;
       if (runner && runnerStatus(runner.last_heartbeat_at, now) === "online") {
         throw new ScaffoldError(
           "CONFLICT",
           `Runner ${runner.name} is online (last heartbeat ${runner.last_heartbeat_at}); it ends its own runs.`,
-          `Let the runner end run ${before.id} (PATCH /api/runs/${before.id} with its token, ${runner.actor_id}'s), or stop it (or revoke its token: scaffold-admin token revoke --user ${runner.actor_id}) and end the run again once it has been silent for ${RUNNER_OFFLINE_AFTER_MS / 1000} seconds.`,
+          `Let the runner end run ${before.id} (PATCH /api/runs/${before.id} with its token, ${runner.actor_id}'s), or stop it (or revoke the token it uses: scaffold-admin token list, then scaffold-admin token revoke <tok_id>) and end the run again once it has been silent for ${RUNNER_OFFLINE_AFTER_MS / 1000} seconds.`,
         );
       }
       const running = await this.stages.running(trx, before.id);
@@ -200,7 +207,6 @@ export class RunService {
           status: [running.status, input.stage_status],
         });
       }
-      const status = input.status ?? "parked";
       const set: Partial<RunsTable> = { status, ended_at: now, updated_at: now };
       await this.rows.update(trx, before.id, set);
       const after = { ...before, ...set };

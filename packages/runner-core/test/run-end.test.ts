@@ -4,7 +4,7 @@
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RUNNER_OFFLINE_AFTER_MS, RUNNER_PROCESS_SETTINGS, runnerModule } from "../src/index.js";
+import { OPEN_RUN_STATUSES, RUN_ENDINGS, RUN_STATUSES, RUNNER_OFFLINE_AFTER_MS, RUNNER_PROCESS_SETTINGS, runnerModule } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -38,6 +38,10 @@ type Svc = Awaited<ReturnType<typeof open>>["svc"];
 const taskHistory = async (svc: Svc, task: string) => (await svc.services.activity.getActivity({ task })).entries.filter((e) => e.action.startsWith("run_")).map((e) => [e.action, e.summary]);
 
 describe("RunService.end", () => {
+  it("offers every status that ends a run", () => {
+    expect([...OPEN_RUN_STATUSES, ...RUN_ENDINGS].sort()).toEqual([...RUN_STATUSES].sort());
+  });
+
   it("ends a lost runner's open runs, a running stage with them, in the task's history; then the runner can be removed", async () => {
     const { svc, runner } = await open();
     const r = runner.services;
@@ -50,7 +54,7 @@ describe("RunService.end", () => {
     await expect(svc.services.runs.end(first.id, { reason: "token lost" })).rejects.toMatchObject({
       code: "CONFLICT",
       message: expect.stringMatching(/^Runner sandbox-1 is online/),
-      hint: expect.stringContaining("scaffold-admin token revoke --user sandbox-bot"),
+      hint: expect.stringContaining("scaffold-admin token revoke <tok_id>"),
     });
 
     goSilent();
@@ -71,7 +75,7 @@ describe("RunService.end", () => {
       ["run_status_changed", "Alice ended run 1 of WEB-1 as parked (for runner sandbox-1: token lost)"],
     ]);
 
-    // stage_status is ignored with no stage running; any ending may be given.
+    // stage_status is ignored with no stage running; any ending may be given, merged and closed only with a PR.
     expect(await svc.services.runs.end(second.id, { status: "closed", reason: "PR closed by hand", stage_status: "skipped" })).toMatchObject({ status: "closed", stages: [] });
     expect((await taskHistory(svc, "WEB-2")).at(-1)).toEqual(["run_status_changed", "Alice ended run 1 of WEB-2 as closed (for runner sandbox-1: PR closed by hand)"]);
 
@@ -89,6 +93,7 @@ describe("RunService.end", () => {
     // The runner's own token is a member's: it ends its runs with PATCH /api/runs/:run instead.
     await expect(runner.services.runs.end(run.id, { reason: "x" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin run end") });
     await expect(svc.services.runs.end("run_nope", { reason: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(svc.services.runs.end(run.id, { status: "merged", reason: "x" })).rejects.toMatchObject({ code: "CONFLICT", message: `Run ${run.id} has no PR, so it can't end as merged.` });
     expect(await svc.services.runs.end(run.id, { status: "failed", reason: "sandbox gone" })).toMatchObject({ status: "failed" });
     await expect(svc.services.runs.end(run.id, { reason: "again" })).rejects.toMatchObject({ code: "CONFLICT", message: `Run ${run.id} has already ended (failed).` });
     // And the runner, if it comes back, finds it ended.
