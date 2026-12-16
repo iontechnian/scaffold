@@ -10,7 +10,7 @@ export interface RunnersTable {
   version: string;
   /** The sandbox it runs in (a definition's name from RUN-9; free text until then). */
   sandbox: string | null;
-  /** The version of that definition it was made from (RUN-9, D82 (6)), or null when not reported. */
+  /** The version of that definition it was made from (RUN-9, D83 (6)), or null when not reported. */
   sandbox_version: number | null;
   actor_id: string;
   registered_at: string;

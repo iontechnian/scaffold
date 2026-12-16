@@ -1,4 +1,4 @@
-// RUN-9 (docs/suite/runner.md §2, decisions.md D82): sandbox definitions over HTTP (admins create and
+// RUN-9 (docs/suite/runner.md §2, decisions.md D83): sandbox definitions over HTTP (admins create and
 // edit, members get 403 and read) and from `scaffold-admin sandbox`, in process and from the built CLI.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";

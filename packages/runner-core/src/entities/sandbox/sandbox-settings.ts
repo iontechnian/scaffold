@@ -3,7 +3,7 @@ export const REVIEW_EFFORTS = ["auto", "low", "medium", "high"] as const;
 export type ReviewEffort = (typeof REVIEW_EFFORTS)[number];
 
 /**
- * The runner settings a sandbox definition holds (runner.md §2, decisions.md D76 (6), D82): how many
+ * The runner settings a sandbox definition holds (runner.md §2, decisions.md D76 (6), D83): how many
  * tasks at once, the agents' models, the review effort and the retry limit.
  */
 export interface SandboxSettings {

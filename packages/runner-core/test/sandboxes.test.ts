@@ -1,4 +1,4 @@
-// RUN-9 (docs/suite/runner.md §2, decisions.md D82): sandbox definitions, created and edited by
+// RUN-9 (docs/suite/runner.md §2, decisions.md D83): sandbox definitions, created and edited by
 // admins, read by anyone signed in, versioned, cloning their spaces' repos by default; a runner
 // reports the definition and version it was made from.
 import { readFileSync } from "node:fs";

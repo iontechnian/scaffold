@@ -3,7 +3,7 @@ import type { App } from "../env.js";
 import { body } from "./body.js";
 
 /**
- * Sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D82): anyone signed in lists and
+ * Sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D83): anyone signed in lists and
  * reads them (a runner reads its settings with its own token); admins create and edit them (checked
  * by the service). `:sandbox` is its name or id. Spaces are read through the request's own Tasker services.
  */

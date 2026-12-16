@@ -22,7 +22,7 @@ const lower = (s: string) => s.toLowerCase();
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Sandbox definitions (docs/suite/runner.md §2, decisions.md D82): what a sandbox is made from, its
+ * Sandbox definitions (docs/suite/runner.md §2, decisions.md D83): what a sandbox is made from, its
  * repos, image, setup, firewall allowlist, the names of the secrets it needs and its runner settings.
  * Admins create and edit them (`requireAdmin`), over HTTP and the CLI, not MCP; anyone signed in reads
  * them, since a runner reads its settings with its own (member's) token. Every edit that changes

@@ -1,4 +1,4 @@
-// `scaffold-admin sandbox ...`: sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D82),
+// `scaffold-admin sandbox ...`: sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D83),
 // read from and written as JSON files, e.g. the repo's own sandbox/definition.json. Kept apart from
 // admin.ts so the CLI's groups stay one dispatch line each there.
 import { ScaffoldError } from "@scaffold/platform-core";

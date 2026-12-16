@@ -12,7 +12,7 @@ export const jsonSettings = (text: string): Partial<SandboxSettings> => JSON.par
 /**
  * Definition rows to `SandboxDTO`s. Their spaces are read through Tasker's `getSpace` (passed in at
  * call time), once per distinct space, for the key, name and repo; `clone` is the definition's
- * `repos`, or when that is empty its non-archived spaces' repos (decisions.md D64, D82). A space
+ * `repos`, or when that is empty its non-archived spaces' repos (decisions.md D64, D83). A space
  * that can't be read any more is shown by its id, without a repo.
  */
 export class SandboxView {

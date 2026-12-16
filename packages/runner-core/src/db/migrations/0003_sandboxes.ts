@@ -3,7 +3,7 @@ import type { Migration } from "kysely/migration";
 
 export const m0003_sandboxes: Migration = {
   async up(db: Kysely<any>) {
-    // Sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D82): one row per definition,
+    // Sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D83): one row per definition,
     // its name unique (stored lowercase), its lists and settings as JSON text, `version` moved up by
     // every edit that changes something.
     await db.schema
@@ -26,7 +26,7 @@ export const m0003_sandboxes: Migration = {
       .addColumn("updated_at", "text", (c) => c.notNull())
       .execute();
     await db.schema.createIndex("sandbox_definitions_name_idx").on("sandbox_definitions").column("name").unique().execute();
-    // The definition version a runner reports it was made from, beside its sandbox's name (D82 (6)).
+    // The definition version a runner reports it was made from, beside its sandbox's name (D83 (6)).
     await db.schema.alterTable("runners").addColumn("sandbox_version", "integer").execute();
   },
 };

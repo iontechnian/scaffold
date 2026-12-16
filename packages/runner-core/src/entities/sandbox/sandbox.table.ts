@@ -1,5 +1,5 @@
 /**
- * `sandbox_definitions`: what a sandbox is made from (docs/suite/runner.md §2, decisions.md D82).
+ * `sandbox_definitions`: what a sandbox is made from (docs/suite/runner.md §2, decisions.md D83).
  * `name` is unique and lowercase. Lists and settings are JSON text (dialect-neutral). `version`
  * starts at 1 and goes up by one with every edit that changes something; a runner reports the name
  * and version it was made from (`runners.sandbox`, `runners.sandbox_version`).

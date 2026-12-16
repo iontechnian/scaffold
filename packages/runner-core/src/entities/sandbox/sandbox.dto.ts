@@ -11,7 +11,7 @@ export interface SandboxSpaceDTO {
 }
 
 /**
- * A sandbox definition (docs/suite/runner.md §2, decisions.md D82): `GET /api/sandboxes`,
+ * A sandbox definition (docs/suite/runner.md §2, decisions.md D83): `GET /api/sandboxes`,
  * `GET /api/sandboxes/:sandbox`, what creating and editing answer, and `scaffold-admin sandbox show`.
  */
 export interface SandboxDTO {
