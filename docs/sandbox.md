@@ -81,7 +81,7 @@ docker compose exec -d -u node -w /workspace/scaffold dev sh -c 'node packages/s
 docker compose exec -u node dev tail -f /home/node/runner.log
 ```
 
-It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-runner/dist/main.js`: it stops after the current step (an agent that is running is cut short, and the next start resumes its session). The run, its stages, usage and PR show on the runner's page and in the task's drawer; questions it parks on are `question` comments on the task, and moving the task back to To Do after answering starts a new attempt. To ask for changes on a waiting PR, comment on the PR or the task and move the task back to To Do.
+It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-runner/dist/main.js`: it stops after the current step (an agent that is running is cut short, and the next start resumes its session). The run, its stages, usage and PR show on the runner's page and in the task's drawer; questions it parks on are `question` comments on the task (the worktree stays for you to look at), and moving the task back to To Do after answering starts a new attempt that builds on it. To ask for changes on a waiting PR, comment on the PR or the task and move the task back to To Do.
 
 **Settings** (environment variables, D76 (6); defaults from D76):
 
