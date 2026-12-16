@@ -35,7 +35,7 @@ describe("RunnerService.remove", () => {
   it("frees the name for another actor, drops the spaces and logs it all under the old runner's stable subject", async () => {
     const { svc, registered, issue } = await open();
     const removed = await svc.services.runners.remove("runner://sandbox-1");
-    expect(removed).toMatchObject({ id: registered.id, name: "sandbox-1", actor: "sandbox-bot" });
+    expect(removed).toMatchObject({ id: registered.id, name: "sandbox-1", link: `runner://${registered.id}`, actor: "sandbox-bot" });
     expect(removed.spaces.map((s) => s.key)).toEqual(["APP", "WEB"]);
     expect(await svc.services.runners.list()).toEqual([]);
     await expect(svc.services.runners.get("sandbox-1")).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -70,7 +70,7 @@ describe("RunnerService.remove", () => {
     await expect(svc.services.runners.remove("sandbox-1")).rejects.toMatchObject({
       code: "CONFLICT",
       message: `Runner "sandbox-1" has 1 open run: ${run.id} (active).`,
-      hint: expect.stringContaining("sandbox-bot's"),
+      hint: expect.stringMatching(/sandbox-bot's.*PATCH \/api\/runs\/<run>\/stages\/<stage>/),
     });
     await runner.services.runs.update(run.id, { status: "waiting" });
     await expect(svc.services.runners.remove("sandbox-1")).rejects.toMatchObject({ code: "CONFLICT" });

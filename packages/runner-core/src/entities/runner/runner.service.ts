@@ -67,17 +67,19 @@ export class RunnerService {
         before = await this.rows.byName(trx, name);
         if (!before) throw new ScaffoldError("CONFLICT", `Runner "${name}" couldn't be registered just now.`, "Register again.");
       }
+      const notMine = (actor: string) =>
+        new ScaffoldError(
+          "CONFLICT",
+          `Runner "${name}" is registered by ${actor}, not ${me}.`,
+          `Register with ${actor}'s token (each runner has its own agent token), or choose another name.`,
+        );
+      // Checked on the unlocked row first, so a caller with the wrong token never takes the owner's lock.
+      if (before.actor_id !== me) throw notMine(before.actor_id);
       // Locked and read again, so a removal (D79) that committed meanwhile isn't updated as if it were there.
       const locked = (await this.rows.lock(trx, before.id)) ? await this.rows.byId(trx, before.id) : undefined;
       if (!locked) throw new ScaffoldError("CONFLICT", `Runner "${name}" was removed while registering it.`, "Register again: the name is free now.");
       before = locked;
-      if (before.actor_id !== me) {
-        throw new ScaffoldError(
-          "CONFLICT",
-          `Runner "${name}" is registered by ${before.actor_id}, not ${me}.`,
-          `Register with ${before.actor_id}'s token (each runner has its own agent token), or choose another name.`,
-        );
-      }
+      if (before.actor_id !== me) throw notMine(before.actor_id);
       const changes: Record<string, [unknown, unknown]> = {};
       if (before.version !== input.version) changes.version = [before.version, input.version];
       if (before.sandbox !== sandbox) changes.sandbox = [before.sandbox, sandbox];
@@ -108,7 +110,7 @@ export class RunnerService {
    * register. Its spaces are dropped (each logged, with the space's id, as unassigning is) and the
    * removal is logged under its stable `runner://rnr_...` subject, where its history stays. Its ended
    * runs are kept and keep its id. CONFLICT while it has an open run: the runner ends those first.
-   * Answers the runner as it was.
+   * Answers the runner as it was, linked by its id (`runner://rnr_...`), not its name.
    */
   async remove(runner: string): Promise<RunnerDTO> {
     requireAdmin(this.scope, "Removing a runner", `scaffold-admin runner remove ${runner}`);
@@ -122,10 +124,11 @@ export class RunnerService {
         throw new ScaffoldError(
           "CONFLICT",
           `Runner "${row.name}" has ${open.length} open run${open.length === 1 ? "" : "s"}: ${ids}.`,
-          `End each first, with the runner's token (${row.actor_id}'s): PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). Then remove it again.`,
+          `End each first, with the runner's token (${row.actor_id}'s): record the end of any running stage (PATCH /api/runs/<run>/stages/<stage>), then PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). Then remove it again.`,
         );
       }
-      const before = await this.view.one(trx, row);
+      // Linked by its stable id: once the name is registered again, runner://<name> is another runner.
+      const before = { ...(await this.view.one(trx, row)), link: `runner://${row.id}` };
       const assigned = await this.spaceRows.ofRunners(trx, [row.id]);
       const described = assigned.length ? await this.links.describe(assigned.map((a) => `space://${a.space_id}`), trx) : new Map();
       for (const a of assigned) {

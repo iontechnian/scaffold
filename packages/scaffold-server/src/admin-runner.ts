@@ -1,6 +1,6 @@
 // `scaffold-admin runner ...`: runners and the spaces assigned to them (RUN-3, docs/suite/runner.md
 // §4 and §7, decisions.md D74), and removing one (RUN-15, D79). Kept apart from admin.ts so the CLI's groups stay one dispatch line
-// each there. Runners register themselves over HTTP; the CLI lists them and assigns spaces.
+// each there. Runners register themselves over HTTP; the CLI lists them, assigns spaces and removes them.
 import { ScaffoldError } from "@scaffold/platform-core";
 import type { RunnerDTO, Services } from "@scaffold/runner-core";
 
