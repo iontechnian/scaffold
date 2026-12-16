@@ -19,7 +19,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
       A token for a persona someone registered needs --for naming that persona's human.
       --role (default member): members can do everything except the admin-only operations
       (playbooks, process settings, custom prompts, archiving spaces and fields, deleting
-      statuses, assigning spaces to runners) and acting as another user's agent personas; admins can do everything.
+      statuses, assigning spaces to runners, removing runners) and acting as another user's agent personas; admins can do everything.
   scaffold-admin token list [--all]          Active tokens (--all includes revoked ones)
   scaffold-admin token revoke <tok_id>       Revoke one token
   scaffold-admin token revoke --user <id>    Revoke all tokens of an actor

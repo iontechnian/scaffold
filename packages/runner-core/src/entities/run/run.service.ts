@@ -3,7 +3,7 @@ import type { Db } from "../../shared/db.js";
 import type { RunStageRepository } from "../run-stage/run-stage.repository.js";
 import type { RunSpaceCheck } from "./run-space-check.js";
 import type { RunnerRepository } from "../runner/runner.repository.js";
-import { resolveRunner } from "../runner/runner-ref.js";
+import { resolveRunner, lockRunner } from "../runner/runner-ref.js";
 import { requireRunnerActor, writableRun } from "./run-access.js";
 import type { RunActivity } from "./run-activity.js";
 import { resolveRun } from "./run-ref.js";
@@ -74,7 +74,8 @@ export class RunService {
       requireRunnerActor(this.scope, r, "Opening a run");
       // One open at a time per runner, so two of its requests can't both find no open run for the task;
       // runs of the same task by different runners are kept apart by the unique (task_id, attempt).
-      await this.runners.lock(trx, r.id);
+      // NOT_FOUND when it was removed meanwhile (D79).
+      await lockRunner(this.runners, trx, r);
       // Read after the lock, so a run waiting on it isn't timed before one that committed first.
       const now = this.clock.now();
       const task = await resolveTask(this.links, trx, input.task);

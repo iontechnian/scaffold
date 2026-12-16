@@ -45,6 +45,12 @@ export class RunnerRepository {
     await db.updateTable("runners").set(set).where("id", "=", id).execute();
   }
 
+  /** Deletes a runner's row (its spaces and runs are the caller's); false when none matched. */
+  async delete(db: Db, id: string): Promise<boolean> {
+    const res = await db.deleteFrom("runners").where("id", "=", id).executeTakeFirst();
+    return Number(res.numDeletedRows) > 0;
+  }
+
   /** Moves the heartbeat of a runner registered by this actor; false when none matched. */
   async beat(db: Db, id: string, actorId: string, at: string): Promise<boolean> {
     const res = await db.updateTable("runners").set({ last_heartbeat_at: at }).where("id", "=", id).where("actor_id", "=", actorId).executeTakeFirst();

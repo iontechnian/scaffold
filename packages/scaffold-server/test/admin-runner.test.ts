@@ -1,4 +1,4 @@
-// RUN-3: `scaffold-admin runner list|show|assign|unassign` (docs/suite/runner.md §4), through
+// RUN-3: `scaffold-admin runner list|show|assign|unassign` (and RUN-15's `remove`) (docs/suite/runner.md §4), through
 // runRunnerCommand and through the built CLI on a shared database.
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -34,6 +34,7 @@ describe("scaffold-admin runner", () => {
     await run("show", "sandbox-1");
     expect(lines).toEqual([expect.stringMatching(/^sandbox-1 \(rnr_\w+\): online, version 0\.1\.0$/), expect.stringContaining("registered by sandbox-bot"), "  spaces: WEB"]);
     await expect(run("assign", "sandbox-1")).rejects.toMatchObject({ code: "VALIDATION", message: "runner assign needs <SPACE>." });
+    await expect(run("remove")).rejects.toMatchObject({ code: "VALIDATION", message: "runner remove needs <RUNNER>." });
     await expect(run("frobnicate")).rejects.toMatchObject({ code: "VALIDATION", message: "Unknown command: runner frobnicate" });
     await svc.close();
 
@@ -46,5 +47,9 @@ describe("scaffold-admin runner", () => {
     expect((await admin("runner", "unassign", "sandbox-1", "WEB")).stdout).toBe("sandbox-1 works in: APP.\n");
     expect((await admin("runner", "list")).stdout).toMatch(/^sandbox-1\s+online\s+0\.1\.0\s+last heartbeat \S+\s+spaces: APP\n$/);
     expect((await admin("--help")).stdout).toContain("scaffold-admin runner assign <RUNNER> <SPACE>");
+    // RUN-15: removing it frees the name.
+    expect((await admin("runner", "remove", "sandbox-1")).stdout).toMatch(/^Removed runner sandbox-1 \(rnr_\w+, registered by sandbox-bot\); its spaces were: APP\. The name is free again\.\n$/);
+    expect((await admin("runner", "list")).stdout).toBe("No runners have registered yet.\n");
+    await expect(admin("runner", "remove", "sandbox-1")).rejects.toMatchObject({ stderr: expect.stringContaining("NOT_FOUND") });
   }, 30_000);
 });

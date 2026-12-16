@@ -92,6 +92,25 @@ describe("/api/runners", () => {
     expect((await call(a, "GET", "/api/runners/nope/work", runner)).status).toBe(404);
   });
 
+  it("lets an admin remove a runner (RUN-15): 403 for members, 409 while it has an open run, then the name is free", async () => {
+    const a = app();
+    const runner = await issue("sandbox-bot", "agent", "member");
+    const other = await issue("other-bot", "agent", "member");
+    const admin = await issue("alice", "human", "admin");
+    await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1" });
+    await call(a, "PUT", "/api/runners/sandbox-1/spaces/WEB", admin);
+    const run = (await call(a, "POST", "/api/runners/sandbox-1/runs", runner, { task: "WEB-1" })).body;
+
+    expect((await call(a, "DELETE", "/api/runners/sandbox-1", runner)).status).toBe(403);
+    expect(await call(a, "DELETE", "/api/runners/sandbox-1", admin)).toMatchObject({ status: 409, body: { hint: expect.stringContaining(`PATCH /api/runs/<run>`) } });
+    expect((await call(a, "PATCH", `/api/runs/${run.id}`, runner, { status: "failed" })).status).toBe(200);
+    const removed = await call(a, "DELETE", "/api/runners/sandbox-1", admin);
+    expect(removed).toMatchObject({ status: 200, body: { name: "sandbox-1", actor: "sandbox-bot", spaces: [{ key: "WEB" }] } });
+    expect((await call(a, "DELETE", "/api/runners/sandbox-1", admin)).status).toBe(404);
+    expect((await call(a, "GET", "/api/runners", admin)).body).toEqual([]);
+    expect((await call(a, "POST", "/api/runners", other, { name: "sandbox-1", version: "2" })).body).toMatchObject({ name: "sandbox-1", actor: "other-bot" });
+  });
+
   it("shows runner_merges_prs in a space's process settings, off by default and set by an admin", async () => {
     const a = app();
     const admin = await issue("alice", "human", "admin");

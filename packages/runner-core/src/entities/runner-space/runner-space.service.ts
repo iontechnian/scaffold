@@ -1,7 +1,7 @@
 import { requireAdmin, type ActivityLogger, type ActorScope, type Clock, type LinkRegistry } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { RunnerDTO } from "../runner/runner.dto.js";
-import { resolveRunner } from "../runner/runner-ref.js";
+import { lockRunner, resolveRunner } from "../runner/runner-ref.js";
 import type { RunnerRepository } from "../runner/runner.repository.js";
 import type { RunnerView } from "../runner/runner-view.js";
 import type { RunnerSpaceRepository } from "./runner-space.repository.js";
@@ -32,7 +32,8 @@ export class RunnerSpaceService {
   async assign(runner: string, space: string): Promise<RunnerDTO> {
     requireAdmin(this.scope, "Assigning a space to a runner", ASSIGN_CLI);
     return this.db.transaction().execute(async (trx) => {
-      const r = await resolveRunner(this.runners, trx, runner);
+      // Locked, so a removal (D79) can't leave an assignment behind for a runner that is gone.
+      const r = await lockRunner(this.runners, trx, await resolveRunner(this.runners, trx, runner));
       const s = await resolveSpace(this.links, trx, space);
       const added = await this.rows.insert(trx, { runner_id: r.id, space_id: s.id, assigned_by: this.scope.actor.id, assigned_at: this.clock.now() });
       if (added) {
@@ -52,7 +53,8 @@ export class RunnerSpaceService {
   async unassign(runner: string, space: string): Promise<RunnerDTO> {
     requireAdmin(this.scope, "Unassigning a space from a runner", UNASSIGN_CLI);
     return this.db.transaction().execute(async (trx) => {
-      const r = await resolveRunner(this.runners, trx, runner);
+      // Locked, so a removal (D79) can't leave an assignment behind for a runner that is gone.
+      const r = await lockRunner(this.runners, trx, await resolveRunner(this.runners, trx, runner));
       const s = await resolveSpace(this.links, trx, space);
       if (await this.rows.delete(trx, r.id, s.id)) {
         await this.activity.log(trx, {
