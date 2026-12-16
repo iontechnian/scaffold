@@ -52,6 +52,9 @@ export function Sidebar({ overview, route, navigate, onSignOut, children }: Prop
                   <Icon name="github" size={14} />
                 </button>
               )}
+              <button className={`icon-btn${route.view === "runners" ? " on" : ""}`} title="Runners" aria-label="Runners" onClick={() => navigate({ view: "runners", task: undefined })}>
+                <Icon name="bot" size={14} />
+              </button>
               {onSignOut && (
                 <button className="btn ghost small" onClick={onSignOut}>
                   Sign out

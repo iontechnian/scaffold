@@ -7,6 +7,7 @@ import { attachFiles } from "../task-attachments/attachment-uploads";
 import { Avatar, CATEGORY_COLOR, Icon, PriorityFlag, timeAgo } from "../util";
 import { Checklist } from "./Checklist";
 import { PullRequests } from "./github/PullRequests";
+import { TaskRuns } from "./runners/TaskRuns";
 import { AddSubtask } from "./task-drawer/AddSubtask";
 import { Attachments } from "./task-drawer/Attachments";
 import { ChipEditor } from "./task-drawer/ChipEditor";
@@ -194,6 +195,8 @@ export function TaskDrawer({ taskRef, overview, tick, onClose, onOpen, onResolve
             <Attachments subject={`task://${task.id}`} attachments={task.attachments} onChanged={onChanged} onError={setError} />
 
             <PullRequests task={task} github={space?.github} onChanged={onChanged} onAuthRequired={onAuthRequired} />
+
+            <TaskRuns task={task} tick={tick} onAuthRequired={onAuthRequired} />
 
             <Checklist taskRef={task.ref} items={task.checklist} actors={overview.actors} onChanged={onChanged} onError={setError} />
 

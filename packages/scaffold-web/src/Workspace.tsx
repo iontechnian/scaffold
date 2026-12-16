@@ -6,6 +6,7 @@ import { DocsMain } from "./components/docs/DocsMain";
 import { FilterBar } from "./components/FilterBar";
 import { GitHubPage } from "./components/github/GitHubPage";
 import { QuickAdd } from "./components/QuickAdd";
+import { RunnersPage } from "./components/runners/RunnersPage";
 import { Sidebar } from "./components/Sidebar";
 import { folderActions } from "./components/sidebar/folder-actions";
 import { TasksNav } from "./components/sidebar/TasksNav";
@@ -104,6 +105,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
           <>
             {banner}
             <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
+        ) : route.view === "runners" ? (
+          <>
+            {banner}
+            <RunnersPage you={overview?.you} spaces={overview?.spaces ?? []} selected={route.runner} onSelect={(runner) => navigate({ runner })} onOpenTask={openTask} tick={tick} onAuthRequired={onAuthRequired} />
           </>
         ) : route.view === "docs" ? (
           <>

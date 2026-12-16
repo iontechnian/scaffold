@@ -30,3 +30,18 @@ describe("a docs route", () => {
     expect(readRoute()).toMatchObject({ view: "space", space: "WEB", list: "lst_1" });
   });
 });
+
+// RUN-7: the Runners screen keeps its selected runner in the URL, and only there.
+describe("a runners route", () => {
+  it("writes and reads the selected runner", () => {
+    expect(routeHash(route({ view: "runners", runner: "sandbox-1" }))).toBe("#/view=runners&runner=sandbox-1");
+    at("#/view=runners&runner=sandbox-1&task=WEB-1");
+    expect(readRoute()).toMatchObject({ view: "runners", runner: "sandbox-1", task: "WEB-1" });
+  });
+
+  it("leaves the runner out of other views", () => {
+    expect(routeHash(route({ view: "all", runner: "sandbox-1" }))).toBe("#/view=all");
+    at("#/view=all&runner=sandbox-1");
+    expect(readRoute().runner).toBeUndefined();
+  });
+});

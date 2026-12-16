@@ -1,7 +1,7 @@
 import { readFilters, writeFilters, type UiFilters } from "./filters";
 
 // The app's location lives in the URL hash, so reloads and links keep the view, filters and open task.
-export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens" | "github";
+export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens" | "github" | "runners";
 
 export interface Route {
   view: ViewKind;
@@ -23,6 +23,8 @@ export interface Route {
   section?: string;
   /** ... or an asset shown on its own (an `asset://` link), by id. */
   asset?: string;
+  /** Runners (view "runners", RUN-7): the selected runner's name. */
+  runner?: string;
 }
 
 export function readRoute(): Route {
@@ -41,6 +43,7 @@ export function readRoute(): Route {
     doc: p.get("doc") ?? undefined,
     section: p.get("sec") ?? undefined,
     asset: p.get("asset") ?? undefined,
+    runner: view === "runners" ? (p.get("runner") ?? undefined) : undefined,
   };
 }
 
@@ -66,6 +69,7 @@ export function routeHash(r: Route): string {
     if (r.section) p.set("sec", r.section);
     if (r.asset) p.set("asset", r.asset);
   }
+  if (r.view === "runners" && r.runner) p.set("runner", r.runner);
   if (r.task) p.set("task", r.task);
   return `#/${p}`;
 }
