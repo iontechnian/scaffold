@@ -56,7 +56,9 @@ export class BriefingService {
       }
     };
 
-    const mentions = taskMentions(task.description ?? "", task.ref);
+    const named = taskMentions(task.description ?? "", task.ref);
+    // Only refs whose key is a space are tasks; "UTF-8" or "SHA-256" are not, and aren't read.
+    const mentions = { ...named, tasks: await this.inSpaces(named.tasks) };
 
     // Related tasks in order of how much they tell: dependencies, parent, mentioned, siblings.
     const relations = new Map<string, BriefingRelation[]>();
@@ -88,14 +90,15 @@ export class BriefingService {
       runs: (runs.get(t.id) ?? []).map(runDTO),
     }));
 
+    // The task's own files (an earlier attempt's) count too, under its own ref.
     const fileTasks = new Map<string, string[]>();
-    for (const r of related) for (const f of r.files) fileTasks.set(f, [...(fileTasks.get(f) ?? []), r.ref]);
+    for (const r of [{ ref: task.ref, files: taskFiles(task) }, ...related]) for (const f of r.files) fileTasks.set(f, [...(fileTasks.get(f) ?? []), r.ref]);
     const files: BriefingFileDTO[] = [...fileTasks]
       .map(([path, tasks]) => ({ path, tasks }))
       .sort((a, b) => b.tasks.length - a.tasks.length || a.path.localeCompare(b.path))
       .slice(0, MAX_FILES);
 
-    const open = await this.openPullRequests(tasker, task, new Set(fileTasks.keys()), read);
+    const open = await this.openPullRequests(tasker, task, fileTasks, read);
 
     const briefing: Omit<BriefingDTO, "markdown"> = {
       task: {
@@ -121,19 +124,26 @@ export class BriefingService {
   }
 
   /**
-   * The open PRs of the space's other tasks in progress or in review: a PR GitHub has open, or one
-   * whose state isn't known here (a run's or `metadata.pr`) on a task that isn't closed. Those
-   * touching the files earlier related tasks touched come first, waiting ones next.
+   * The open PRs of the space's other tasks in review, then in progress (at most 50 tasks read): a
+   * PR GitHub has open, an open run's, or a `metadata.pr` whose state isn't known here; an ended
+   * run's PR is left out unless GitHub says it is open. A task overlaps where it touches a file that
+   * the briefed task or another related task touched (not only itself). Those that overlap come
+   * first, waiting ones next.
    */
   private async openPullRequests(
     tasker: BriefingTaskerServices,
     task: BriefingTaskSource,
-    files: ReadonlySet<string>,
+    fileTasks: ReadonlyMap<string, readonly string[]>,
     read: (ref: string) => Promise<BriefingTaskSource | null>,
   ): Promise<BriefingOpenPullRequestDTO[]> {
-    const found = await tasker.tasks.queryTasks({ space: task.space, status: ["in_progress", "review"], limit: 200 });
-    // Tasker's status filter matches names too; only these categories hold open work.
-    const refs = found.tasks.filter((t) => (t.status_category === "in_progress" || t.status_category === "review") && t.ref !== task.ref).map((t) => t.ref);
+    // Review first: that is where handed-over and waiting PRs are. Tasker's status filter matches
+    // names too, so each list is filtered on its category.
+    const refs: string[] = [];
+    for (const category of ["review", "in_progress"]) {
+      if (refs.length >= MAX_OPEN_CANDIDATES) break;
+      const found = await tasker.tasks.queryTasks({ space: task.space, status: [category], sort: "updated", limit: MAX_OPEN_CANDIDATES });
+      for (const t of found.tasks) if (t.status_category === category && t.ref !== task.ref && !refs.includes(t.ref)) refs.push(t.ref);
+    }
     const candidates: BriefingTaskSource[] = [];
     for (const r of refs.slice(0, MAX_OPEN_CANDIDATES)) {
       const t = await read(r);
@@ -143,20 +153,28 @@ export class BriefingService {
     const out: BriefingOpenPullRequestDTO[] = [];
     for (const t of candidates) {
       const taskRuns = runs.get(t.id) ?? [];
-      const prs = taskPullRequests(t, taskRuns).filter((p) => p.state === "open" || p.state === null);
+      const ended = new Set(taskRuns.filter((r) => !isOpenRun(r.status) && r.pr).map((r) => r.pr!.trim()));
+      const prs = taskPullRequests(t, taskRuns).filter((p) => p.state === "open" || (p.state === null && !ended.has(p.url)));
       if (!prs.length) continue;
       const own = taskFiles(t);
       out.push({
         ...link(t),
         pull_requests: prs,
         run_status: taskRuns.filter((r) => isOpenRun(r.status)).at(-1)?.status ?? null,
-        overlap: own.filter((f) => files.has(f)),
+        overlap: own.filter((f) => (fileTasks.get(f) ?? []).some((r) => r !== t.ref)),
         files: own,
       });
     }
     return out
       .sort((a, b) => b.overlap.length - a.overlap.length || Number(b.run_status === "waiting") - Number(a.run_status === "waiting") || a.ref.localeCompare(b.ref, undefined, { numeric: true }))
       .slice(0, MAX_OPEN);
+  }
+
+  /** The refs whose key names an existing space, in their order. */
+  private async inSpaces(refs: readonly string[]): Promise<string[]> {
+    const uris = [...new Set(refs.map((r) => `space://${r.slice(0, r.lastIndexOf("-"))}`))];
+    const described = uris.length ? await this.links.describe(uris, this.db) : new Map();
+    return refs.filter((r) => described.get(`space://${r.slice(0, r.lastIndexOf("-"))}`)?.exists);
   }
 
   private async runsByTask(taskIds: string[]): Promise<Map<string, BriefingRunRow[]>> {

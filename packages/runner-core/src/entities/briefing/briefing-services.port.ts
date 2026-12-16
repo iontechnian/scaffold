@@ -7,7 +7,7 @@
 export interface BriefingTaskerServices {
   tasks: {
     getTask(input: { task: string; comments: string; activity: false }): Promise<BriefingTaskSource>;
-    queryTasks(input: { space: string; status: string[]; limit: number }): Promise<{ tasks: readonly { ref: string; status_category: string }[] }>;
+    queryTasks(input: { space: string; status: string[]; sort: "updated"; limit: number }): Promise<{ tasks: readonly { ref: string; status_category: string }[] }>;
   };
 }
 

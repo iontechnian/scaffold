@@ -25,11 +25,11 @@ export interface TaskMentions {
 const MAX_RANGE = 20;
 
 const URI = /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>()[\]`'"]+/g;
-const DECISION_RANGE = /\bD(\d{1,4})\s+(?:to|-|–)\s+D(\d{1,4})\b/g;
+const DECISION_RANGE = /\bD(\d{1,4})(?:\s+to\s+|\s*[-–]\s*)D(\d{1,4})\b/g;
 const DECISION = /\bD(\d{1,4})\b(?:\s*\((\d+(?:\s*,\s*\d+)*)\))?/g;
 const QUESTION = /\bQ(\d{1,3})\b/g;
 const DOC = /(?<![\w/.-])((?:[\w.-]+\/)*[\w.-]+\.md)\b(?:`?\s*§\s?(\d+(?:\.\d+)*))?/g;
-const PATH = /(?<![\w/.:@-])((?:[\w@.-]+\/)+[\w@.-]+\.[A-Za-z0-9]{1,6})\b/g;
+const PATH = /(?<![\w/.:@-])((?:[\w@.-]+\/)+[\w@.-]+\.[A-Za-z][A-Za-z0-9]{0,5})\b/g;
 const TASK_REF = /\b([A-Z][A-Z0-9]{0,9}-\d+)\b/g;
 
 export function taskMentions(text: string, ownRef?: string): TaskMentions {

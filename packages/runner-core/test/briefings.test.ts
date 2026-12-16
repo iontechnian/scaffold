@@ -92,11 +92,11 @@ describe("briefings", () => {
       questions: ["Q4"],
       docs: [{ path: "docs/suite/runner.md", sections: ["§5"] }],
       paths: ["packages/web/src/login.ts"],
-      tasks: ["WEB-1", "APP-1", "UTF-8"],
+      tasks: ["WEB-1", "APP-1"],
       links: ["doc://arch/overview"],
     });
 
-    // Dependencies, the parent, named tasks, then siblings; UTF-8 is no task and is left out.
+    // Dependencies, the parent, named tasks, then siblings; UTF-8 is no task (UTF is no space) and is left out.
     expect(b.related.map((r) => [r.ref, r.relations])).toEqual([
       ["WEB-1", ["depends_on", "mentioned"]],
       ["WEB-2", ["parent"]],
@@ -161,11 +161,43 @@ describe("briefings", () => {
     await expect(svc.services.briefings.get(svc.services, { task: "WEB-99" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(svc.services.briefings.get(svc.services, { task: "not a task" })).rejects.toMatchObject({ code: "VALIDATION" });
   });
+  it("counts the task's own earlier files, not an open PR's overlap with itself, and leaves out ended runs' PRs", async () => {
+    const { svc, runner } = await open();
+    const s = svc.services;
+    // A sibling in review with its own PR on a file nobody else touched, and one on the task's own file.
+    await s.taskWrites.createTasks({
+      parent: "WEB-2",
+      tasks: [
+        { title: "Profile", status: "review", metadata: { files: ["src/profile.ts"], pr: "https://github.com/acme/web/pull/8" } },
+        { title: "Avatar", status: "review", metadata: { files: ["src/form.ts"] } },
+      ],
+    });
+    await s.taskWrites.updateTask({ task: "WEB-4", metadata: { files: ["src/form.ts"] } });
+    // Profile is WEB-7, Avatar WEB-8; Avatar's only PR is a failed run's, so it has no open PR.
+    const failed = await runner.services.runs.open("sandbox-1", { task: "WEB-8" });
+    await runner.services.runs.update(failed.id, { pr: "https://github.com/acme/web/pull/9", status: "failed" });
+
+    const b = await s.briefings.get(s, { task: "WEB-4", comments: 0 });
+    expect(b.files).toContainEqual({ path: "src/form.ts", tasks: ["WEB-4", "WEB-8"] });
+    expect(b.files).toContainEqual({ path: "src/profile.ts", tasks: ["WEB-7"] });
+    const profile = b.open_pull_requests.find((p) => p.ref === "WEB-7")!;
+    expect(profile.overlap).toEqual([]);
+    expect(b.open_pull_requests.map((p) => p.ref)).toEqual(["WEB-5", "WEB-6", "WEB-7"]);
+  });
+});
+
+describe("briefingText", () => {
+  it("moves the description's headings below the briefing's, outside code fences", async () => {
+    const { svc } = await open();
+    await svc.services.taskWrites.createTasks({ space: "APP", tasks: [{ title: "Headed", description: "# Plan\n\n```\n# not a heading\n```\n## Files" }] });
+    const md = (await svc.services.briefings.get(svc.services, { task: "APP-2" })).markdown;
+    expect(md).toContain("### Plan\n\n```\n# not a heading\n```\n#### Files");
+  });
 });
 
 describe("taskMentions", () => {
   it("leaves out paths and refs inside links, CLAUDE.md files, its own ref and long ranges", () => {
-    const m = taskMentions("WEB-4: see https://github.com/acme/web/blob/main/src/x.ts and task://web-9, packages/a/CLAUDE.md, D1 to D90, D3 (1, 2).", "WEB-4");
+    const m = taskMentions("WEB-4: see https://github.com/acme/web/blob/main/src/x.ts and task://web-9, packages/a/CLAUDE.md, D1 to D90, D3 (1, 2), D40–D42, v1.2/v1.3.", "WEB-4");
     expect(m.links).toEqual(["https://github.com/acme/web/blob/main/src/x.ts", "task://web-9"]);
     expect(m.paths).toEqual([]);
     expect(m.docs).toEqual([]);
@@ -173,6 +205,9 @@ describe("taskMentions", () => {
     expect(m.decisions).toEqual([
       { id: "D1", parts: [] },
       { id: "D3", parts: ["1", "2"] },
+      { id: "D40", parts: [] },
+      { id: "D41", parts: [] },
+      { id: "D42", parts: [] },
       { id: "D90", parts: [] },
     ]);
   });

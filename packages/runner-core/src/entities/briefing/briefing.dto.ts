@@ -46,7 +46,7 @@ export interface BriefingOpenPullRequestDTO extends BriefingTaskLinkDTO {
   pull_requests: BriefingPullRequestDTO[];
   /** Its run's status when a runner has an open run for it: `waiting` is a PR handed to the person (D75), `active` one being built. */
   run_status: string | null;
-  /** The files it touches that earlier related tasks touched too, so the build may conflict with it. */
+  /** The files it touches that the task or another related task touched too, so the build may conflict with it. */
   overlap: string[];
   /** Its `metadata.files`, when recorded. */
   files: string[];
@@ -69,11 +69,11 @@ export interface BriefingDTO {
     /** Its earlier runs: a follow-up or a new attempt. */
     runs: BriefingRunDTO[];
   };
-  /** What the description names: decisions, questions, docs, paths, tasks and links. */
+  /** What the description names: decisions, questions, docs, paths, tasks (only refs whose key is a space) and links. */
   mentions: TaskMentions;
   /** Its dependencies, parent, siblings and the tasks its description names, at most 25. */
   related: BriefingRelatedTaskDTO[];
-  /** The files those tasks touched, most touched first, at most 60. */
+  /** The files those tasks touched, and the task itself in an earlier attempt, most touched first, at most 60. */
   files: BriefingFileDTO[];
   /** Open PRs of other tasks in the space (in progress or in review), those touching the same files first, at most 30. */
   open_pull_requests: BriefingOpenPullRequestDTO[];

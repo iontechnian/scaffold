@@ -12,6 +12,18 @@ const runText = (r: BriefingRunDTO) => `run ${r.attempt}: ${r.status}${r.pr ? `,
 const fileList = (files: readonly string[]) =>
   files.slice(0, FILES_PER_TASK).map(code).join(", ") + (files.length > FILES_PER_TASK ? ` and ${files.length - FILES_PER_TASK} more` : "");
 
+/** The description's headings moved below the briefing's own (`#` becomes `###`), outside code fences. */
+function nested(markdown: string): string {
+  let fenced = false;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return !fenced && /^#{1,4}\s/.test(line) ? `##${line}` : line;
+    })
+    .join("\n");
+}
+
 /**
  * The briefing as markdown, for the runner to put in a build agent's prompt after its short start
  * (D76 (5)). Sections with nothing in them are left out. Pure.
@@ -31,7 +43,7 @@ export function briefingText(b: Omit<BriefingDTO, "markdown">): string {
   out.push(`${facts.join(", ")}.`);
   if (t.parent) out.push(`Parent: ${taskLine(t.parent)}.`);
   if (t.depends_on.length) out.push(`Depends on: ${t.depends_on.map(taskLine).join("; ")}.`);
-  out.push("", t.description?.trim() || "(no description)", "");
+  out.push("", t.description?.trim() ? nested(t.description.trim()) : "(no description)", "");
   if (t.attachments.length) {
     out.push("Attached:");
     for (const a of t.attachments) out.push(`- ${a.uri} (${a.kind})${a.title ? ` ${a.title}` : ""}`);
