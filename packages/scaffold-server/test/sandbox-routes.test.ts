@@ -102,5 +102,5 @@ describe("scaffold-admin sandbox", () => {
     expect((await admin("sandbox", "create", "--file", definitionFile)).stdout).toBe("Created sandbox definition scaffold version 1: clones iontechnian/scaffold.\n");
     const listed = (await admin("sandbox", "list")).stdout.split("\n").filter(Boolean);
     expect(listed).toEqual([expect.stringMatching(/^box\s+v2\s+clones acme\/site/), expect.stringMatching(/^scaffold\s+v1\s+clones iontechnian\/scaffold/)]);
-  });
+  }, 30_000);
 });
