@@ -12,7 +12,7 @@ export const reviewFindingReply = z.discriminatedUnion("decision", [
   z.object({
     decision: z.literal("defer"),
     reason,
-    payload: z.object({ title: z.string().trim().min(1).max(300), description: z.string().trim().min(1).max(20_000) }),
+    payload: z.object({ title: z.string().trim().min(1).max(300), description: z.string().trim().min(1).max(8_000) }),
   }),
   z.object({ decision: z.literal("dismiss"), reason, payload: z.unknown().optional() }),
   z.object({ decision: z.literal("park"), reason, payload: z.unknown().optional() }),
@@ -23,7 +23,7 @@ export const REVIEW_FINDING_SCHEMA = replySchema(
   ["follow_up", "defer", "dismiss", "park"],
   {
     title: { type: "string", description: "defer: the new task's title." },
-    description: { type: "string", description: "defer: the new task's description in markdown: the finding, where, and what done looks like." },
+    description: { type: "string", description: "defer: the new task's description in markdown, at most 8000 characters: the finding, where, and what done looks like." },
   },
   "Required for defer (the new task); leave it out otherwise.",
 );

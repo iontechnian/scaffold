@@ -47,5 +47,5 @@ export interface NewTaskInput {
 
 /** `POST /api/tasks`'s answer, compact. */
 export interface CreatedTasksView {
-  created: { ref: string; title: string }[];
+  created: { ref: string; title: string; status_category: string }[];
 }

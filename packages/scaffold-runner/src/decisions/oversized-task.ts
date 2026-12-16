@@ -9,7 +9,7 @@ const reason = z.string().trim().min(1).max(4000);
 /** One part of a split: a new subtask of the task. */
 export const splitPart = z.object({
   title: z.string().trim().min(1).max(300),
-  description: z.string().trim().min(1).max(20_000),
+  description: z.string().trim().min(1).max(4_000),
   after_previous: z.boolean().optional(),
 });
 
@@ -30,7 +30,7 @@ export const OVERSIZED_TASK_SCHEMA = replySchema(
         type: "object",
         properties: {
           title: { type: "string" },
-          description: { type: "string", description: "Markdown: what this part does and its own \"Done when:\" line." },
+          description: { type: "string", description: "Markdown, at most 4000 characters: what this part does and its own \"Done when:\" line." },
           after_previous: { type: "boolean", description: "True when this part needs the previous one done first." },
         },
         required: ["title", "description"],

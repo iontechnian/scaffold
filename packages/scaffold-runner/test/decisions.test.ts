@@ -118,6 +118,7 @@ describe("merge_conflict: a conflict when catching up a waiting PR", () => {
     const q = await lastComment("WEB-1");
     expect(q.kind).toBe("question");
     expect(q.body).toContain("still unmerged: src/a.ts");
+    expect(h!.repo.aborted).toBe(1);
   });
 
   it("park: a question comment with the agent's reason, the task in review", async () => {
@@ -131,6 +132,7 @@ describe("merge_conflict: a conflict when catching up a waiting PR", () => {
     expect(q.kind).toBe("question");
     expect(q.body).toContain("Main removed the login form this PR changes.");
     expect((await getTask("WEB-1")).status_category).toBe("review");
+    expect(h!.repo.aborted).toBe(1);
   });
 });
 

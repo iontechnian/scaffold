@@ -127,6 +127,11 @@ export class FakeRepo implements Repo {
   async mergeState() {
     return this.merge;
   }
+  aborted = 0;
+  async abortMerge() {
+    if (this.merge.inProgress) this.aborted++;
+    this.merge = { inProgress: false, unmerged: [], containsMain: false };
+  }
   async conflictCase(): Promise<ConflictCase> {
     return { ours: "+ours", theirs: "+theirs", conflict: "<<<<<<< HEAD" };
   }

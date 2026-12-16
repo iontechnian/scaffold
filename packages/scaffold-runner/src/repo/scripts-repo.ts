@@ -97,6 +97,12 @@ export class ScriptsRepo implements Repo {
     return { inProgress: head.code === 0, unmerged: unmerged ? unmerged.split("\n") : [], containsMain: contains.code === 0 };
   }
 
+  async abortMerge(ref: string) {
+    const wt = this.worktree(ref);
+    const head = await exec("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });
+    if (head.code === 0) await this.git(wt, ["merge", "--abort"]);
+  }
+
   async conflictCase(ref: string, files: string[]): Promise<ConflictCase> {
     const wt = this.worktree(ref);
     const base = await this.git(wt, ["merge-base", "HEAD", "MERGE_HEAD"]);

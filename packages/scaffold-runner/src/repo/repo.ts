@@ -54,6 +54,8 @@ export interface Repo {
   mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }>;
   /** The merge state of the worktree (after a decision agent said it resolved a conflict). */
   mergeState(ref: string): Promise<MergeState>;
+  /** `git merge --abort` when a merge is in progress (a parked conflict leaves the worktree clean). */
+  abortMerge(ref: string): Promise<void>;
   /** The case a merge-conflict decision agent gets, while the merge is in progress. */
   conflictCase(ref: string, files: string[]): Promise<ConflictCase>;
   /** The branch's diff against `origin/main` (a review-finding decision's case). */

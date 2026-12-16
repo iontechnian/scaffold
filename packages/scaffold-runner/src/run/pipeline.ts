@@ -67,11 +67,13 @@ export class RunPipeline {
           await reviewStage(ctx, step.reReview);
           break;
         case "follow-up": {
-          // A conflict stage cut short by a restart left the merge in progress: ask again.
-          if (step.reason === "interrupted" && (await repo.worktreeExists(task.ref))) {
-            const merge = await repo.mergeState(task.ref);
-            if (merge.inProgress && merge.unmerged.length) {
-              await conflictStage(ctx, merge.unmerged);
+          // A conflict stage cut short by a restart left the merge in progress (maybe half resolved):
+          // start the merge again and ask again, rather than hand it to the build session.
+          if (step.reason === "interrupted" && (await repo.worktreeExists(task.ref)) && (await repo.mergeState(task.ref)).inProgress) {
+            await repo.abortMerge(task.ref);
+            const merge = await repo.mergeMain(task.ref);
+            if (merge.result === "conflict") {
+              await conflictStage(ctx, merge.conflicted);
               break;
             }
           }

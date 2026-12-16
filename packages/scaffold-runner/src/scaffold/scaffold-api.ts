@@ -32,7 +32,7 @@ export interface ScaffoldApi {
   updateTask(ref: string, input: { status?: string; comment?: string; comment_kind?: "comment" | "progress" | "question" | "decision" | "result"; metadata?: Record<string, unknown> }): Promise<unknown>;
   /** Creates tasks: subtasks of `parent`, or in `space` and `list` (a decision's `split` and `defer`). */
   createTasks(input: { parent?: string; space?: string; list?: string; tasks: NewTaskInput[] }): Promise<CreatedTasksView>;
-  /** Tasks of a space whose title or description contains `text`, closed ones included. */
+  /** Open tasks of a space whose title or description contains `text`. */
   findTasks(space: string, text: string): Promise<{ ref: string; title: string }[]>;
   addComment(ref: string, body: string, kind: "comment" | "progress" | "question" | "decision" | "result"): Promise<unknown>;
   briefing(ref: string, comments?: number): Promise<BriefingDTO>;
@@ -104,7 +104,7 @@ export class HttpScaffoldApi implements ScaffoldApi {
   updateTask = (ref: string, input: Parameters<ScaffoldApi["updateTask"]>[1]) => this.call<unknown>("PATCH", `/api/tasks/${enc(ref)}`, input);
   createTasks = (input: Parameters<ScaffoldApi["createTasks"]>[0]) => this.call<CreatedTasksView>("POST", "/api/tasks", { ...input, detail: "compact" });
   findTasks = async (space: string, text: string) =>
-    (await this.call<{ tasks: { ref: string; title: string }[] }>("POST", "/api/tasks/query", { space, text, include_closed: true, limit: 200 })).tasks;
+    (await this.call<{ tasks: { ref: string; title: string }[] }>("POST", "/api/tasks/query", { space, text, limit: 200 })).tasks;
   addComment = (ref: string, body: string, kind: Parameters<ScaffoldApi["addComment"]>[2]) => this.call<unknown>("POST", `/api/tasks/${enc(ref)}/comments`, { body, kind });
   briefing = (ref: string, comments = 10) => this.call<BriefingDTO>("GET", `/api/briefings/${enc(ref)}?comments=${comments}`);
   processSettings = (space: string) => this.call<ProcessSettingsView>("GET", `/api/spaces/${enc(space)}/process`);

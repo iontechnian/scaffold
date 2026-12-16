@@ -14,7 +14,7 @@ export interface AgentRequest {
   schema?: Record<string, unknown>;
   /** At most this many turns (decision agents are short-lived, runner.md §6); unlimited when absent. */
   maxTurns?: number;
-  /** No file edits (Write, Edit and NotebookEdit are taken away): a decision agent that only reads. */
+  /** No file edits and no shell (Write, Edit, NotebookEdit and Bash are taken away): a decision agent that only reads. */
   readOnly?: boolean;
   /** Whether the agent gets the scaffold MCP server (default true); decision agents don't, since the runner acts on their reply. */
   tracker?: boolean;

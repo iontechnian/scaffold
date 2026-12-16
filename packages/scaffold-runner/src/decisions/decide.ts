@@ -5,6 +5,9 @@ import type { RunContext } from "../run/run-context.js";
 /** Turns a decision agent may take: one that only reads, and one that resolves a conflict in the worktree. */
 export const DECISION_TURNS = { read: 30, write: 80 } as const;
 
+/** How much of an invalid reply is kept on the recorded `park` (scaffold refuses payloads over 64k). */
+const MAX_INVALID_REPLY = 20_000;
+
 /** Every decision prompt starts with this, so a decision agent's request is easy to tell apart (tests, logs). */
 export const DECISION_PROMPT_START = "Decision for the scaffold runner";
 
@@ -55,7 +58,7 @@ function prompt(ctx: RunContext, c: DecisionCase<DecisionReply>): string {
     `You are a short-lived decision agent. While building ${ctx.ref} (${ctx.label}) the runner hit a judgment call, and hands you only this case. Decide, then answer with the JSON reply: the runner checks it and acts on it.`,
     c.writes
       ? `You may change files only in the task's worktree, ${ctx.worktree}, and only as your decision needs. Don't push, and don't touch the tracker or GitHub.`
-      : "Read what you need (files, git log and diff), but don't change any file, and don't touch the tracker or GitHub: the runner acts on your reply.",
+      : "Read the files you need (you have no shell and can't edit), and don't touch the tracker or GitHub: the runner acts on your reply.",
     "",
     c.body,
     "",
@@ -118,6 +121,8 @@ export async function decide<R extends DecisionReply>(ctx: RunContext, c: Decisi
     invalid = `the decision agent's reply was invalid (${issues(parsed.error)})`;
   }
   log.info(`${ctx.label}: ${c.point} (${c.key}): ${invalid}; parking`);
-  const rec = await record("park", invalid, { invalid_reply: result.structured ?? null });
+  // Scaffold keeps at most 64k of payload; a long invalid reply is kept clipped, as text.
+  const raw = JSON.stringify(result.structured ?? null);
+  const rec = await record("park", invalid, { invalid_reply: raw.length > MAX_INVALID_REPLY ? `${raw.slice(0, MAX_INVALID_REPLY)}…` : (result.structured ?? null) });
   return { kind: "park", reason: invalid, invalid: true, record: rec };
 }

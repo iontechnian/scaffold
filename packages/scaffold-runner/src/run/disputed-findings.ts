@@ -15,7 +15,7 @@ export interface Settlement {
   aborted: boolean;
 }
 
-/** A deferred finding's task, unless one with its title is in the space already (a restart after creating it). */
+/** A deferred finding's task, unless an open task with its title is in the space already (a restart after creating it, or the same work filed before). */
 async function deferTask(ctx: RunContext, title: string, description: string, reason: string): Promise<string> {
   const { api } = ctx.deps;
   const same = (await api.findTasks(ctx.task.space, title)).find((t) => t.title.trim().toLowerCase() === title.trim().toLowerCase());
@@ -69,6 +69,6 @@ export function settlementComment(s: Settlement, label: string): string {
     "",
     ...s.dismissed.map((d) => `- Dismissed: **${d.title}**: ${d.reason}`),
     ...s.deferred.map((d) => `- Deferred to ${d.ref}: **${d.title}**: ${d.reason}`),
-    ...s.upheld.map((d) => `- Upheld, so the build agent fixed it: **${d.finding.title}**`),
+    ...s.upheld.map((d) => `- Upheld, so the build agent fixes it: **${d.finding.title}**`),
   ].join("\n");
 }

@@ -44,6 +44,11 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
       const s = await settleDisputed(ctx, reply.disputed);
       if (s.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
       if (s.parked) return await ctx.fail(stage, `${prefix}: disputed finding parked: ${s.parked}`, `The build agent disputed a review finding, and a decision agent parked it: ${s.parked}`, extra);
+      // Recorded before the upheld findings go back to the agent, so a stop there loses none of it.
+      const comment = settlementComment(s, ctx.label);
+      ctx.note({ settled: [...(ctx.notes.settled ?? []), ...s.dismissed.map((d) => d.title), ...s.deferred.map((d) => d.title)] });
+      if (ctx.run.pr) await ctx.deps.gh.comment(ctx.run.pr, comment).catch((e) => ctx.deps.log.error(`${ctx.label}: settlement not posted on the PR: ${(e as Error).message}`));
+      await ctx.deps.api.addComment(ctx.ref, comment, "decision");
       let usage = result.usage;
       if (s.upheld.length) {
         // The upheld findings go back to the same session once; disputing them again parks.
@@ -59,10 +64,6 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
           return await ctx.fail(stage, `${prefix}: upheld finding(s) disputed again`, `A decision agent upheld review findings the build agent disputed, and it disputes them again:\n\n${list}`, more);
         }
       }
-      const comment = settlementComment(s, ctx.label);
-      ctx.note({ settled: [...(ctx.notes.settled ?? []), ...s.dismissed.map((d) => d.title), ...s.deferred.map((d) => d.title)] });
-      if (ctx.run.pr) await ctx.deps.gh.comment(ctx.run.pr, comment).catch((e) => ctx.deps.log.error(`${ctx.label}: settlement not posted on the PR: ${(e as Error).message}`));
-      await ctx.deps.api.addComment(ctx.ref, comment, "decision");
       return void (await stage.end("succeeded", `${prefix}: ${reply.summary} (disputed: ${settlementLine(s)})`, { ...extra, usage }));
     }
     await stage.end("succeeded", `${prefix}: ${reply.summary}`, extra);

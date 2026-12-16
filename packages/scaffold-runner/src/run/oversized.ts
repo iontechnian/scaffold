@@ -3,6 +3,7 @@ import { oversizedTaskCase, type OversizedTrigger } from "../decisions/oversized
 import type { z } from "zod";
 import type { splitPart } from "../decisions/oversized-task.js";
 import { park } from "./park.js";
+import { rethrowTransient } from "../scaffold/transient.js";
 import type { RunContext } from "./run-context.js";
 
 /**
@@ -10,20 +11,24 @@ import type { RunContext } from "./run-context.js";
  * depending on the one before; a part whose title is a subtask already (a restart after creating
  * it) isn't created again. Returns the parts' refs.
  */
-async function createParts(ctx: RunContext, parts: z.infer<typeof splitPart>[], reason: string): Promise<string[]> {
+async function createParts(ctx: RunContext, parts: z.infer<typeof splitPart>[], reason: string): Promise<{ refs: string[]; backlog: boolean }> {
   const { api } = ctx.deps;
   const existing = new Map((ctx.task.subtasks ?? []).map((t) => [t.title.trim().toLowerCase(), t.ref]));
   const refs: string[] = [];
+  let backlog = false;
   for (const p of parts) {
     let ref = existing.get(p.title.trim().toLowerCase());
     if (!ref) {
       const prev = refs.at(-1);
       const description = `${p.description}\n\nSplit from ${ctx.ref} by the runner's decision agent (${ctx.label}): ${reason}`;
-      ref = (await api.createTasks({ parent: ctx.ref, tasks: [{ title: p.title, description, ...(p.after_previous && prev ? { depends_on: [prev] } : {}) }] })).created[0]!.ref;
+      // The space's default status: Backlog when new_tasks_start_in_backlog is on, for a person to release.
+      const made = (await api.createTasks({ parent: ctx.ref, tasks: [{ title: p.title, description, ...(p.after_previous && prev ? { depends_on: [prev] } : {}) }] })).created[0]!;
+      ref = made.ref;
+      if (made.status_category === "backlog") backlog = true;
     }
     refs.push(ref);
   }
-  return refs;
+  return { refs, backlog };
 }
 
 /**
@@ -41,7 +46,7 @@ export async function oversizedOrPark(ctx: RunContext, why: string, trigger: Ove
   if (d.kind === "aborted") return;
   if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
   if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`);
-  const refs = await createParts(ctx, d.reply.payload.tasks, d.reply.reason);
+  const { refs, backlog } = await createParts(ctx, d.reply.payload.tasks, d.reply.reason);
   const list = d.reply.payload.tasks.map((p, i) => `- ${refs[i]}: ${p.title}${p.after_previous && i > 0 ? ` (after ${refs[i - 1]})` : ""}`).join("\n");
   await api.addComment(
     ctx.ref,
@@ -52,11 +57,20 @@ export async function oversizedOrPark(ctx: RunContext, why: string, trigger: Ove
       "",
       `Why: ${d.reply.reason}`,
       "",
-      `The task goes back to To Do and waits for its subtasks; the runner builds them as released work.${ctx.run.pr ? ` Its PR ${ctx.run.pr} stays open, and the task's next attempt builds on it.` : ""}`,
+      `The task goes back to To Do and waits for its subtasks; ${backlog ? "they start in Backlog (the space's new_tasks_start_in_backlog), so release them for the runner to build them" : "the runner builds them as released work"}.${ctx.run.pr ? ` Its PR ${ctx.run.pr} stays open, and the task's next attempt builds on it.` : ""}`,
     ].join("\n"),
     "decision",
   );
-  await api.releaseTask(ctx.ref, { status: "todo" }).catch(() => api.releaseTask(ctx.ref).catch(() => {}));
+  // Released before the run ends: a transient failure leaves the run open, and the next drive reuses
+  // the recorded split (its parts aren't created twice). Another failure is logged, the run still ends.
+  await api.releaseTask(ctx.ref, { status: "todo" }).catch(async (e) => {
+    rethrowTransient(e);
+    log.error(`${ctx.label}: not moved back to To Do (${(e as Error).message}); releasing it as it is`);
+    await api.releaseTask(ctx.ref).catch((re) => {
+      rethrowTransient(re);
+      log.error(`${ctx.label}: not released: ${(re as Error).message}`);
+    });
+  });
   await api.updateRun(ctx.run.id, { status: "closed", reason: `split into ${refs.join(", ")}`.slice(0, 300) });
   ctx.deps.notes.drop(ctx.run.id);
   log.info(`${ctx.label}: split into ${refs.join(", ")}`);
