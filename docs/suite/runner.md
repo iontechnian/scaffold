@@ -116,7 +116,7 @@ Every reply has the shape `{ decision, reason, payload }`, where `payload` holds
 
 | Phase | Tasks | Result |
 | --- | --- | --- |
-| 1. One runner | RUN-1 design, RUN-2 task scripts, RUN-3 runners and release, RUN-4 runs, RUN-5 the runner, RUN-6 decision agents, RUN-7 web UI, RUN-8 briefings | today's sandbox runs without a coordinator session, visible in scaffold |
+| 1. One runner | RUN-1 design, RUN-2 task scripts, RUN-3 runners and assignment, RUN-4 runs, RUN-5 the runner, RUN-6 decision agents, RUN-7 web UI, RUN-8 briefings | today's sandbox runs without a coordinator session, visible in scaffold |
 | 2. Sandboxes from scaffold | RUN-9 definitions, RUN-10 host launcher, RUN-11 several sandboxes and scoped tokens, RUN-12 budgets | any project's sandbox made from scaffold with one command |
 | 3. Scaffold as the entry point | RUN-13 launcher daemon, RUN-14 plan, release and route | plan and release in scaffold; sandboxes do the rest |
 
