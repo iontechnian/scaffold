@@ -87,6 +87,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
 - [D80](decisions/D80-an-admin-ends-a-lost-runner-s-open-run.md) (2026-12-16, RUN-16; amends D78 (1)) An admin ends a lost runner's open run: not while the runner is online, a running stage only when named, logged in the task's history
 - [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
+- [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply
 
 ## Open questions
 

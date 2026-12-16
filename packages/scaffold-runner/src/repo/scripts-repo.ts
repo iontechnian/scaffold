@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { exec, lastLines } from "../exec.js";
-import type { MainMerge, Repo, ScriptResult } from "./repo.js";
+import type { ConflictCase, MainMerge, MergeState, Repo, ScriptResult } from "./repo.js";
 
 const MIN = 60_000;
 /** How long each command may run before it is stopped, so a hung build or test can't stall the runner. */
@@ -86,6 +86,29 @@ export class ScriptsRepo implements Repo {
     const files = await this.git(wt, ["diff", "--name-only", "--diff-filter=U"]);
     if (!files) throw new Error(`git merge origin/main failed: ${lastLines(r.output, 10)}`);
     return { result: "conflict", conflicted: files.split("\n") };
+  }
+
+  async mergeState(ref: string): Promise<MergeState> {
+    const wt = this.worktree(ref);
+    const head = await exec("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });
+    const unmerged = await this.git(wt, ["diff", "--name-only", "--diff-filter=U"]);
+    const contains = await exec("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });
+    if (contains.code !== 0 && contains.code !== 1) throw new Error(`git merge-base failed: ${lastLines(contains.output, 10)}`);
+    return { inProgress: head.code === 0, unmerged: unmerged ? unmerged.split("\n") : [], containsMain: contains.code === 0 };
+  }
+
+  async conflictCase(ref: string, files: string[]): Promise<ConflictCase> {
+    const wt = this.worktree(ref);
+    const base = await this.git(wt, ["merge-base", "HEAD", "MERGE_HEAD"]);
+    return {
+      ours: await this.git(wt, ["diff", `${base}..HEAD`, "--", ...files]),
+      theirs: await this.git(wt, ["diff", `${base}..MERGE_HEAD`, "--", ...files]),
+      conflict: await this.git(wt, ["diff", "--", ...files]),
+    };
+  }
+
+  diff(ref: string) {
+    return this.git(this.worktree(ref), ["diff", "origin/main...HEAD"]);
   }
 
   async ownCommitsSince(ref: string, since: string) {

@@ -21,7 +21,8 @@ import { sessionTotals } from "../src/agents/session-usage.js";
 import type { RunnerConfig } from "../src/config/runner-config.js";
 import type { ChecksResult, GitHub, PrStatus } from "../src/github/github.js";
 import { silentLog } from "../src/log.js";
-import type { MainMerge, Repo, ScriptResult } from "../src/repo/repo.js";
+import { DECISION_PROMPT_START } from "../src/decisions/decide.js";
+import type { ConflictCase, MainMerge, MergeState, Repo, ScriptResult } from "../src/repo/repo.js";
 import { MemoryRunNotes } from "../src/run/run-notes.js";
 import type { RunnerDeps } from "../src/run/run-context.js";
 import { Runner } from "../src/runner.js";
@@ -78,6 +79,8 @@ export class FakeRepo implements Repo {
   ownCommits = 1;
   deleted: string[] = [];
   paths: string[] = ["src/login.ts"];
+  /** The worktree's merge state, which a merge-conflict decision agent's `resolve` should leave complete. */
+  merge: MergeState = { inProgress: false, unmerged: [], containsMain: true };
 
   constructor(private readonly gh: FakeGitHub) {}
   worktree(ref: string) {
@@ -121,6 +124,15 @@ export class FakeRepo implements Repo {
   async mergeMain() {
     return { result: this.merges.shift() ?? "up-to-date", conflicted: this.conflicted } as { result: MainMerge; conflicted: string[] };
   }
+  async mergeState() {
+    return this.merge;
+  }
+  async conflictCase(): Promise<ConflictCase> {
+    return { ours: "+ours", theirs: "+theirs", conflict: "<<<<<<< HEAD" };
+  }
+  async diff() {
+    return "+the diff";
+  }
   async ownCommitsSince() {
     return this.ownCommits;
   }
@@ -131,16 +143,25 @@ export class FakeRepo implements Repo {
 
 type Reply = Partial<AgentResult> & { structured?: unknown };
 
-/** A fake agent: build answers and review answers queued separately (done / no findings when none). */
+const kindOf = (req: AgentRequest) => (req.prompt.startsWith("Review ") ? "review" : req.prompt.startsWith(DECISION_PROMPT_START) ? "decision" : "build");
+
+/**
+ * A fake agent: build, review and decision answers queued separately (done / no findings / park
+ * when none). `onDecision` runs as a decision agent answers (a conflict's resolve changes the worktree).
+ */
 export class FakeAgents implements Agents {
   requests: AgentRequest[] = [];
   builds: Reply[] = [];
   reviews: Reply[] = [];
+  decisions: Reply[] = [];
+  onDecision: (req: AgentRequest) => void = () => {};
   private sessions = 0;
   async run(req: AgentRequest): Promise<AgentResult> {
     this.requests.push(req);
-    const review = req.prompt.startsWith("Review ");
-    const reply = (review ? this.reviews : this.builds).shift() ?? {};
+    const kind = kindOf(req);
+    const review = kind === "review";
+    if (kind === "decision") this.onDecision(req);
+    const reply = (kind === "review" ? this.reviews : kind === "decision" ? this.decisions : this.builds).shift() ?? {};
     const sessionId = reply.sessionId ?? req.resume ?? `ses-${++this.sessions}`;
     // As SdkAgents does: a failed onSession is only logged.
     await Promise.resolve(req.onSession?.(sessionId)).catch(() => {});
@@ -154,15 +175,18 @@ export class FakeAgents implements Agents {
       // As the SDK reports it: this query's tokens, the session's cost; added up as SdkAgents does.
       usage: sessionTotals(req.priorUsage ?? null, { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 1000, cache_creation_input_tokens: 200 }, 0.5 + (req.priorUsage?.total_cost_usd ?? 0)),
       ...reply,
-      structured: reply.structured ?? (review ? { findings: [] } : { status: "done", summary: "Built it." }),
+      structured: reply.structured ?? (review ? { findings: [] } : kind === "decision" ? { decision: "park", reason: "No canned decision." } : { status: "done", summary: "Built it." }),
     };
   }
   abort() {}
   get reviewRequests() {
-    return this.requests.filter((r) => r.prompt.startsWith("Review "));
+    return this.requests.filter((r) => kindOf(r) === "review");
   }
   get buildRequests() {
-    return this.requests.filter((r) => !r.prompt.startsWith("Review "));
+    return this.requests.filter((r) => kindOf(r) === "build");
+  }
+  get decisionRequests() {
+    return this.requests.filter((r) => kindOf(r) === "decision");
   }
 }
 
@@ -189,6 +213,7 @@ export function testConfig(stateDir: string): RunnerConfig {
     pollSeconds: 5,
     buildModel: "opus",
     reviewModel: "opus",
+    decisionModel: "sonnet",
     reviewEffort: null,
     retryLimit: 2,
     leaseMinutes: 120,

@@ -1,7 +1,7 @@
 // RUN-5 (docs/suite/runner.md §5, decisions.md D75, D76): the runner takes a released task through
 // prepare, build, check, review, follow-ups and hand-off, in both merge modes; keeps a waiting PR
 // up to date and closes its run when the person merges or closes it; parks at the retry limit or
-// when the build is blocked; and carries on after a restart. Real scaffold routes, fake GitHub,
+// when the build is blocked (after a decision agent, test/decisions.test.ts); and carries on after a restart. Real scaffold routes, fake GitHub,
 // repo and agents (test/harness.ts).
 import { afterEach, describe, expect, it } from "vitest";
 import { ScaffoldApiError } from "../src/scaffold/scaffold-api.js";
@@ -78,27 +78,6 @@ describe("a released task, end to end", () => {
     expect(t.status_category).toBe("done");
   });
 
-  it("a conflict with main goes to the build session, then a low re-review", async () => {
-    h = await harness();
-    await h.runner.tick();
-    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
-    h.gh.prs.get("https://github.com/acme/web/pull/1")!.mergeable = "CONFLICTING";
-    h.repo.behind.add("WEB-1-the-task");
-    h.repo.merges.push("conflict");
-    await h.runner.tick();
-    h.repo.behind.clear();
-    const [run] = await runsOf("WEB-1");
-    expect(stageLines(run!).slice(5)).toEqual(["follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
-    expect(run!.stages[5]!.summary).toMatch(/^catch-up: /);
-    const followUp = h.agents.buildRequests[1]!;
-    expect(followUp).toMatchObject({ resume: "ses-1" });
-    expect(followUp.prompt).toContain("conflicted in: src/a.ts");
-    expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
-    expect(h.agents.reviewRequests[1]!.prompt).toContain("re-review");
-    // Only the branch's own commits and conflict resolutions, not what main brought in.
-    expect(h.agents.reviewRequests[1]!.prompt).toContain("--first-parent --merges --remerge-diff");
-  });
-
   it("a PR GitHub still calls conflicting after its branch contains main stays waiting", async () => {
     h = await harness();
     await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
@@ -173,23 +152,14 @@ describe("follow-ups and parking", () => {
     expect(h.gh.merged).toEqual([]);
   });
 
-  it("a build agent that says the task is blocked parks it with its reason", async () => {
+  it("a build agent that says the task is blocked parks it with its reason, once a decision agent parks it too", async () => {
     h = await harness();
     h.agents.builds.push({ structured: { status: "blocked", summary: "The task doesn't say which form." } });
     await h.runner.tick();
     const [run] = await runsOf("WEB-1");
     expect(run!.status).toBe("parked");
+    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["oversized_task park"]);
     expect((await lastComment("WEB-1")).body).toContain("The task doesn't say which form.");
-  });
-
-  it("disputed findings park the run until decision agents exist", async () => {
-    h = await harness();
-    h.agents.reviews.push({ structured: { findings: [{ title: "Use a map", severity: "low", detail: "x" }] } });
-    h.agents.builds.push({}, { structured: { status: "done", summary: "Left it.", disputed: [{ finding: "Use a map", reason: "Out of scope." }] } });
-    await h.runner.tick();
-    const [run] = await runsOf("WEB-1");
-    expect(run!.status).toBe("parked");
-    expect((await lastComment("WEB-1")).body).toContain("**Use a map**: Out of scope.");
   });
 
   it("a space that requires evidence keeps the runner from merging without it", async () => {

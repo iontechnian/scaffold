@@ -11,7 +11,11 @@ export interface TaskView {
   space: string;
   status: string;
   status_category: "backlog" | "todo" | "in_progress" | "review" | "done" | "cancelled";
+  /** The task's list (`lst_...`), where a deferred finding's task goes. */
+  list_id?: string;
   lease_owner?: string | null;
+  /** Its subtasks, which a `split` adds to. */
+  subtasks?: { ref: string; title: string }[];
   comments?: { author: string; kind: string; body: string; created_at: string }[];
 }
 
@@ -31,4 +35,17 @@ export interface ProcessSettingsView {
 export interface EvidenceView {
   id: string;
   status: string;
+}
+
+/** A task the runner creates (a `split`'s subtasks, a deferred finding). */
+export interface NewTaskInput {
+  title: string;
+  description?: string;
+  /** Refs of tasks it waits for (a split's later parts on earlier ones). */
+  depends_on?: string[];
+}
+
+/** `POST /api/tasks`'s answer, compact. */
+export interface CreatedTasksView {
+  created: { ref: string; title: string }[];
 }

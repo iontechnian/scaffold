@@ -1,6 +1,6 @@
 /**
  * @scaffold/scaffold-runner: the runner (docs/suite/runner.md §5). `main.ts` is the program; these
- * exports are for tests and for RUN-6, which adds decision agents to the same pipeline.
+ * exports are for tests and for later runner work (concurrency calls `decideOverlap`, D82 (4)).
  */
 export { Runner, MAX_RUN_ERRORS } from "./runner.js";
 export { RunPipeline } from "./run/pipeline.js";
@@ -16,7 +16,7 @@ export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from 
 export type { TaskView } from "./scaffold/task-view.js";
 export type { GitHub, PrStatus, ChecksResult } from "./github/github.js";
 export { GhCli, checksOutcome } from "./github/gh-cli.js";
-export type { Repo, ScriptResult, MainMerge } from "./repo/repo.js";
+export type { Repo, ScriptResult, MainMerge, MergeState, ConflictCase } from "./repo/repo.js";
 export { ScriptsRepo } from "./repo/scripts-repo.js";
 export type { Agents, AgentRequest, AgentResult } from "./agents/agents.js";
 export { SdkAgents } from "./agents/sdk-agents.js";
@@ -28,3 +28,12 @@ export { namedDocs } from "./prompts/named-docs.js";
 export { reviewEffort } from "./review/review-effort.js";
 export { reviewFindings, findingsComment, REVIEW_REPLY_SCHEMA, type Finding } from "./review/findings.js";
 export { consoleLog, silentLog, type Log } from "./log.js";
+export { decide, clip, DECISION_PROMPT_START, DECISION_TURNS, type DecisionCase, type Decision, type DecisionReply } from "./decisions/decide.js";
+export { replySchema } from "./decisions/reply-schema.js";
+export { mergeConflictCase, mergeConflictReply, MERGE_CONFLICT_SCHEMA } from "./decisions/merge-conflict.js";
+export { reviewFindingCase, reviewFindingReply, REVIEW_FINDING_SCHEMA, type DisputedFinding } from "./decisions/review-finding.js";
+export { oversizedTaskCase, oversizedTaskReply, OVERSIZED_TASK_SCHEMA, type OversizedTrigger } from "./decisions/oversized-task.js";
+export { overlappingTasksCase, overlappingTasksReply, OVERLAPPING_TASKS_SCHEMA, decideOverlap, type OverlapSide } from "./decisions/overlapping-tasks.js";
+export { conflictStage } from "./run/conflict-stage.js";
+export { settleDisputed, settlementComment, settlementLine, type Settlement } from "./run/disputed-findings.js";
+export { oversizedOrPark } from "./run/oversized.js";

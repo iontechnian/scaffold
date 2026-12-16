@@ -1,13 +1,14 @@
 import type { Finding } from "../review/findings.js";
 import { RUNNER_OWNS } from "./build-prompt.js";
+import type { DisputedFinding } from "../decisions/review-finding.js";
 
 /** Why a follow-up build runs (runner.md §5's follow-up and waiting rows). */
 export type FollowUpReason =
   | { kind: "findings"; pr: string; effort: string; findings: Finding[] | null }
   | { kind: "check"; output: string | null }
   | { kind: "ci"; pr: string; summary: string }
-  | { kind: "conflict"; files: string[] }
   | { kind: "changes-requested"; pr: string; since: string }
+  | { kind: "upheld"; findings: DisputedFinding[] }
   | { kind: "interrupted" };
 
 /** The prompt that resumes the build session for a follow-up (the session already has the task). */
@@ -25,16 +26,16 @@ export function followUpPrompt(reason: FollowUpReason, wt: string): string {
       return [`node scripts/task/check.mjs failed in ${wt}.`, reason.output ? "```\n" + reason.output + "\n```" : "Run it to see the failures.", `Fix the cause. ${finish}`].join("\n");
     case "ci":
       return `CI is red on ${reason.pr} (${reason.summary}). See why with gh pr checks ${reason.pr} and gh run view --log-failed, fix it in ${wt}. ${finish}`;
-    case "conflict":
-      return [
-        `main moved on, and merging origin/main into the branch in ${wt} conflicted in: ${reason.files.join(", ")}.`,
-        "The merge is in progress there: resolve the conflicts keeping both sides' intent, and commit the merge (a merge commit: no rebase, no force-push).",
-        finish,
-      ].join("\n");
     case "changes-requested":
       return [
         `The person moved the task back to To Do to ask for changes on ${reason.pr}.`,
         `Read the task's comments since ${reason.since} (get_task) and the PR's comments and inline review comments (gh pr view ${reason.pr} --comments; gh api repos/{owner}/{repo}/pulls/<number>/comments). Act on them in ${wt}, and reply on each inline comment you dealt with ("Fixed in <short sha>:" or "Not changed:" and why) once the runner has pushed; until then, say in your answer what you did.`,
+        finish,
+      ].join("\n");
+    case "upheld":
+      return [
+        "A decision agent looked at the findings you disputed and upheld these, so fix them now in this PR; they can't be disputed again:",
+        ...reason.findings.map((d) => `- **${d.finding.title}**${"detail" in d.finding ? `: ${d.finding.detail}` : ""}`),
         finish,
       ].join("\n");
     case "interrupted":

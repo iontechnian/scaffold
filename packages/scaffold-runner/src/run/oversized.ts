@@ -1,0 +1,63 @@
+import { decide } from "../decisions/decide.js";
+import { oversizedTaskCase, type OversizedTrigger } from "../decisions/oversized-task.js";
+import type { z } from "zod";
+import type { splitPart } from "../decisions/oversized-task.js";
+import { park } from "./park.js";
+import type { RunContext } from "./run-context.js";
+
+/**
+ * Creates a split's parts as subtasks of the task, in order, each part with `after_previous`
+ * depending on the one before; a part whose title is a subtask already (a restart after creating
+ * it) isn't created again. Returns the parts' refs.
+ */
+async function createParts(ctx: RunContext, parts: z.infer<typeof splitPart>[], reason: string): Promise<string[]> {
+  const { api } = ctx.deps;
+  const existing = new Map((ctx.task.subtasks ?? []).map((t) => [t.title.trim().toLowerCase(), t.ref]));
+  const refs: string[] = [];
+  for (const p of parts) {
+    let ref = existing.get(p.title.trim().toLowerCase());
+    if (!ref) {
+      const prev = refs.at(-1);
+      const description = `${p.description}\n\nSplit from ${ctx.ref} by the runner's decision agent (${ctx.label}): ${reason}`;
+      ref = (await api.createTasks({ parent: ctx.ref, tasks: [{ title: p.title, description, ...(p.after_previous && prev ? { depends_on: [prev] } : {}) }] })).created[0]!.ref;
+    }
+    refs.push(ref);
+  }
+  return refs;
+}
+
+/**
+ * The oversized-task point (runner.md §6, D82 (3)): a build that answered blocked, or a run at the
+ * retry limit, asks a decision agent before parking. `split` creates the parts as subtasks, moves
+ * the task back to To Do (where it waits for them: a task with open subtasks isn't ready), and ends
+ * the run `closed`; the worktree and any PR stay for the task's next attempt. `park` (or an invalid
+ * reply) parks as before, with the agent's reason. A stop leaves the run as it was: the next drive
+ * asks again.
+ */
+export async function oversizedOrPark(ctx: RunContext, why: string, trigger: OversizedTrigger): Promise<void> {
+  const { api, log } = ctx.deps;
+  const since = ctx.run.stages.at(-1)?.ended_at ?? null;
+  const d = await decide(ctx, oversizedTaskCase(ctx.task, ctx.run.stages, trigger, ctx.run.pr, since));
+  if (d.kind === "aborted") return;
+  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
+  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`);
+  const refs = await createParts(ctx, d.reply.payload.tasks, d.reply.reason);
+  const list = d.reply.payload.tasks.map((p, i) => `- ${refs[i]}: ${p.title}${p.after_previous && i > 0 ? ` (after ${refs[i - 1]})` : ""}`).join("\n");
+  await api.addComment(
+    ctx.ref,
+    [
+      `**The runner split ${ctx.ref}** (${ctx.label}): ${why}. A decision agent split it into subtasks:`,
+      "",
+      list,
+      "",
+      `Why: ${d.reply.reason}`,
+      "",
+      `The task goes back to To Do and waits for its subtasks; the runner builds them as released work.${ctx.run.pr ? ` Its PR ${ctx.run.pr} stays open, and the task's next attempt builds on it.` : ""}`,
+    ].join("\n"),
+    "decision",
+  );
+  await api.releaseTask(ctx.ref, { status: "todo" }).catch(() => api.releaseTask(ctx.ref).catch(() => {}));
+  await api.updateRun(ctx.run.id, { status: "closed", reason: `split into ${refs.join(", ")}`.slice(0, 300) });
+  ctx.deps.notes.drop(ctx.run.id);
+  log.info(`${ctx.label}: split into ${refs.join(", ")}`);
+}

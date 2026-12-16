@@ -19,7 +19,7 @@ export async function reviewStage(ctx: RunContext, reReview: boolean): Promise<v
     const effort = reviewEffort(await repo.changedPaths(ctx.ref), reReview, config.reviewEffort);
     const head = await repo.head(ctx.ref);
     const since = reReview ? (ctx.notes.reviewedHead ?? null) : null;
-    const result = await agents.run({ prompt: reviewPrompt({ ref: ctx.ref, pr, worktree: ctx.worktree, effort, since }), model: config.reviewModel, effort, schema: REVIEW_REPLY_SCHEMA });
+    const result = await agents.run({ prompt: reviewPrompt({ ref: ctx.ref, pr, worktree: ctx.worktree, effort, since, settled: ctx.notes.settled ?? [] }), model: config.reviewModel, effort, schema: REVIEW_REPLY_SCHEMA });
     const extra = { usage: result.usage, ...(result.sessionId ? { session_id: result.sessionId } : {}), ...(result.model ? { model: result.model } : {}) };
     if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
     const findings = result.ok ? reviewFindings(result.structured) : null;

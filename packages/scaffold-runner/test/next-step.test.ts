@@ -37,7 +37,7 @@ describe("nextStep", () => {
     expect(next([st("check failed", "CI red: test")])).toEqual({ kind: "follow-up", reason: "ci" });
     const two = [st("check failed", "CI red: test"), st("follow-up succeeded", "CI: fixed"), st("check failed", "checks failed: x"), st("follow-up succeeded", "checks: fixed"), st("check failed", "CI red: test")];
     expect(retriesUsed(two)).toBe(2);
-    expect(next(two)).toMatchObject({ kind: "park", reason: expect.stringContaining("retry limit reached (2 follow-ups)") });
+    expect(next(two)).toMatchObject({ kind: "park", reason: expect.stringContaining("retry limit reached (2 follow-ups)"), oversized: { kind: "stuck", retryLimit: 2, summary: "CI red: test" } });
   });
 
   it("doesn't count catching up with main or the person's changes, and each hand-off round starts afresh", () => {
@@ -69,5 +69,13 @@ describe("nextStep", () => {
     expect(next([st("check failed", "ship failed: rejected")])).toMatchObject({ kind: "park" });
     expect(next([st("check succeeded"), st("review failed", "review failed: agent error")])).toMatchObject({ kind: "park" });
     expect(next([st("build failed", "briefing: no; blocked: thin")])).toMatchObject({ kind: "park", reason: "build failed: briefing: no; blocked: thin" });
+  });
+
+  it("asks the oversized-task decision for a blocked build (RUN-6), but not for other failed builds", () => {
+    expect(next([st("prepare succeeded"), st("build failed", "briefing: yes; blocked: Two tasks in one.")])).toMatchObject({ kind: "park", oversized: { kind: "blocked", summary: "Two tasks in one." } });
+    expect(next([st("prepare succeeded"), st("build failed", "resumed; blocked: Still two.")])).toMatchObject({ oversized: { kind: "blocked", summary: "Still two." } });
+    const crashed = next([st("prepare succeeded"), st("build failed", "briefing: no; agent error: error_max_turns")]);
+    expect(crashed).toMatchObject({ kind: "park" });
+    expect("oversized" in crashed).toBe(false);
   });
 });

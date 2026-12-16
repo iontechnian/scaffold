@@ -3,6 +3,9 @@ import type { AgentRequest, AgentResult, Agents } from "./agents.js";
 import type { Log } from "../log.js";
 import { sessionTotals } from "./session-usage.js";
 
+/** The tools a read-only agent loses (`AgentRequest.readOnly`). */
+export const READ_ONLY_DENIED = ["Write", "Edit", "NotebookEdit"] as const;
+
 export interface SdkAgentsOptions {
   /** The agents' working directory: the main checkout, so its root `CLAUDE.md` and settings load (a worktree's root `CLAUDE.md` is excluded by `claudeMdExcludes`). */
   cwd: string;
@@ -51,8 +54,10 @@ export class SdkAgents implements Agents {
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       env: this.env(),
-      mcpServers: { scaffold: { type: "http", url: this.opts.scaffoldMcpUrl, headers: { Authorization: `Bearer ${this.opts.scaffoldToken}` } } },
+      mcpServers: req.tracker === false ? {} : { scaffold: { type: "http", url: this.opts.scaffoldMcpUrl, headers: { Authorization: `Bearer ${this.opts.scaffoldToken}` } } },
       strictMcpConfig: true,
+      ...(req.maxTurns ? { maxTurns: req.maxTurns } : {}),
+      ...(req.readOnly ? { disallowedTools: [...READ_ONLY_DENIED] } : {}),
       ...(req.schema ? { outputFormat: { type: "json_schema", schema: req.schema } } : {}),
       abortController,
     };

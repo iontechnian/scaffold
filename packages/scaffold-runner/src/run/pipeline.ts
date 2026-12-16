@@ -1,8 +1,10 @@
 import { buildStage } from "./build-stage.js";
 import { checkStage } from "./check-stage.js";
+import { conflictStage } from "./conflict-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
 import { finishHandOff, handOffStage } from "./hand-off-stage.js";
 import { nextStep } from "./next-step.js";
+import { oversizedOrPark } from "./oversized.js";
 import { park } from "./park.js";
 import { prepareStage } from "./prepare-stage.js";
 import { reviewStage } from "./review-stage.js";
@@ -31,7 +33,7 @@ export class RunPipeline {
   }
 
   private async steps(runId: string, stop: () => boolean): Promise<void> {
-    const { api, config, notes } = this.deps;
+    const { api, config, notes, repo } = this.deps;
     for (;;) {
       const run = await api.getRun(runId);
       if (!run.open || run.status === "waiting") return;
@@ -65,6 +67,14 @@ export class RunPipeline {
           await reviewStage(ctx, step.reReview);
           break;
         case "follow-up": {
+          // A conflict stage cut short by a restart left the merge in progress: ask again.
+          if (step.reason === "interrupted" && (await repo.worktreeExists(task.ref))) {
+            const merge = await repo.mergeState(task.ref);
+            if (merge.inProgress && merge.unmerged.length) {
+              await conflictStage(ctx, merge.unmerged);
+              break;
+            }
+          }
           const n = notes.get(run.id);
           const pr = run.pr ?? "the PR";
           const reason =
@@ -85,7 +95,8 @@ export class RunPipeline {
           await finishHandOff(ctx);
           return;
         case "park":
-          await park(ctx, step.reason);
+          if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
+          else await park(ctx, step.reason);
           return;
       }
     }
