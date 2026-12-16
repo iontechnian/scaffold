@@ -18,6 +18,8 @@
     "packages/diagram-web",
     "packages/github-core",
     "packages/github-mcp",
+    "packages/runner-core",
+    "packages/runner-mcp",
     "packages/scaffold-server",
     "packages/scaffold-web",
     "packages/storybook"

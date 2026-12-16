@@ -53,6 +53,7 @@ export type IdPrefix =
   | "upl" // upload (a one-time upload URL for an asset)
   | "ast" // asset (a stored file)
   | "ghp" // GitHub pull request (cached; its links to tasks are keyed by task and PR)
+  | "rnr" // runner (the program in a sandbox that builds released tasks)
   | "doc"; // doc (a page or file in a collection)
 
 export function newId(prefix: IdPrefix): string {

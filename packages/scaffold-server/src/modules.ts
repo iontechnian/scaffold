@@ -6,6 +6,8 @@ import { GITHUB_PROCESS_SETTINGS, PullRequestDetail, PullRequestSummary, RelistO
 import { githubMcp } from "@scaffold/github-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
+import { RUNNER_PROCESS_SETTINGS, runnerModule } from "@scaffold/runner-core";
+import { runnerMcp } from "@scaffold/runner-mcp";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
 
@@ -28,7 +30,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * request entries in the linked task's history, decisions.md D62), its `SpaceRepoPart` goes into Tasker's
  * `spaceParts` (a space's repo as SpaceDTO's `github`, D64) and its `PullRequestDetail`/`PullRequestSummary` into
  * Tasker's enrichers (get_task's `pull_requests`, summaries' `pr_summary`, D65), and its two PR automation
- * settings into Tasker's `processSettings` (D67). Docs' `DocsAssetPort` is Tasker's
+ * settings into Tasker's `processSettings` (D67), followed by the runner module's `runner_merges_prs` (D75);
+ * the runner module needs nothing else (it reads tasks through Tasker's services at call time, D74). Docs' `DocsAssetPort` is Tasker's
  * `AssetPort` (evidence checks and shows its screenshots and logs through it); it judges expired
  * uploads by `systemClock`, the clock `Scaffold.open` gives every root.
  *
@@ -42,7 +45,7 @@ export const serverModules = [
       summaryEnrichers: [new AttachmentSummary(), new PullRequestSummary()],
       assets: new DocsAssetPort(systemClock),
       spaceParts: [new SpaceRepoPart()],
-      processSettings: GITHUB_PROCESS_SETTINGS,
+      processSettings: [...GITHUB_PROCESS_SETTINGS, ...RUNNER_PROCESS_SETTINGS],
       spaceUnarchiveHooks: [new RelistOnUnarchive()],
     }),
     mcp: taskerMcp,
@@ -50,6 +53,7 @@ export const serverModules = [
   { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
   { core: withNeeds(githubModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: githubMcp },
+  { core: runnerModule, mcp: runnerMcp },
 ] as const;
 
 type ServerModules = typeof serverModules;

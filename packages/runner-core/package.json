@@ -1,0 +1,36 @@
+{
+  "name": "@scaffold/runner-core",
+  "version": "0.1.0",
+  "description": "Runners for the scaffold suite: the programs in sandboxes that build released tasks, the spaces assigned to them and, later, their runs, as a scaffold module.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@scaffold/platform-core": "0.1.0",
+    "kysely": "^0.29.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@scaffold/tasker-core": "0.1.0",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.15.0",
+    "pg": "^8.23.1",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.1.0"
+  }
+}

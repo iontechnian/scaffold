@@ -3,7 +3,7 @@
 // server served before (tasker-mcp's `createMcpServer`, Tasker alone), with Docs' tools and
 // instructions section after Tasker's (DOCS-1). DOCS-11: one server named `scaffold` on stdio and
 // /mcp, with stdio's variants (Docs' upload_file) and the SCAFFOLD_MCP_MODULES filter. DIAG-4:
-// Diagram's tools and section after Docs'. GH-2: GitHub loaded last, with no tools or section yet.
+// Diagram's tools and section after Docs'. GH-2: GitHub loaded after Diagram. RUN-3: the runner module last, with no tools or section yet.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -61,6 +61,7 @@ describe("the server's composition", () => {
       ["docs", "docs"],
       ["diagram", "diagram"],
       ["github", "github"],
+      ["runner", "runner"],
     ]);
     expect(coreModules.map((m) => m.name)).toEqual(mcpModules.map((m) => m.name));
   });
@@ -159,7 +160,7 @@ describe("the server's composition", () => {
       throw new Error("expected a ScaffoldError");
     };
     expect(fails("tasker,doc")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES names an unknown module: "doc".' });
-    expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs, diagram, github.");
+    expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs, diagram, github, runner.");
     expect(fails("docs")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES leaves out "tasker".' });
     expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "docs, tasker" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
     // DIAG-4: Diagram serves its tools when named, with or without Docs' (its services stay loaded either way).
@@ -171,6 +172,8 @@ describe("the server's composition", () => {
     expect(fails("diagram").message).toBe('SCAFFOLD_MCP_MODULES leaves out "tasker".');
     // GH-2: GitHub may be named or left out like any module.
     expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,github" }).map((m) => m.name)).toEqual(["tasker", "github"]);
-    expect(servedMcpModules("http", {}).map((m) => m.name)).toEqual(["tasker", "docs", "diagram", "github"]);
+    expect(servedMcpModules("http", {}).map((m) => m.name)).toEqual(["tasker", "docs", "diagram", "github", "runner"]);
+    // RUN-3: the runner module may be named too, and serves nothing yet.
+    expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,runner" }).map((m) => m.name)).toEqual(["tasker", "runner"]);
   });
 });

@@ -3,6 +3,7 @@ import { registerDiagramRoutes } from "./diagram.js";
 import { registerDocsRoutes } from "./docs.js";
 import { registerGitHubRoutes } from "./github.js";
 import { registerPlatformRoutes } from "./platform.js";
+import { registerRunnerModuleRoutes } from "./runner.js";
 import { registerTaskerRoutes } from "./tasker.js";
 
 /**
@@ -15,4 +16,5 @@ export function registerApiRoutes(app: App) {
   registerDocsRoutes(app);
   registerDiagramRoutes(app);
   registerGitHubRoutes(app);
+  registerRunnerModuleRoutes(app);
 }
