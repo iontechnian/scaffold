@@ -3,7 +3,7 @@
 // server served before (tasker-mcp's `createMcpServer`, Tasker alone), with Docs' tools and
 // instructions section after Tasker's (DOCS-1). DOCS-11: one server named `scaffold` on stdio and
 // /mcp, with stdio's variants (Docs' upload_file) and the SCAFFOLD_MCP_MODULES filter. DIAG-4:
-// Diagram's tools and section after Docs'. GH-2: GitHub loaded after Diagram. RUN-3: the runner module last, with no tools or section yet.
+// Diagram's tools and section after Docs'. GH-2: GitHub loaded after Diagram. RUN-3: the runner module last. RUN-4: its list_runs tool and section after GitHub's.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -12,6 +12,7 @@ import { ScaffoldError } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { DIAGRAM_INSTRUCTIONS } from "@scaffold/diagram-mcp";
 import { GITHUB_INSTRUCTIONS } from "@scaffold/github-mcp";
+import { RUNNER_INSTRUCTIONS } from "@scaffold/runner-mcp";
 import { DOCS_INSTRUCTIONS } from "@scaffold/docs-mcp";
 import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
@@ -90,7 +91,7 @@ describe("the server's composition", () => {
     expect(links.get("doc://arch/overview#node=web")!.exists).toBe(false);
   });
 
-  it("serves Tasker's /mcp surface unchanged, followed by Docs', Diagram's and GitHub's tools, Docs' resource and their sections", async () => {
+  it("serves Tasker's /mcp surface unchanged, followed by Docs', Diagram's, GitHub's and the runner module's tools, Docs' resource and their sections", async () => {
     const { svc, url } = await open({ id: "tester", kind: "agent" });
     const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
     cleanups.push(() => before.close());
@@ -100,15 +101,16 @@ describe("the server's composition", () => {
     const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
     const diagramTools = ["get_diagram", "create_diagram", "edit_diagram"];
     const githubTools = ["link_pull_request", "unlink_pull_request"];
-    expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools, ...diagramTools, ...githubTools]);
+    const runnerTools = ["list_runs"];
+    expect(composed.tools.map((t) => t.name)).toEqual([...taskerOnly.tools.map((t) => t.name), ...docsTools, ...diagramTools, ...githubTools, ...runnerTools]);
     expect(composed.templates.map((t) => t.uriTemplate)).toEqual([...taskerOnly.templates.map((t) => t.uriTemplate), "doc://{collection}/{slug}"]);
     expect({
       ...composed,
-      tools: composed.tools.slice(0, -(docsTools.length + diagramTools.length + githubTools.length)),
+      tools: composed.tools.slice(0, -(docsTools.length + diagramTools.length + githubTools.length + runnerTools.length)),
       templates: composed.templates.slice(0, -1),
       instructions: taskerOnly.instructions,
     }).toEqual(taskerOnly);
-    expect(composed.instructions).toBe(`${taskerOnly.instructions}\n\n${DOCS_INSTRUCTIONS}\n\n${DIAGRAM_INSTRUCTIONS}\n\n${GITHUB_INSTRUCTIONS}`);
+    expect(composed.instructions).toBe(`${taskerOnly.instructions}\n\n${DOCS_INSTRUCTIONS}\n\n${DIAGRAM_INSTRUCTIONS}\n\n${GITHUB_INSTRUCTIONS}\n\n${RUNNER_INSTRUCTIONS}`);
     expect(composed.server).toEqual({ name: "scaffold", version: "0.3.0" });
   });
 
@@ -173,7 +175,7 @@ describe("the server's composition", () => {
     // GH-2: GitHub may be named or left out like any module.
     expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,github" }).map((m) => m.name)).toEqual(["tasker", "github"]);
     expect(servedMcpModules("http", {}).map((m) => m.name)).toEqual(["tasker", "docs", "diagram", "github", "runner"]);
-    // RUN-3: the runner module may be named too, and serves nothing yet.
+    // RUN-3: the runner module may be named too.
     expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,runner" }).map((m) => m.name)).toEqual(["tasker", "runner"]);
   });
 });

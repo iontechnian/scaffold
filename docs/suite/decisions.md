@@ -83,6 +83,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D75](decisions/D75-merge-mode-the-runner-leaves-the-merge-to-the-person-by-default.md) (2026-12-16, RUN-1) Merge mode: by default the runner reviews but leaves the merge to the person
 - [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code
 - [D77](decisions/D77-runners-registration-heartbeats-and-released-work.md) (2026-12-16, RUN-3) Runners: owned by the actor that registered them, heartbeats without activity, online for 90 s, released work through Tasker's services
+- [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
 
 ## Open questions
 

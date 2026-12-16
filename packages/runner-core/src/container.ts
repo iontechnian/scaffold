@@ -6,6 +6,15 @@ import { RunnerRepository } from "./entities/runner/runner.repository.js";
 import { RunnerService } from "./entities/runner/runner.service.js";
 import { RunnerView } from "./entities/runner/runner-view.js";
 import { ReleasedWorkService } from "./entities/work/released-work.service.js";
+import { RunActivity } from "./entities/run/run-activity.js";
+import { RunRepository } from "./entities/run/run.repository.js";
+import { RunService } from "./entities/run/run.service.js";
+import { RunSpaceCheck } from "./entities/run/run-space-check.js";
+import { RunView } from "./entities/run/run-view.js";
+import { RunDecisionRepository } from "./entities/run-decision/run-decision.repository.js";
+import { RunDecisionService } from "./entities/run-decision/run-decision.service.js";
+import { RunStageRepository } from "./entities/run-stage/run-stage.repository.js";
+import { RunStageService } from "./entities/run-stage/run-stage.service.js";
 import type { RunnerNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through the runner module's tables. */
@@ -18,19 +27,27 @@ export type Root = PlatformRoot<RunnerDB>;
  * registry (`space://`) and its tasks through the services the adapters pass in at call time
  * (`releasedWork.list(svc.services, ...)`), never by importing tasker-core (decisions.md D74).
  *
- * Runners and their spaces are RUN-3's; runs, stages and decisions (RUN-4) add their repositories
- * and services here, one line each.
+ * Runners and their spaces are RUN-3's; runs, stages and decisions RUN-4's, their entries placed in
+ * the task's history by `needs.subjectActivity` when the composition passes it.
  */
-export function createRunnerServices(root: Root, scope: ActorScope, platform: PlatformServices, _needs: RunnerNeeds = {}) {
+export function createRunnerServices(root: Root, scope: ActorScope, platform: PlatformServices, needs: RunnerNeeds = {}) {
   const { db, clock, ids } = root;
   const activity = new ActivityLogger(scope, clock, ids, platform.links);
   const runnerRows = new RunnerRepository();
   const runnerSpaceRows = new RunnerSpaceRepository();
   const view = new RunnerView(runnerSpaceRows, platform.links, clock);
+  const runRows = new RunRepository();
+  const stageRows = new RunStageRepository();
+  const decisionRows = new RunDecisionRepository();
+  const runView = new RunView(stageRows, decisionRows, runnerRows, platform.links);
+  const runLog = new RunActivity(scope, activity, platform.links, needs.subjectActivity);
   return {
     runners: new RunnerService(db, scope, runnerRows, view, activity, clock, ids),
     runnerSpaces: new RunnerSpaceService(db, scope, runnerRows, runnerSpaceRows, view, platform.links, activity, clock),
     releasedWork: new ReleasedWorkService(db, runnerRows, runnerSpaceRows, platform.links),
+    runs: new RunService(db, scope, runRows, runnerRows, stageRows, new RunSpaceCheck(runnerSpaceRows), runView, runLog, platform.links, clock, ids),
+    runStages: new RunStageService(db, scope, runRows, runnerRows, stageRows, runLog, clock, ids),
+    runDecisions: new RunDecisionService(db, scope, runRows, runnerRows, decisionRows, runLog, clock, ids),
   };
 }
 

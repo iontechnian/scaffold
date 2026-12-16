@@ -54,6 +54,9 @@ export type IdPrefix =
   | "ast" // asset (a stored file)
   | "ghp" // GitHub pull request (cached; its links to tasks are keyed by task and PR)
   | "rnr" // runner (the program in a sandbox that builds released tasks)
+  | "run" // run (one attempt of a runner at a task)
+  | "rst" // run stage
+  | "rdc" // run decision (a decision agent's reply in a run)
   | "doc"; // doc (a page or file in a collection)
 
 export function newId(prefix: IdPrefix): string {

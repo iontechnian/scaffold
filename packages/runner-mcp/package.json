@@ -1,7 +1,7 @@
 {
   "name": "@scaffold/runner-mcp",
   "version": "0.1.0",
-  "description": "The runner module's MCP part for platform-mcp's createMcpServer: empty until runs exist (RUN-4).",
+  "description": "The runner module's MCP part for platform-mcp's createMcpServer: a read-only view of a task's runs.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -25,7 +25,12 @@
     "@scaffold/runner-core": "0.1.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@scaffold/tasker-core": "0.1.0",
+    "@scaffold/tasker-mcp": "0.1.0",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.15.0",
+    "pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.0"

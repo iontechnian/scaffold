@@ -96,12 +96,12 @@ Where the coordinator really used judgment, the runner starts one short-lived ag
 | a task much bigger than described, or a build stuck after N tries | task, run history | `split` (tasks to create), `park` |
 | two ready tasks likely to touch the same files | both tasks, files each touched before | `serialize`, `parallel` |
 
-Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`. Each decision is recorded on the run, with its tokens.
+Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`, so `park` can be recorded at every point (D78 (5)). Each decision is recorded on the run, with its tokens.
 
 ## 7. Runs in the tracker, and what scaffold shows
 
 - **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces.
-- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`. Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
+- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`; only its runner writes it, and every change shows in the task's history (D78). A task's runs are readable over HTTP and MCP (`list_runs`). Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
 - **Web UI** (RUN-7): a runner page (status, spaces, current work, open questions) and a task's runs in the task drawer. Budgets per task, per run and across sandboxes come later (RUN-12), since all sandboxes share one Claude account's limits.
 
 ## 8. Credentials and trust
