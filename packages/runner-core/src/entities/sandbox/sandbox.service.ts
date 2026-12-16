@@ -151,7 +151,9 @@ export class SandboxService {
       const fields = Object.keys(changes);
       if (!fields.length) return before;
       const after = { ...before, ...set, version: before.version + 1, updated_by: this.scope.actor.id, updated_at: now };
-      await this.rows.update(trx, before.id, before.version, { ...set, version: after.version, updated_by: after.updated_by, updated_at: now });
+      if (!(await this.rows.update(trx, before.id, before.version, { ...set, version: after.version, updated_by: after.updated_by, updated_at: now }))) {
+        throw new ScaffoldError("CONFLICT", `Sandbox definition "${before.name}" changed while editing it.`, `Read it again (GET /api/sandboxes/${before.name}) and send the edit again.`);
+      }
       await this.activity.log(trx, {
         subject: `sandbox://${before.id}`,
         action: "sandbox_updated",

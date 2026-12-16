@@ -1,3 +1,4 @@
+import { ScaffoldError } from "@scaffold/platform-core";
 import type { SandboxDTO, SandboxSpaceDTO } from "./sandbox.dto.js";
 import type { SandboxTaskerServices } from "./sandbox-services.port.js";
 import { effectiveSettings, type SandboxSettings } from "./sandbox-settings.js";
@@ -27,7 +28,9 @@ export class SandboxView {
         try {
           const s = await tasker.spaces.getSpace(id);
           spaces.set(id, { key: s.key, name: s.name, archived: s.archived === true, repo: s.github?.repo ?? null });
-        } catch {
+        } catch (e) {
+          // Only a space that is gone is shown by its id; any other failure must not pass for "no repo".
+          if (!(e instanceof ScaffoldError && e.code === "NOT_FOUND")) throw e;
           spaces.set(id, { key: id, name: id, archived: false, repo: null });
         }
       }),
