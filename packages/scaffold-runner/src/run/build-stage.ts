@@ -41,6 +41,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     const prompt = session
       ? followUpPrompt({ kind: "interrupted" }, ctx.worktree)
       : buildPrompt({ ref: ctx.ref, worktree: ctx.worktree, branch: await repo.branch(ctx.ref), description: ctx.task.description, bodyFile: prBodyFile(ctx), briefing: brief, earlier: ctx.run.attempt > 1 ? (ctx.run.pr ?? "the commits in its worktree, if any") : null });
+    let recorded: string | null = null;
     const result = await agents.run({
       prompt,
       model: config.buildModel,
@@ -50,9 +51,12 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
       onSession: async (id) => {
         if (id === session) return;
         await api.updateRun(ctx.run.id, { build_session_id: id });
+        recorded = id;
         await stage.update({ session_id: id });
       },
     });
+    // When recording it as the agent started failed, the follow-ups still need the session.
+    if (result.sessionId && result.sessionId !== session && result.sessionId !== recorded) await api.updateRun(ctx.run.id, { build_session_id: result.sessionId });
     const extra = { usage: result.usage, ...(result.sessionId ? { session_id: result.sessionId } : {}), ...(result.model ? { model: result.model } : {}) };
     if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
     const tag = session ? "resumed" : `briefing: ${brief ? "yes" : "no"}`;

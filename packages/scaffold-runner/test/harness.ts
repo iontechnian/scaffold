@@ -142,7 +142,8 @@ export class FakeAgents implements Agents {
     const review = req.prompt.startsWith("Review ");
     const reply = (review ? this.reviews : this.builds).shift() ?? {};
     const sessionId = reply.sessionId ?? req.resume ?? `ses-${++this.sessions}`;
-    await req.onSession?.(sessionId);
+    // As SdkAgents does: a failed onSession is only logged.
+    await Promise.resolve(req.onSession?.(sessionId)).catch(() => {});
     return {
       sessionId,
       model: "claude-opus-test",

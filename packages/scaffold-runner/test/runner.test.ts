@@ -4,6 +4,7 @@
 // when the build is blocked; and carries on after a restart. Real scaffold routes, fake GitHub,
 // repo and agents (test/harness.ts).
 import { afterEach, describe, expect, it } from "vitest";
+import { ScaffoldApiError } from "../src/scaffold/scaffold-api.js";
 import { harness, stageLines, type Harness } from "./harness.js";
 
 let h: Harness;
@@ -82,8 +83,10 @@ describe("a released task, end to end", () => {
     await h.runner.tick();
     await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
     h.gh.prs.get("https://github.com/acme/web/pull/1")!.mergeable = "CONFLICTING";
+    h.repo.behind.add("WEB-1-the-task");
     h.repo.merges.push("conflict");
     await h.runner.tick();
+    h.repo.behind.clear();
     const [run] = await runsOf("WEB-1");
     expect(stageLines(run!).slice(5)).toEqual(["follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
     expect(run!.stages[5]!.summary).toMatch(/^catch-up: /);
@@ -92,6 +95,20 @@ describe("a released task, end to end", () => {
     expect(followUp.prompt).toContain("conflicted in: src/a.ts");
     expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
     expect(h.agents.reviewRequests[1]!.prompt).toContain("re-review");
+    // Only the branch's own commits and conflict resolutions, not what main brought in.
+    expect(h.agents.reviewRequests[1]!.prompt).toContain("--first-parent --merges --remerge-diff");
+  });
+
+  it("a PR GitHub still calls conflicting after its branch contains main stays waiting", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    h.gh.prs.get("https://github.com/acme/web/pull/1")!.mergeable = "CONFLICTING";
+    for (let i = 0; i < 3; i++) expect(await h.runner.tick()).toBe(false);
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!)).toHaveLength(5);
+    expect(h.agents.buildRequests).toHaveLength(1);
   });
 
   it("a PR closed unmerged closes the run; a task moved back to To Do gets a follow-up build on its PR", async () => {
@@ -133,7 +150,7 @@ describe("follow-ups and parking", () => {
     expect(followUp.priorUsage).toMatchObject({ input_tokens: 100, total_cost_usd: 0.5 });
     expect(run!.stages[4]!.usage.input_tokens).toBe(200);
     expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
-    expect(h.agents.reviewRequests[1]!.prompt).toContain("commits after sha2");
+    expect(h.agents.reviewRequests[1]!.prompt).toContain("--first-parent --no-merges sha2..HEAD");
   });
 
   it("failing checks and red CI go to follow-ups; past the retry limit the task is parked with a question", async () => {
@@ -288,6 +305,175 @@ describe("restarts", () => {
     await h.runner.tick();
     const [run] = await runsOf("WEB-1");
     expect(run!.status).toBe("merged");
+    expect((await task("WEB-1")).status_category).toBe("done");
+  });
+});
+
+describe("a person moving the task during a run", () => {
+  it("cancelled during the run: no merge, the task keeps its status, the run closes", async () => {
+    h = await harness({ merges: true });
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    // The person cancels the task while the review agent runs.
+    const review = h.agents.run.bind(h.agents);
+    h.agents.run = async (req) => {
+      if (req.prompt.startsWith("Review ")) await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "cancelled" });
+      return review(req);
+    };
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("closed");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review succeeded"]);
+    expect(h.gh.merged).toEqual([]);
+    const t = await task("WEB-1");
+    expect(t.status_category).toBe("cancelled");
+    expect(t.lease_owner).toBeNull();
+  });
+
+  it("closed just before the merge: the hand-off skips it", async () => {
+    h = await harness({ merges: true });
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    h.deps.api.processSettings = (async (space: string) => {
+      await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "done" });
+      return { space, settings: [{ name: "runner_merges_prs", value: true }] };
+    }) as typeof h.deps.api.processSettings;
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("closed");
+    expect(stageLines(run!).at(-1)).toBe("hand-off skipped");
+    expect(h.gh.merged).toEqual([]);
+  });
+
+  it("moved back to To Do: the lease isn't renewed (which would move it to in progress), the run closes, and the next poll starts a new attempt", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    const build = h.agents.run.bind(h.agents);
+    let moved = false;
+    h.agents.run = async (req) => {
+      const r = await build(req);
+      if (!moved) {
+        moved = true;
+        await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo" });
+      }
+      return r;
+    };
+    await h.runner.tick();
+    let runs = await runsOf("WEB-1");
+    expect(runs[0]!.status).toBe("closed");
+    expect(stageLines(runs[0]!)).toEqual(["prepare succeeded", "build succeeded"]);
+    let t = await task("WEB-1");
+    expect(t.status_category).toBe("todo");
+    expect(t.lease_owner).toBeNull();
+    expect((await lastComment("WEB-1")).body).toContain("moved back to To Do");
+
+    await h.runner.tick();
+    runs = await runsOf("WEB-1");
+    expect(runs.find((r) => r.attempt === 2)!.status).toBe("waiting");
+  });
+});
+
+describe("errors around runs", () => {
+  it("a run's errors outside its stages are a poll apart, and three park it", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.deps.api.claimTask("WEB-1", 60);
+    const opened = await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    // A stage kind the server refuses: an error outside the stages' own handling, on every try.
+    const startStage = h.deps.api.startStage.bind(h.deps.api);
+    h.deps.api.startStage = async () => {
+      throw new Error("refused");
+    };
+    expect(await h.runner.tick()).toBe(false);
+    expect(await h.runner.tick()).toBe(false);
+    expect((await h.deps.api.getRun(opened.id)).status).toBe("active");
+    expect(await h.runner.tick()).toBe(false);
+    h.deps.api.startStage = startStage;
+    expect((await h.deps.api.getRun(opened.id)).status).toBe("parked");
+    expect((await lastComment("WEB-1")).body).toContain("refused");
+  });
+
+  it("a run whose task no longer exists is ended, and the runner goes on to other work", async () => {
+    h = await harness();
+    await h.deps.api.claimTask("WEB-1", 60);
+    const opened = await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    // As scaffold lists a run whose task was deleted: no ref.
+    const openRuns = h.deps.api.openRuns.bind(h.deps.api);
+    h.deps.api.openRuns = async (runner) => (await openRuns(runner)).map((r) => (r.id === opened.id ? { ...r, task: { ...r.task, ref: null, title: null } } : r));
+    expect(await h.runner.tick()).toBe(true);
+    expect((await h.deps.api.getRun(opened.id)).status).toBe("closed");
+    expect((await runsOf("WEB-2"))[0]!.status).toBe("waiting");
+  });
+
+  it("a run that can't be parked (its task unreadable) is ended rather than blocking the runner", async () => {
+    h = await harness();
+    await h.deps.api.claimTask("WEB-1", 60);
+    const opened = await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    const getTask = h.deps.api.getTask.bind(h.deps.api);
+    h.deps.api.getTask = async (ref) => {
+      if (ref === "WEB-1" || ref === opened.task.id) throw new Error("GET /api/tasks: 404 NOT_FOUND");
+      return getTask(ref);
+    };
+    for (let i = 0; i < 3; i++) expect(await h.runner.tick()).toBe(false);
+    expect((await h.deps.api.getRun(opened.id)).status).toBe("failed");
+    expect(await h.runner.tick()).toBe(true);
+    expect((await runsOf("WEB-2"))[0]!.status).toBe("waiting");
+  });
+
+  it("a build session not recorded as the agent started is recorded when it ends, so follow-ups resume it", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    const updateRun = h.deps.api.updateRun.bind(h.deps.api);
+    let fail = true;
+    h.deps.api.updateRun = async (id, input) => {
+      if (fail && input.build_session_id) {
+        fail = false;
+        throw new ScaffoldApiError(503, "HTTP_503", "unavailable");
+      }
+      return updateRun(id, input);
+    };
+    h.agents.reviews.push({ structured: { findings: [{ title: "x", severity: "low", detail: "x" }] } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run).toMatchObject({ status: "waiting", build_session_id: "ses-1" });
+    expect(h.agents.buildRequests[1]).toMatchObject({ resume: "ses-1" });
+  });
+
+  it("a run that can't be opened hands the claimed task back to To Do", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    const openRun = h.deps.api.openRun.bind(h.deps.api);
+    h.deps.api.openRun = async () => {
+      throw new Error("refused");
+    };
+    await expect(h.runner.tick()).rejects.toThrow("refused");
+    let t = await task("WEB-1");
+    expect(t.status_category).toBe("todo");
+    expect(t.lease_owner).toBeNull();
+    h.deps.api.openRun = openRun;
+    await h.runner.tick();
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("waiting");
+  });
+
+  it("a hand-off whose closing writes fail after the merge doesn't hide the error, and the next poll finishes it", async () => {
+    h = await harness({ merges: true });
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    const updateTask = h.deps.api.updateTask.bind(h.deps.api);
+    let fail = true;
+    h.deps.api.updateTask = async (ref, input) => {
+      if (fail && input.status === "done") {
+        fail = false;
+        throw new ScaffoldApiError(503, "HTTP_503", "unavailable");
+      }
+      return updateTask(ref, input);
+    };
+    await expect(h.runner.tick()).rejects.toThrow("unavailable");
+    let [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("active");
+    expect(stageLines(run!).at(-1)).toBe("hand-off running");
+    await h.runner.tick();
+    [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    expect(stageLines(run!).slice(-2)).toEqual(["hand-off skipped", "hand-off succeeded"]);
+    expect(h.gh.merged).toHaveLength(1);
     expect((await task("WEB-1")).status_category).toBe("done");
   });
 });

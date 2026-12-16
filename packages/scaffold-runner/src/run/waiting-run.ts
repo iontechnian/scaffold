@@ -11,8 +11,9 @@ export type WaitingOutcome = "unchanged" | "ended" | "active";
 /**
  * One poll of a waiting run (runner.md §5's waiting row, D75 (3) and (4)): merged by the person
  * closes the run and the task (unless D67's automation already did); closed unmerged closes the run
- * with a comment; moved back to To Do starts a follow-up build on the PR; behind main or in conflict
- * merges main in (the runner itself when it merges cleanly, the build session when it conflicts),
+ * with a comment; moved back to To Do starts a follow-up build on the PR; behind main
+ * (its branch on origin lacking commits of origin/main, which a conflict also means) merges main in (the runner itself when it
+ * merges cleanly, the build session when it conflicts),
  * never force-pushing. Catching up doesn't count against the retry limit.
  */
 export class WaitingRun {
@@ -49,7 +50,10 @@ export class WaitingRun {
       return "ended";
     }
     if (task.status_category === "todo") return this.changesRequested(ctx, run);
-    if (pr.mergeable === "CONFLICTING" || (await repo.isBehindMain(pr.headRefName))) return this.catchUp(ctx, run);
+    // Only a branch really behind origin/main is caught up. GitHub's `mergeable` can say CONFLICTING
+    // for a while after the branch already contains main (it is computed lazily), and a branch that
+    // contains main can't conflict with it, so acting on it would catch up the same PR on every poll.
+    if (await repo.isBehindMain(pr.headRefName)) return this.catchUp(ctx, run);
     return "unchanged";
   }
 
@@ -93,7 +97,9 @@ export class WaitingRun {
     const active = await this.activate(ctx, run, "main moved on: bringing the PR up to date");
     if (merge.result !== "conflict") {
       const stage = await active.startStage("follow-up");
-      await stage.end("succeeded", `${SUMMARY.catchUpClean}: ${merge.result === "merged" ? "merged main without conflicts" : "already up to date"}`);
+      // "up-to-date": the worktree has main merged but the branch on origin doesn't (a push that
+      // didn't happen before a restart); the check stage's ship pushes it.
+      await stage.end("succeeded", `${SUMMARY.catchUpClean}: ${merge.result === "merged" ? "merged main without conflicts" : "main already merged in the worktree, not pushed yet"}`);
       return "active";
     }
     await followUpStage(active, { kind: "conflict", files: merge.conflicted });

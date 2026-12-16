@@ -8,6 +8,7 @@ import { prepareStage } from "./prepare-stage.js";
 import { reviewStage } from "./review-stage.js";
 import { RunContext, type RunnerDeps } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
+import { stopForTask, taskMoved } from "./task-signal.js";
 
 /**
  * Drives one active run through its stages (runner.md §5) until it is `waiting` or ended. Each step
@@ -38,9 +39,13 @@ export class RunPipeline {
       const ctx = new RunContext(this.deps, run, task);
       this.current = task.ref;
       const step = nextStep(run, config.retryLimit);
-      if (step.kind !== "close-interrupted" && step.kind !== "park" && step.kind !== "finish-hand-off") {
+      if (step.kind !== "close-interrupted" && step.kind !== "finish-hand-off") {
+        // A person who closed the task or moved it back stops the run (task-signal.ts); a claim
+        // would undo the move, so the lease is renewed only after this check.
+        const moved = taskMoved(task);
+        if (moved) return void (await stopForTask(ctx, moved));
         // Renew the lease at every stage; a task in review (catching up a waiting PR) is leased too.
-        await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
+        if (step.kind !== "park") await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
       }
       if (stop()) return;
       switch (step.kind) {

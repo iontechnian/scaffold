@@ -5,6 +5,7 @@
 export { Runner, MAX_RUN_ERRORS } from "./runner.js";
 export { RunPipeline } from "./run/pipeline.js";
 export { WaitingRun, type WaitingOutcome } from "./run/waiting-run.js";
+export { renewLease, stopForTask, taskMoved } from "./run/task-signal.js";
 export { nextStep, retriesUsed, currentRound, type NextStep } from "./run/next-step.js";
 export { RunContext, StageRecord, type RunnerDeps } from "./run/run-context.js";
 export { FileRunNotes, MemoryRunNotes, type RunNotes, type RunNotesStore } from "./run/run-notes.js";
