@@ -21,8 +21,8 @@ try {
   const claude = readClaudeToken();
   consoleLog.info(`scaffold-runner ${version}: Claude token from ${claude.source}; repo ${config.repoDir}`);
   const api = new HttpScaffoldApi(config.scaffoldUrl, config.scaffoldToken);
-  const agents = new SdkAgents({ cwd: config.repoDir, claudeToken: claude.token, scaffoldMcpUrl: `${config.scaffoldUrl}/mcp`, scaffoldToken: config.scaffoldToken, version });
-  runner = new Runner({ api, gh: new GhCli(config.repoDir), repo: new ScriptsRepo(config.repoDir), agents, notes: new FileRunNotes(config.stateDir), config, log: consoleLog }, version);
+  const agents = new SdkAgents({ cwd: config.repoDir, claudeToken: claude.token, scaffoldMcpUrl: `${config.scaffoldUrl}/mcp`, scaffoldToken: config.scaffoldToken, version, log: consoleLog });
+  runner = new Runner({ api, gh: new GhCli(config.repoDir, undefined, undefined, consoleLog), repo: new ScriptsRepo(config.repoDir), agents, notes: new FileRunNotes(config.stateDir), config, log: consoleLog }, version);
 } catch (e) {
   consoleLog.error((e as Error).message);
   process.exit(2);
@@ -30,7 +30,13 @@ try {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
-    consoleLog.info(`${signal}: stopping after the current step`);
+    // Commands run in their own process groups (exec.ts), so they don't get the signal; a second
+    // one exits at once, and the exit kills them.
+    if (runner.stopped) {
+      consoleLog.info(`${signal} again: exiting now; running commands are killed`);
+      process.exit(130);
+    }
+    consoleLog.info(`${signal}: stopping after the current step (send it again to exit now)`);
     runner.stop();
   });
 }

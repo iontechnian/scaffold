@@ -1,5 +1,6 @@
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRequest, AgentResult, Agents } from "./agents.js";
+import type { Log } from "../log.js";
 import { sessionTotals } from "./session-usage.js";
 
 export interface SdkAgentsOptions {
@@ -11,6 +12,8 @@ export interface SdkAgentsOptions {
   scaffoldMcpUrl: string;
   scaffoldToken: string;
   version: string;
+  /** Where a failed `onSession` callback is logged (it never stops the agent). */
+  log: Log;
 }
 
 /**
@@ -60,7 +63,13 @@ export class SdkAgents implements Agents {
         if (m.type === "system" && m.subtype === "init") {
           sessionId = m.session_id;
           model = m.model;
-          await req.onSession?.(m.session_id);
+          // Recording the session (for a restart to resume it) is worth a try, not the agent's life:
+          // a failure here (scaffold briefly down) is logged and the agent carries on (D81 (7)).
+          try {
+            await req.onSession?.(m.session_id);
+          } catch (e) {
+            this.opts.log.error(`session ${m.session_id}: not recorded: ${(e as Error).message}`);
+          }
         } else if (m.type === "result") {
           const usage = sessionTotals(req.priorUsage ?? null, m.usage ?? {}, m.total_cost_usd);
           if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text: m.result, structured: m.structured_output ?? null, usage };

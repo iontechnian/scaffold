@@ -12,7 +12,7 @@ export interface AgentRequest {
   priorUsage?: UsageInput | null;
   /** A JSON schema the final answer must match (the SDK's structured output). */
   schema?: Record<string, unknown>;
-  /** Called once the session id is known, before the agent finishes, so a restart can resume it. */
+  /** Called once the session id is known, before the agent finishes, so a restart can resume it. An error it throws is logged, and the agent goes on. */
   onSession?: (sessionId: string) => void | Promise<void>;
 }
 

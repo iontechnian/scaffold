@@ -14,6 +14,8 @@ export interface ExecOptions {
   input?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  /** After a timeout, how long before SIGKILL (default KILL_GRACE_MS; tests shorten it). */
+  killGraceMs?: number;
 }
 
 /**
@@ -26,10 +28,36 @@ export function commandEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Process
   return out;
 }
 
-/** Runs a command without a shell; never throws for a non-zero exit (the caller branches on `code`). */
+/** How long a timed-out command gets after SIGTERM before its process group is killed and its pipes closed. */
+export const KILL_GRACE_MS = 10_000;
+
+const posix = process.platform !== "win32";
+/** Process groups of the commands running now, killed if the runner exits under them. */
+const running = new Set<number>();
+process.once("exit", () => {
+  for (const pid of running) killGroup(pid, "SIGKILL");
+});
+
+/** Signals a command's whole process group (npm, vitest workers and the like with it); on Windows only the command. */
+function killGroup(pid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(posix ? -pid : pid, signal);
+  } catch {
+    // Gone already.
+  }
+}
+
+/**
+ * Runs a command without a shell; never throws for a non-zero exit (the caller branches on `code`).
+ * The command leads its own process group, so a timeout stops everything it started: SIGTERM to the
+ * group, then, after KILL_GRACE_MS, SIGKILL and its pipes closed, so a grandchild holding them can't
+ * keep the runner waiting.
+ */
 export function exec(cmd: string, args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? commandEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? commandEnv(), stdio: ["pipe", "pipe", "pipe"], detached: posix });
+    const pid = child.pid;
+    if (pid) running.add(pid);
     let stdout = "";
     let output = "";
     child.stdout.on("data", (d: Buffer) => {
@@ -40,21 +68,39 @@ export function exec(cmd: string, args: string[], opts: ExecOptions = {}): Promi
       output += d.toString();
     });
     let timedOut = false;
+    let grace: NodeJS.Timeout | null = null;
+    let settled = false;
+    const settle = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (grace) clearTimeout(grace);
+      if (pid) running.delete(pid);
+      if (timedOut) output += `\n${cmd} timed out after ${Math.round(opts.timeoutMs! / 60_000)} min and was stopped`;
+      resolve({ code: timedOut ? null : code, stdout, output, timedOut });
+    };
     const timer = opts.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGTERM");
+          if (pid) killGroup(pid, "SIGTERM");
+          grace = setTimeout(() => {
+            if (pid) killGroup(pid, "SIGKILL");
+            child.stdout.destroy();
+            child.stderr.destroy();
+            settle(null);
+          }, opts.killGraceMs ?? KILL_GRACE_MS);
         }, opts.timeoutMs)
       : null;
     child.on("error", (e) => {
+      if (settled) return;
+      settled = true;
       if (timer) clearTimeout(timer);
+      if (grace) clearTimeout(grace);
+      if (pid) running.delete(pid);
       reject(e);
     });
-    child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
-      if (timedOut) output += `\n${cmd} timed out after ${Math.round(opts.timeoutMs! / 60_000)} min and was stopped`;
-      resolve({ code: timedOut ? null : code, stdout, output, timedOut });
-    });
+    child.on("close", (code) => settle(code));
+    child.stdin.on("error", () => {});
     child.stdin.end(opts.input ?? "");
   });
 }

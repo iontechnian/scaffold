@@ -8,8 +8,8 @@ import { reviewEffort } from "../src/review/review-effort.js";
 import { namedDocs } from "../src/prompts/named-docs.js";
 import { buildPrompt, buildReply } from "../src/prompts/build-prompt.js";
 import { findingsComment, reviewFindings } from "../src/review/findings.js";
-import { checksOutcome } from "../src/github/gh-cli.js";
-import { commandEnv } from "../src/exec.js";
+import { GhCli, MAX_FAILED_CHECK_POLLS, checksOutcome } from "../src/github/gh-cli.js";
+import { commandEnv, exec } from "../src/exec.js";
 
 describe("readClaudeToken", () => {
   const files = (map: Record<string, string>) => (p: string) => {
@@ -103,5 +103,50 @@ describe("checksOutcome", () => {
     expect(checksOutcome([{ name: "test", status: "in_progress", conclusion: null }, { name: "docker", status: "completed", conclusion: "success" }])).toBeNull();
     expect(checksOutcome([{ name: "test", status: "completed", conclusion: "success" }, { name: "docker", status: "completed", conclusion: "skipped" }])).toEqual({ green: true, failing: [], summary: "CI green: 1 check passed" });
     expect(checksOutcome([{ name: "test", status: "completed", conclusion: "failure" }, { name: "docker", status: "completed", conclusion: "cancelled" }])).toMatchObject({ green: false, failing: ["test", "docker"], summary: "CI red: test, docker" });
+  });
+});
+
+describe("GhCli.waitForChecks", () => {
+  /** A GhCli whose `gh api` answers come from a list (an Error entry throws), polling without delay. */
+  class ScriptedGh extends GhCli {
+    calls = 0;
+    constructor(private readonly answers: (string | Error)[]) {
+      super("/repo", 0);
+    }
+    protected override async gh(): Promise<string> {
+      const a = this.answers[Math.min(this.calls++, this.answers.length - 1)]!;
+      if (a instanceof Error) throw a;
+      return a;
+    }
+  }
+  const green = JSON.stringify([{ name: "test", status: "completed", conclusion: "success" }]);
+  const pending = JSON.stringify([{ name: "test", status: "in_progress", conclusion: null }]);
+
+  it("rides out failed polls and reads CI once gh answers again", async () => {
+    const gh = new ScriptedGh([pending, new Error("gh api failed: HTTP 502"), new Error("gh api failed: HTTP 502"), green]);
+    expect(await gh.waitForChecks("abc", 60_000)).toMatchObject({ green: true });
+    expect(gh.calls).toBe(4);
+  });
+
+  it(`gives up after ${MAX_FAILED_CHECK_POLLS} failed polls in a row`, async () => {
+    const gh = new ScriptedGh([new Error("gh api failed: HTTP 502")]);
+    await expect(gh.waitForChecks("abc", 60_000)).rejects.toThrow(`CI couldn't be read ${MAX_FAILED_CHECK_POLLS} times in a row`);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("exec timeouts", () => {
+  it("stops the command's whole process group, so a grandchild holding the pipes can't hang it", async () => {
+    const started = Date.now();
+    const r = await exec("sh", ["-c", "sleep 30 & sleep 30; wait"], { timeoutMs: 200 });
+    expect(r.timedOut).toBe(true);
+    expect(r.code).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("kills what ignores SIGTERM after the grace period and closes its pipes", async () => {
+    const started = Date.now();
+    const r = await exec("sh", ["-c", "trap '' TERM; sleep 30 & sleep 30; wait"], { timeoutMs: 200, killGraceMs: 300 });
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });
