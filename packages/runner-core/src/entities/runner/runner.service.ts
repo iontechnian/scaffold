@@ -109,7 +109,7 @@ export class RunnerService {
    * Removes a runner, admin-only (decisions.md D79): its name is free again, for any actor to
    * register. Its spaces are dropped (each logged, with the space's id, as unassigning is) and the
    * removal is logged under its stable `runner://rnr_...` subject, where its history stays. Its ended
-   * runs are kept and keep its id. CONFLICT while it has an open run: the runner ends those first.
+   * runs are kept and keep its id. CONFLICT while it has an open run: the runner ends those first (or an admin, `RunService.end`, D80).
    * Answers the runner as it was, linked by its id (`runner://rnr_...`), not its name.
    */
   async remove(runner: string): Promise<RunnerDTO> {
@@ -124,7 +124,7 @@ export class RunnerService {
         throw new ScaffoldError(
           "CONFLICT",
           `Runner "${row.name}" has ${open.length} open run${open.length === 1 ? "" : "s"}: ${ids}.`,
-          `End each first, with the runner's token (${row.actor_id}'s): record the end of any running stage (PATCH /api/runs/<run>/stages/<stage>), then PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). Then remove it again.`,
+          `End each first, with the runner's token (${row.actor_id}'s): record the end of any running stage (PATCH /api/runs/<run>/stages/<stage>), then PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). If its token is lost, an admin ends them instead once it is offline: scaffold-admin run end <run> --reason "..." (POST /api/runs/<run>/end). Then remove it again.`,
         );
       }
       // Linked by its stable id: once the name is registered again, runner://<name> is another runner.

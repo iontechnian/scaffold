@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RUN_STATUSES } from "./run-status.js";
+import { RUN_ENDINGS, RUN_STATUSES } from "./run-status.js";
 
 const task = z.string().trim().min(1).max(200).describe('The task: its ref (e.g. "WEB-12"), id (tsk_...) or task:// link.');
 const pr = z.string().trim().min(1).max(500).describe("The pull request's URL, e.g. https://github.com/acme/web/pull/42.");
@@ -28,3 +28,20 @@ export type UpdateRunInput = z.infer<z.ZodObject<typeof updateRunShape>>;
 /** `GET /api/runs?task=` and MCP `list_runs`: a task's runs. */
 export const listRunsShape = { task };
 export type ListRunsInput = z.infer<z.ZodObject<typeof listRunsShape>>;
+
+/**
+ * `POST /api/runs/:run/end` and `scaffold-admin run end`: an admin ends a run whose runner can't
+ * (its token lost or revoked), decisions.md D80.
+ */
+export const endRunShape = {
+  status: z
+    .enum(RUN_ENDINGS)
+    .optional()
+    .describe("How it ended: parked (the default: needs the person), failed, closed (its PR closed unmerged) or merged (its PR merged)."),
+  reason: z.string().trim().min(1).max(300).describe('Why an admin ends it rather than its runner, for the task\'s history (e.g. "runner sandbox-1\'s token was lost").'),
+  stage_status: z
+    .enum(["failed", "skipped"])
+    .optional()
+    .describe("How to end the run's stage that is still running, if one is: failed or skipped. Without it, a run with a running stage isn't ended (CONFLICT). Ignored when no stage runs."),
+};
+export type EndRunInput = z.infer<z.ZodObject<typeof endRunShape>>;

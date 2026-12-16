@@ -6,12 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runRunCommand } from "../src/admin-run.js";
 import { runRunnerCommand } from "../src/admin-runner.js";
 import { openServer } from "../src/modules.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -51,5 +53,44 @@ describe("scaffold-admin runner", () => {
     expect((await admin("runner", "remove", "sandbox-1")).stdout).toMatch(/^Removed runner sandbox-1 \(rnr_\w+, registered by sandbox-bot\); its spaces were: APP\. The name is free again\.\n$/);
     expect((await admin("runner", "list")).stdout).toBe("No runners have registered yet.\n");
     await expect(admin("runner", "remove", "sandbox-1")).rejects.toMatchObject({ stderr: expect.stringContaining("NOT_FOUND") });
+  }, 30_000);
+});
+
+// RUN-16 (decisions.md D80): `scaffold-admin run end` ends a lost runner's open run.
+describe("scaffold-admin run end", () => {
+  it("ends another runner's run once it is offline, in process and from the built CLI", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-admin-run-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const url = `sqlite:${join(dir, "s.db")}`;
+    const svc = await openServer({ databaseUrl: url, actor: { id: "admin", kind: "human" } });
+    await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
+    await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Login" }, { title: "Signup" }] });
+    const bot = await svc.as({ id: "sandbox-bot", kind: "agent" });
+    // Registered two minutes ago, so it is offline now.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 120_000 });
+    await bot.services.runners.register({ name: "sandbox-1", version: "0.1.0" });
+    await svc.services.runnerSpaces.assign("sandbox-1", "WEB");
+    const first = await bot.services.runs.open("sandbox-1", { task: "WEB-1" });
+    await bot.services.runStages.start(first.id, { stage: "build" });
+    const second = await bot.services.runs.open("sandbox-1", { task: "WEB-2" });
+    vi.useRealTimers();
+
+    const lines: string[] = [];
+    const run = (args: string[], opts: { status?: string; reason?: string; stage?: string } = {}) => runRunCommand(svc, args, opts, (l) => lines.push(l));
+    await expect(run(["end"])).rejects.toMatchObject({ code: "VALIDATION", message: "run end needs <RUN>." });
+    await expect(run(["end", first.id])).rejects.toMatchObject({ code: "VALIDATION", message: "run end needs --reason." });
+    await expect(run(["end", first.id], { reason: "x", status: "done" })).rejects.toMatchObject({ code: "VALIDATION", message: 'run end: --status "done" is not valid.' });
+    await expect(run(["frob"])).rejects.toMatchObject({ code: "VALIDATION", message: "Unknown command: run frob" });
+    await run(["end", first.id], { reason: "token lost", stage: "skipped" });
+    expect(lines.pop()).toBe(`Ended run 1 of WEB-1 (${first.id}) as parked, for runner sandbox-1.`);
+    await svc.close();
+
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
+    Object.assign(env, { SCAFFOLD_DATABASE_URL: url });
+    const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
+    expect((await admin("run", "end", second.id, "--status", "failed", "--reason", "sandbox gone")).stdout).toBe(`Ended run 1 of WEB-2 (${second.id}) as failed, for runner sandbox-1.\n`);
+    expect((await admin("--help")).stdout).toContain("scaffold-admin run end <RUN>");
+    expect((await admin("runner", "remove", "sandbox-1")).stdout).toMatch(/^Removed runner sandbox-1/);
   }, 30_000);
 });

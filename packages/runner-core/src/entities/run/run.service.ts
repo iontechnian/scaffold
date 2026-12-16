@@ -1,16 +1,17 @@
-import { ScaffoldError, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
+import { requireAdmin, ScaffoldError, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { RunStageRepository } from "../run-stage/run-stage.repository.js";
 import type { RunSpaceCheck } from "./run-space-check.js";
 import type { RunnerRepository } from "../runner/runner.repository.js";
 import { resolveRunner, lockRunner } from "../runner/runner-ref.js";
+import { RUNNER_OFFLINE_AFTER_MS, runnerStatus } from "../runner/runner-status.js";
 import { requireRunnerActor, writableRun } from "./run-access.js";
 import type { RunActivity } from "./run-activity.js";
 import { resolveRun } from "./run-ref.js";
 import { isOpenRun, type RunStatus } from "./run-status.js";
 import type { RunDTO } from "./run.dto.js";
 import type { RunRepository } from "./run.repository.js";
-import type { ListRunsInput, OpenRunInput, UpdateRunInput } from "./run.shapes.js";
+import type { EndRunInput, ListRunsInput, OpenRunInput, UpdateRunInput } from "./run.shapes.js";
 import type { RunsTable } from "./run.table.js";
 import type { RunView } from "./run-view.js";
 import { resolveTask } from "./task-ref.js";
@@ -152,6 +153,58 @@ export class RunService {
       await this.rows.update(trx, before.id, set);
       const after = { ...before, ...set };
       await this.log.log(trx, after, status ? "run_status_changed" : "run_updated", (label) => runSummary(label, changes, input.reason), changes);
+      return this.view.one(trx, after);
+    });
+  }
+
+  /**
+   * An admin ends another runner's open run, for a runner that can't (its token lost or revoked), so
+   * the runner can then be removed (decisions.md D80, amending D78 (1)). CONFLICT when the run has
+   * ended, while its runner is online (it ends its own runs), and while one of its stages is running
+   * unless `stage_status` ends that stage too. Both ends are logged in the task's history, naming the
+   * runner and the reason.
+   */
+  async end(run: string, input: EndRunInput): Promise<RunDTO> {
+    requireAdmin(this.scope, "Ending another runner's run", `scaffold-admin run end ${run} --reason "<why>"`);
+    return this.db.transaction().execute(async (trx) => {
+      // Locked as the runner's own writes lock it (writableRun), then read again under the lock.
+      const found = await resolveRun(this.rows, trx, run);
+      await this.rows.lock(trx, found.id);
+      const before = await resolveRun(this.rows, trx, found.id);
+      const now = this.clock.now(); // after the run's lock
+      if (!isOpenRun(before.status)) {
+        throw new ScaffoldError("CONFLICT", `Run ${before.id} has already ended (${before.status}).`, "An ended run never changes; nothing to end. GET /api/runners/<runner>/runs lists a runner's open runs.");
+      }
+      // A run's runner can't be removed while the run is open (D79), so it is still there.
+      const runner = await this.runners.byId(trx, before.runner_id);
+      const name = runner?.name ?? before.runner_id;
+      if (runner && runnerStatus(runner.last_heartbeat_at, now) === "online") {
+        throw new ScaffoldError(
+          "CONFLICT",
+          `Runner ${runner.name} is online (last heartbeat ${runner.last_heartbeat_at}); it ends its own runs.`,
+          `Let the runner end run ${before.id} (PATCH /api/runs/${before.id} with its token, ${runner.actor_id}'s), or stop it (or revoke its token: scaffold-admin token revoke --user ${runner.actor_id}) and end the run again once it has been silent for ${RUNNER_OFFLINE_AFTER_MS / 1000} seconds.`,
+        );
+      }
+      const running = await this.stages.running(trx, before.id);
+      if (running && !input.stage_status) {
+        throw new ScaffoldError(
+          "CONFLICT",
+          `Run ${before.id} can't end while its ${running.stage} stage (${running.id}) is still running.`,
+          `End that stage with it: pass stage_status failed or skipped (scaffold-admin run end ${before.id} --stage failed ...).`,
+        );
+      }
+      const why = `for runner ${name}: ${input.reason}`;
+      if (running && input.stage_status) {
+        await this.stages.update(trx, running.id, { status: input.stage_status, ended_at: now, updated_at: now });
+        await this.log.log(trx, before, "run_stage_ended", (label) => `ended ${running.stage} as ${input.stage_status} in ${label} (${why})`, {
+          status: [running.status, input.stage_status],
+        });
+      }
+      const status = input.status ?? "parked";
+      const set: Partial<RunsTable> = { status, ended_at: now, updated_at: now };
+      await this.rows.update(trx, before.id, set);
+      const after = { ...before, ...set };
+      await this.log.log(trx, after, "run_status_changed", (label) => `ended ${label} as ${status} (${why})`, { status: [before.status, status] });
       return this.view.one(trx, after);
     });
   }
