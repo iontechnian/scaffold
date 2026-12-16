@@ -83,6 +83,7 @@ A plain Node program in its own package, `scaffold-runner`, running in the sandb
 - **Concurrency (D76 (1)):** one task at a time until RUN-6, then up to three that the `serialize | parallel` decision lets run together. Waiting runs don't count.
 - **Every agent starts after the pull.** Agents always load the current `CLAUDE.md`, settings and docs, which avoids the GH run's stale context.
 - **Restarts.** The runner keeps nothing it can't rebuild: its open runs are in scaffold (§7), so after a restart it reads them back and carries on.
+- **Briefing (RUN-8).** Before starting a build agent the runner fetches `GET /api/briefings/<ref>` and appends its `markdown` to the short prompt: the task and its latest comments, the decisions, docs, paths and tasks its description names, the files its dependencies, parent, siblings and named tasks touched (their `metadata.files`, PRs and runs) and the space's open PRs, those touching the same files first and waiting ones marked. Scaffold only has what the tracker records, so decisions and docs are named, not quoted; the agent reads them from the repo.
 - **Before decision agents exist.** Each judgment call (§6) parks the task with a `question` comment until RUN-6 lands.
 
 ## 6. Decision agents
@@ -100,8 +101,8 @@ Every reply has the shape `{ decision, reason, payload }`, where `payload` holds
 
 ## 7. Runs in the tracker, and what scaffold shows
 
-- **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces.
-- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`; only its runner writes it, and every change shows in the task's history (D78). A task's runs are readable over HTTP and MCP (`list_runs`). Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
+- **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces. An admin removes one (RUN-15, D79), freeing its name; not while it has open runs (an admin can end a lost runner's runs first, D80).
+- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`; only its runner writes it, except that an admin may end the open run of a runner that has gone offline, e.g. after its token was lost (RUN-16, D80), and every change shows in the task's history (D78). A task's runs are readable over HTTP and MCP (`list_runs`). Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
 - **Web UI** (RUN-7): a runner page (status, spaces, current work, open questions) and a task's runs in the task drawer. Budgets per task, per run and across sandboxes come later (RUN-12), since all sandboxes share one Claude account's limits.
 
 ## 8. Credentials and trust

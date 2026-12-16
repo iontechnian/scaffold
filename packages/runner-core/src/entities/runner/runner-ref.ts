@@ -27,3 +27,14 @@ export async function resolveRunner(rows: RunnerRepository, db: Db, ref: string)
 }
 
 export const isRunnerId = (s: string) => ID.test(s);
+
+/**
+ * Locks a resolved runner's row for the rest of the caller's transaction (`RunnerRepository.lock`)
+ * and reads it again. NOT_FOUND when it was removed meanwhile (decisions.md D79), so a write that
+ * waited on a removal doesn't go on with a runner that no longer exists.
+ */
+export async function lockRunner(rows: RunnerRepository, db: Db, runner: RunnersTable): Promise<RunnersTable> {
+  const row = (await rows.lock(db, runner.id)) ? await rows.byId(db, runner.id) : undefined;
+  if (!row) throw notFound(`Runner "${runner.name}"`, `It was removed just now. ${LIST_RUNNERS_HINT}`);
+  return row;
+}

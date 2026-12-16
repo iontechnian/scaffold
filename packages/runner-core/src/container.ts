@@ -6,6 +6,8 @@ import { RunnerRepository } from "./entities/runner/runner.repository.js";
 import { RunnerService } from "./entities/runner/runner.service.js";
 import { RunnerView } from "./entities/runner/runner-view.js";
 import { ReleasedWorkService } from "./entities/work/released-work.service.js";
+import { BriefingRunsRepository } from "./entities/briefing/briefing-runs.repository.js";
+import { BriefingService } from "./entities/briefing/briefing.service.js";
 import { RunActivity } from "./entities/run/run-activity.js";
 import { RunRepository } from "./entities/run/run.repository.js";
 import { RunService } from "./entities/run/run.service.js";
@@ -29,7 +31,8 @@ export type Root = PlatformRoot<RunnerDB>;
  * (`releasedWork.list(svc.services, ...)`), never by importing tasker-core (decisions.md D74).
  *
  * Runners and their spaces are RUN-3's; runs, stages and decisions RUN-4's, their entries placed in
- * the task's history by `needs.subjectActivity` when the composition passes it.
+ * the task's history by `needs.subjectActivity` when the composition passes it. Briefings (RUN-8) read
+ * Tasker's tasks through the services passed in at call time, as released work does.
  */
 export function createRunnerServices(root: Root, scope: ActorScope, platform: PlatformServices, needs: RunnerNeeds = {}) {
   const { db, clock, ids } = root;
@@ -43,13 +46,14 @@ export function createRunnerServices(root: Root, scope: ActorScope, platform: Pl
   const runView = new RunView(stageRows, decisionRows, runnerRows, platform.links);
   const runLog = new RunActivity(scope, activity, platform.links, needs.subjectActivity);
   return {
-    runners: new RunnerService(db, scope, runnerRows, view, activity, clock, ids),
+    runners: new RunnerService(db, scope, runnerRows, view, activity, clock, ids, runnerSpaceRows, runRows, platform.links),
     runnerSpaces: new RunnerSpaceService(db, scope, runnerRows, runnerSpaceRows, view, platform.links, activity, clock),
     releasedWork: new ReleasedWorkService(db, runnerRows, runnerSpaceRows, platform.links),
     runs: new RunService(db, scope, runRows, runnerRows, stageRows, new RunSpaceCheck(runnerSpaceRows), runView, runLog, platform.links, clock, ids),
     runStages: new RunStageService(db, scope, runRows, runnerRows, stageRows, runLog, clock, ids),
     runDecisions: new RunDecisionService(db, scope, runRows, runnerRows, decisionRows, runLog, clock, ids),
     runQuestions: new RunQuestionService(db, runnerRows, runRows, runView),
+    briefings: new BriefingService(db, new BriefingRunsRepository(), platform.links),
   };
 }
 

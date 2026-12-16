@@ -1,6 +1,6 @@
 // `scaffold-admin runner ...`: runners and the spaces assigned to them (RUN-3, docs/suite/runner.md
-// §4 and §7, decisions.md D74). Kept apart from admin.ts so the CLI's groups stay one dispatch line
-// each there. Runners register themselves over HTTP; the CLI lists them and assigns spaces.
+// §4 and §7, decisions.md D74), and removing one (RUN-15, D79). Kept apart from admin.ts so the CLI's groups stay one dispatch line
+// each there. Runners register themselves over HTTP; the CLI lists them, assigns spaces and removes them.
 import { ScaffoldError } from "@scaffold/platform-core";
 import type { RunnerDTO, Services } from "@scaffold/runner-core";
 
@@ -8,7 +8,9 @@ export const RUNNER_USAGE = `  scaffold-admin runner list                     Re
   scaffold-admin runner show <RUNNER>            One runner (by name or id)
   scaffold-admin runner assign <RUNNER> <SPACE>  Let a runner work in a space: it builds the space's
       ready tasks in To Do (moving a task to To Do releases it)
-  scaffold-admin runner unassign <RUNNER> <SPACE>  Take a space off a runner`;
+  scaffold-admin runner unassign <RUNNER> <SPACE>  Take a space off a runner
+  scaffold-admin runner remove <RUNNER>          Remove a runner and its spaces, freeing its name
+      (refused while it has open runs)`;
 
 type Out = (line: string) => void;
 
@@ -35,13 +37,16 @@ export async function runRunnerCommand(svc: { services: Pick<Services, "runners"
   } else if (cmd === "unassign" && runner && space) {
     const r = await svc.services.runnerSpaces.unassign(runner, space);
     out(`${r.name} works in: ${spaces(r)}.`);
+  } else if (cmd === "remove" && runner) {
+    const r = await svc.services.runners.remove(runner);
+    out(`Removed runner ${r.name} (${r.id}, registered by ${r.actor}); its spaces were: ${spaces(r)}. The name is free again.`);
   } else {
-    const known = cmd === "show" || cmd === "assign" || cmd === "unassign";
+    const known = cmd === "show" || cmd === "assign" || cmd === "unassign" || cmd === "remove";
     const missing = !known ? null : !runner ? "<RUNNER>" : "<SPACE>";
     throw new ScaffoldError(
       "VALIDATION",
       missing ? `runner ${cmd} needs ${missing}.` : `Unknown command: runner ${args.filter(Boolean).join(" ")}`.trim(),
-      "Use runner list, runner show <RUNNER>, runner assign <RUNNER> <SPACE> or runner unassign <RUNNER> <SPACE>.",
+      "Use runner list, runner show <RUNNER>, runner assign <RUNNER> <SPACE>, runner unassign <RUNNER> <SPACE> or runner remove <RUNNER>.",
     );
   }
 }

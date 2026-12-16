@@ -19,6 +19,6 @@ export const usageShape = z
   })
   .describe(
     "The agent's usage as the Agent SDK's result message reports it for its session: totals, not increments, so each call replaces the stored values (fields left out are 0). " +
-      "A session resumed by a later stage (a follow-up resumes the build's) reports the whole session again, so a run's total counts each session once, from its latest row.",
+      "A session resumed by a later stage (a follow-up resumes the build's) reports the whole session again, so a run's total counts each session once, taking each field's highest value over that session's rows.",
   );
 export type UsageInput = z.infer<typeof usageShape>;
