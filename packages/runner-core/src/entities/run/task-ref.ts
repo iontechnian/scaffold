@@ -9,6 +9,8 @@ export interface TaskRef {
   ref: string;
   /** Its space's id, `spc_...`. */
   spaceId: string;
+  /** Whether its space is archived. */
+  spaceArchived: boolean;
 }
 
 const REF = /^(?:[A-Za-z][A-Za-z0-9]*-\d+|tsk_[0-9a-z]+)$/;
@@ -31,7 +33,7 @@ export async function resolveTask(links: LinkRegistry, db: Db, input: string): P
   const spaceUri = `space://${ref.slice(0, ref.lastIndexOf("-"))}`;
   const space = (await links.describe([spaceUri], db)).get(spaceUri);
   if (!space?.stable) throw notFound(`The space of task ${ref}`, "Retry: the task may have just moved to another space.");
-  return { id: d.stable.slice("task://".length), ref, spaceId: space.stable.slice("space://".length) };
+  return { id: d.stable.slice("task://".length), ref, spaceId: space.stable.slice("space://".length), spaceArchived: space.archived === true };
 }
 
 /** The readable refs of these task ids (`tsk_...` to `KEY-N`), in one batch; a task that no longer exists is left out. */

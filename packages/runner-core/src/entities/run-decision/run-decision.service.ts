@@ -33,14 +33,15 @@ export class RunDecisionService {
   ) {}
 
   async record(run: string, input: RecordRunDecisionInput): Promise<RunDecisionDTO> {
-    const allowed: readonly string[] = DECISION_POINTS[input.point];
-    if (!allowed.includes(input.decision)) {
-      throw invalid(`"${input.decision}" is not a decision for ${input.point}.`, `Pass one of ${allowed.join(", ")} for ${input.point} (${DECISION_POINTS_TEXT}); the runner treats an invalid reply as park.`);
-    }
-    const payload = input.payload === undefined || input.payload === null ? null : JSON.stringify(input.payload);
-    if (payload !== null && payload.length > MAX_PAYLOAD) throw invalid(`The payload is ${payload.length} characters of JSON; at most ${MAX_PAYLOAD} are kept.`, "Keep only what the decision needs (e.g. the tasks to create) in payload.");
     return this.db.transaction().execute(async (trx) => {
+      // Who may write comes first (D78 (1)), then whether the reply is one the point accepts.
       const { run: r } = await writableRun(trx, this.scope, this.runs, this.runners, run, "Recording a decision", { open: true });
+      const allowed: readonly string[] = DECISION_POINTS[input.point];
+      if (!allowed.includes(input.decision)) {
+        throw invalid(`"${input.decision}" is not a decision for ${input.point}.`, `Pass one of ${allowed.join(", ")} for ${input.point} (${DECISION_POINTS_TEXT}); the runner treats an invalid reply as park.`);
+      }
+      const payload = input.payload === undefined || input.payload === null ? null : JSON.stringify(input.payload);
+      if (payload !== null && payload.length > MAX_PAYLOAD) throw invalid(`The payload is ${payload.length} characters of JSON; at most ${MAX_PAYLOAD} are kept.`, "Keep only what the decision needs (e.g. the tasks to create) in payload.");
       const row: RunDecisionsTable = {
         id: this.ids.newId("rdc"),
         run_id: r.id,

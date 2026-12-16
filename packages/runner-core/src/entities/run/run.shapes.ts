@@ -21,7 +21,7 @@ export const updateRunShape = {
     .describe("active (working), waiting (PR handed to the person, kept mergeable), or an ending: merged, closed (closed unmerged), parked (needs the person), failed. An ended run never changes; a new attempt is a new run."),
   pr: pr.nullable().optional().describe("The pull request's URL; null clears it."),
   build_session_id: buildSession.nullable().optional().describe("The build agent's session id; null clears it."),
-  reason: z.string().trim().min(1).max(300).optional().describe("Why the status changed, for the activity entry (e.g. \"retry limit reached\"). Not stored on the run."),
+  reason: z.string().trim().min(1).max(300).optional().describe("Why, for the activity entry (e.g. \"retry limit reached\"). Not stored on the run; with nothing else changed, nothing is logged."),
 };
 export type UpdateRunInput = z.infer<z.ZodObject<typeof updateRunShape>>;
 

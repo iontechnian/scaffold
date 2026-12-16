@@ -20,7 +20,8 @@ export function requireRunnerActor(scope: ActorScope, runner: RunnersTable, doin
 
 /**
  * A run its runner's actor may write: resolved, the caller checked, and (with `open`) still `active`
- * or `waiting`, since stages and decisions are recorded only while a run is going (D78 (4)).
+ * or `waiting`, since stages and decisions are recorded only while a run is going (D78 (4)). Locks the
+ * run's row for the rest of the transaction, so `db` must be the write's `trx`.
  */
 export async function writableRun(
   db: Db,
@@ -31,6 +32,9 @@ export async function writableRun(
   doing: string,
   opts: { open?: boolean } = {},
 ): Promise<{ run: RunsTable; runner: RunnersTable }> {
+  // Lock the run first, so every write to one run (status, stages, decisions) runs one after another
+  // and decides from its current row (D78 (3), (4)).
+  await runs.lock(db, ref.trim());
   const run = await resolveRun(runs, db, ref);
   const runner = await runners.byId(db, run.runner_id);
   if (!runner) throw new ScaffoldError("CONFLICT", `${doing}: the runner of run ${run.id} no longer exists.`, "Open a new run with a registered runner (POST /api/runners/<runner>/runs).");

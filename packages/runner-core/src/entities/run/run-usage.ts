@@ -64,6 +64,7 @@ export const sameUsage = (a: UsageColumns, b: UsageColumns) => (Object.keys(NO_U
 export function usageText(u: UsageColumns): string {
   const n = u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens;
   if (!n && !u.cost_micros) return "";
-  const count = n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+  // The unit is picked after rounding, so 999,999 reads 1.0M, not 1000.0k.
+  const count = n >= 999_950 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
   return `${count} tokens, $${(u.cost_micros / 1_000_000).toFixed(2)}`;
 }

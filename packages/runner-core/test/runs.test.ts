@@ -6,6 +6,7 @@ import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { RUNNER_PROCESS_SETTINGS, runnerModule } from "../src/index.js";
+import { usageText } from "../src/entities/run/run-usage.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -152,5 +153,35 @@ describe("runs", () => {
     await r.runStages.update(run.id, st.id, { status: "succeeded" });
     const other2 = await r.runs.open("sandbox-1", { task: "WEB-2" });
     await expect(r.runStages.update(other2.id, st.id, { summary: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("keeps concurrent writes apart: one open run per task and runner, no stage on an ended run", async () => {
+    const { runner } = await open();
+    const r = runner.services;
+    const opens = await Promise.allSettled([r.runs.open("sandbox-1", { task: "WEB-1" }), r.runs.open("sandbox-1", { task: "WEB-1" })]);
+    expect(opens.map((o) => o.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await r.runs.listOpen("sandbox-1")).toHaveLength(1);
+    const run = (await r.runs.listOpen("sandbox-1"))[0]!;
+    // Ending the run and starting a stage at once: whichever comes second sees the other's result.
+    await Promise.allSettled([r.runs.update(run.id, { status: "merged" }), r.runStages.start(run.id, { stage: "check" })]);
+    const after = await r.runs.get(run.id);
+    expect(after.status === "merged" && after.stages.some((st) => st.status === "running")).toBe(false);
+  });
+
+  it("refuses runs in an archived space, checks the writer before the reply, and keeps a reason on any change", async () => {
+    const { svc, runner, issue } = await open();
+    const r = runner.services;
+    const run = await r.runs.open("sandbox-1", { task: "WEB-1" });
+    const other = await issue("other-bot");
+    await expect(other.services.runDecisions.record(run.id, { point: "merge_conflict", decision: "split", reason: "x" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await r.runs.update(run.id, { pr: "https://github.com/acme/web/pull/9", reason: "rebased" });
+    expect((await taskHistory(svc, "WEB-1")).at(-1)).toBe("sandbox-bot updated run 1 of WEB-1 (rebased): PR https://github.com/acme/web/pull/9");
+    await svc.services.spaces.updateSpace({ space: "WEB", archived: true });
+    await expect(r.runs.open("sandbox-1", { task: "WEB-2" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("archived") });
+  });
+
+  it("writes token counts in short units", () => {
+    const u = (input_tokens: number, cost_micros = 0) => usageText({ input_tokens, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_micros });
+    expect([u(0), u(999), u(1500, 420_000), u(999_949), u(999_999), u(2_500_000)]).toEqual(["", "999 tokens, $0.00", "1.5k tokens, $0.42", "999.9k tokens, $0.00", "1.0M tokens, $0.00", "2.5M tokens, $0.00"]);
   });
 });

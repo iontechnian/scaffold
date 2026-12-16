@@ -62,6 +62,9 @@ export class RunService {
     return this.db.transaction().execute(async (trx) => {
       const r = await resolveRunner(this.runners, trx, runner);
       requireRunnerActor(this.scope, r, "Opening a run");
+      // One open at a time per runner, so two of its requests can't both find no open run for the task;
+      // runs of the same task by different runners are kept apart by the unique (task_id, attempt).
+      await this.runners.lock(trx, r.id);
       const task = await resolveTask(this.links, trx, input.task);
       await this.spaces.require(trx, r, task);
       const mine = (await this.rows.ofTask(trx, task.id)).find((x) => x.runner_id === r.id && isOpenRun(x.status));
@@ -141,9 +144,9 @@ export class RunService {
   }
 }
 
-/** "moved run 2 of WEB-12 to waiting (PR handed over)", or "updated run 2 of WEB-12: PR https://..., build session sess-1". */
+/** "moved run 2 of WEB-12 to waiting (PR handed over)", or "updated run 2 of WEB-12 (rebased): PR https://..., build session sess-1". */
 function runSummary(label: string, changes: Record<string, [unknown, unknown]>, reason: string | undefined): string {
-  const head = changes.status ? `moved ${label} to ${changes.status[1]}${reason ? ` (${reason})` : ""}` : `updated ${label}`;
+  const head = `${changes.status ? `moved ${label} to ${changes.status[1]}` : `updated ${label}`}${reason ? ` (${reason})` : ""}`;
   const fields: string[] = [];
   if (changes.pr) fields.push(`PR ${changes.pr[1] ?? "cleared"}`);
   if (changes.build_session_id) fields.push(`build session ${changes.build_session_id[1] ?? "cleared"}`);
