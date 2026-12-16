@@ -1,0 +1,1 @@
+**Q13 (raised 2026-12-10, RUN space; settle in RUN-1).** How is a task released to a runner? Options: a status (e.g. moving it from Backlog to To Do, as the spaces' descriptions already say the person does), a release action on a space, list or milestone that the runner reads, or both. Today it is free text in the `/build-loop` prompt ("GH is released").

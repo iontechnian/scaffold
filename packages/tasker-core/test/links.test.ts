@@ -137,6 +137,12 @@ describe("task:// and space:// links", () => {
     expect((await links.describe([stable])).get(stable)).toMatchObject({ exists: true, title: "Site", readable: "space://WEB" });
   });
 
+  it("says when a space is archived (GitHub leaves archived spaces out of matching, GH-5)", async () => {
+    expect((await links.describe(["space://WEB"])).get("space://WEB")).not.toHaveProperty("archived");
+    await scaffold.services.spaces.updateSpace({ space: "WEB", archived: true });
+    expect((await links.describe(["space://WEB"])).get("space://WEB")).toMatchObject({ exists: true, archived: true });
+  });
+
   it("refuses to normalize a missing object to the stable form, and shows it as given", async () => {
     await expect(links.normalize(["task://WEB-1", "task://WEB-99"], "stable")).rejects.toMatchObject({ code: "NOT_FOUND", message: 'Linked object "task://WEB-99" not found.' });
     expect((await links.normalize(["task://tsk_gone"], "readable")).get("task://tsk_gone")).toBe("task://tsk_gone");

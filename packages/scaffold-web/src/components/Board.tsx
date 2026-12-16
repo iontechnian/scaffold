@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Overview, SpaceDTO, StatusCategory, TaskSummary } from "../api";
 import { Avatar, CATEGORY_COLOR, CATEGORY_LABEL, Icon, PriorityFlag } from "../util";
 import { taskDueDay } from "../due-day";
+import { PrCardBadge } from "./github/PrCardBadge";
 
 export interface Column {
   key: string;
@@ -124,6 +125,7 @@ function Card({ task: t, kinds, onOpen }: { task: TaskSummary; kinds: Map<string
             ☑ {t.checklist.done}/{t.checklist.total}
           </span>
         )}
+        {t.pr_summary && <PrCardBadge summary={t.pr_summary} />}
         {due && <span className={`chip ${due.overdue ? "overdue" : ""}`} title={`Due ${due.title}`}>{due.label}</span>}
         {t.tags.slice(0, 3).map((tag) => (
           <span key={tag} className="chip tag">

@@ -37,7 +37,20 @@ function spaceObject(target: string, id: RegExp): { space?: string; ref: string 
   return name ? { space: m![1]!.toUpperCase(), ref: name } : null;
 }
 
-const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) => Partial<Route> | null>([
+/**
+ * Where a link goes: a route in the app, or, for an object that lives elsewhere (a pull request on
+ * GitHub), an outside URL, which opens in a new tab.
+ */
+type LinkTarget = Partial<Route> | { external: string };
+
+/** A pull request's readable link, `github-pr://owner/repo/42`, on GitHub (GH-12, github.md §5); the stable `github-pr://ghp_...` form needs the server, so it has none. */
+function githubPr(target: string, fragment: string | null): LinkTarget | null {
+  const m = /^([a-z0-9_](?:[a-z0-9_-]{0,38}))\/([a-z0-9._-]{1,100})\/([1-9]\d{0,9})$/i.exec(target);
+  if (!m || fragment !== null || /^\.\.?$/.test(m[2]!)) return null;
+  return { external: `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}` };
+}
+
+const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) => LinkTarget | null>([
   // The drawer opens over whatever is on screen. A readable ref is uppercased (task://web-12 shows as
   // WEB-12); a tsk_ id works too, and the drawer replaces it with the ref once the task has loaded.
   ["task", (ref) => (/^tsk_[a-z0-9]+$/i.test(ref) ? { task: ref } : /^[a-z][a-z0-9]*-\d+$/i.test(ref) ? { task: ref.toUpperCase() } : null)],
@@ -57,13 +70,15 @@ const LINK_ROUTES = new Map<string, (target: string, fragment: string | null) =>
   ["doc", docRoute],
   // A stored file, shown in Docs' asset viewer (its content URL needs a signature the server hands out).
   ["asset", (id, fragment) => (/^ast_[0-9a-z]+$/.test(id) && fragment === null ? { ...DOCS, asset: id } : null)],
+  // A pull request, opened on GitHub.
+  ["github-pr", githubPr],
 ]);
 
 /** The schemes the app can open, for finding links in text. */
 export const LINK_SCHEMES = [...LINK_ROUTES.keys()];
 
-/** What a link changes in a route, or null when the app has no screen for it. */
-function linkPatch(uri: string): Partial<Route> | null {
+/** Where a link goes, or null when the app has no screen or outside URL for it. */
+function linkTarget(uri: string): LinkTarget | null {
   // The target may hold literal spaces (list://WEB/Beta launch, as a diagram stores it), but no tabs,
   // line breaks or other control characters; each scheme checks the rest of its own.
   const m = /^([a-z][a-z0-9+.-]*):\/\/([^#\p{Cc}]+)(?:#([^\s\p{Cc}]*))?$/iu.exec(uri.trim());
@@ -71,28 +86,36 @@ function linkPatch(uri: string): Partial<Route> | null {
   return open ? open(m[2]!, m[3] ?? null) : null;
 }
 
-/** The route a link opens, applied to the current one, or null when the app has no screen for it. */
+const outside = (t: LinkTarget | null): t is { external: string } => !!t && "external" in t;
+
+/** The route a link opens, applied to the current one, or null when the app has no screen for it (an outside link has none). */
 export function linkRoute(uri: string): Route | null {
-  const patch = linkPatch(uri);
-  return patch ? { ...readRoute(), ...patch } : null;
+  const t = linkTarget(uri);
+  return t && !outside(t) ? { ...readRoute(), ...t } : null;
 }
 
 /**
- * The href for a link (a URL hash), or null when the app can't open it. Built from the link alone,
+ * The href for a link (a URL hash, or the outside URL), or null when the app can't open it. Built from the link alone,
  * over the app's default route, so a copied link or one opened in a new tab doesn't carry whatever
  * view and filters were on screen when it was rendered. A plain click goes through `followLink`.
  */
 export function linkHref(uri: string): string | null {
-  const patch = linkPatch(uri);
-  return patch ? routeHash({ view: "all", mode: "board", filters: defaultFilters(), ...patch }) : null;
+  const t = linkTarget(uri);
+  if (outside(t)) return t.external;
+  return t ? routeHash({ view: "all", mode: "board", filters: defaultFilters(), ...t }) : null;
 }
 
 /**
- * Opens a link in the app. Computed at click time, so it applies to whatever is on screen now. A link
+ * Opens a link in the app, or an outside one (a pull request) in a new tab. Computed at click time, so it applies to whatever is on screen now. A link
  * to what the address already shows still counts as a navigation (the browser fires no `hashchange`
  * for an unchanged hash, so one is sent): following `#node=api` again centres that node again.
  */
 export function followLink(uri: string): boolean {
+  const t = linkTarget(uri);
+  if (outside(t)) {
+    window.open(t.external, "_blank", "noopener,noreferrer");
+    return true;
+  }
   const route = linkRoute(uri);
   if (!route) return false;
   if (routeHash(route) === location.hash) window.dispatchEvent(new HashChangeEvent("hashchange"));

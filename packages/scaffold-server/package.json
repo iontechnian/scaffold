@@ -25,6 +25,8 @@
     "@scaffold/diagram-mcp": "0.1.0",
     "@scaffold/docs-core": "0.1.0",
     "@scaffold/docs-mcp": "0.1.0",
+    "@scaffold/github-core": "0.1.0",
+    "@scaffold/github-mcp": "0.1.0",
     "@scaffold/platform-core": "0.1.0",
     "@scaffold/platform-mcp": "0.1.0",
     "@scaffold/tasker-core": "0.1.0",

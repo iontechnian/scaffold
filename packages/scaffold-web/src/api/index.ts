@@ -11,12 +11,15 @@ import { docSearchApi } from "./doc-search";
 import { evidenceApi } from "./evidence";
 import { fieldApi } from "./fields";
 import { folderApi } from "./folders";
+import { githubApi } from "./github";
 import { linkApi } from "./links";
 import { listApi } from "./lists";
 import { overviewApi } from "./overview";
 import { playbookApi } from "./playbooks";
 import { processSettingApi } from "./process-settings";
+import { pullRequestApi } from "./pull-requests";
 import { spaceApi } from "./spaces";
+import { spaceRepoApi } from "./space-repos";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
 import { tokenApi } from "./tokens";
@@ -54,4 +57,7 @@ export const api = {
   ...tokenApi,
   ...linkApi,
   ...diagramApi,
+  ...githubApi,
+  ...spaceRepoApi,
+  ...pullRequestApi,
 };

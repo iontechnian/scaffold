@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Overview } from "../api";
 import type { Route } from "../route";
 import { Avatar, Icon } from "../util";
+import { canManageGitHub } from "./github/can-manage-github";
 import { SectionNav } from "./sidebar/SectionNav";
 
 interface Props {
@@ -44,6 +45,11 @@ export function Sidebar({ overview, route, navigate, onSignOut, children }: Prop
               {overview.you.kind === "human" && !overview.you.via && (
                 <button className={`icon-btn${route.view === "tokens" ? " on" : ""}`} title="Access tokens" aria-label="Access tokens" onClick={() => navigate({ view: "tokens", task: undefined })}>
                   <Icon name="lock" size={14} />
+                </button>
+              )}
+              {canManageGitHub(overview.you) && (
+                <button className={`icon-btn${route.view === "github" ? " on" : ""}`} title="GitHub" aria-label="GitHub" onClick={() => navigate({ view: "github", task: undefined })}>
+                  <Icon name="github" size={14} />
                 </button>
               )}
               {onSignOut && (

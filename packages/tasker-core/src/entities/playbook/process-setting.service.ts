@@ -5,15 +5,16 @@ import type { SpaceRepository } from "../space/space.repository.js";
 import type { ProcessSettingsDTO } from "./process-setting.dto.js";
 import type { ProcessSettingRepository } from "./process-setting.repository.js";
 import type { GetProcessSettingsInput, SetProcessSettingInput } from "./process-setting.shapes.js";
-import { PROCESS_SETTING_NAMES, PROCESS_SETTINGS, type ProcessSettingName } from "./process-settings.js";
+import type { ProcessSettingRegistry } from "./process-setting-registry.js";
 
-const label = (name: ProcessSettingName) => name.replace(/_/g, " ");
+const label = (name: string) => name.replace(/_/g, " ");
 
 /**
  * Process settings (decisions.md D46): switches on a team's process, instance-wide or per space,
  * resolved like playbooks. Anyone reads them; only human admins change them, instance-wide and per
  * space (decisions.md D48), because a setting such as `evidence_required_for_review` exists to hold
- * agents to a rule.
+ * agents to a rule. The settings are the registry's: Tasker's and other modules' (`TaskerNeeds.processSettings`),
+ * so a name is checked here, at call time, against what is loaded.
  */
 export class ProcessSettingService {
   constructor(
@@ -21,6 +22,7 @@ export class ProcessSettingService {
     private readonly scope: ActorScope,
     private readonly spaces: SpaceRepository,
     private readonly settings: ProcessSettingRepository,
+    private readonly registry: ProcessSettingRegistry,
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
@@ -30,9 +32,9 @@ export class ProcessSettingService {
   async getProcessSettings(input: GetProcessSettingsInput = {}): Promise<ProcessSettingsDTO> {
     const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
     const all = await this.settings.effectiveAll(this.db, sp?.id);
-    const settings = PROCESS_SETTING_NAMES.map((name) => {
-      const e = all[name];
-      return { name, value: e.value, source: e.source, description: PROCESS_SETTINGS[name].description, updated_by: e.row?.updated_by ?? null, updated_at: e.row?.updated_at ?? null };
+    const settings = this.registry.names.map((name) => {
+      const e = all[name]!;
+      return { name, value: e.value, source: e.source, description: this.registry.get(name).description, updated_by: e.row?.updated_by ?? null, updated_at: e.row?.updated_at ?? null };
     });
     return { space: sp?.key ?? null, settings };
   }
@@ -40,8 +42,7 @@ export class ProcessSettingService {
   /** Sets one setting for a space or the instance; null removes that level's value. Human admins only. */
   async setProcessSetting(input: SetProcessSettingInput): Promise<ProcessSettingsDTO> {
     requireAdmin(this.scope, "Changing a process setting", "scaffold-admin process set");
-    const name = input.name as ProcessSettingName;
-    if (!PROCESS_SETTING_NAMES.includes(name)) throw invalid(`Unknown process setting "${input.name}".`, `Valid settings: ${PROCESS_SETTING_NAMES.join(", ")}.`);
+    const name = this.registry.get(input.name.trim()).name;
     if (this.scope.actor.kind !== "human") {
       throw invalid(`Only humans can change process settings; ${this.scope.actor.id} is an agent.`, "Ask a human to change it in Space settings (web) or with scaffold-admin process set.");
     }

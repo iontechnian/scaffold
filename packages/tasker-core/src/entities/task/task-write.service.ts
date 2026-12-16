@@ -253,11 +253,18 @@ export class TaskWriteService {
 
     const changed = Object.keys(changes).length > 0;
     if (changed) {
-      await trx
+      // With expected_version, the version is checked again by the UPDATE itself: on Postgres (READ
+      // COMMITTED) a concurrent update of the same version waits for this row lock, then matches no row,
+      // instead of overwriting it. The whole transaction (tags, hooks) rolls back with the CONFLICT.
+      const updated = await trx
         .updateTable("tasks")
         .set({ ...patch, updated_at: this.clock.now(), version: row.version + 1 })
         .where("id", "=", row.id)
-        .execute();
+        .$if(input.expected_version !== undefined, (q) => q.where("version", "=", row.version))
+        .executeTakeFirst();
+      if (input.expected_version !== undefined && Number(updated.numUpdatedRows) === 0) {
+        throw new TaskerError("CONFLICT", `${ref} changed while it was being updated (you expected version ${input.expected_version}).`, "Re-read the task with get_task, then retry your update.");
+      }
       if (movedList) {
         const desc = await this.tasks.descendantIds(trx, row.id);
         if (desc.length) await trx.updateTable("tasks").set({ list_id: movedList.id, updated_at: this.clock.now() }).where("id", "in", desc).execute();

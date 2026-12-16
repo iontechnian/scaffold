@@ -6,7 +6,8 @@ const ID = /^spc_[0-9a-z]+$/;
 
 /**
  * `space://KEY` and `space://spc_...` (docs/suite/platform.md §5): the readable form is the key
- * (`space://TASKER`), the stable form the id. Registered on `taskerModule.links`; describes a
+ * (`space://TASKER`), the stable form the id; `archived` when the space is (GitHub leaves archived
+ * spaces out of matching PRs to tasks, github.md §4). Registered on `taskerModule.links`; describes a
  * batch in one query.
  */
 export class SpaceLinkResolver implements LinkResolver {
@@ -28,14 +29,14 @@ export class SpaceLinkResolver implements LinkResolver {
       const keys = part.filter((l) => !ID.test(l.target)).map((l) => l.target.toUpperCase());
       const rows = await db
         .selectFrom("spaces")
-        .select(["id", "key", "name"])
+        .select(["id", "key", "name", "archived_at"])
         .where((eb) => eb.or([...(ids.length ? [eb("id", "in", ids)] : []), ...(keys.length ? [eb("key", "in", keys)] : [])]))
         .execute();
       const byId = new Map(rows.map((r) => [r.id, r]));
       const byKey = new Map(rows.map((r) => [r.key, r]));
       for (const link of part) {
         const row = byId.get(link.target) ?? byKey.get(link.target.toUpperCase());
-        if (row) out.set(link.uri, { kind: "space", title: row.name, stable: `space://${row.id}`, readable: `space://${row.key}` });
+        if (row) out.set(link.uri, { kind: "space", title: row.name, stable: `space://${row.id}`, readable: `space://${row.key}`, ...(row.archived_at ? { archived: true } : {}) });
       }
     }
     return out;

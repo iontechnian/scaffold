@@ -24,6 +24,7 @@
 @import "./styles/attachments.css";
 @import "./styles/evidence.css";
 @import "./styles/tokens.css";
+@import "./styles/github.css";
 @import "./styles/milestones.css";
 /* Diagram's canvas and inspector (and React Flow's styles), from @scaffold/diagram-web. */
 @import "@scaffold/diagram-web/diagram.css";

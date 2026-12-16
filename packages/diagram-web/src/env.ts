@@ -7,6 +7,8 @@ export interface LinkInfo {
   title: string | null;
   exists: boolean | null;
   kind: string | null;
+  /** The link's readable form, when the server gives one: a stable link the app has no screen for (`github-pr://ghp_...`) may open by it. */
+  readable?: string | null;
 }
 
 /**

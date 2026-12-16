@@ -61,7 +61,7 @@ const send = async (app: Hono<Env>, method: string, path: string, body?: unknown
 
 it("reads and sets a space's process settings; the gate blocks a review move until a human overrides it", async () => {
   const app = appFor(() => svc);
-  expect((await send(app, "GET", "/api/spaces/WEB/process")).body).toMatchObject({ space: "WEB", settings: [{ name: "evidence_required_for_review", value: false, source: "default" }, { name: "new_tasks_start_in_backlog", value: false, source: "default" }] });
+  expect((await send(app, "GET", "/api/spaces/WEB/process")).body).toMatchObject({ space: "WEB", settings: expect.arrayContaining([expect.objectContaining({ name: "evidence_required_for_review", value: false, source: "default" }), expect.objectContaining({ name: "new_tasks_start_in_backlog", value: false, source: "default" })]) });
   const set = await send(app, "PUT", "/api/spaces/WEB/process", { name: "evidence_required_for_review", value: true });
   expect(set.status).toBe(200);
   expect(set.body.settings[0]).toMatchObject({ value: true, source: "space", updated_by: "elly" });

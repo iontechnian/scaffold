@@ -1,6 +1,6 @@
 # Plan
 
-One task per step below, in Tasker: the **PLAT**, **DOCS** and **DIAG** spaces, and the *Evidence* list in **TASKER**. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves them to To Do. Dependencies are recorded on the tasks (`depends_on`, across spaces too), so a task only shows as ready once what it needs is done.
+One task per step below, in Tasker: the **PLAT**, **DOCS**, **DIAG** and **GH** spaces, and the *Evidence* list in **TASKER**. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves them to To Do. Dependencies are recorded on the tasks (`depends_on`, across spaces too), so a task only shows as ready once what it needs is done.
 
 ## Phases
 
@@ -53,11 +53,30 @@ One task per step below, in Tasker: the **PLAT**, **DOCS** and **DIAG** spaces, 
 | DIAG-7 | Canvas editor with undo and op-based saving | DIAG-6, DIAG-2 |
 | DIAG-8 | Embed diagrams in markdown pages | DIAG-6 |
 
+**Phase 5: GitHub** (GH). See [github.md](github.md) and decisions D62 to D68.
+
+| Ref | Task | Depends on |
+| --- | --- | --- |
+| GH-1 | Design notes: github.md and its decisions | |
+| GH-2 | github-core and github-mcp packages, module skeleton, the `GitHubApi` port | GH-1 |
+| GH-3 | Instance-wide connection: `SecretBox`, encrypted token, admin-only, HTTP and CLI | GH-2 |
+| GH-4 | Assign a repo to a space | GH-3 |
+| GH-5 | Pull requests and their links to tasks: storage, matching, get_task, `github-pr://` | GH-3, GH-4 |
+| GH-6 | MCP: `link_pull_request` / `unlink_pull_request` and agent instructions | GH-5 |
+| GH-7 | Sync by polling, plus "sync now" | GH-5 |
+| GH-8 | Process settings: move tasks when their PRs open or merge | GH-5 |
+| GH-9 | Link existing tasks' `metadata.pr` URLs | GH-8 |
+| GH-10 | Web: GitHub connection settings for admins | GH-3 |
+| GH-11 | Web: GitHub repo in Space settings | GH-4 |
+| GH-12 | Web: Pull requests in the task drawer, PR badges on cards | GH-5 |
+| GH-13 | Webhook receiver (Backlog; needs Q11) | GH-7 |
+| GH-14 | Ideas: GitHub App, several repos per space, issues, more | |
+
 **Ideas, not planned:** DIAG-9 collects them: checking diagrams against the code, live collaboration, Modular Interface commands, an S3 blob store, doc history, comments on docs, thumbnails.
 
 ## Parallelism
 
-Phase 1 is a chain from PLAT-8 to PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8).
+Phase 1 is a chain from PLAT-8 to PLAT-3; then PLAT-4, PLAT-5 and PLAT-6 can run at once. In phase 2, DOCS-2 and DOCS-3 are independent, as are DOCS-5 and DOCS-4. Evidence (phase 3) and the diagram model (DIAG-1 to DIAG-5) can run alongside the Docs web tasks, since they only need Docs' storage and pages. The canvas tasks wait for the Docs web section (DOCS-8). In phase 5, GH-6, GH-7, GH-8 and GH-12 can run at once after GH-5, and GH-9 follows GH-8 (its backfilled links must be marked handled by the automation's `acted_state`, github.md §7); the web tasks GH-10 and GH-11 can run alongside the backend once their API exists.
 
 ## Rough size
 

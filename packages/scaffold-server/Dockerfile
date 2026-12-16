@@ -17,6 +17,8 @@ COPY packages/docs-mcp/package.json packages/docs-mcp/
 COPY packages/diagram-core/package.json packages/diagram-core/
 COPY packages/diagram-mcp/package.json packages/diagram-mcp/
 COPY packages/diagram-web/package.json packages/diagram-web/
+COPY packages/github-core/package.json packages/github-core/
+COPY packages/github-mcp/package.json packages/github-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
 # Storybook (dev only, nothing of it ships): listed so `npm ci` matches the lockfile.
@@ -32,6 +34,8 @@ FROM node:${NODE_VERSION}-bookworm-slim
 # TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
 # Docs' files (the data dir) default to the SQLite file's directory, /data, so they share its volume; a custom
 # SQLite path takes them along. With Postgres, set SCAFFOLD_DATA_DIR (compose.postgres.yaml sets /data).
+# SCAFFOLD_SECRET_KEY (the key the GitHub token is encrypted with, `openssl rand -base64 32`) deliberately has
+# no default here: set it at run time (compose.yaml passes it from .env) only when connecting GitHub.
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
@@ -56,6 +60,10 @@ COPY --from=build /app/packages/diagram-core/package.json packages/diagram-core/
 COPY --from=build /app/packages/diagram-core/dist packages/diagram-core/dist
 COPY --from=build /app/packages/diagram-mcp/package.json packages/diagram-mcp/
 COPY --from=build /app/packages/diagram-mcp/dist packages/diagram-mcp/dist
+COPY --from=build /app/packages/github-core/package.json packages/github-core/
+COPY --from=build /app/packages/github-core/dist packages/github-core/dist
+COPY --from=build /app/packages/github-mcp/package.json packages/github-mcp/
+COPY --from=build /app/packages/github-mcp/dist packages/github-mcp/dist
 COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-server/
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
 # diagram-web needs no runtime COPY: Vite bundles it into scaffold-web's dist.

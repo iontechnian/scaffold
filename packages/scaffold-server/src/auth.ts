@@ -67,7 +67,9 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
             : "Send `Authorization: Bearer <token>`. An admin issues tokens with: scaffold-admin token create <user>",
         },
         401,
-        { "WWW-Authenticate": 'Bearer realm="scaffold"' },
+        // no-store: the request may have carried a secret (a token PUT to /api/github/connection), and
+        // a refusal is never worth caching.
+        { "WWW-Authenticate": 'Bearer realm="scaffold"', "Cache-Control": "no-store" },
       );
     }
     c.set("svc", caller);

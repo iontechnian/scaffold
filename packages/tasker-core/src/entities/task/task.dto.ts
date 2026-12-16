@@ -6,6 +6,7 @@ import type { EvidenceDetailPart, EvidenceSummaryPart } from "../evidence/eviden
 import type { StatusCategory } from "../status/status-category.js";
 import type { Priority } from "./priority.js";
 import type { AttachmentsDetailPart, AttachmentsSummaryPart } from "./task-attachment.dto.js";
+import type { PullRequestsDetailPart, PullRequestsSummaryPart } from "./task-pull-request.dto.js";
 
 /** The task's own summary fields. Other entities add theirs through the *Part interfaces below. */
 export interface TaskSummaryBase {
@@ -34,7 +35,7 @@ export interface TaskSummaryBase {
  * A task in query results and on boards. Entities that add to it declare a `*SummaryPart`
  * in their own folder and get one line here.
  */
-export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart, EvidenceSummaryPart {}
+export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart, EvidenceSummaryPart, PullRequestsSummaryPart {}
 
 /** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact"). */
 export interface TaskCompact {
@@ -68,7 +69,9 @@ export interface TaskDetail
     AttachmentsSummaryPart,
     AttachmentsDetailPart,
     EvidenceSummaryPart,
-    EvidenceDetailPart {
+    EvidenceDetailPart,
+    PullRequestsSummaryPart,
+    PullRequestsDetailPart {
   description: string | null;
   start_at: string | null;
   estimate_minutes: number | null;

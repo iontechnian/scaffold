@@ -4,6 +4,7 @@ import { failureMessage } from "./api-failure";
 import { DocsDialogs } from "./components/docs/DocsDialogs";
 import { DocsMain } from "./components/docs/DocsMain";
 import { FilterBar } from "./components/FilterBar";
+import { GitHubPage } from "./components/github/GitHubPage";
 import { QuickAdd } from "./components/QuickAdd";
 import { Sidebar } from "./components/Sidebar";
 import { folderActions } from "./components/sidebar/folder-actions";
@@ -95,7 +96,15 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       </Sidebar>
       <main className="main">
         {route.view === "tokens" ? (
-          <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          <>
+            {banner}
+            <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
+        ) : route.view === "github" ? (
+          <>
+            {banner}
+            <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
         ) : route.view === "docs" ? (
           <>
             {banner}
@@ -144,7 +153,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
       </main>
 
       {drawer.taskRef && overview && (
-        <TaskDrawer key={drawer.taskRef} taskRef={drawer.taskRef} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={drawer.onResolved} onChanged={refresh} />
+        <TaskDrawer key={drawer.taskRef} taskRef={drawer.taskRef} overview={overview} tick={tick} onClose={() => navigate({ task: undefined })} onOpen={openTask} onResolved={drawer.onResolved} onChanged={refresh} onAuthRequired={onAuthRequired} />
       )}
 
       <WorkspaceDialogs

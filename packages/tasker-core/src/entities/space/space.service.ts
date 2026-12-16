@@ -7,6 +7,7 @@ import type { SpaceMapper } from "./space.mapper.js";
 import type { SpaceRepository } from "./space.repository.js";
 import type { CreateSpaceInput, UpdateSpaceInput } from "./space.shapes.js";
 import type { SpacesTable } from "./space.table.js";
+import type { SpaceUnarchiveHook } from "./space-extensions.js";
 
 export class SpaceService {
   constructor(
@@ -17,6 +18,7 @@ export class SpaceService {
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly unarchiveHooks: readonly SpaceUnarchiveHook[] = [],
   ) {}
 
   async listSpaces(opts: { include_archived?: boolean } = {}): Promise<SpaceDTO[]> {
@@ -88,7 +90,8 @@ export class SpaceService {
 
   /**
    * Space settings (TASKER-5): rename, describe, archive or unarchive. The key never changes.
-   * Archiving and unarchiving are admin-only (decisions.md D48).
+   * Archiving and unarchiving are admin-only (decisions.md D48). Unarchiving runs the
+   * `SpaceUnarchiveHook`s other modules supply, in the same transaction.
    */
   async updateSpace(input: UpdateSpaceInput): Promise<SpaceDTO> {
     const id = await this.db.transaction().execute(async (trx) => {
@@ -114,6 +117,7 @@ export class SpaceService {
       }
       if (!Object.keys(changes).length) return space.id;
       await trx.updateTable("spaces").set({ ...patch, updated_at: this.clock.now() }).where("id", "=", space.id).execute();
+      if (input.archived === false && changes.archived) for (const hook of this.unarchiveHooks) await hook.unarchived(trx, { ...space, ...patch });
       const what =
         changes.archived && Object.keys(changes).length === 1
           ? `${input.archived ? "archived" : "unarchived"} space ${space.key}`
