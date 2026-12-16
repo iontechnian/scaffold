@@ -23,7 +23,8 @@ DOMAINS=(
 # shellcheck disable=SC2206
 DOMAINS+=(${EXTRA_DOMAINS:-})
 
-resolve() { dig +short +time=3 +tries=2 A "$1" | grep -E '^[0-9]+(\.[0-9]+){3}$' || true; }
+# getent, not dig: bookworm's dig segfaulted in a fresh build (2026-12-16), which left the allowlist empty.
+resolve() { getent ahostsv4 "$1" | awk '{print $1}' | grep -E '^[0-9]+(\.[0-9]+){3}$' | sort -u || true; }
 
 # Resolve everything before blocking traffic.
 ipset create sandbox-allow hash:net -exist
