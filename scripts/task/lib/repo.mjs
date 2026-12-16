@@ -1,0 +1,44 @@
+// What the task scripts ask git and gh about the repository. Every function takes the main
+// checkout's root, found from the current directory, so a script works the same when run from the
+// main checkout or from inside a task's worktree.
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { exec, firstLine } from "./exec.mjs";
+import { fail, usage } from "./report.mjs";
+
+/** Runs git and returns its trimmed stdout, or throws a failure with git's own message. */
+export function git(cwd, args, what) {
+  const r = exec("git", args, { cwd });
+  if (!r.ok) throw fail(`${what ?? `git ${args[0]}`} failed: ${firstLine(r.stderr || r.stdout)}`, r.out);
+  return r.stdout.trim();
+}
+
+/** The main checkout (the parent of the shared .git), from wherever the script runs. */
+export function mainRoot(cwd = process.cwd()) {
+  const r = exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd });
+  if (!r.ok) throw usage("not inside a git checkout: run it from the repository or a task's worktree");
+  return dirname(r.stdout.trim());
+}
+
+export const worktreeDir = (root, ref) => join(root, ".worktrees", ref);
+export const worktreeExists = (root, ref) => existsSync(worktreeDir(root, ref));
+
+/** Branch names (without `origin/`) matching the task's `<REF>-*`, locally and on origin. */
+export function taskBranches(root, ref) {
+  const list = (prefix) =>
+    git(root, ["for-each-ref", "--format=%(refname)", `${prefix}${ref}-*`])
+      .split("\n")
+      .filter(Boolean)
+      .map((r) => r.slice(prefix.length));
+  return { local: list("refs/heads/"), remote: list("refs/remotes/origin/") };
+}
+
+/** How many commits `a` has that `b` doesn't. */
+export const commitsAhead = (root, a, b) => Number(git(root, ["rev-list", "--count", `${b}..${a}`]));
+
+/** Every PR (any state) whose head is this branch: [{ number, state, url, mergeable, headRefName }]. */
+export function pullRequests(root, branch) {
+  const r = exec("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,url,mergeable,headRefName"], { cwd: root });
+  if (!r.ok) throw fail(`gh pr list failed: ${firstLine(r.stderr || r.stdout)}`, r.out);
+  return JSON.parse(r.stdout || "[]");
+}
