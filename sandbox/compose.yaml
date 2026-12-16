@@ -19,6 +19,8 @@ services:
       SANDBOX_EXTRA_DOMAINS: ${SANDBOX_EXTRA_DOMAINS:-}
       SANDBOX_FIREWALL: ${SANDBOX_FIREWALL:-on}
       SANDBOX_POSTGRES_URL: postgres://tasker:tasker@postgres:5432/tasker_test
+      # The firewall blocks Storybook's telemetry anyway; this stops its CLI from trying.
+      STORYBOOK_DISABLE_TELEMETRY: "1"
     volumes:
       - workspace:/workspace
       - claude-config:/home/node/.claude

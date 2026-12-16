@@ -6,6 +6,10 @@ const preview: Preview = {
   parameters: {
     layout: "padded",
     controls: { matchers: { date: /_at$/ } },
+    // Accessibility checks run with every story test. "todo" reports violations as warnings
+    // (in the Accessibility panel and test output) without failing; SCAFF-33 fixes the current
+    // ones and switches this to "error".
+    a11y: { test: "todo" },
   },
 };
 

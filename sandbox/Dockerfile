@@ -19,11 +19,12 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o 
 RUN npm install -g @anthropic-ai/claude-code
 
 # Chromium and its system libraries for Playwright. Browsers live in a shared path so a project
-# dependency on Playwright finds them; a different Playwright version downloads its own build at
-# runtime (the CDN is on the firewall allowlist).
+# dependency on Playwright finds them. The repo's own Playwright (Storybook's story tests) may be
+# another version: bootstrap.sh installs its Chromium into the same path, which the node user owns
+# for that reason (the CDN is on the firewall allowlist).
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx -y playwright@latest install --with-deps chromium \
-  && chmod -R a+rX /ms-playwright \
+  && chown -R node:node /ms-playwright \
   && rm -rf /var/lib/apt/lists/* /root/.npm
 
 # The firewall script runs as root at start, and the node user may re-run it (it only re-applies
