@@ -17,6 +17,7 @@ import { RunDecisionRepository } from "./entities/run-decision/run-decision.repo
 import { RunDecisionService } from "./entities/run-decision/run-decision.service.js";
 import { RunStageRepository } from "./entities/run-stage/run-stage.repository.js";
 import { RunStageService } from "./entities/run-stage/run-stage.service.js";
+import { RunQuestionService } from "./entities/run-question/run-question.service.js";
 import type { RunnerNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through the runner module's tables. */
@@ -51,6 +52,7 @@ export function createRunnerServices(root: Root, scope: ActorScope, platform: Pl
     runs: new RunService(db, scope, runRows, runnerRows, stageRows, new RunSpaceCheck(runnerSpaceRows), runView, runLog, platform.links, clock, ids),
     runStages: new RunStageService(db, scope, runRows, runnerRows, stageRows, runLog, clock, ids),
     runDecisions: new RunDecisionService(db, scope, runRows, runnerRows, decisionRows, runLog, clock, ids),
+    runQuestions: new RunQuestionService(db, runnerRows, runRows, runView),
     briefings: new BriefingService(db, new BriefingRunsRepository(), platform.links),
   };
 }

@@ -22,6 +22,11 @@ const LABELS: Record<string, { label: string; help: string }> = {
     label: "Move tasks to done when their pull requests merge",
     help: "When every pull request linked to a task is merged or closed, and at least one merged, GitHub moves the task to this space's first done status. A pull request closed without merging leaves a comment.",
   },
+  // The runner module's (RUN-3, decisions.md D75), after GitHub's.
+  runner_merges_prs: {
+    label: "Runners merge their pull requests",
+    help: "Off (the default): a runner reviews and fixes its pull request, then hands it to you with the task in review, keeps it mergeable while it waits, and you merge. On: the runner merges once CI is green, the review's findings are resolved and any required evidence is there.",
+  },
 };
 
 const from = (s: ProcessSettingDTO) => (s.source === "space" ? "Set for this space" : s.source === "instance" ? "Inherited from the instance-wide setting" : "Default");

@@ -1,4 +1,5 @@
 import type { App } from "../env.js";
+import { registerRunnerQuestionRoutes } from "./runner-questions.js";
 import { registerBriefingRoutes } from "./briefings.js";
 import { registerRunnerSpaceRoutes } from "./runner-spaces.js";
 import { registerRunnerWorkRoutes } from "./runner-work.js";
@@ -11,5 +12,6 @@ export function registerRunnerModuleRoutes(app: App) {
   registerRunnerSpaceRoutes(app);
   registerRunnerWorkRoutes(app);
   registerRunRoutes(app);
+  registerRunnerQuestionRoutes(app);
   registerBriefingRoutes(app);
 }
