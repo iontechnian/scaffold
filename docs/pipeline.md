@@ -44,4 +44,4 @@ Model choice is the largest single lever (a smaller model costs a fraction per t
 
 ## 3. Phase 3: the pipeline as part of scaffold
 
-Moved to its own space and design note: [suite/runner.md](suite/runner.md) (the `RUN` space, decisions D69 to D71). A runner program in each sandbox replaces the LLM coordinator; sandboxes are made by a host launcher from definitions stored in scaffold; spaces are assigned to sandboxes, and scaffold shows runners and runs. SCAFF-21 and SCAFF-24 to SCAFF-28 became RUN-2, RUN-1, RUN-4, RUN-5, RUN-8 and RUN-7/RUN-12.
+Moved to its own space and design note: [suite/runner.md](suite/runner.md) (the `RUN` space, decisions D69 to D76). A runner program in each sandbox replaces the LLM coordinator; sandboxes are made by a host launcher from definitions stored in scaffold; spaces are assigned to sandboxes, and scaffold shows runners and runs. SCAFF-21 and SCAFF-24 to SCAFF-28 became RUN-2, RUN-1, RUN-4, RUN-5, RUN-8 and RUN-7/RUN-12.
