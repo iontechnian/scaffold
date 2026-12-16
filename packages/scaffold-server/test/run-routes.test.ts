@@ -75,7 +75,8 @@ describe("/api/runs", () => {
     expect((await call(a, "POST", `/api/runs/${id}/stages`, runner, { stage: "nap" })).status).toBe(400);
     expect((await call(a, "PATCH", `/api/runs/${id}/stages/${stage.body.id}`, reader, { status: "failed" })).status).toBe(403);
     const ended = await call(a, "PATCH", `/api/runs/${id}/stages/${stage.body.id}`, runner, { status: "succeeded", usage: { input_tokens: 100, output_tokens: 10, total_cost_usd: 0.05, service_tier: "standard", server_tool_use: { web_search_requests: 0 } } });
-    expect(ended.body).toMatchObject({ status: "succeeded", usage: { input_tokens: 100, output_tokens: 10, total_cost_usd: 0.05, service_tier: "standard", server_tool_use: { web_search_requests: 0 } } });
+    expect(ended.body).toMatchObject({ status: "succeeded", usage: { input_tokens: 100, output_tokens: 10, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.05 } });
+    expect(Object.keys(ended.body.usage)).not.toContain("service_tier");
     const decided = await call(a, "POST", `/api/runs/${id}/decisions`, runner, { point: "merge_conflict", decision: "resolve", reason: "Trivial", usage: { input_tokens: 5 } });
     expect(decided).toMatchObject({ status: 200, body: { point: "merge_conflict", decision: "resolve", payload: null } });
     expect((await call(a, "POST", `/api/runs/${id}/decisions`, runner, { point: "merge_conflict", decision: "dismiss", reason: "x" })).status).toBe(400);
