@@ -9,7 +9,13 @@ import type { ListWorkInput } from "./work.shapes.js";
 import type { WorkTaskerServices } from "./work-services.port.js";
 
 const DEFAULT_LIMIT = 50;
-/** Read every ready todo task of a space in one query (as GitHub's backfill reads a space's tasks), so the count stays exact after filtering. */
+/**
+ * Ask for every ready todo task of a space in one query (as GitHub's backfill reads a space's tasks),
+ * so the category filter below runs over all of them. Tasker's `queryTasks` itself reads at most 5000
+ * rows matching the status filter, before its ready filter, so `total` is exact only while a space has
+ * no more than 5000 tasks in a status named or categorised `todo`; past that the list is cut short and
+ * `total` undercounts.
+ */
 const QUERY_CAP = 5000;
 
 /**

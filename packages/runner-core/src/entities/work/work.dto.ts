@@ -12,7 +12,7 @@ export interface SpaceWorkDTO {
   runner_merges_prs: boolean;
   /** Its ready `todo` tasks, in Tasker's order (priority, then due date), at most `limit`. */
   tasks: ReleasedTaskDTO[];
-  /** How many there are in all. */
+  /** How many there are in all; exact while the space has at most 5000 tasks in a `todo` status (Tasker's query cap), undercounted past that. */
   total: number;
   has_more: boolean;
 }

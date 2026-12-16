@@ -9,7 +9,7 @@ export interface SpaceRef {
 }
 
 const REF = /^(?:[A-Za-z][A-Za-z0-9]*|spc_[0-9a-z]+)$/;
-const HINT = "Pass the space's key (e.g. WEB) or id; get_overview lists the spaces.";
+const HINT = "Pass the space's key (e.g. WEB) or id; GET /api/spaces or the web app's sidebar lists them.";
 
 /**
  * Resolves a space key, id or `space://` link through the link registry (as GitHub does, D62): the
