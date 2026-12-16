@@ -1,6 +1,6 @@
 # Runners and sandboxes
 
-Scaffold as the entry point for getting planned work built. A space is assigned a **sandbox**, a container made from a definition (repos, setup, allowlist, required secrets). The **runner** inside it pulls the space's released tasks, builds, reviews and merges them, and calls a short-lived **decision agent** only when judgment is needed. Scaffold stores and shows sandboxes, runners and runs; a **host launcher**, a separate tool, makes the containers. Tasks: the `RUN` space. Decisions: D69 to D71; open questions Q12 to Q14, settled by RUN-1.
+Scaffold as the entry point for getting planned work built. A space is assigned a **sandbox**, a container made from a definition (repos, setup, allowlist, required secrets). The **runner** inside it pulls the space's released tasks, builds, reviews and merges them, and calls a short-lived **decision agent** only when judgment is needed. Scaffold stores and shows sandboxes, runners and runs; a **host launcher**, a separate tool, makes the containers. Tasks: the `RUN` space. Decisions: D69 to D76 (Q12 to Q14 were settled by RUN-1 as D72 to D74).
 
 This replaces the LLM build-loop coordinator ([../build-loop.md](../build-loop.md)) and takes over phase 3 of [../pipeline.md](../pipeline.md).
 
@@ -58,25 +58,29 @@ The scaffold server never gets Docker access: that would make it root on the hos
 ## 4. Spaces, release and hand-off
 
 - **Assignment.** An admin assigns spaces to a runner (RUN-3). A runner works only in its spaces.
-- **Release.** A task is available to a runner only once released. Today that is free text in the `/build-loop` prompt ("GH is released"). It becomes data; its form (a status, a release action on a space, list or milestone, or both) is Q13.
+- **Release (D73).** A task is released by its status: a ready task in the `todo` category, in one of the runner's spaces. Backlog is not released; moving a task to To Do releases it. There is no separate release action, and today's free text in the `/build-loop` prompt ("GH is released") goes away.
 - **Claiming.** The runner claims released ready tasks with the leases scaffold already has (`claim_task`). If a sandbox dies, its leases run out and the tasks are free again, so no other coordination is needed.
+- **Hand-off (D75).** Each space's process setting `runner_merges_prs` (off by default) decides the end of a run. Off: the runner reviews and fixes as usual, then hands the open PR to the person with the task in review, keeps the PR mergeable while it waits, and the person merges. On: the runner merges once the gates pass.
+- **Requesting changes.** Comment on the PR or the task and move the task back to To Do: the runner sees its open PR and does a follow-up build on it (D73 (3)).
 - **Questions.** Anything that needs the person becomes a `question` comment, and the task moves to review. Scaffold is the one place to answer them, from any sandbox.
 
 ## 5. The runner
 
-A plain Node program in its own package, running in the sandbox (RUN-5). Per task it is a state machine:
+A plain Node program in its own package, `scaffold-runner`, running in the sandbox (RUN-5). It starts agents with the Agent SDK (D72), each with `settingSources` including `project` so it loads the repo's `CLAUDE.md` files and settings. Per task it is a state machine:
 
 | Stage | Done by | Moves on when |
 | --- | --- | --- |
 | prepare | `git pull`, then `scripts/task/start` (RUN-2) | worktree built |
-| build | a new build agent with a short prompt and a briefing (RUN-8) | the agent reports a pushed branch |
+| build | a new build agent with a short prompt (D76 (5)) and, later, a briefing (RUN-8) | the agent reports a pushed branch |
 | check | `scripts/task/check`, then `gh` waits for CI | green; red goes to follow-up |
-| review | a new review agent that didn't write the code, at the effort the settings name, findings as JSON | no findings left; otherwise follow-up |
-| follow-up | the **same** build session resumed with the findings or failing checks | back to check |
-| merge | `scripts/task/ship` and `gh pr merge`, behind the gates | merged, task closed |
+| review | a new review agent that didn't write the code, at the effort D76 (3) picks, findings as JSON, posted on the PR | no findings left; otherwise follow-up |
+| follow-up | the **same** build session resumed (by its session id) with the findings or failing checks | back to check |
+| hand-off | `scripts/task/ship`; with `runner_merges_prs` on, `gh pr merge` behind the gates, otherwise the task moves to review with a `result` comment and the lease is released | merged and task closed (on), or `waiting` (off) |
+| waiting | (off only) each poll: if the PR is behind `main` or conflicts, back to follow-up to merge `main` in, then check, and review at `low` if the diff changed beyond the merge | merged by the person: task done (by D67's `pr_merged_moves_to_done` or the runner), run closed; closed unmerged: run closed, task stays in review with a comment; task moved back to To Do: a follow-up build |
 
-- **Gates:** CI green, review findings resolved or deferred, evidence present when the space requires it (D46).
-- **Retry limits:** build-loop.md's rules as code. Past the limit, the task is parked with a `question` comment.
+- **Gates:** CI green, review findings resolved or deferred, evidence present when the space requires it (D46). The same gates hold before a hand-off in either mode.
+- **Retry limit (D76 (4)):** at most two follow-up builds for findings or red CI; past it the task is parked in review with a `question` comment, and the runner continues with tasks that don't depend on it. Bringing a waiting PR up to date with `main` doesn't count.
+- **Concurrency (D76 (1)):** one task at a time until RUN-6, then up to three that the `serialize | parallel` decision lets run together. Waiting runs don't count.
 - **Every agent starts after the pull.** Agents always load the current `CLAUDE.md`, settings and docs, which avoids the GH run's stale context.
 - **Restarts.** The runner keeps nothing it can't rebuild: its open runs are in scaffold (§7), so after a restart it reads them back and carries on.
 - **Before decision agents exist.** Each judgment call (§6) parks the task with a `question` comment until RUN-6 lands.
@@ -92,18 +96,19 @@ Where the coordinator really used judgment, the runner starts one short-lived ag
 | a task much bigger than described, or a build stuck after N tries | task, run history | `split` (tasks to create), `park` |
 | two ready tasks likely to touch the same files | both tasks, files each touched before | `serialize`, `parallel` |
 
-An invalid reply is treated as `park`. Each decision is recorded on the run, with its tokens.
+Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`. Each decision is recorded on the run, with its tokens.
 
 ## 7. Runs in the tracker, and what scaffold shows
 
 - **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces.
-- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`. Whether it is a module with its own tables or an entity in Tasker is Q14 (lean: a `runner` module).
+- **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`. Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
 - **Web UI** (RUN-7): a runner page (status, spaces, current work, open questions) and a task's runs in the task drawer. Budgets per task, per run and across sandboxes come later (RUN-12), since all sandboxes share one Claude account's limits.
 
 ## 8. Credentials and trust
 
 - **Scaffold token.** One agent token per runner. Single user for now (D69), so it is an ordinary agent token. Limiting a token to its runner's spaces waits for RUN-11.
-- **Secrets.** The GitHub token, the Claude login and any other secrets stay on the launcher's host and are injected when the container starts. Scaffold only records which ones a definition needs.
+- **Claude login (D72).** A `claude setup-token` token in `CLAUDE_CODE_OAUTH_TOKEN`, on the person's own subscription; `ANTHROPIC_API_KEY` stays unset. In phase 1 it is in the sandbox's environment.
+- **Secrets.** From RUN-10, the GitHub token, the Claude login and any other secrets stay on the launcher's host and are injected when the container starts. Scaffold only records which ones a definition needs.
 - **Direction.** Every connection goes outward from the sandbox or the launcher to scaffold (D70). Scaffold never connects into a sandbox and never starts an agent.
 - **Containment.** Agents with permission prompts off stay inside the container behind its allowlist, as today (D20).
 
@@ -117,10 +122,14 @@ An invalid reply is treated as `park`. Each decision is recorded on the run, wit
 
 Start with RUN-1 and RUN-2 (RUN-2 needs no design and helps today's loop as well).
 
-## 10. Open points for RUN-1
+## 10. Settled by RUN-1
 
-- **Q12:** how the runner starts agents: `claude -p` (`--output-format json` for usage, `--resume` for follow-ups) or the Agent SDK; and how the Claude login works for each sandbox.
-- **Q13:** how a task is released to a runner.
-- **Q14:** where runners, runs and stages live (lean: a `runner` module).
-- The runner's settings and their defaults: concurrency, model, review effort, retry limits.
-- Which docs the build agent's prompt names, so its first turns stay small.
+Nothing is left to settle for phase 1. RUN-1 decided:
+
+- **Q12 → D72:** agents are started with the Agent SDK, logged in with a `setup-token` token. RUN-5 starts with a spike confirming that token works for a build agent; if it doesn't, the fallback is `claude -p` on the same token.
+- **Q13 → D73:** release by status (`todo`, in an assigned space).
+- **Q14 → D74:** a `runner` module.
+- **D75:** merge mode, a per-space process setting `runner_merges_prs`, off by default; waiting PRs are kept mergeable.
+- **D76:** the runner's settings and defaults (concurrency, models, review effort, retry limit, the build prompt), in the runner's config until RUN-9.
+
+Later, not phase 1: acting on review comments the person leaves on a waiting PR without moving the task back to To Do.
