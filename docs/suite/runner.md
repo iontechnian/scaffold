@@ -83,6 +83,7 @@ A plain Node program in its own package, `scaffold-runner`, running in the sandb
 - **Concurrency (D76 (1)):** one task at a time until RUN-6, then up to three that the `serialize | parallel` decision lets run together. Waiting runs don't count.
 - **Every agent starts after the pull.** Agents always load the current `CLAUDE.md`, settings and docs, which avoids the GH run's stale context.
 - **Restarts.** The runner keeps nothing it can't rebuild: its open runs are in scaffold (§7), so after a restart it reads them back and carries on.
+- **Briefing (RUN-8).** Before starting a build agent the runner fetches `GET /api/briefings/<ref>` and appends its `markdown` to the short prompt: the task and its latest comments, the decisions, docs, paths and tasks its description names, the files its dependencies, parent, siblings and named tasks touched (their `metadata.files`, PRs and runs) and the space's open PRs, those touching the same files first and waiting ones marked. Scaffold only has what the tracker records, so decisions and docs are named, not quoted; the agent reads them from the repo.
 - **Before decision agents exist.** Each judgment call (§6) parks the task with a `question` comment until RUN-6 lands.
 
 ## 6. Decision agents
