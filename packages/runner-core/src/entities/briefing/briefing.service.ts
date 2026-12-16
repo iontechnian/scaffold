@@ -7,7 +7,8 @@ import type { GetBriefingInput } from "./briefing.shapes.js";
 import type { BriefingRunRow, BriefingRunsRepository } from "./briefing-runs.repository.js";
 import type { BriefingTaskerServices, BriefingTaskLinkSource, BriefingTaskSource } from "./briefing-services.port.js";
 import { briefingText } from "./briefing-text.js";
-import { runDTO, taskFiles, taskPullRequests } from "./task-work.js";
+import { mapLimit } from "./map-limit.js";
+import { prKey, runDTO, taskFiles, taskPullRequests } from "./task-work.js";
 import { taskMentions } from "./task-mentions.js";
 
 const DEFAULT_COMMENTS = 10;
@@ -18,6 +19,12 @@ const MAX_FILES = 60;
 /** Tasks in progress or in review read for their open PRs; a space rarely has more open at once. */
 const MAX_OPEN_CANDIDATES = 50;
 const MAX_OPEN = 30;
+/**
+ * Tasks read at once. Tasker has no batch read that carries what the briefing needs (`metadata` and
+ * the PR links; query_tasks' summaries have neither), so related tasks and open-PR candidates are
+ * read with get_task in parallel, without comments or activity, this many at a time.
+ */
+const READ_CONCURRENCY = 8;
 
 const link = (t: BriefingTaskLinkSource): BriefingTaskLinkDTO => ({ ref: t.ref, title: t.title, status: t.status });
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -41,24 +48,24 @@ export class BriefingService {
     const ref = (await resolveTask(this.links, this.db, input.task)).ref;
     const n = input.comments ?? DEFAULT_COMMENTS;
     const task = await tasker.tasks.getTask({ task: ref, comments: n ? `last:${n}` : "none", activity: false });
-    const cache = new Map<string, BriefingTaskSource>([[task.ref, task]]);
-    const read = async (r: string): Promise<BriefingTaskSource | null> => {
-      const hit = cache.get(r);
-      if (hit) return hit;
-      try {
-        const t = await tasker.tasks.getTask({ task: r, comments: "none", activity: false });
-        cache.set(r, t);
-        return t;
-      } catch (err) {
-        // A ref the description names may be no task at all ("UTF-8") or one since deleted.
-        if (err instanceof ScaffoldError && (err.code === "NOT_FOUND" || err.code === "VALIDATION")) return null;
-        throw err;
+    // Each task is read once, in-flight reads shared, since reads run in parallel.
+    const cache = new Map<string, Promise<BriefingTaskSource | null>>([[task.ref, Promise.resolve(task)]]);
+    const read = (r: string): Promise<BriefingTaskSource | null> => {
+      let hit = cache.get(r);
+      if (!hit) {
+        hit = tasker.tasks.getTask({ task: r, comments: "none", activity: false }).catch((err: unknown) => {
+          // A task removed since it was listed.
+          if (err instanceof ScaffoldError && (err.code === "NOT_FOUND" || err.code === "VALIDATION")) return null;
+          throw err;
+        });
+        cache.set(r, hit);
       }
+      return hit;
     };
 
     const named = taskMentions(task.description ?? "", task.ref);
-    // Only refs whose key is a space are tasks; "UTF-8" or "SHA-256" are not, and aren't read.
-    const mentions = { ...named, tasks: await this.inSpaces(named.tasks) };
+    // Only refs that name an existing task are kept ("UTF-8", "SHA-256" or a deleted WEB-999 are not), checked in one batch.
+    const mentions = { ...named, tasks: await this.existingTasks(named.tasks, task.ref) };
 
     // Related tasks in order of how much they tell: dependencies, parent, mentioned, siblings.
     const relations = new Map<string, BriefingRelation[]>();
@@ -74,12 +81,9 @@ export class BriefingService {
     const parent = task.parent ? await read(task.parent.ref) : null;
     for (const s of parent?.subtasks ?? []) relate(s.ref, "sibling");
 
-    const relatedTasks: { t: BriefingTaskSource; rel: BriefingRelation[] }[] = [];
-    for (const [r, rel] of relations) {
-      if (relatedTasks.length >= MAX_RELATED) break;
-      const t = await read(r);
-      if (t) relatedTasks.push({ t, rel });
-    }
+    const relatedTasks = (await mapLimit([...relations].slice(0, MAX_RELATED), READ_CONCURRENCY, async ([r, rel]) => ({ t: await read(r), rel }))).filter(
+      (x): x is { t: BriefingTaskSource; rel: BriefingRelation[] } => x.t !== null,
+    );
     const runs = await this.runsByTask([task.id, ...relatedTasks.map((x) => x.t.id)]);
 
     const related: BriefingRelatedTaskDTO[] = relatedTasks.map(({ t, rel }) => ({
@@ -144,17 +148,15 @@ export class BriefingService {
       const found = await tasker.tasks.queryTasks({ space: task.space, status: [category], sort: "updated", limit: MAX_OPEN_CANDIDATES });
       for (const t of found.tasks) if (t.status_category === category && t.ref !== task.ref && !refs.includes(t.ref)) refs.push(t.ref);
     }
-    const candidates: BriefingTaskSource[] = [];
-    for (const r of refs.slice(0, MAX_OPEN_CANDIDATES)) {
-      const t = await read(r);
-      if (t) candidates.push(t);
-    }
+    const candidates = (await mapLimit(refs.slice(0, MAX_OPEN_CANDIDATES), READ_CONCURRENCY, read)).filter((t): t is BriefingTaskSource => t !== null);
     const runs = await this.runsByTask(candidates.map((t) => t.id));
     const out: BriefingOpenPullRequestDTO[] = [];
     for (const t of candidates) {
       const taskRuns = runs.get(t.id) ?? [];
-      const ended = new Set(taskRuns.filter((r) => !isOpenRun(r.status) && r.pr).map((r) => r.pr!.trim()));
-      const prs = taskPullRequests(t, taskRuns).filter((p) => p.state === "open" || (p.state === null && !ended.has(p.url)));
+      // An ended run's PR is left out unless an open run of the task still uses it.
+      const stillOpen = new Set(taskRuns.filter((r) => isOpenRun(r.status) && r.pr).map((r) => prKey(r.pr!)));
+      const ended = new Set(taskRuns.filter((r) => !isOpenRun(r.status) && r.pr && !stillOpen.has(prKey(r.pr))).map((r) => prKey(r.pr!)));
+      const prs = taskPullRequests(t, taskRuns).filter((p) => p.state === "open" || (p.state === null && !ended.has(prKey(p.url))));
       if (!prs.length) continue;
       const own = taskFiles(t);
       out.push({
@@ -170,11 +172,16 @@ export class BriefingService {
       .slice(0, MAX_OPEN);
   }
 
-  /** The refs whose key names an existing space, in their order. */
-  private async inSpaces(refs: readonly string[]): Promise<string[]> {
-    const uris = [...new Set(refs.map((r) => `space://${r.slice(0, r.lastIndexOf("-"))}`))];
-    const described = uris.length ? await this.links.describe(uris, this.db) : new Map();
-    return refs.filter((r) => described.get(`space://${r.slice(0, r.lastIndexOf("-"))}`)?.exists);
+  /** The refs that name an existing task, in their order, each in its readable form once (not the task's own); one link lookup. */
+  private async existingTasks(refs: readonly string[], ownRef: string): Promise<string[]> {
+    const described = refs.length ? await this.links.describe(refs.map((r) => `task://${r}`), this.db) : new Map();
+    const out = new Set<string>();
+    for (const r of refs) {
+      const d = described.get(`task://${r}`);
+      const ref = d?.exists && d.readable ? d.readable.slice("task://".length) : null;
+      if (ref && ref !== ownRef) out.add(ref);
+    }
+    return [...out];
   }
 
   private async runsByTask(taskIds: string[]): Promise<Map<string, BriefingRunRow[]>> {

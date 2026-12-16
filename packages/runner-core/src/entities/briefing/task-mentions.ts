@@ -4,7 +4,8 @@
  * `runner.md §5`), other repo paths (`packages/x/src/y.ts`), task refs (`RUN-4`) and links
  * (`doc://arch/overview`, `https://...`). Pure: the briefing passes the names on, since the repo's
  * files are the runner's to read, not the server's. `CLAUDE.md` files are left out: they load on
- * their own (D72 (1)).
+ * their own (D72 (1)). Names are found by pattern, so a stray `D3` or `Q2` in prose can still show
+ * up (chemistry, versions, quarters the patterns don't recognize); the agent reads them as hints.
  */
 export interface TaskMentions {
   /** Decision ids in number order, each with the parts named (`D76 (5)` gives `{ id: "D76", parts: ["5"] }`). */
@@ -26,8 +27,10 @@ const MAX_RANGE = 20;
 
 const URI = /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>()[\]`'"]+/g;
 const DECISION_RANGE = /\bD(\d{1,4})(?:\s+to\s+|\s*[-–]\s*)D(\d{1,4})\b/g;
-const DECISION = /\bD(\d{1,4})\b(?:\s*\((\d+(?:\s*,\s*\d+)*)\))?/g;
-const QUESTION = /\bQ(\d{1,3})\b/g;
+// Not followed by `.` and a letter or digit, so "D3.js" isn't a decision.
+const DECISION = /\bD(\d{1,4})\b(?!\.\w)(?:\s*\((\d+(?:\s*,\s*\d+)*)\))?/g;
+// Not "Q3.js", and not a quarter: "due Q4", "by Q1", "Q4 2026", "Q2/27".
+const QUESTION = /(?<!\b(?:[Dd]ue|[Bb]y|[Ii]n|[Uu]ntil|[Bb]efore|[Aa]fter|[Ff]rom|[Oo]f|[Ee]nd|[Ff]or)\s+)\bQ(\d{1,3})\b(?!\.\w|\s*['’/-]?\s*\d{2,4}\b)/g;
 const DOC = /(?<![\w/.-])((?:[\w.-]+\/)*[\w.-]+\.md)\b(?:`?\s*§\s?(\d+(?:\.\d+)*))?/g;
 const PATH = /(?<![\w/.:@-])((?:[\w@.-]+\/)+[\w@.-]+\.[A-Za-z][A-Za-z0-9]{0,5})\b/g;
 const TASK_REF = /\b([A-Z][A-Z0-9]{0,9}-\d+)\b/g;

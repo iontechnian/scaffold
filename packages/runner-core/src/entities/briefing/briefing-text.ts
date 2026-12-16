@@ -12,14 +12,28 @@ const runText = (r: BriefingRunDTO) => `run ${r.attempt}: ${r.status}${r.pr ? `,
 const fileList = (files: readonly string[]) =>
   files.slice(0, FILES_PER_TASK).map(code).join(", ") + (files.length > FILES_PER_TASK ? ` and ${files.length - FILES_PER_TASK} more` : "");
 
-/** The description's headings moved below the briefing's own (`#` becomes `###`), outside code fences. */
+/**
+ * The description's headings moved below the briefing's own (`#` becomes `###`, capped at `######`),
+ * outside code fences. A fence closes only on a line of the opening fence's character, at least as
+ * long and with nothing after it (CommonMark), so a ~~~ inside a ``` block doesn't end it.
+ */
 function nested(markdown: string): string {
-  let fenced = false;
+  let fence: { char: string; length: number } | null = null;
   return markdown
     .split("\n")
     .map((line) => {
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return !fenced && /^#{1,4}\s/.test(line) ? `##${line}` : line;
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+        return line;
+      }
+      // A backtick fence's info string can't hold a backtick, so such a line is no fence.
+      if (marker && !(marker[1]![0] === "`" && marker[2]!.includes("`"))) {
+        fence = { char: marker[1]![0]!, length: marker[1]!.length };
+        return line;
+      }
+      const heading = /^( {0,3})(#{1,6})(\s.*|)$/.exec(line);
+      return heading ? `${heading[1]}${"#".repeat(Math.min(6, heading[2]!.length + 2))}${heading[3]}` : line;
     })
     .join("\n");
 }

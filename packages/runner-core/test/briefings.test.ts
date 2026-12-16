@@ -6,6 +6,8 @@ import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { RUNNER_PROCESS_SETTINGS, runnerModule, taskMentions } from "../src/index.js";
+import { mapLimit } from "../src/entities/briefing/map-limit.js";
+import { prKey, taskPullRequests } from "../src/entities/briefing/task-work.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -193,6 +195,52 @@ describe("briefingText", () => {
     const md = (await svc.services.briefings.get(svc.services, { task: "APP-2" })).markdown;
     expect(md).toContain("### Plan\n\n```\n# not a heading\n```\n#### Files");
   });
+
+  it("closes a fence only on its own kind and shifts every heading level, capped at six", async () => {
+    const { svc } = await open();
+    const description = ["````md", "~~~", "# inside", "```", "# still inside", "````", "#### Four", "##### Five", "###### Six", "#not a heading"].join("\n");
+    await svc.services.taskWrites.createTasks({ space: "APP", tasks: [{ title: "Fenced", description }] });
+    const md = (await svc.services.briefings.get(svc.services, { task: "APP-2" })).markdown;
+    expect(md).toContain(["````md", "~~~", "# inside", "```", "# still inside", "````", "###### Four", "###### Five", "###### Six", "#not a heading"].join("\n"));
+  });
+});
+
+describe("briefing reads", () => {
+  it("keeps only named refs that are tasks, and lists an open PR once however its URL is written", async () => {
+    const { svc, runner } = await open();
+    const s = svc.services;
+    await s.taskWrites.createTasks({ space: "APP", tasks: [{ title: "Names", description: "After WEB-1, WEB-999 and web-3. Not UTF-8." }] });
+    const b = await s.briefings.get(s, { task: "APP-2", comments: 0 });
+    expect(b.mentions.tasks).toEqual(["WEB-1"]);
+    expect(b.markdown).toContain("- Tasks: WEB-1\n");
+
+    // A failed run and an open one on the same PR, written two ways, and metadata.pr a third way.
+    await s.taskWrites.updateTask({ task: "WEB-6", metadata: { pr: "https://GitHub.com/acme/web/pull/7/" } });
+    const failed = await runner.services.runs.open("sandbox-1", { task: "WEB-6" });
+    await runner.services.runs.update(failed.id, { pr: "https://github.com/acme/web/pull/7/files", status: "failed" });
+    const again = await runner.services.runs.open("sandbox-1", { task: "WEB-6" });
+    await runner.services.runs.update(again.id, { pr: "https://github.com/acme/web/pull/7" });
+    const web4 = await s.briefings.get(s, { task: "WEB-4", comments: 0 });
+    expect(web4.open_pull_requests.find((p) => p.ref === "WEB-6")!.pull_requests).toEqual([{ url: "https://github.com/acme/web/pull/7", state: "open", title: null }]);
+  });
+
+  it("dedups PRs by owner, repo and number, and runs reads with a cap", async () => {
+    expect(prKey("https://github.com/Acme/Web/pull/5/")).toBe(prKey("https://github.com/acme/web/pull/5"));
+    expect(prKey("https://github.com/acme/web/pull/5")).not.toBe(prKey("https://github.com/acme/web/pull/50"));
+    const prs = taskPullRequests({ metadata: { pr: ["https://github.com/acme/web/pull/5/", "https://github.com/ACME/web/pull/5"] }, pull_requests: [{ url: "https://github.com/acme/web/pull/5", repo: "acme/web", number: 5, title: "Five", state: "merged", draft: false }] }, []);
+    expect(prs).toEqual([{ url: "https://github.com/acme/web/pull/5", state: "merged", title: "Five" }]);
+
+    let running = 0;
+    let most = 0;
+    const out = await mapLimit([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return n * 2;
+    });
+    expect(out).toEqual([2, 4, 6, 8, 10, 12, 14]);
+    expect(most).toBe(3);
+  });
 });
 
 describe("taskMentions", () => {
@@ -210,5 +258,11 @@ describe("taskMentions", () => {
       { id: "D42", parts: [] },
       { id: "D90", parts: [] },
     ]);
+  });
+
+  it("doesn't take D3.js, quarters or Q2.x for decisions and questions", () => {
+    const m = taskMentions("Uses D3.js, due Q4, ships Q1 2027, Q3/27, by Q2. Q2.5 is a version. See D7 and Q10, and Q3.");
+    expect(m.decisions).toEqual([{ id: "D7", parts: [] }]);
+    expect(m.questions).toEqual(["Q3", "Q10"]);
   });
 });
