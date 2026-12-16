@@ -10,6 +10,7 @@ import type { RunnerSpacesTable } from "../entities/runner-space/runner-space.ta
 import type { RunsTable } from "../entities/run/run.table.js";
 import type { RunStagesTable } from "../entities/run-stage/run-stage.table.js";
 import type { RunDecisionsTable } from "../entities/run-decision/run-decision.table.js";
+import type { SandboxDefinitionsTable } from "../entities/sandbox/sandbox.table.js";
 
 export interface RunnerDB extends PlatformDB {
   runners: RunnersTable;
@@ -17,4 +18,5 @@ export interface RunnerDB extends PlatformDB {
   runs: RunsTable;
   run_stages: RunStagesTable;
   run_decisions: RunDecisionsTable;
+  sandbox_definitions: SandboxDefinitionsTable;
 }

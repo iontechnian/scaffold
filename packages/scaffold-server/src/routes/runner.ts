@@ -5,6 +5,7 @@ import { registerRunnerSpaceRoutes } from "./runner-spaces.js";
 import { registerRunnerWorkRoutes } from "./runner-work.js";
 import { registerRunnerRoutes } from "./runners.js";
 import { registerRunRoutes } from "./runs.js";
+import { registerSandboxRoutes } from "./sandboxes.js";
 
 /** The runner module's /api routes, one line per entity. Routes are thin: they validate input and call `c.get("svc")`. */
 export function registerRunnerModuleRoutes(app: App) {
@@ -14,4 +15,5 @@ export function registerRunnerModuleRoutes(app: App) {
   registerRunRoutes(app);
   registerRunnerQuestionRoutes(app);
   registerBriefingRoutes(app);
+  registerSandboxRoutes(app);
 }

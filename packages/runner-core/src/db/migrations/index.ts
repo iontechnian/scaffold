@@ -1,6 +1,7 @@
 import type { Migration } from "kysely/migration";
 import { m0001_runners } from "./0001_runners.js";
 import { m0002_runs } from "./0002_runs.js";
+import { m0003_sandboxes } from "./0003_sandboxes.js";
 
 /**
  * The runner module's migrations, keyed by the name the database records, each prefixed `runner/`
@@ -13,4 +14,5 @@ import { m0002_runs } from "./0002_runs.js";
 export const migrations: Record<string, Migration> = {
   "runner/0001_runners": m0001_runners,
   "runner/0002_runs": m0002_runs,
+  "runner/0003_sandboxes": m0003_sandboxes,
 };
