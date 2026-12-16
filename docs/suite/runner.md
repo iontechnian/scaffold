@@ -39,15 +39,17 @@ A program does the fixed steps for free, pulls before every task, and starts eve
 
 ## 2. Sandboxes: definition and instance
 
-A **sandbox definition** (RUN-9; admin-only, HTTP and CLI, not MCP) holds:
+A **sandbox definition** (RUN-9, D82; written by admins over HTTP and the CLI, not MCP; read by anyone signed in, the runner included) holds:
 
 - the repos to clone: by default those of the spaces assigned to it (a space has one repo, D64);
 - setup commands (`npm ci && npm run build`), and the base image or toolchain;
 - the firewall allowlist;
 - the secrets it needs, **by name only**; values stay with the launcher (§8);
-- runner settings: how many tasks at once, default model, review effort, retry limit, budgets (RUN-12).
+- runner settings: how many tasks at once, the agents' models, review effort, retry limit (unset ones read as D76's defaults), budgets (RUN-12).
 
-A **sandbox instance** is a running container made from a definition. It holds the runner, the clones and worktrees, a Postgres for tests and a Claude login. Today's `sandbox/` folder becomes the first definition.
+Each edit that changes a definition moves its `version` up by one. `GET /api/sandboxes/<name>` reads one, `scaffold-admin sandbox create|update --file <json>` writes one, and `sandbox/definition.json` is the scaffold repo's own.
+
+A **sandbox instance** is a running container made from a definition. It holds the runner, the clones and worktrees, a Postgres for tests and a Claude login. Today's `sandbox/` folder is described by the first definition, `sandbox/definition.json`; until the launcher (RUN-10) builds from definitions, the folder's files are still what makes the container.
 
 ## 3. The host launcher
 
@@ -101,7 +103,7 @@ Every reply has the shape `{ decision, reason, payload }`, where `payload` holds
 
 ## 7. Runs in the tracker, and what scaffold shows
 
-- **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces. An admin removes one (RUN-15, D79), freeing its name; not while it has open runs (an admin can end a lost runner's runs first, D80).
+- **Runner** (RUN-3): name, version, the definition it was made from and that definition's version (RUN-9, D82 (6)), last heartbeat (shown as online or offline), its spaces. An admin removes one (RUN-15, D79), freeing its name; not while it has open runs (an admin can end a lost runner's runs first, D80).
 - **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`; only its runner writes it, except that an admin may end the open run of a runner that has gone offline, e.g. after its token was lost (RUN-16, D80), and every change shows in the task's history (D78). A task's runs are readable over HTTP and MCP (`list_runs`). Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
 - **Web UI** (RUN-7): a runner page (status, spaces, current work, open questions) and a task's runs in the task drawer. Budgets per task, per run and across sandboxes come later (RUN-12), since all sandboxes share one Claude account's limits.
 
@@ -131,6 +133,6 @@ Nothing is left to settle for phase 1. RUN-1 decided:
 - **Q13 → D73:** release by status (`todo`, in an assigned space).
 - **Q14 → D74:** a `runner` module.
 - **D75:** merge mode, a per-space process setting `runner_merges_prs`, off by default; waiting PRs are kept mergeable.
-- **D76:** the runner's settings and defaults (concurrency, models, review effort, retry limit, the build prompt), in the runner's config until RUN-9.
+- **D76:** the runner's settings and defaults (concurrency, models, review effort, retry limit, the build prompt), in the runner's config until RUN-9 (which stores them in the sandbox definition, D82; the runner reading them from there is a follow-up).
 
 Later, not phase 1: acting on review comments the person leaves on a waiting PR without moving the task back to To Do.

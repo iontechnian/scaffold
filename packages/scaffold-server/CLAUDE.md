@@ -12,6 +12,8 @@ Runners (RUN-3, docs/suite/runner.md, decisions.md D74, D77) are routes in the r
 
 A runner's open questions (RUN-7) are `routes/runner-questions.ts` in the same group: `GET /api/runners/:runner/questions`, over `svc.services.runQuestions.list(svc.services, ...)`, for anyone signed in; the web's Runners screen reads them.
 
+Sandbox definitions (RUN-9, runner.md §2, D82) are `routes/sandboxes.ts` in the same runner group: `GET /api/sandboxes`, `GET /api/sandboxes/:sandbox` (anyone signed in), `POST /api/sandboxes` and `PATCH /api/sandboxes/:sandbox` (admin-only in the service), over `svc.services.sandboxes.*(svc.services, ...)` so spaces are read through the request's Tasker services; the CLI is `scaffold-admin sandbox list|show|create|update` (`admin-sandbox.ts`, definitions as JSON files, unknown fields refused).
+
 A build agent's briefing (RUN-8, runner.md §5) is `routes/briefings.ts` in the same runner group: `GET /api/briefings/:task?comments=N`, over `svc.services.briefings.get(svc.services, ...)`, for anyone signed in; the runner fetches it before starting a build agent and puts its `markdown` in the prompt.
 
 A task's pull requests (GH-12) are linked and unlinked by the drawer through `POST /api/tasks/:ref/pull-requests` (`{ pull_request }`) and `DELETE /api/tasks/:ref/pull-requests?pull_request=...` (`routes/pull-requests.ts`, in GitHub's group `routes/github.ts`), over `svc.services.pullRequests` `link`/`unlink`; reading them is get_task's `pull_requests`.

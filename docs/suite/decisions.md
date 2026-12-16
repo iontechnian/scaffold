@@ -87,6 +87,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
 - [D80](decisions/D80-an-admin-ends-a-lost-runner-s-open-run.md) (2026-12-16, RUN-16; amends D78 (1)) An admin ends a lost runner's open run: not while the runner is online, a running stage only when named, logged in the task's history
 - [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
+- [D82](decisions/D82-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from
 
 ## Open questions
 
