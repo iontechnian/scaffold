@@ -36,18 +36,25 @@ export function usageDTO(u: UsageColumns): UsageDTO {
 
 /**
  * A run's totals, as a DTO. Each row holds its session's totals so far (the SDK reports a resumed
- * session's whole spend again), so rows of one session count once, from the last of them in `rows`'
- * order (pass them oldest first); rows without a session are each their own.
+ * session's whole spend again), so a session counts once, with each field at its highest over the
+ * session's rows: a session's counts only grow, so the highest is the latest that reported, and a row
+ * that hasn't reported yet (zeros) or an earlier one listed later takes nothing away. Rows without a
+ * session are each their own.
  */
 export function sumUsage(rows: readonly (UsageColumns & { session_id: string | null })[]): UsageDTO {
-  const latest = new Map<string, UsageColumns>();
-  const own: UsageColumns[] = [];
-  for (const r of rows) {
-    if (r.session_id === null) own.push(r);
-    else latest.set(r.session_id, r);
-  }
+  const keys = Object.keys(NO_USAGE) as (keyof UsageColumns)[];
+  const sessions = new Map<string, UsageColumns>();
   const total = { ...NO_USAGE };
-  for (const r of [...own, ...latest.values()]) for (const k of Object.keys(total) as (keyof UsageColumns)[]) total[k] += r[k];
+  for (const r of rows) {
+    if (r.session_id === null) {
+      for (const k of keys) total[k] += r[k];
+      continue;
+    }
+    const seen = sessions.get(r.session_id) ?? { ...NO_USAGE };
+    for (const k of keys) seen[k] = Math.max(seen[k], r[k]);
+    sessions.set(r.session_id, seen);
+  }
+  for (const s of sessions.values()) for (const k of keys) total[k] += s[k];
   return usageDTO(total);
 }
 

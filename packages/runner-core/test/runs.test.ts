@@ -198,6 +198,22 @@ describe("runs", () => {
     expect(after.decisions.map((d) => d.decision)).toEqual(["park", "park", "park", "park"]);
   });
 
+  it("keeps a resumed session's spend while a follow-up on it hasn't reported usage", async () => {
+    const { runner } = await open();
+    const r = runner.services;
+    const run = await r.runs.open("sandbox-1", { task: "WEB-1" });
+    const build = await r.runStages.start(run.id, { stage: "build", session_id: "sess-b", usage: { input_tokens: 1000, output_tokens: 200, total_cost_usd: 0.1 } });
+    await r.runStages.update(run.id, build.id, { status: "succeeded" });
+    // A decision taken in the build's session, with smaller totals, listed after every stage by the view.
+    await r.runDecisions.record(run.id, { point: "review_finding", decision: "follow_up", reason: "fix it", session_id: "sess-b", usage: { input_tokens: 900 } });
+    // The follow-up resumes the build's session and starts before it reports any usage.
+    const follow = await r.runStages.start(run.id, { stage: "follow-up", session_id: "sess-b" });
+    const build_only = { input_tokens: 1000, output_tokens: 200, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.1 };
+    expect((await r.runs.get(run.id)).usage).toEqual(build_only);
+    await r.runStages.update(run.id, follow.id, { status: "failed" });
+    expect((await r.runs.get(run.id)).usage).toEqual(build_only);
+  });
+
   it("keeps a deleted task's runs readable by its id", async () => {
     const { svc, runner } = await open();
     const run = await runner.services.runs.open("sandbox-1", { task: "WEB-1" });
