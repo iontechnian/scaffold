@@ -12,5 +12,8 @@ test("a body that names the task after a linking keyword is kept", () => {
 test("other mentions get a Task: line", () => {
   assert.ok(!linksTask("Builds on RUN-2's scripts", "RUN-2"));
   assert.ok(!linksTask("Task: RUN-20", "RUN-2"));
+  assert.ok(!linksTask("Fixes TASKER-9 (follow-up to RUN-2)", "RUN-2"));
+  assert.ok(!linksTask("Fixes TASKER-9. See RUN-2", "RUN-2"));
+  assert.ok(!linksTask("Task: RUN-2-x", "RUN-2"));
   assert.equal(withTaskLine("Summary\n", "RUN-2"), "Summary\n\nTask: RUN-2");
 });

@@ -10,7 +10,7 @@
 // see lib/report.mjs.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { exec, firstLine } from "./lib/exec.mjs";
 import { isRef, isTaskBranch } from "./lib/branch-name.mjs";
@@ -37,6 +37,9 @@ await main("ship", async () => {
   const root = mainRoot();
   const wt = worktreeDir(root, ref);
   const rel = `.worktrees/${ref}`;
+  const inside = relative(wt, process.cwd());
+  if (!keep && (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))))
+    throw usage(`run ship from the main checkout (${root}), not from inside ${rel}, which it removes`);
   if (!existsSync(wt)) throw stop(`${rel} doesn't exist: nothing to ship (start the task first)`);
   const branch = git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (!isTaskBranch(ref, branch)) throw stop(`${rel} is on ${branch}, not a ${ref}-... branch`);
@@ -67,6 +70,7 @@ await main("ship", async () => {
   let url;
   if (open) {
     url = open.url;
+    if (args.values.title !== undefined || bodyFile) out(`warn  --title and --body-file apply only when ship opens the PR; PR #${open.number} keeps its own (edit it with gh pr edit)`);
     ok(`PR #${open.number} updated`, "follow-up build");
   } else {
     const dir = mkdtempSync(join(tmpdir(), "scaffold-ship-"));

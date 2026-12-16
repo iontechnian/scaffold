@@ -61,6 +61,13 @@ test("start a first build, ship it, then start and ship a follow-up", { skip: pr
     sh(wt, "git", "add", ".");
     sh(wt, "git", "commit", "--quiet", "-m", "RUN-2: a");
     assert.equal(run("ship", "RUN-2").status, 2); // a first build needs a body
+    // ship refuses to run from inside the worktree it removes, and check from the main checkout.
+    r = spawnSync(process.execPath, [script("ship"), "RUN-2", "--body-file", body], { cwd: wt, env, encoding: "utf8" });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /run ship from the main checkout/);
+    r = run("check");
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /this is the main checkout/);
     r = run("ship", "RUN-2", "--body-file", body);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout.trim().split("\n").pop(), "https://github.com/acme/repo/pull/1");

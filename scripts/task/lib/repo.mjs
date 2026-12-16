@@ -1,6 +1,6 @@
 // What the task scripts ask git and gh about the repository. Every function takes the main
-// checkout's root, found from the current directory, so a script works the same when run from the
-// main checkout or from inside a task's worktree.
+// checkout's root, which mainRoot finds from the current directory (the main checkout or a task's
+// worktree).
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { exec, firstLine } from "./exec.mjs";
@@ -34,6 +34,9 @@ export function taskBranches(root, ref) {
   return { local: list("refs/heads/"), remote: list("refs/remotes/origin/") };
 }
 
+/** Whether a local branch or origin's copy of it exists. */
+export const hasRef = (root, ref) => exec("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: root }).ok;
+
 /** How many commits `a` has that `b` doesn't. */
 export const commitsAhead = (root, a, b) => Number(git(root, ["rev-list", "--count", `${b}..${a}`]));
 
@@ -49,7 +52,7 @@ export function pullRequests(root, branch) {
  * deleted after the merge still counts. Same shape as pullRequests.
  */
 export function taskPullRequests(root, ref) {
-  const r = exec("gh", ["pr", "list", "--state", "all", "--search", `${ref} in:title`, "--json", "number,state,url,mergeable,headRefName,title"], { cwd: root });
+  const r = exec("gh", ["pr", "list", "--state", "all", "--search", `"${ref}" in:title`, "--limit", "500", "--json", "number,state,url,mergeable,headRefName,title"], { cwd: root });
   if (!r.ok) throw fail(`gh pr list failed: ${firstLine(r.stderr || r.stdout)}`, r.out);
   return JSON.parse(r.stdout || "[]").filter((pr) => pr.title.startsWith(`${ref}:`) || isTaskBranch(ref, pr.headRefName));
 }

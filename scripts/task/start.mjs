@@ -11,7 +11,7 @@
 import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
 import { branchName, isRef } from "./lib/branch-name.mjs";
-import { commitsAhead, git, mainRoot, pullRequests, taskBranches, taskPullRequests, worktreeDir, worktreeExists } from "./lib/repo.mjs";
+import { commitsAhead, git, hasRef, mainRoot, pullRequests, taskBranches, taskPullRequests, worktreeDir, worktreeExists } from "./lib/repo.mjs";
 import { fail, main, ok, failed, seconds, stop, tail, usage } from "./lib/report.mjs";
 import { planStart } from "./lib/start-plan.mjs";
 
@@ -33,7 +33,11 @@ await main("start", async () => {
   const [ref, ...extra] = args.positionals;
   if (!ref || extra.length || !isRef(ref)) throw usage(`usage: start <REF> (--title "<task title>" | --follow-up [--conflict-ok]) [--no-build]`);
   const { title, "follow-up": followUp, "conflict-ok": conflictOk, "no-build": noBuild } = args.values;
-  if (followUp && title) throw usage("--title is for a first build; a follow-up build takes the branch of the open PR");
+  if (followUp && title !== undefined) throw usage("--title is for a first build; a follow-up build takes the branch of the open PR");
+  if (!followUp && title === undefined) throw usage(`a first build needs --title "<task title>" to name the branch; a follow-up build takes --follow-up`);
+  if (conflictOk && !followUp) throw usage("--conflict-ok is for a follow-up build (--follow-up)");
+  const branch = title ? branchName(ref, title) : null;
+  if (title !== undefined && !branch) throw usage(`--title "${title}" has no letters or digits to name a branch with`);
 
   const root = mainRoot();
   let t = Date.now();
@@ -50,9 +54,12 @@ await main("start", async () => {
   for (const pr of taskPullRequests(root, ref)) {
     const known = (prs[pr.headRefName] ??= []);
     if (!known.some((p) => p.number === pr.number)) known.push(pr);
+    // A PR found by title may have a branch not named <REF>-...: look it up by its exact name.
+    if (!local.includes(pr.headRefName) && hasRef(root, `refs/heads/${pr.headRefName}`)) local.push(pr.headRefName);
+    if (!remote.includes(pr.headRefName) && hasRef(root, `refs/remotes/origin/${pr.headRefName}`)) remote.push(pr.headRefName);
+    if (local.includes(pr.headRefName) && remote.includes(pr.headRefName) && !(pr.headRefName in ahead))
+      ahead[pr.headRefName] = commitsAhead(root, pr.headRefName, `origin/${pr.headRefName}`);
   }
-  const branch = title ? branchName(ref, title) : null;
-  if (title && !branch) throw usage(`--title "${title}" has no letters or digits to name a branch with`);
   const plan = planStart({ ref, followUp, branch, conflictOk, worktreeExists: worktreeExists(root, ref), local, remote, prs, ahead });
   if (plan.usage) throw usage(plan.usage);
   if (plan.stop) throw stop(plan.stop);

@@ -8,7 +8,7 @@ const argv = process.argv.slice(2);
 const opt = (name) => argv[argv.indexOf(name) + 1];
 
 if (argv[0] === "pr" && argv[1] === "list") {
-  const search = argv.includes("--search") ? opt("--search").replace(/ in:title$/, "") : null;
+  const search = argv.includes("--search") ? opt("--search").replace(/ in:title$/, "").replaceAll('"', "") : null;
   const match = (pr) => (search ? pr.title.includes(search) : pr.headRefName === opt("--head"));
   process.stdout.write(JSON.stringify(state.prs.filter(match)));
 } else if (argv[0] === "pr" && argv[1] === "create") {

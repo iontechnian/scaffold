@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/task/check.mjs [--postgres] [--ui]   (run it inside the task's worktree)
+// scripts/task/check.mjs [--postgres] [--ui] [--allow-main]   (run it inside the task's worktree)
 //
 // The checks docs/task-workflow.md asks for before a push, with short output: build, typecheck,
 // the tests on SQLite, the tests on Postgres (when SCAFFOLD_TEST_DATABASE_URL or
@@ -10,11 +10,11 @@
 // Exit codes: see lib/report.mjs.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
-import { git } from "./lib/repo.mjs";
+import { git, mainRoot } from "./lib/repo.mjs";
 import { fail, failed, main, ok, out, seconds, tail, usage } from "./lib/report.mjs";
 import { failureReport, testCounts } from "./lib/vitest-summary.mjs";
 
@@ -23,11 +23,15 @@ const COMPOSE_TEST_URL = "postgres://tasker:tasker@127.0.0.1:55432/tasker_test";
 await main("check", async () => {
   let args;
   try {
-    args = parseArgs({ options: { postgres: { type: "boolean", default: false }, ui: { type: "boolean", default: false } } });
+    args = parseArgs({
+      options: { postgres: { type: "boolean", default: false }, ui: { type: "boolean", default: false }, "allow-main": { type: "boolean", default: false } },
+    });
   } catch (e) {
-    throw usage(`${e.message}; usage: check [--postgres] [--ui]`);
+    throw usage(`${e.message}; usage: check [--postgres] [--ui] [--allow-main]`);
   }
-  const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
+  const root = resolve(git(process.cwd(), ["rev-parse", "--show-toplevel"]));
+  if (root === resolve(mainRoot()) && !args.values["allow-main"])
+    throw usage("this is the main checkout, not a task's worktree: cd into .worktrees/<REF> first (--allow-main checks the main checkout on purpose)");
   const problems = [];
   const details = [];
   const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" };
@@ -81,7 +85,7 @@ await main("check", async () => {
   runTests("test sqlite", sqliteEnv);
 
   const { readEnv } = await import(pathToFileURL(join(root, "packages/platform-core/dist/index.js")).href);
-  let pgUrl = readEnv("TEST_DATABASE_URL") || process.env.SANDBOX_POSTGRES_URL || null;
+  let pgUrl = readEnv("TEST_DATABASE_URL")?.trim() || process.env.SANDBOX_POSTGRES_URL?.trim() || null;
   if (!pgUrl && args.values.postgres) {
     const t = Date.now();
     const r = exec("docker", ["compose", "-f", "compose.test.yaml", "up", "-d", "--wait"], { cwd: root });
