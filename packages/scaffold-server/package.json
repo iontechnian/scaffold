@@ -29,6 +29,8 @@
     "@scaffold/github-mcp": "0.1.0",
     "@scaffold/platform-core": "0.1.0",
     "@scaffold/platform-mcp": "0.1.0",
+    "@scaffold/runner-core": "0.1.0",
+    "@scaffold/runner-mcp": "0.1.0",
     "@scaffold/tasker-core": "0.1.0",
     "@scaffold/tasker-mcp": "0.1.0",
     "hono": "^4.13.17",

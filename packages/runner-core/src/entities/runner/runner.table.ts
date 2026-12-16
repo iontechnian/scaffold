@@ -1,0 +1,18 @@
+/**
+ * `runners`: one row per registered runner (docs/suite/runner.md §7, decisions.md D74). `name` is
+ * unique and lowercase; `actor_id` is the actor whose token registered it, the only one whose
+ * heartbeats it accepts. `last_heartbeat_at` decides online or offline (`runner-status.ts`).
+ */
+export interface RunnersTable {
+  /** `rnr_...` */
+  id: string;
+  name: string;
+  version: string;
+  /** The sandbox it runs in (a definition's name from RUN-9; free text until then). */
+  sandbox: string | null;
+  actor_id: string;
+  registered_at: string;
+  /** When its name, version or sandbox last changed (registration), not its heartbeats. */
+  updated_at: string;
+  last_heartbeat_at: string;
+}

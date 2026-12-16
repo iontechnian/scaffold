@@ -1,0 +1,11 @@
+import type { App } from "../env.js";
+import { registerRunnerSpaceRoutes } from "./runner-spaces.js";
+import { registerRunnerWorkRoutes } from "./runner-work.js";
+import { registerRunnerRoutes } from "./runners.js";
+
+/** The runner module's /api routes, one line per entity. Routes are thin: they validate input and call `c.get("svc")`. */
+export function registerRunnerModuleRoutes(app: App) {
+  registerRunnerRoutes(app);
+  registerRunnerSpaceRoutes(app);
+  registerRunnerWorkRoutes(app);
+}

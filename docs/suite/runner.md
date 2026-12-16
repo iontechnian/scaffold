@@ -1,6 +1,6 @@
 # Runners and sandboxes
 
-Scaffold as the entry point for getting planned work built. A space is assigned a **sandbox**, a container made from a definition (repos, setup, allowlist, required secrets). The **runner** inside it pulls the space's released tasks, builds, reviews and merges them, and calls a short-lived **decision agent** only when judgment is needed. Scaffold stores and shows sandboxes, runners and runs; a **host launcher**, a separate tool, makes the containers. Tasks: the `RUN` space. Decisions: D69 to D76 (Q12 to Q14 were settled by RUN-1 as D72 to D74).
+Scaffold as the entry point for getting planned work built. A space is assigned a **sandbox**, a container made from a definition (repos, setup, allowlist, required secrets). The **runner** inside it pulls the space's released tasks, builds, reviews and merges them, and calls a short-lived **decision agent** only when judgment is needed. Scaffold stores and shows sandboxes, runners and runs; a **host launcher**, a separate tool, makes the containers. Tasks: the `RUN` space. Decisions: D69 to D77 (Q12 to Q14 were settled by RUN-1 as D72 to D74).
 
 This replaces the LLM build-loop coordinator ([../build-loop.md](../build-loop.md)) and takes over phase 3 of [../pipeline.md](../pipeline.md).
 

@@ -42,12 +42,12 @@ it("lists and sets them over HTTP and shows them in process; the built CLI sets 
   };
 
   const listed = (await send("GET", "/api/spaces/WEB/process")).body.settings.map((s: { name: string }) => s.name);
-  expect(listed).toEqual(["evidence_required_for_review", "new_tasks_start_in_backlog", "pr_opened_moves_to_review", "pr_merged_moves_to_done"]);
+  expect(listed).toEqual(["evidence_required_for_review", "new_tasks_start_in_backlog", "pr_opened_moves_to_review", "pr_merged_moves_to_done", "runner_merges_prs"]);
   const set = await send("PUT", "/api/spaces/WEB/process", { name: "pr_opened_moves_to_review", value: true });
   expect(set.status).toBe(200);
   const bad = await send("PUT", "/api/spaces/WEB/process", { name: "pr_typo", value: true });
   expect(bad.status).toBe(400);
-  expect(bad.body.hint).toContain("pr_opened_moves_to_review, pr_merged_moves_to_done");
+  expect(bad.body.hint).toContain("pr_opened_moves_to_review, pr_merged_moves_to_done, runner_merges_prs");
   expect((await svc.services.tasks.getTask("WEB-1")).process).toEqual({ pr_opened_moves_to_review: true });
   await svc.close();
 

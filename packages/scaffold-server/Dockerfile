@@ -19,6 +19,8 @@ COPY packages/diagram-mcp/package.json packages/diagram-mcp/
 COPY packages/diagram-web/package.json packages/diagram-web/
 COPY packages/github-core/package.json packages/github-core/
 COPY packages/github-mcp/package.json packages/github-mcp/
+COPY packages/runner-core/package.json packages/runner-core/
+COPY packages/runner-mcp/package.json packages/runner-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
 # Storybook (dev only, nothing of it ships): listed so `npm ci` matches the lockfile.
@@ -64,6 +66,10 @@ COPY --from=build /app/packages/github-core/package.json packages/github-core/
 COPY --from=build /app/packages/github-core/dist packages/github-core/dist
 COPY --from=build /app/packages/github-mcp/package.json packages/github-mcp/
 COPY --from=build /app/packages/github-mcp/dist packages/github-mcp/dist
+COPY --from=build /app/packages/runner-core/package.json packages/runner-core/
+COPY --from=build /app/packages/runner-core/dist packages/runner-core/dist
+COPY --from=build /app/packages/runner-mcp/package.json packages/runner-mcp/
+COPY --from=build /app/packages/runner-mcp/dist packages/runner-mcp/dist
 COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-server/
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
 # diagram-web needs no runtime COPY: Vite bundles it into scaffold-web's dist.
