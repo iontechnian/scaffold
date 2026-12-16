@@ -31,9 +31,8 @@ export class RunnerView {
         .filter((a) => a.runner_id === row.id)
         .map((a) => {
           const d = described.get(`space://${a.space_id}`);
-          return d?.exists && d.readable
-            ? { key: d.readable.slice("space://".length), name: d.title ?? d.readable, archived: d.archived === true }
-            : { key: a.space_id, name: a.space_id, archived: false };
+          const key = d?.exists && d.readable ? d.readable.slice("space://".length) : null;
+          return key ? { key, name: d!.title ?? key, archived: d!.archived === true } : { key: a.space_id, name: a.space_id, archived: false };
         })
         .sort((a, b) => a.key.localeCompare(b.key));
       return {

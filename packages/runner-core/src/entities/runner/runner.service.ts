@@ -46,18 +46,20 @@ export class RunnerService {
     const now = this.clock.now();
     const me = this.scope.actor.id;
     return this.db.transaction().execute(async (trx) => {
-      const before = await this.rows.byName(trx, name);
+      let before = await this.rows.byName(trx, name);
       if (!before) {
         const row: RunnersTable = { id: this.ids.newId("rnr"), name, version: input.version, sandbox, actor_id: me, registered_at: now, updated_at: now, last_heartbeat_at: now };
-        if (!(await this.rows.insert(trx, row))) {
-          throw new ScaffoldError("CONFLICT", `Runner "${name}" was registered by someone else just now.`, "Register again: if the name is now another actor's, pick another name.");
+        if (await this.rows.insert(trx, row)) {
+          await this.activity.log(trx, {
+            subject: `runner://${row.id}`,
+            action: "runner_registered",
+            summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}` : ""})`,
+          });
+          return this.view.one(trx, row);
         }
-        await this.activity.log(trx, {
-          subject: `runner://${row.id}`,
-          action: "runner_registered",
-          summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}` : ""})`,
-        });
-        return this.view.one(trx, row);
+        // Registered meanwhile (a retried request, or another actor): carry on as registering again.
+        before = await this.rows.byName(trx, name);
+        if (!before) throw new ScaffoldError("CONFLICT", `Runner "${name}" couldn't be registered just now.`, "Register again.");
       }
       if (before.actor_id !== me) {
         throw new ScaffoldError(

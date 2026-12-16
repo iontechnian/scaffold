@@ -9,6 +9,8 @@ import type { ListWorkInput } from "./work.shapes.js";
 import type { WorkTaskerServices } from "./work-services.port.js";
 
 const DEFAULT_LIMIT = 50;
+/** Read every ready todo task of a space in one query (as GitHub's backfill reads a space's tasks), so the count stays exact after filtering. */
+const QUERY_CAP = 5000;
 
 /**
  * A runner's released work (docs/suite/runner.md §4, decisions.md D73): release is a status, so
@@ -38,13 +40,16 @@ export class ReleasedWorkService {
       .sort((a, b) => a.key.localeCompare(b.key));
     const spaces: SpaceWorkDTO[] = [];
     for (const s of live) {
-      const found = await tasker.tasks.queryTasks({ space: s.key, status: ["todo"], ready_only: true, limit });
+      // Tasker's status filter matches names too, so a status named "Todo" in another category would
+      // come back as well; only the category releases a task (D73), so they are filtered out here.
+      const found = await tasker.tasks.queryTasks({ space: s.key, status: ["todo"], ready_only: true, limit: QUERY_CAP });
+      const released = found.tasks.filter((t) => t.status_category === "todo");
       const settings = await tasker.processSettings.getProcessSettings({ space: s.key });
       spaces.push({
         space: s.key,
         name: s.name,
         runner_merges_prs: settings.settings.find((x) => x.name === RUNNER_MERGES_PRS)?.value ?? false,
-        tasks: found.tasks.map((t) => ({
+        tasks: released.slice(0, limit).map((t) => ({
           ref: t.ref,
           id: t.id,
           title: t.title,
@@ -56,8 +61,8 @@ export class ReleasedWorkService {
           lease_owner: t.lease_owner,
           updated_at: t.updated_at,
         })),
-        total: found.total,
-        has_more: found.has_more,
+        total: released.length,
+        has_more: released.length > limit,
       });
     }
     return { runner: r.name, spaces };

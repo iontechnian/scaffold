@@ -65,6 +65,9 @@ describe("RunnerService", () => {
     await runner.services.runners.register({ name: "sandbox-1", version: "1" });
     const other = await issue("other-bot", "agent", "member");
     await expect(other.services.runners.register({ name: "sandbox-1", version: "1" })).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("sandbox-bot's token") });
+    // A first registration retried by the same actor is registering again, not a conflict.
+    const [one, two] = await Promise.all([other.services.runners.register({ name: "other-1", version: "1" }), other.services.runners.register({ name: "other-1", version: "1" })]);
+    expect(one.id).toBe(two.id);
     await expect(other.services.runners.heartbeat("sandbox-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(svc.services.runners.heartbeat("sandbox-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(runner.services.runners.heartbeat("sandbox-2")).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("GET /api/runners") });
@@ -136,6 +139,9 @@ describe("ReleasedWorkService", () => {
         { title: "Parent", subtasks: [{ title: "Child" }] },
       ],
     });
+    // A backlog status named like the todo category doesn't release its tasks (D73: only the category does).
+    await svc.services.statuses.createStatus({ space: "WEB", name: "Todo", category: "backlog" });
+    await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Named todo", status: "Todo" }] });
     await svc.services.dependencies.setDependency({ task: "WEB-3", depends_on: "WEB-4" });
     await svc.services.taskWrites.createTasks({ space: "OLD", tasks: [{ title: "Archived space's" }] });
     await svc.services.spaces.updateSpace({ space: "OLD", archived: true });

@@ -6,11 +6,16 @@
  */
 export interface WorkTaskerServices {
   tasks: {
-    queryTasks(input: { space: string; status: string[]; ready_only: true; limit: number }): Promise<{ tasks: readonly ReleasedTaskSource[]; total: number; has_more: boolean }>;
+    queryTasks(input: { space: string; status: string[]; ready_only: true; limit: number }): Promise<{ tasks: readonly TaskSummarySource[] }>;
   };
   processSettings: {
     getProcessSettings(input: { space: string }): Promise<{ settings: readonly { name: string; value: boolean }[] }>;
   };
+}
+
+/** The fields of Tasker's task summary the listing reads (`status_category` to check the release) and passes on. */
+export interface TaskSummarySource extends ReleasedTaskSource {
+  status_category: string;
 }
 
 /** The fields of Tasker's task summary the listing passes on. */
