@@ -10,12 +10,12 @@
 // see lib/report.mjs.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { exec, firstLine } from "./lib/exec.mjs";
 import { isRef, isTaskBranch } from "./lib/branch-name.mjs";
 import { withTaskLine } from "./lib/pr-body.mjs";
-import { git, mainRoot, pullRequests, worktreeDir } from "./lib/repo.mjs";
+import { git, isInside, mainRoot, pullRequests, worktreeDir } from "./lib/repo.mjs";
 import { fail, main, ok, out, seconds, stop, usage } from "./lib/report.mjs";
 
 const USAGE = `usage: ship <REF> [--body-file <file>] [--title "<task title>"] [--keep-worktree]`;
@@ -37,8 +37,7 @@ await main("ship", async () => {
   const root = mainRoot();
   const wt = worktreeDir(root, ref);
   const rel = `.worktrees/${ref}`;
-  const inside = relative(wt, process.cwd());
-  if (!keep && (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))))
+  if (!keep && isInside(wt, process.cwd()))
     throw usage(`run ship from the main checkout (${root}), not from inside ${rel}, which it removes`);
   if (!existsSync(wt)) throw stop(`${rel} doesn't exist: nothing to ship (start the task first)`);
   const branch = git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -47,7 +46,7 @@ await main("ship", async () => {
   if (dirty) throw stop(`${rel} has uncommitted changes (${dirty.split("\n").length} file(s)): commit or remove them first`);
   if (Number(git(wt, ["rev-list", "--count", "origin/main..HEAD"])) === 0) throw stop(`${branch} has no commits beyond origin/main: nothing to ship`);
 
-  const prs = pullRequests(root, branch);
+  const prs = pullRequests(root, branch).filter((pr) => !pr.isCrossRepository); // a fork's same-named branch isn't ours
   const open = prs.find((pr) => pr.state === "OPEN");
   const finished = prs.find((pr) => pr.state !== "OPEN");
   if (!open && finished) throw stop(`PR #${finished.number} for ${branch} is ${finished.state.toLowerCase()}: a finished branch doesn't get another push`);

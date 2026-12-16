@@ -33,3 +33,13 @@ test("follow-up build", () => {
   const two = { ...f, remote: [B, `${B}-2`], prs: { [B]: [pr("OPEN")], [`${B}-2`]: [pr("OPEN", { number: 8 })] } };
   assert.match(plan(two).stop, /several open PRs/);
 });
+
+test("a PR found by title on another branch, or a fork's, only ever stops", () => {
+  const other = { prs: { "fix-login": [pr("OPEN")] } };
+  assert.match(plan(other).stop, /PR #7 for RUN-2 is on fix-login, not a RUN-2-\.\.\. branch of this repo/);
+  assert.match(plan({ ...other, followUp: true, branch: null }).stop, /is on fix-login, not a RUN-2-/);
+  const fork = { followUp: true, branch: null, remote: [B], prs: { [B]: [pr("OPEN", { isCrossRepository: true })] } };
+  assert.match(plan(fork).stop, /is on a fork's branch RUN-2-task-scripts/);
+  // A finished one stops as before, whatever its branch.
+  assert.match(plan({ prs: { "fix-login": [pr("MERGED")] } }).stop, /\(fix-login\) is merged/);
+});

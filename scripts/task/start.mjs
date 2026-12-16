@@ -11,7 +11,7 @@
 import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
 import { branchName, isRef } from "./lib/branch-name.mjs";
-import { commitsAhead, git, hasRef, mainRoot, pullRequests, taskBranches, taskPullRequests, worktreeDir, worktreeExists } from "./lib/repo.mjs";
+import { commitsAhead, git, mainRoot, pullRequests, taskBranches, taskPullRequests, worktreeDir, worktreeExists } from "./lib/repo.mjs";
 import { fail, main, ok, failed, seconds, stop, tail, usage } from "./lib/report.mjs";
 import { planStart } from "./lib/start-plan.mjs";
 
@@ -51,14 +51,12 @@ await main("start", async () => {
     prs[b] = pullRequests(root, b);
     if (local.includes(b) && remote.includes(b)) ahead[b] = commitsAhead(root, b, `origin/${b}`);
   }
+  // PRs found by title count for the stop cases (a merged PR whose branch was deleted); planStart
+  // builds only a <REF>-... branch of this repo, the branches ship accepts, so a PR on another
+  // branch (or a fork's) is never checked out or moved here.
   for (const pr of taskPullRequests(root, ref)) {
     const known = (prs[pr.headRefName] ??= []);
     if (!known.some((p) => p.number === pr.number)) known.push(pr);
-    // A PR found by title may have a branch not named <REF>-...: look it up by its exact name.
-    if (!local.includes(pr.headRefName) && hasRef(root, `refs/heads/${pr.headRefName}`)) local.push(pr.headRefName);
-    if (!remote.includes(pr.headRefName) && hasRef(root, `refs/remotes/origin/${pr.headRefName}`)) remote.push(pr.headRefName);
-    if (local.includes(pr.headRefName) && remote.includes(pr.headRefName) && !(pr.headRefName in ahead))
-      ahead[pr.headRefName] = commitsAhead(root, pr.headRefName, `origin/${pr.headRefName}`);
   }
   const plan = planStart({ ref, followUp, branch, conflictOk, worktreeExists: worktreeExists(root, ref), local, remote, prs, ahead });
   if (plan.usage) throw usage(plan.usage);
@@ -88,7 +86,11 @@ await main("start", async () => {
       const r = exec("npm", cmd, { cwd: wt });
       if (!r.ok) {
         failed(label, seconds(t));
-        throw fail(`${label} failed in ${rel}: ${errorLine(r.out) ?? "see the output above"} (the worktree stays; fix it there, or remove it to start over)`, tail(r.out));
+        const over =
+          plan.mode === "first"
+            ? `or remove both it and the branch to start over (git worktree remove ${rel}; git branch -D ${plan.branch}): a branch left with no PR stops the next start`
+            : `or remove it to start over (git worktree remove ${rel}; the branch stays, as on origin)`;
+        throw fail(`${label} failed in ${rel}: ${errorLine(r.out) ?? "see the output above"} (fix it there and carry on, ${over})`, tail(r.out));
       }
       ok(label, seconds(t));
     }

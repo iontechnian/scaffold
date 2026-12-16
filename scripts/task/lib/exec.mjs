@@ -1,24 +1,28 @@
 // Runs a command and captures its output, the same way on Linux and in Git Bash on Windows.
 import { spawnSync } from "node:child_process";
 
-const WINDOWS = process.platform === "win32";
+/** A word a .cmd file may take through the shell unquoted. */
+const PLAIN = /^[\w@.:/=+-]+$/;
 
 /**
- * Runs `cmd args` without a shell and returns { ok, status, stdout, stderr, out }. On Windows npm
- * and npx are .cmd files, which Node only starts through a shell; their arguments here are plain
- * words, so that is safe. git, gh and node are real executables everywhere.
+ * What to hand spawnSync for `cmd args`: { file, args, shell } (args null: the command line is the file). On Windows npm and npx are .cmd
+ * files, which Node only starts through a shell; passing an args array with `shell: true` is
+ * deprecated since Node 24 (DEP0190), so they go as one command line, which is safe only because
+ * every argument here is a plain word (anything else throws). git, gh and node are real
+ * executables everywhere and run without a shell.
  */
+export function spawnPlan(cmd, args, platform = process.platform) {
+  if (platform !== "win32" || (cmd !== "npm" && cmd !== "npx")) return { file: cmd, args, shell: false };
+  const odd = args.find((a) => !PLAIN.test(a));
+  if (odd !== undefined) throw new Error(`exec: ${cmd} argument ${JSON.stringify(odd)} isn't a plain word, which the Windows shell would need quoted`);
+  return { file: [`${cmd}.cmd`, ...args].join(" "), args: null, shell: true };
+}
+
+/** Runs `cmd args` and returns { ok, status, stdout, stderr, out } (see spawnPlan for the shell). */
 export function exec(cmd, args, { cwd, env, input } = {}) {
-  const viaShell = WINDOWS && (cmd === "npm" || cmd === "npx");
-  const r = spawnSync(viaShell ? `${cmd}.cmd` : cmd, args, {
-    cwd,
-    env: env ?? process.env,
-    input,
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-    shell: viaShell,
-    windowsHide: true,
-  });
+  const plan = spawnPlan(cmd, args);
+  const options = { cwd, env: env ?? process.env, input, encoding: "utf8", maxBuffer: 1 << 28, shell: plan.shell, windowsHide: true };
+  const r = plan.args ? spawnSync(plan.file, plan.args, options) : spawnSync(plan.file, options);
   if (r.error) return { ok: false, status: null, stdout: "", stderr: r.error.message, out: `${cmd}: ${r.error.message}` };
   const stdout = r.stdout ?? "";
   const stderr = r.stderr ?? "";
