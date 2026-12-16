@@ -15,6 +15,8 @@ test("first build", () => {
   assert.match(plan({ local: [B] }).stop, /no PR/);
   assert.match(plan({ remote: [B], prs: { [B]: [pr("OPEN")] } }).stop, /rerun with --follow-up/);
   assert.match(plan({ remote: [B], prs: { [B]: [pr("MERGED")] } }).stop, /#7 .* is merged/);
+  // The branch was deleted after the merge; the PR was found by its title.
+  assert.match(plan({ prs: { [B]: [pr("MERGED")] } }).stop, /is merged/);
 });
 
 test("follow-up build", () => {

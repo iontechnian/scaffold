@@ -90,6 +90,13 @@ test("start a first build, ship it, then start and ship a follow-up", { skip: pr
     r = run("start", "RUN-2", "--follow-up", "--no-build");
     assert.equal(r.status, 3);
     assert.match(r.stderr, /is merged: a finished branch/);
+
+    // Even once the merged branch is deleted, the PR's title still stops a new first build.
+    sh(repo, "git", "push", "--quiet", "origin", "--delete", branch);
+    sh(repo, "git", "branch", "-D", branch);
+    r = run("start", "RUN-2", "--title", "Task scripts: start, check and ship", "--no-build");
+    assert.equal(r.status, 3);
+    assert.match(r.stderr, /PR #1 .* is merged/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

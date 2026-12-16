@@ -21,7 +21,7 @@ The person decided (docs/suite/decisions.md D19) that **in this loop, the coordi
 4. **Retry limit.** At most two follow-up builds per task. After that, stop work on that task (leave it in review with a `question` comment explaining what's stuck) and continue with tasks that don't depend on it.
 5. **Merge.** When CI is green and the review has no open findings: `gh pr merge <number> --merge`. Never `--admin`.
 6. **Close.** Move the task to done with a `result` comment linking the PR and summarising the review. Delete the merged branch (`git push origin --delete <branch>`, `git branch -d <branch>`), and `git pull` in the sandbox's main checkout.
-7. **Conflicts.** If another merge made an open PR conflict, the follow-up build merges `origin/main` into the task branch (a merge commit, no rebase, no force-push), resolves, re-runs the checks and pushes. This is the loop's exception to the workflow's "stop on conflict" rule.
+7. **Conflicts.** If another merge made an open PR conflict, the follow-up build (whose `scripts/task/start.mjs <REF> --follow-up --conflict-ok` sets up the worktree despite the conflict) merges `origin/main` into the task branch (a merge commit, no rebase, no force-push), resolves, re-runs the checks and pushes. This is the loop's exception to the workflow's "stop on conflict" rule.
 
 ## Developer prompts
 

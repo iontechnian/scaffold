@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { exec, firstLine } from "./exec.mjs";
+import { isTaskBranch } from "./branch-name.mjs";
 import { fail, usage } from "./report.mjs";
 
 /** Runs git and returns its trimmed stdout, or throws a failure with git's own message. */
@@ -41,4 +42,14 @@ export function pullRequests(root, branch) {
   const r = exec("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,url,mergeable,headRefName"], { cwd: root });
   if (!r.ok) throw fail(`gh pr list failed: ${firstLine(r.stderr || r.stdout)}`, r.out);
   return JSON.parse(r.stdout || "[]");
+}
+
+/**
+ * The task's PRs found by title (`<REF>: ...`) or head (`<REF>-...`), so a PR whose branch was
+ * deleted after the merge still counts. Same shape as pullRequests.
+ */
+export function taskPullRequests(root, ref) {
+  const r = exec("gh", ["pr", "list", "--state", "all", "--search", `${ref} in:title`, "--json", "number,state,url,mergeable,headRefName,title"], { cwd: root });
+  if (!r.ok) throw fail(`gh pr list failed: ${firstLine(r.stderr || r.stdout)}`, r.out);
+  return JSON.parse(r.stdout || "[]").filter((pr) => pr.title.startsWith(`${ref}:`) || isTaskBranch(ref, pr.headRefName));
 }

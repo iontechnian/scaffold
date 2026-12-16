@@ -11,7 +11,7 @@
 import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
 import { branchName, isRef } from "./lib/branch-name.mjs";
-import { commitsAhead, git, mainRoot, pullRequests, taskBranches, worktreeDir, worktreeExists } from "./lib/repo.mjs";
+import { commitsAhead, git, mainRoot, pullRequests, taskBranches, taskPullRequests, worktreeDir, worktreeExists } from "./lib/repo.mjs";
 import { fail, main, ok, failed, seconds, stop, tail, usage } from "./lib/report.mjs";
 import { planStart } from "./lib/start-plan.mjs";
 
@@ -46,6 +46,10 @@ await main("start", async () => {
   for (const b of new Set([...local, ...remote])) {
     prs[b] = pullRequests(root, b);
     if (local.includes(b) && remote.includes(b)) ahead[b] = commitsAhead(root, b, `origin/${b}`);
+  }
+  for (const pr of taskPullRequests(root, ref)) {
+    const known = (prs[pr.headRefName] ??= []);
+    if (!known.some((p) => p.number === pr.number)) known.push(pr);
   }
   const branch = title ? branchName(ref, title) : null;
   if (title && !branch) throw usage(`--title "${title}" has no letters or digits to name a branch with`);

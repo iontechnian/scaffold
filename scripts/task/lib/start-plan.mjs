@@ -3,7 +3,8 @@
 
 /**
  * facts: { ref, followUp, branch (from --title, or null), conflictOk, worktreeExists,
- *          local: [branch], remote: [branch], prs: { [branch]: [{ number, state, url, mergeable }] },
+ *          local: [branch], remote: [branch], prs: { [branch]: [{ number, state, url, mergeable }] }
+ *          (by head branch, including PRs whose branch no longer exists),
  *          ahead: { [branch]: commits the local branch has that origin's doesn't } }
  * Returns { stop: reason }, { usage: reason } or a plan:
  *   { mode: "first", branch } | { mode: "follow-up", branch, pr, local: "create" | "reset" }.
@@ -11,7 +12,8 @@
 export function planStart(f) {
   if (f.worktreeExists) return { stop: `.worktrees/${f.ref} already exists: an earlier run didn't clean up; finish or remove it first` };
   const branches = [...new Set([...f.local, ...f.remote])].sort();
-  const prs = branches.flatMap((b) => (f.prs[b] ?? []).map((pr) => ({ ...pr, branch: b })));
+  // prs may also hold PRs found by title whose branch is gone (deleted after a merge).
+  const prs = Object.entries(f.prs).flatMap(([b, list]) => list.map((pr) => ({ ...pr, branch: b })));
   const open = prs.filter((pr) => pr.state === "OPEN");
   const finished = prs.find((pr) => pr.state !== "OPEN");
   const finishedStop = finished && { stop: `PR #${finished.number} (${finished.branch}) is ${finished.state.toLowerCase()}: a finished branch doesn't get another build` };

@@ -1,4 +1,4 @@
-// A stand-in for `gh` in the scripts' end-to-end test: `pr list --head <b> ... --json ...` and
+// A stand-in for `gh` in the scripts' end-to-end test: `pr list (--head <b> | --search "<text> in:title") ...` and
 // `pr create ...`, over a JSON file named by FAKE_GH_STATE ({ prs: [...] }).
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -8,7 +8,9 @@ const argv = process.argv.slice(2);
 const opt = (name) => argv[argv.indexOf(name) + 1];
 
 if (argv[0] === "pr" && argv[1] === "list") {
-  process.stdout.write(JSON.stringify(state.prs.filter((pr) => pr.headRefName === opt("--head"))));
+  const search = argv.includes("--search") ? opt("--search").replace(/ in:title$/, "") : null;
+  const match = (pr) => (search ? pr.title.includes(search) : pr.headRefName === opt("--head"));
+  process.stdout.write(JSON.stringify(state.prs.filter(match)));
 } else if (argv[0] === "pr" && argv[1] === "create") {
   const number = state.prs.length + 1;
   const url = `https://github.com/acme/repo/pull/${number}`;
