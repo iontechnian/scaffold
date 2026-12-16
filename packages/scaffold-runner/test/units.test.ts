@@ -1,0 +1,107 @@
+// RUN-5: the runner's pure parts: settings, the Claude token, usage totals, review effort, prompts,
+// findings and CI outcomes.
+import { describe, expect, it } from "vitest";
+import { readClaudeToken } from "../src/config/claude-token.js";
+import { readRunnerConfig } from "../src/config/runner-config.js";
+import { priorSessionUsage, sessionTotals } from "../src/agents/session-usage.js";
+import { reviewEffort } from "../src/review/review-effort.js";
+import { namedDocs } from "../src/prompts/named-docs.js";
+import { buildPrompt, buildReply } from "../src/prompts/build-prompt.js";
+import { findingsComment, reviewFindings } from "../src/review/findings.js";
+import { checksOutcome } from "../src/github/gh-cli.js";
+import { commandEnv } from "../src/exec.js";
+
+describe("readClaudeToken", () => {
+  const files = (map: Record<string, string>) => (p: string) => {
+    if (!(p in map)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    return map[p]!;
+  };
+  it("reads the file CLAUDE_CODE_OAUTH_TOKEN_FILE names, then the default file, then the variable", () => {
+    expect(readClaudeToken({ CLAUDE_CODE_OAUTH_TOKEN_FILE: "/t", CLAUDE_CODE_OAUTH_TOKEN: "env" }, files({ "/t": "tok\n" }))).toEqual({ token: "tok", source: "file /t" });
+    expect(readClaudeToken({ CLAUDE_CODE_OAUTH_TOKEN: "env" }, files({}))).toEqual({ token: "env", source: "CLAUDE_CODE_OAUTH_TOKEN" });
+  });
+  it("fails on a named file it can't read, and when there is no token, without printing one", () => {
+    expect(() => readClaudeToken({ CLAUDE_CODE_OAUTH_TOKEN_FILE: "/missing", CLAUDE_CODE_OAUTH_TOKEN: "secret" }, files({}))).toThrow(/names \/missing, which can't be read \(ENOENT\)/);
+    expect(() => readClaudeToken({}, files({}))).toThrow(/No Claude token/);
+  });
+  it("keeps the token out of the commands' environment", () => {
+    expect(commandEnv({ CLAUDE_CODE_OAUTH_TOKEN: "x", PATH: "/bin" })).toEqual({ PATH: "/bin" });
+  });
+});
+
+describe("readRunnerConfig", () => {
+  it("falls back to the sandbox's MCP connection and D76's defaults", () => {
+    const c = readRunnerConfig({ SANDBOX_TASKER_MCP_URL: "http://host:4318/mcp", SANDBOX_TASKER_TOKEN: "t" }, "/repo");
+    expect(c).toMatchObject({ name: "sandbox", scaffoldUrl: "http://host:4318", scaffoldToken: "t", repoDir: "/repo", retryLimit: 2, reviewEffort: null, buildModel: "opus", briefing: true });
+  });
+  it("takes SCAFFOLD_RUNNER_* settings and names a bad one", () => {
+    const c = readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s/", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_NAME: "box", SCAFFOLD_RUNNER_REVIEW_EFFORT: "high", SCAFFOLD_RUNNER_BRIEFING: "off", SCAFFOLD_RUNNER_RETRY_LIMIT: "1" });
+    expect(c).toMatchObject({ scaffoldUrl: "http://s", name: "box", reviewEffort: "high", briefing: false, retryLimit: 1 });
+    expect(() => readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_RETRY_LIMIT: "x" })).toThrow(/SCAFFOLD_RUNNER_RETRY_LIMIT is "x"/);
+    expect(() => readRunnerConfig({})).toThrow(/SCAFFOLD_RUNNER_URL/);
+  });
+});
+
+describe("session usage", () => {
+  it("adds a resumed query's tokens to the session's and takes the session's cost as reported", () => {
+    const prior = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 20, total_cost_usd: 0.14 };
+    expect(sessionTotals(prior, { input_tokens: 2, output_tokens: 34, cache_read_input_tokens: 16, cache_creation_input_tokens: 3 }, 0.147)).toEqual({
+      input_tokens: 12,
+      output_tokens: 39,
+      cache_read_input_tokens: 116,
+      cache_creation_input_tokens: 23,
+      total_cost_usd: 0.147,
+    });
+  });
+  it("reads a session's prior spend from the run's stages, each field's highest value", () => {
+    const u = (n: number) => ({ input_tokens: n, output_tokens: n, cache_read_tokens: n, cache_write_tokens: n, cost_usd: n / 100 });
+    expect(priorSessionUsage([{ session_id: "a", usage: u(5) }, { session_id: "b", usage: u(50) }, { session_id: "a", usage: u(9) }], "a")).toMatchObject({ input_tokens: 9, total_cost_usd: 0.09 });
+    expect(priorSessionUsage([], "a")).toBeNull();
+  });
+});
+
+describe("reviewEffort", () => {
+  it("is medium, high for storage, migrations, auth or permissions, low for a re-review", () => {
+    expect(reviewEffort(["packages/scaffold-web/src/App.tsx"], false)).toBe("medium");
+    expect(reviewEffort(["packages/runner-core/src/db/migrations/0003_x.ts"], false)).toBe("high");
+    expect(reviewEffort(["packages/scaffold-server/src/auth.ts"], false)).toBe("high");
+    expect(reviewEffort(["packages/tasker-core/src/entities/task/task.repository.ts"], false)).toBe("high");
+    expect(reviewEffort(["packages/scaffold-server/src/auth.ts"], true)).toBe("low");
+    expect(reviewEffort(["a.ts"], false, "high")).toBe("high");
+  });
+});
+
+describe("prompts", () => {
+  it("names the decisions and docs a description names, CLAUDE.md files left out", () => {
+    expect(namedDocs("runner.md §5; decisions D72, D76 (3); see docs/suite/runner.md and packages/x/CLAUDE.md; Q10. Not RUN-5.")).toEqual(["runner.md", "D72", "D76", "docs/suite/runner.md", "Q10"]);
+  });
+  it("keeps the build prompt short, the briefing after it", () => {
+    const p = buildPrompt({ ref: "WEB-1", worktree: "/r/.worktrees/WEB-1", branch: "WEB-1-x", description: "See D12.", bodyFile: "/s/pr.md", briefing: "# Briefing" });
+    expect(p.split("\n\n")[1]).toBe("# Briefing");
+    expect(p).toContain("docs/task-workflow.md");
+    expect(p).toContain("Design notes and decisions the task names: D12.");
+    expect(p).toContain("/s/pr.md");
+  });
+  it("treats a malformed build answer as blocked", () => {
+    expect(buildReply({ status: "done", summary: "ok" })).toEqual({ status: "done", summary: "ok", disputed: [] });
+    expect(buildReply("nonsense").status).toBe("blocked");
+  });
+});
+
+describe("findings", () => {
+  it("reads the review answer and posts it readable, with the JSON underneath", () => {
+    const f = reviewFindings({ findings: [{ title: "Bug", severity: "urgent", detail: "d", line: 2.5 }, { nope: 1 }] });
+    expect(f).toEqual([{ title: "Bug", severity: "medium", detail: "d" }]);
+    expect(reviewFindings({})).toBeNull();
+    expect(findingsComment(f!, "medium", "run 1 of WEB-1")).toContain("1 finding.");
+    expect(findingsComment([], "low", "run 1 of WEB-1")).toBe("**Runner review** (low, run 1 of WEB-1): no findings.");
+  });
+});
+
+describe("checksOutcome", () => {
+  it("waits while a check is pending, then is green or red with the failing names", () => {
+    expect(checksOutcome([{ name: "test", bucket: "pending" }, { name: "docker", bucket: "pass" }])).toBeNull();
+    expect(checksOutcome([{ name: "test", bucket: "pass" }, { name: "docker", bucket: "skipping" }])).toEqual({ green: true, failing: [], summary: "CI green: 1 check passed" });
+    expect(checksOutcome([{ name: "test", bucket: "fail" }, { name: "docker", bucket: "cancel" }])).toMatchObject({ green: false, failing: ["test", "docker"], summary: "CI red: test, docker" });
+  });
+});

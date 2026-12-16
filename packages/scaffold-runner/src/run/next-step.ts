@@ -1,0 +1,76 @@
+import type { RunDTO, RunStageDTO } from "@scaffold/runner-core";
+import { SUMMARY, countsAsRetry } from "./stage-summaries.js";
+
+/** What an active run does next, read from its recorded stages (runner.md §5's table). */
+export type NextStep =
+  | { kind: "close-interrupted"; stage: RunStageDTO }
+  | { kind: "prepare" }
+  | { kind: "build"; resume: boolean }
+  | { kind: "check" }
+  | { kind: "review"; reReview: boolean }
+  | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "interrupted" }
+  | { kind: "hand-off" }
+  | { kind: "finish-hand-off" }
+  | { kind: "park"; reason: string };
+
+/** The stages of the current round: those after the last hand-off (a run starts a new round when it leaves `waiting`). */
+export function currentRound(stages: RunStageDTO[]): RunStageDTO[] {
+  const last = stages.findLastIndex((s) => s.stage === "hand-off" && s.status === "succeeded");
+  return stages.slice(last + 1);
+}
+
+/** Follow-ups in this round that count against the retry limit (findings, checks, CI; not catching up or changes the person asked for). */
+export const retriesUsed = (stages: RunStageDTO[]) => currentRound(stages).filter((s) => s.stage === "follow-up" && countsAsRetry(s.summary)).length;
+
+/**
+ * Whether the run needs a review after a passing check: always before its first review; after one,
+ * unless everything since was checks, hand-offs and clean merges of main (D75 (3): review again only
+ * if the diff changed beyond the merge).
+ */
+function reviewNeeded(stages: RunStageDTO[]): { needed: boolean; reReview: boolean } {
+  const lastReview = stages.findLastIndex((s) => s.stage === "review" && s.status === "succeeded");
+  if (lastReview < 0) return { needed: true, reReview: stages.some((s) => s.stage === "review" && s.status === "failed") };
+  const since = stages.slice(lastReview + 1);
+  const unchanged = since.every((s) => s.stage === "check" || s.stage === "hand-off" || (s.stage === "follow-up" && s.status === "succeeded" && s.summary?.startsWith(SUMMARY.catchUpClean)));
+  return { needed: !unchanged, reReview: true };
+}
+
+/** The next step for an active run; `retryLimit` is D76 (4)'s (two by default). */
+export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retryLimit: number): NextStep {
+  const stages = run.stages;
+  const last = stages.at(-1);
+  if (!last) return { kind: "prepare" };
+  if (last.status === "running") return { kind: "close-interrupted", stage: last };
+  const summary = last.summary ?? "";
+  const failed = (why: string) => ({ kind: "park" as const, reason: `${last.stage} failed: ${summary || why}` });
+  const retryOr = (step: NextStep): NextStep =>
+    retriesUsed(stages) >= retryLimit ? { kind: "park", reason: `retry limit reached (${retryLimit} follow-ups): ${summary}` } : step;
+  switch (last.stage) {
+    case "prepare":
+      if (last.status === "succeeded") return { kind: "build", resume: false };
+      return last.status === "skipped" ? { kind: "prepare" } : failed("the worktree couldn't be set up");
+    case "build":
+      if (last.status === "succeeded") return { kind: "check" };
+      return last.status === "skipped" ? { kind: "build", resume: !!run.build_session_id } : failed("the build agent didn't finish");
+    case "check":
+      if (last.status === "succeeded") {
+        const r = reviewNeeded(stages);
+        return r.needed ? { kind: "review", reReview: r.reReview } : { kind: "hand-off" };
+      }
+      if (last.status === "skipped") return { kind: "check" };
+      if (summary.startsWith(SUMMARY.checksFailed)) return retryOr({ kind: "follow-up", reason: "check" });
+      if (summary.startsWith(SUMMARY.ciRed)) return retryOr({ kind: "follow-up", reason: "ci" });
+      return failed("the checks couldn't run");
+    case "review":
+      if (last.status === "succeeded") return { kind: "hand-off" };
+      if (last.status === "skipped") return { kind: "review", reReview: stages.slice(0, -1).some((s) => s.stage === "review" && s.status !== "skipped") };
+      if (/^\d+ findings?\b/.test(summary)) return retryOr({ kind: "follow-up", reason: "findings" });
+      return failed("the review agent didn't finish");
+    case "follow-up":
+      if (last.status === "succeeded") return { kind: "check" };
+      return last.status === "skipped" ? { kind: "follow-up", reason: "interrupted" } : failed("the follow-up didn't finish");
+    case "hand-off":
+      if (last.status === "succeeded") return { kind: "finish-hand-off" };
+      return last.status === "skipped" ? { kind: "hand-off" } : failed("the hand-off didn't go through");
+  }
+}

@@ -1,0 +1,80 @@
+import { ScaffoldApiError } from "../scaffold/scaffold-api.js";
+import { buildStage } from "./build-stage.js";
+import { checkStage } from "./check-stage.js";
+import { followUpStage } from "./follow-up-stage.js";
+import { finishHandOff, handOffStage } from "./hand-off-stage.js";
+import { nextStep } from "./next-step.js";
+import { park } from "./park.js";
+import { prepareStage } from "./prepare-stage.js";
+import { reviewStage } from "./review-stage.js";
+import { RunContext, type RunnerDeps } from "./run-context.js";
+import { SUMMARY } from "./stage-summaries.js";
+
+/**
+ * Drives one active run through its stages (runner.md §5) until it is `waiting` or ended. Each step
+ * is read from the run's record in scaffold (`nextStep`), so a restart carries on where the last
+ * process stopped. Scaffold being unreachable propagates (the run stays as it is and the next poll
+ * resumes it); every other failure ends the stage as failed, which parks the run.
+ */
+export class RunPipeline {
+  constructor(private readonly deps: RunnerDeps) {}
+
+  async drive(runId: string, stop: () => boolean = () => false): Promise<void> {
+    const { api, config, notes } = this.deps;
+    for (;;) {
+      const run = await api.getRun(runId);
+      if (!run.open || run.status === "waiting") return;
+      const task = await api.getTask(run.task.id);
+      const ctx = new RunContext(this.deps, run, task);
+      const step = nextStep(run, config.retryLimit);
+      if (step.kind !== "close-interrupted" && step.kind !== "park" && step.kind !== "finish-hand-off") {
+        // Renew the lease at every stage; a task in review (catching up a waiting PR) is leased too.
+        await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
+      }
+      if (stop()) return;
+      switch (step.kind) {
+        case "close-interrupted":
+          await api.updateStage(run.id, step.stage.id, { status: "skipped", summary: SUMMARY.restart });
+          break;
+        case "prepare":
+          await prepareStage(ctx);
+          break;
+        case "build":
+          await buildStage(ctx, step.resume);
+          break;
+        case "check":
+          await checkStage(ctx);
+          break;
+        case "review":
+          await reviewStage(ctx, step.reReview);
+          break;
+        case "follow-up": {
+          const n = notes.get(run.id);
+          const pr = run.pr ?? "the PR";
+          const reason =
+            step.reason === "findings"
+              ? { kind: "findings" as const, pr, effort: n.reviewEffort ?? "medium", findings: n.findings ?? null }
+              : step.reason === "check"
+                ? { kind: "check" as const, output: n.checkOutput ?? null }
+                : step.reason === "ci"
+                  ? { kind: "ci" as const, pr, summary: run.stages.at(-1)?.summary ?? "CI red" }
+                  : { kind: "interrupted" as const };
+          await followUpStage(ctx, reason);
+          break;
+        }
+        case "hand-off":
+          await handOffStage(ctx);
+          break;
+        case "finish-hand-off":
+          await finishHandOff(ctx);
+          return;
+        case "park":
+          await park(ctx, step.reason);
+          return;
+      }
+    }
+  }
+}
+
+/** Whether an error means scaffold couldn't be reached or refused the runner, rather than a stage failing. */
+export const isScaffoldError = (e: unknown) => e instanceof ScaffoldApiError || (e instanceof TypeError && /fetch/i.test(e.message));

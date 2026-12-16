@@ -1,0 +1,235 @@
+// RUN-5 (docs/suite/runner.md §5, decisions.md D75, D76): the runner takes a released task through
+// prepare, build, check, review, follow-ups and hand-off, in both merge modes; keeps a waiting PR
+// up to date and closes its run when the person merges or closes it; parks at the retry limit or
+// when the build is blocked; and carries on after a restart. Real scaffold routes, fake GitHub,
+// repo and agents (test/harness.ts).
+import { afterEach, describe, expect, it } from "vitest";
+import { harness, stageLines, type Harness } from "./harness.js";
+
+let h: Harness;
+afterEach(async () => {
+  await h?.close();
+});
+
+const runsOf = async (ref: string) => h.svc.services.runs.listForTask({ task: ref });
+const task = (ref: string) => h.svc.services.tasks.getTask({ task: ref });
+const lastComment = async (ref: string) => (await task(ref)).comments.at(-1)!;
+
+describe("a released task, end to end", () => {
+  it("with runner_merges_prs on: builds, checks, reviews, merges and closes the task", async () => {
+    h = await harness({ merges: true });
+    expect(await h.runner.tick()).toBe(true);
+
+    const [run] = await runsOf("WEB-1");
+    expect(run).toMatchObject({ status: "merged", attempt: 1, pr: "https://github.com/acme/web/pull/1", build_session_id: "ses-1" });
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[1]!.summary).toBe("briefing: yes; Built it.");
+    expect(run!.usage.input_tokens).toBe(200);
+    expect(h.gh.merged).toEqual(["https://github.com/acme/web/pull/1"]);
+    expect(h.gh.comments.map((c) => c.body)).toEqual(["**Runner review** (medium, run 1 of WEB-1): no findings."]);
+    const t = await task("WEB-1");
+    expect(t.status_category).toBe("done");
+    expect(t.lease_owner).toBeNull();
+    expect((await lastComment("WEB-1")).kind).toBe("result");
+    expect(h.repo.deleted).toEqual(["WEB-1-the-task"]);
+    expect(h.repo.worktrees.size).toBe(0);
+
+    // The build prompt names the worktree, the docs the task names, and carries the briefing.
+    const prompt = h.agents.buildRequests[0]!.prompt;
+    expect(prompt).toContain("/repo/.worktrees/WEB-1");
+    expect(prompt).toContain("docs/suite/runner.md, D72");
+    expect(prompt).toContain("WEB-1");
+    expect(h.agents.reviewRequests[0]).toMatchObject({ effort: "medium" });
+  });
+
+  it("with it off: hands the PR to the person, waits, brings it up to date, and closes the run when the person merges", async () => {
+    h = await harness();
+    await h.runner.tick();
+    let [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(h.gh.merged).toEqual([]);
+    let t = await task("WEB-1");
+    expect(t.status_category).toBe("review");
+    expect(t.lease_owner).toBeNull();
+    expect((await lastComment("WEB-1")).body).toContain("Ready for review");
+
+    // The next poll takes WEB-2 (a waiting run doesn't count against concurrency).
+    expect(await h.runner.tick()).toBe(true);
+    expect((await runsOf("WEB-2"))[0]!.status).toBe("waiting");
+
+    // main moves on: a clean merge, checks and CI again, no new review, handed back.
+    h.repo.behind.add("WEB-1-the-task");
+    h.repo.merges.push("merged");
+    expect(await h.runner.tick()).toBe(true);
+    h.repo.behind.clear();
+    [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!).slice(5)).toEqual(["follow-up succeeded", "check succeeded", "hand-off succeeded"]);
+    expect(run!.stages[5]!.summary).toBe("catch-up (clean): merged main without conflicts");
+    expect(h.agents.reviewRequests).toHaveLength(2);
+
+    // The person merges: the run closes and the task is done.
+    h.gh.prs.get(run!.pr!)!.state = "MERGED";
+    expect(await h.runner.tick()).toBe(false);
+    [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    t = await task("WEB-1");
+    expect(t.status_category).toBe("done");
+  });
+
+  it("a conflict with main goes to the build session, then a low re-review", async () => {
+    h = await harness();
+    await h.runner.tick();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    h.gh.prs.get("https://github.com/acme/web/pull/1")!.mergeable = "CONFLICTING";
+    h.repo.merges.push("conflict");
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(stageLines(run!).slice(5)).toEqual(["follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[5]!.summary).toMatch(/^catch-up: /);
+    const followUp = h.agents.buildRequests[1]!;
+    expect(followUp).toMatchObject({ resume: "ses-1" });
+    expect(followUp.prompt).toContain("conflicted in: src/a.ts");
+    expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
+    expect(h.agents.reviewRequests[1]!.prompt).toContain("re-review");
+  });
+
+  it("a PR closed unmerged closes the run; a task moved back to To Do gets a follow-up build on its PR", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo", comment: "Please rename the button." });
+    await h.runner.tick();
+    let [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!).slice(5)).toEqual(["follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[5]!.summary).toMatch(/^changes requested: /);
+    expect(h.agents.buildRequests[1]!.prompt).toContain("moved the task back to To Do");
+    expect((await task("WEB-1")).status_category).toBe("review");
+
+    h.gh.prs.get(run!.pr!)!.state = "CLOSED";
+    await h.runner.tick();
+    [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("closed");
+    expect((await lastComment("WEB-1")).body).toContain("closed without merging");
+  });
+});
+
+describe("follow-ups and parking", () => {
+  it("findings go back to the same build session, then a low re-review of the new commits", async () => {
+    h = await harness({ merges: true });
+    h.agents.reviews.push({ structured: { findings: [{ title: "Missing hint", severity: "high", file: "src/a.ts", line: 3, detail: "Add a hint." }] } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review failed", "follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[3]!.summary).toBe("1 finding (medium): Missing hint");
+    expect(h.gh.comments[0]!.body).toContain("**Missing hint** (high, `src/a.ts:3`)");
+    const followUp = h.agents.buildRequests[1]!;
+    expect(followUp.resume).toBe("ses-1");
+    expect(followUp.prompt).toContain('"title": "Missing hint"');
+    // A resumed session's tokens add to the build's (the spike's finding).
+    expect(followUp.priorUsage).toMatchObject({ input_tokens: 100, total_cost_usd: 0.5 });
+    expect(run!.stages[4]!.usage.input_tokens).toBe(200);
+    expect(h.agents.reviewRequests[1]).toMatchObject({ effort: "low" });
+    expect(h.agents.reviewRequests[1]!.prompt).toContain("commits after sha1");
+  });
+
+  it("failing checks and red CI go to follow-ups; past the retry limit the task is parked with a question", async () => {
+    h = await harness({ merges: true });
+    h.repo.checks.push({ code: 1, output: "ok    build\nFAIL  tests (2 failed)" });
+    h.gh.ci.push({ green: false, failing: ["test"], summary: "CI red: test" }, { green: false, failing: ["test"], summary: "CI red: test" });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check failed", "follow-up succeeded", "check failed", "follow-up succeeded", "check failed"]);
+    expect(run!.stages[2]!.summary).toBe("checks failed: tests (2 failed)");
+    expect(h.agents.buildRequests[1]!.prompt).toContain("FAIL  tests (2 failed)");
+    expect(h.agents.buildRequests[2]!.prompt).toContain("CI is red");
+    const t = await task("WEB-1");
+    expect(t.status_category).toBe("review");
+    expect(t.lease_owner).toBeNull();
+    const q = await lastComment("WEB-1");
+    expect(q.kind).toBe("question");
+    expect(q.body).toContain("retry limit reached");
+    expect(h.gh.merged).toEqual([]);
+  });
+
+  it("a build agent that says the task is blocked parks it with its reason", async () => {
+    h = await harness();
+    h.agents.builds.push({ structured: { status: "blocked", summary: "The task doesn't say which form." } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect((await lastComment("WEB-1")).body).toContain("The task doesn't say which form.");
+  });
+
+  it("disputed findings park the run until decision agents exist", async () => {
+    h = await harness();
+    h.agents.reviews.push({ structured: { findings: [{ title: "Use a map", severity: "low", detail: "x" }] } });
+    h.agents.builds.push({}, { structured: { status: "done", summary: "Left it.", disputed: [{ finding: "Use a map", reason: "Out of scope." }] } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect((await lastComment("WEB-1")).body).toContain("**Use a map**: Out of scope.");
+  });
+
+  it("a space that requires evidence keeps the runner from merging without it", async () => {
+    h = await harness({ merges: true });
+    await h.svc.services.processSettings.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: true });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect(h.gh.merged).toEqual([]);
+    expect((await lastComment("WEB-1")).body).toContain("requires evidence");
+  });
+});
+
+describe("restarts", () => {
+  it("a stage left running is marked skipped and the build session is resumed", async () => {
+    h = await harness({ merges: true });
+    // A runner that died mid-build: the run and its stages as it left them.
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.deps.api.claimTask("WEB-1", 60);
+    const opened = await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    await h.deps.api.startStage(opened.id, { stage: "prepare", status: "succeeded" });
+    await h.deps.api.updateRun(opened.id, { build_session_id: "ses-old" });
+    await h.deps.api.startStage(opened.id, { stage: "build", session_id: "ses-old" });
+    h.repo.worktrees.add("WEB-1");
+
+    const fresh = h.restart();
+    await fresh.register();
+    expect(await fresh.tick()).toBe(true);
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build skipped", "build succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[1]!.summary).toBe("interrupted by a restart");
+    expect(h.agents.buildRequests[0]).toMatchObject({ resume: "ses-old" });
+    expect(h.agents.buildRequests[0]!.prompt).toContain("The runner restarted");
+  });
+
+  it("a git error inside a stage parks the run with it", async () => {
+    h = await harness();
+    h.repo.branch = async () => {
+      throw new Error("git is broken");
+    };
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect(stageLines(run!)).toEqual(["prepare failed"]);
+    expect((await lastComment("WEB-1")).body).toContain("git is broken");
+  });
+
+  it("a waiting run whose poll keeps failing outside a stage is parked after three tries", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    h.gh.prStatus = async () => {
+      throw new Error("gh: HTTP 502");
+    };
+    for (let i = 0; i < 3; i++) await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    expect((await lastComment("WEB-1")).body).toContain("hit the same error 3 times: gh: HTTP 502");
+  });
+});

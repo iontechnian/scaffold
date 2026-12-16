@@ -1,0 +1,96 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { exec, lastLines } from "../exec.js";
+import type { MainMerge, Repo, ScriptResult } from "./repo.js";
+
+/** `Repo` through git and `scripts/task/{start,check,ship}.mjs` in the main checkout. */
+export class ScriptsRepo implements Repo {
+  constructor(readonly root: string) {}
+
+  worktree(ref: string) {
+    return join(this.root, ".worktrees", ref);
+  }
+
+  async worktreeExists(ref: string) {
+    return existsSync(this.worktree(ref));
+  }
+
+  private async git(cwd: string, args: string[]): Promise<string> {
+    const r = await exec("git", args, { cwd });
+    if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${lastLines(r.output, 10)}`);
+    return r.stdout.trim();
+  }
+
+  private script(name: string, args: string[], cwd = this.root): Promise<ScriptResult> {
+    return exec(process.execPath, [join(this.root, "scripts", "task", `${name}.mjs`), ...args], { cwd });
+  }
+
+  async pullMain() {
+    const branch = await this.git(this.root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    if (branch !== "main") throw new Error(`The main checkout ${this.root} is on ${branch}, not main; the runner pulls main there before every task.`);
+    await this.git(this.root, ["pull", "--ff-only", "--quiet", "origin", "main"]);
+  }
+
+  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }) {
+    const args = "title" in mode ? ["--title", mode.title] : ["--follow-up", ...(mode.conflictOk ? ["--conflict-ok"] : [])];
+    return this.script("start", [ref, ...args]);
+  }
+
+  check(ref: string) {
+    return this.script("check", [], this.worktree(ref));
+  }
+
+  async ship(ref: string, bodyFile: string | null) {
+    const r = await this.script("ship", [ref, "--keep-worktree", ...(bodyFile ? ["--body-file", bodyFile] : [])]);
+    const last = r.output.trimEnd().split(/\r?\n/).at(-1) ?? "";
+    return { ...r, prUrl: r.code === 0 && /^https?:\/\//.test(last) ? last.trim() : null };
+  }
+
+  async removeWorktree(ref: string) {
+    if (!existsSync(this.worktree(ref))) return true;
+    const r = await exec("git", ["worktree", "remove", this.worktree(ref)], { cwd: this.root });
+    return r.code === 0;
+  }
+
+  branch(ref: string) {
+    return this.git(this.worktree(ref), ["rev-parse", "--abbrev-ref", "HEAD"]);
+  }
+
+  head(ref: string) {
+    return this.git(this.worktree(ref), ["rev-parse", "HEAD"]);
+  }
+
+  async changedPaths(ref: string) {
+    const out = await this.git(this.worktree(ref), ["diff", "--name-only", "origin/main...HEAD"]);
+    return out ? out.split("\n") : [];
+  }
+
+  async isBehindMain(branch: string) {
+    await this.git(this.root, ["fetch", "--quiet", "origin"]);
+    const r = await exec("git", ["merge-base", "--is-ancestor", "origin/main", `origin/${branch}`], { cwd: this.root });
+    if (r.code !== 0 && r.code !== 1) throw new Error(`git merge-base failed: ${lastLines(r.output, 10)}`);
+    return r.code === 1;
+  }
+
+  async mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }> {
+    const wt = this.worktree(ref);
+    await this.git(wt, ["fetch", "--quiet", "origin"]);
+    const behind = await exec("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: wt });
+    if (behind.code === 0) return { result: "up-to-date", conflicted: [] };
+    const r = await exec("git", ["merge", "--no-edit", "origin/main"], { cwd: wt });
+    if (r.code === 0) return { result: "merged", conflicted: [] };
+    const files = await this.git(wt, ["diff", "--name-only", "--diff-filter=U"]);
+    if (!files) throw new Error(`git merge origin/main failed: ${lastLines(r.output, 10)}`);
+    return { result: "conflict", conflicted: files.split("\n") };
+  }
+
+  async ownCommitsSince(ref: string, since: string) {
+    const out = await this.git(this.worktree(ref), ["rev-list", "--count", "--no-merges", `${since}..HEAD`]);
+    return Number(out) || 0;
+  }
+
+  async deleteBranch(branch: string) {
+    await exec("git", ["push", "--quiet", "origin", "--delete", branch], { cwd: this.root });
+    await exec("git", ["branch", "-d", branch], { cwd: this.root });
+  }
+}

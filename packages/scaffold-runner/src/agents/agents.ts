@@ -1,0 +1,39 @@
+import type { UsageInput } from "@scaffold/runner-core";
+import type { Effort } from "../config/runner-config.js";
+
+/** One agent query: a new session, or a resumed one (a follow-up resumes the build's, runner.md §5). */
+export interface AgentRequest {
+  prompt: string;
+  model: string;
+  effort?: Effort;
+  /** The session to resume; a new session when absent. */
+  resume?: string | null;
+  /** What the session had spent before, so the reported usage stays a session total. */
+  priorUsage?: UsageInput | null;
+  /** A JSON schema the final answer must match (the SDK's structured output). */
+  schema?: Record<string, unknown>;
+  /** Called once the session id is known, before the agent finishes, so a restart can resume it. */
+  onSession?: (sessionId: string) => void | Promise<void>;
+}
+
+export interface AgentResult {
+  /** Null only when the agent failed before it started a session. */
+  sessionId: string | null;
+  /** The model the session reported. */
+  model: string | null;
+  ok: boolean;
+  /** Why it failed (the SDK's error subtype or the thrown error); never contains the token. */
+  error: string | null;
+  text: string;
+  /** The answer matching `schema`, when one was asked for and given. */
+  structured: unknown;
+  /** The session's totals, for the stage's record. */
+  usage: UsageInput;
+}
+
+/** Starts agents (decisions.md D72). The SDK's in `sdk-agents.ts`; tests pass a fake. */
+export interface Agents {
+  run(request: AgentRequest): Promise<AgentResult>;
+  /** Stops the agent that is running, if any (on shutdown). */
+  abort(): void;
+}
