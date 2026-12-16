@@ -1,8 +1,8 @@
 /* ---------- Runners (RUN-7): the Runners screen and the drawer's Runs section ---------- */
-/* Run status colours (docs/suite/runner.md §5); the PR tokens from github.css for merged and closed. */
-:root { --run-active: var(--accent); --run-waiting: #b7791f; --run-merged: var(--pr-merged); --run-closed: var(--pr-closed); --run-parked: #c05621; --run-failed: var(--danger); }
+/* Run status colours (docs/suite/runner.md §5): solid pills with white text, dark enough for it in both themes (4.5:1). */
+:root { --run-active: #5b45d6; --run-waiting: #8a5a00; --run-merged: #8250df; --run-closed: #cf222e; --run-parked: #a4441a; --run-failed: #b42318; --run-ok-text: #166534; --run-danger-text: #b42318; }
 @media (prefers-color-scheme: dark) {
-  :root { --run-waiting: #d69e2e; --run-parked: #dd6b20; }
+  :root { --run-ok-text: var(--ok); --run-danger-text: #f87171; }
 }
 .run-active { --run: var(--run-active); }
 .run-waiting { --run: var(--run-waiting); }
@@ -10,11 +10,11 @@
 .run-closed { --run: var(--run-closed); }
 .run-parked { --run: var(--run-parked); }
 .run-failed { --run: var(--run-failed); }
-.run-status { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--run); background: color-mix(in srgb, var(--run) 14%, transparent); }
+.run-status { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: #fff; background: var(--run); }
 
 .runner-status { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--text-3); }
 .runner-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: none; }
-.runner-status.runner-online { color: var(--ok); }
+.runner-status.runner-online { color: var(--run-ok-text); }
 .runner-status.runner-online .runner-status-dot { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
 
 .settings.runners { max-width: 1100px; }
@@ -54,8 +54,8 @@
 .run-stage-name { font-weight: 600; min-width: 72px; }
 .run-stage-status { font-weight: 550; }
 .run-stage-status.stage-running { color: var(--accent-text); }
-.run-stage-status.stage-succeeded { color: var(--ok); }
-.run-stage-status.stage-failed { color: var(--danger); }
+.run-stage-status.stage-succeeded { color: var(--run-ok-text); }
+.run-stage-status.stage-failed { color: var(--run-danger-text); }
 .run-stage-status.stage-skipped { color: var(--text-3); }
 .run-stage-summary { flex-basis: 100%; color: var(--text-2); overflow-wrap: anywhere; }
 .run-decisions { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
