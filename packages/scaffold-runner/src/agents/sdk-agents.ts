@@ -1,0 +1,86 @@
+import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentRequest, AgentResult, Agents } from "./agents.js";
+import type { Log } from "../log.js";
+import { sessionTotals } from "./session-usage.js";
+
+export interface SdkAgentsOptions {
+  /** The agents' working directory: the main checkout, so its root `CLAUDE.md` and settings load (a worktree's root `CLAUDE.md` is excluded by `claudeMdExcludes`). */
+  cwd: string;
+  /** The Claude token, handed to the agent's process as `CLAUDE_CODE_OAUTH_TOKEN`. */
+  claudeToken: string;
+  /** The scaffold MCP server the agents use, with the runner's token. */
+  scaffoldMcpUrl: string;
+  scaffoldToken: string;
+  version: string;
+  /** Where a failed `onSession` callback is logged (it never stops the agent). */
+  log: Log;
+}
+
+/**
+ * `Agents` with the TypeScript Agent SDK (decisions.md D72; confirmed by RUN-5's spike): every agent
+ * loads the project's settings and `CLAUDE.md` (`settingSources: ["project"]`), runs with
+ * permission prompts off (the sandbox contains it, D20), and reaches scaffold only through the
+ * runner's MCP connection (`strictMcpConfig`, so the repo's `.mcp.json`, a local stdio tracker, is
+ * left out).
+ */
+export class SdkAgents implements Agents {
+  private current: AbortController | null = null;
+
+  constructor(private readonly opts: SdkAgentsOptions) {}
+
+  private env(): Record<string, string | undefined> {
+    const env: Record<string, string | undefined> = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: this.opts.claudeToken, CLAUDE_AGENT_SDK_CLIENT_APP: `scaffold-runner/${this.opts.version}` };
+    // An API key would take precedence over the subscription token (D72 (2)).
+    delete env.ANTHROPIC_API_KEY;
+    return env;
+  }
+
+  abort() {
+    this.current?.abort();
+  }
+
+  async run(req: AgentRequest): Promise<AgentResult> {
+    const abortController = new AbortController();
+    this.current = abortController;
+    const options: Options = {
+      cwd: this.opts.cwd,
+      model: req.model,
+      ...(req.effort ? { effort: req.effort } : {}),
+      ...(req.resume ? { resume: req.resume } : {}),
+      settingSources: ["project"],
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      env: this.env(),
+      mcpServers: { scaffold: { type: "http", url: this.opts.scaffoldMcpUrl, headers: { Authorization: `Bearer ${this.opts.scaffoldToken}` } } },
+      strictMcpConfig: true,
+      ...(req.schema ? { outputFormat: { type: "json_schema", schema: req.schema } } : {}),
+      abortController,
+    };
+    let sessionId: string | null = req.resume ?? null;
+    let model: string | null = null;
+    try {
+      for await (const m of query({ prompt: req.prompt, options })) {
+        if (m.type === "system" && m.subtype === "init") {
+          sessionId = m.session_id;
+          model = m.model;
+          // Recording the session (for a restart to resume it) is worth a try, not the agent's life:
+          // a failure here (scaffold briefly down) is logged and the agent carries on (D81 (7)).
+          try {
+            await req.onSession?.(m.session_id);
+          } catch (e) {
+            this.opts.log.error(`session ${m.session_id}: not recorded: ${(e as Error).message}`);
+          }
+        } else if (m.type === "result") {
+          const usage = sessionTotals(req.priorUsage ?? null, m.usage ?? {}, m.total_cost_usd);
+          if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text: m.result, structured: m.structured_output ?? null, usage };
+          return { sessionId: m.session_id, model, ok: false, aborted: abortController.signal.aborted, error: m.subtype, text: "", structured: null, usage };
+        }
+      }
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: "the agent ended without a result", text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+    } catch (e) {
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+    } finally {
+      if (this.current === abortController) this.current = null;
+    }
+  }
+}

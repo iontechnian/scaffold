@@ -66,17 +66,17 @@ The scaffold server never gets Docker access: that would make it root on the hos
 
 ## 5. The runner
 
-A plain Node program in its own package, `scaffold-runner`, running in the sandbox (RUN-5). It starts agents with the Agent SDK (D72), each with `settingSources` including `project` so it loads the repo's `CLAUDE.md` files and settings. Per task it is a state machine:
+A plain Node program in its own package, `scaffold-runner` (`packages/scaffold-runner`, RUN-5), running in the sandbox; how to run it is in [../sandbox.md](../sandbox.md). It starts agents with the Agent SDK (D72, confirmed by RUN-5's spike), each with `settingSources` including `project` so it loads the repo's `CLAUDE.md` files and settings. Who does what, and how it reads its state back, is D81. Per task it is a state machine:
 
 | Stage | Done by | Moves on when |
 | --- | --- | --- |
 | prepare | `git pull`, then `scripts/task/start` (RUN-2) | worktree built |
-| build | a new build agent with a short prompt (D76 (5)) and, later, a briefing (RUN-8) | the agent reports a pushed branch |
-| check | `scripts/task/check`, then `gh` waits for CI | green; red goes to follow-up |
+| build | a new build agent with a short prompt (D76 (5)) and the briefing (RUN-8); it commits but doesn't push (D81 (3)) | the agent answers `done` (`blocked` parks) |
+| check | `scripts/task/check`, then `scripts/task/ship --keep-worktree` (pushes, and opens the PR the first time), then `gh` waits for CI | green; failing checks or red CI go to follow-up |
 | review | a new review agent that didn't write the code, at the effort D76 (3) picks, findings as JSON, posted on the PR | no findings left; otherwise follow-up |
 | follow-up | the **same** build session resumed (by its session id) with the findings or failing checks | back to check |
-| hand-off | `scripts/task/ship`; with `runner_merges_prs` on, `gh pr merge` behind the gates, otherwise the task moves to review with a `result` comment and the lease is released | merged and task closed (on), or `waiting` (off) |
-| waiting | (off only) each poll: if the PR is behind `main` or conflicts, back to follow-up to merge `main` in, then check, and review at `low` if the diff changed beyond the merge | merged by the person: task done (by D67's `pr_merged_moves_to_done` or the runner), run closed; closed unmerged: run closed, task stays in review with a comment; task moved back to To Do: a follow-up build |
+| hand-off | with `runner_merges_prs` on, `gh pr merge` behind the gates, otherwise the task moves to review with a `result` comment and the lease is released; the worktree is removed | merged and task closed (on), or `waiting` (off) |
+| waiting | (off only) each poll: if the PR's branch is behind `main` (which a conflict means too; GitHub's `mergeable` alone isn't trusted), the runner merges `main` in (a conflict goes to the build session as a follow-up), then check, and review at `low` if the diff changed beyond the merge (D81 (8)) | merged by the person: task done (by D67's `pr_merged_moves_to_done` or the runner), run closed; closed unmerged: run closed, task stays in review with a comment; task moved back to To Do: a follow-up build |
 
 - **Gates:** CI green, review findings resolved or deferred, evidence present when the space requires it (D46). The same gates hold before a hand-off in either mode.
 - **Retry limit (D76 (4)):** at most two follow-up builds for findings or red CI; past it the task is parked in review with a `question` comment, and the runner continues with tasks that don't depend on it. Bringing a waiting PR up to date with `main` doesn't count.
@@ -108,7 +108,7 @@ Every reply has the shape `{ decision, reason, payload }`, where `payload` holds
 ## 8. Credentials and trust
 
 - **Scaffold token.** One agent token per runner. Single user for now (D69), so it is an ordinary agent token. Limiting a token to its runner's spaces waits for RUN-11.
-- **Claude login (D72).** A `claude setup-token` token in `CLAUDE_CODE_OAUTH_TOKEN`, on the person's own subscription; `ANTHROPIC_API_KEY` stays unset. In phase 1 it is in the sandbox's environment.
+- **Claude login (D72).** A `claude setup-token` token in `CLAUDE_CODE_OAUTH_TOKEN`, on the person's own subscription; `ANTHROPIC_API_KEY` stays unset. In phase 1 it is in the sandbox's environment, and the runner reads it from a file the sandbox writes (`CLAUDE_CODE_OAUTH_TOKEN_FILE`, D81 (2)), since Claude Code strips the variable from its shells.
 - **Secrets.** From RUN-10, the GitHub token, the Claude login and any other secrets stay on the launcher's host and are injected when the container starts. Scaffold only records which ones a definition needs.
 - **Direction.** Every connection goes outward from the sandbox or the launcher to scaffold (D70). Scaffold never connects into a sandbox and never starts an agent.
 - **Containment.** Agents with permission prompts off stay inside the container behind its allowlist, as today (D20).

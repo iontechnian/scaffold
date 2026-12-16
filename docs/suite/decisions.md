@@ -77,7 +77,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D69](decisions/D69-sandboxes-are-made-by-a-separate-host-launcher.md) (2026-12-10, RUN space) Sandboxes are made by a separate host launcher; RUN space; single user for now
 - [D70](decisions/D70-runners-pull-work-and-only-agents-use-judgment.md) (2026-12-10, RUN space) Runners pull work from scaffold; control flow is code, agents only build, review and decide
 - [D71](decisions/D71-design-notes-stay-files-in-the-repo.md) (2026-12-10, RUN space) Design notes and decisions stay files in the repo, not Docs collections
-- [D72](decisions/D72-the-runner-starts-agents-with-the-agent-sdk.md) (2026-12-16, RUN-1; settles Q12) The runner starts agents with the Agent SDK, logged in with the person's subscription
+- [D72](decisions/D72-the-runner-starts-agents-with-the-agent-sdk.md) (2026-12-16, RUN-1; settles Q12; confirmed by RUN-5, D81) The runner starts agents with the Agent SDK, logged in with the person's subscription
 - [D73](decisions/D73-a-task-is-released-by-its-status.md) (2026-12-16, RUN-1; settles Q13) A task is released by its status: `todo` in a space assigned to the runner
 - [D74](decisions/D74-runners-and-runs-are-their-own-module.md) (2026-12-16, RUN-1; settles Q14) Runners and runs are their own module, `runner`
 - [D75](decisions/D75-merge-mode-the-runner-leaves-the-merge-to-the-person-by-default.md) (2026-12-16, RUN-1) Merge mode: by default the runner reviews but leaves the merge to the person
@@ -86,6 +86,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
 - [D80](decisions/D80-an-admin-ends-a-lost-runner-s-open-run.md) (2026-12-16, RUN-16; amends D78 (1)) An admin ends a lost runner's open run: not while the runner is online, a running stage only when named, logged in the task's history
+- [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
 
 ## Open questions
 

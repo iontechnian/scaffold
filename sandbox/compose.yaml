@@ -19,6 +19,11 @@ services:
       SANDBOX_EXTRA_DOMAINS: ${SANDBOX_EXTRA_DOMAINS:-}
       SANDBOX_FIREWALL: ${SANDBOX_FIREWALL:-on}
       SANDBOX_POSTGRES_URL: postgres://tasker:tasker@postgres:5432/tasker_test
+      # The runner's Claude login (RUN-5, decisions.md D72): a `claude setup-token` token. bootstrap.sh
+      # writes it to ~/.config/scaffold-runner/oauth-token (mode 600), where the runner reads it
+      # (CLAUDE_CODE_OAUTH_TOKEN_FILE names another file), since Claude Code strips the variable from
+      # the shells it starts. Never set ANTHROPIC_API_KEY beside it: it would take precedence.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       # The firewall blocks Storybook's telemetry anyway; this stops its CLI from trying.
       STORYBOOK_DISABLE_TELEMETRY: "1"
     volumes:

@@ -1,0 +1,43 @@
+import type { Finding } from "../review/findings.js";
+import { RUNNER_OWNS } from "./build-prompt.js";
+
+/** Why a follow-up build runs (runner.md §5's follow-up and waiting rows). */
+export type FollowUpReason =
+  | { kind: "findings"; pr: string; effort: string; findings: Finding[] | null }
+  | { kind: "check"; output: string | null }
+  | { kind: "ci"; pr: string; summary: string }
+  | { kind: "conflict"; files: string[] }
+  | { kind: "changes-requested"; pr: string; since: string }
+  | { kind: "interrupted" };
+
+/** The prompt that resumes the build session for a follow-up (the session already has the task). */
+export function followUpPrompt(reason: FollowUpReason, wt: string): string {
+  const finish = `Then run node scripts/task/check.mjs from ${wt} and commit. ${RUNNER_OWNS}`;
+  switch (reason.kind) {
+    case "findings":
+      return [
+        `The runner's review (${reason.effort}) of ${reason.pr} found what follows; it is also posted on the PR. Fix each in ${wt}.`,
+        "If you think a finding is wrong or out of scope, leave that code as it is and list it under disputed with why.",
+        reason.findings ? "```json\n" + JSON.stringify(reason.findings, null, 2) + "\n```" : `The findings are in the runner's latest review comment on the PR (gh pr view ${reason.pr} --comments).`,
+        finish,
+      ].join("\n");
+    case "check":
+      return [`node scripts/task/check.mjs failed in ${wt}.`, reason.output ? "```\n" + reason.output + "\n```" : "Run it to see the failures.", `Fix the cause. ${finish}`].join("\n");
+    case "ci":
+      return `CI is red on ${reason.pr} (${reason.summary}). See why with gh pr checks ${reason.pr} and gh run view --log-failed, fix it in ${wt}. ${finish}`;
+    case "conflict":
+      return [
+        `main moved on, and merging origin/main into the branch in ${wt} conflicted in: ${reason.files.join(", ")}.`,
+        "The merge is in progress there: resolve the conflicts keeping both sides' intent, and commit the merge (a merge commit: no rebase, no force-push).",
+        finish,
+      ].join("\n");
+    case "changes-requested":
+      return [
+        `The person moved the task back to To Do to ask for changes on ${reason.pr}.`,
+        `Read the task's comments since ${reason.since} (get_task) and the PR's comments and inline review comments (gh pr view ${reason.pr} --comments; gh api repos/{owner}/{repo}/pulls/<number>/comments). Act on them in ${wt}, and reply on each inline comment you dealt with ("Fixed in <short sha>:" or "Not changed:" and why) once the runner has pushed; until then, say in your answer what you did.`,
+        finish,
+      ].join("\n");
+    case "interrupted":
+      return `The runner restarted while you were working. Carry on where you were in ${wt}, and finish. ${finish}`;
+  }
+}

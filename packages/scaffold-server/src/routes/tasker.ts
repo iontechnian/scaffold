@@ -1,5 +1,6 @@
 import type { App } from "../env.js";
 import { registerChecklistRoutes } from "./checklists.js";
+import { registerClaimRoutes } from "./claims.js";
 import { registerCommentRoutes } from "./comments.js";
 import { registerCustomFieldRoutes } from "./custom-fields.js";
 import { registerDependencyRoutes } from "./dependencies.js";
@@ -22,6 +23,7 @@ export function registerTaskerRoutes(app: App) {
   registerListRoutes(app);
   registerFolderRoutes(app);
   registerTaskRoutes(app);
+  registerClaimRoutes(app);
   registerCommentRoutes(app);
   registerDependencyRoutes(app);
   registerChecklistRoutes(app);

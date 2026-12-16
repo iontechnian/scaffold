@@ -1,6 +1,6 @@
 # The sandbox
 
-A Docker container for autonomous development of scaffold. Where its runs spend tokens, and the plan to spend fewer and to move the loop into scaffold, is in [pipeline.md](pipeline.md). Agents run inside it with permission prompts off, so anything destructive they do stays inside the container. They reach the outside world only through a firewall allowlist and two scoped credentials. The build loop ([build-loop.md](build-loop.md)) runs here.
+A Docker container for autonomous development of scaffold. Where its runs spend tokens, and the plan to spend fewer and to move the loop into scaffold, is in [pipeline.md](pipeline.md). Agents run inside it with permission prompts off, so anything destructive they do stays inside the container. They reach the outside world only through a firewall allowlist and two scoped credentials. The runner (below) and the build loop it replaces ([build-loop.md](build-loop.md)) run here.
 
 ## What's contained and what isn't
 
@@ -16,7 +16,7 @@ What the sandbox can still reach, and the limit on each:
 
 - **GitHub**, through a fine-grained token for this one repository. It can push branches, open and merge PRs. The branch rule on `main` below blocks force-pushes and deletion, and requires CI to pass before a merge.
 - **Your tracker**, through a scaffold API token for an agent actor. It can do what any agent can do over MCP, and the activity log records every change. It never opens your database file.
-- **Your Anthropic account**, through Claude Code's login. Usage limits are set on your account.
+- **Your Anthropic account**, through Claude Code's login and the runner's `claude setup-token` token. Usage limits are set on your account.
 
 ## One-time setup
 
@@ -63,6 +63,43 @@ What the sandbox can still reach, and the limit on each:
 - **Firewall off for debugging:** `SANDBOX_FIREWALL=off docker compose up -d`. Don't run an unattended loop like that.
 - **Token report:** `node sandbox/token-report.mjs` prints where this checkout's Claude Code sessions spent tokens: totals, a cost-weighted share by agent type, model and task, context sizes per turn, and tool calls by category. `--since 2026-12-05` (and `--until`) limits it to a run, so two runs can be compared; `--json` for the raw numbers; `--dir` for another project's transcripts. See [pipeline.md](pipeline.md) for what the numbers mean so far.
 - **Start over:** `docker compose down -v` removes the clone and the Claude login. Anything not pushed is lost.
+
+## The runner
+
+The runner (`packages/scaffold-runner`, [suite/runner.md](suite/runner.md) §5) replaces the build loop's coordinator session: a plain Node program that takes the released tasks (a `todo` status, D73) of the spaces assigned to it, one at a time, through prepare, build, check, review, follow-ups and hand-off, with a fresh Agent SDK agent for each build and review. Nothing it needs lives in its own memory: its runs and their stages are in scaffold, so it can be stopped and started at any point.
+
+**Once:**
+
+1. **Claude token.** On your machine, `claude setup-token` (a Pro, Max, Team or Enterprise plan), and put the token in `sandbox/.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Don't set `ANTHROPIC_API_KEY`: it would take precedence. At every start `bootstrap.sh` writes the token to `~/.config/scaffold-runner/oauth-token` (mode 600), where the runner reads it, because Claude Code strips `CLAUDE_CODE_OAUTH_TOKEN` from the shells it starts. `CLAUDE_CODE_OAUTH_TOKEN_FILE` names another file; with no file, the runner falls back to the variable. Only the runner's agents get the token; it is never printed or logged.
+2. **Register and assign.** The runner registers itself on its first start with the sandbox's tracker token (`SANDBOX_TASKER_TOKEN`, against `SANDBOX_TASKER_MCP_URL` without its `/mcp`). Then, on the host, an admin assigns it spaces: `node packages/scaffold-server/dist/admin.js runner assign sandbox RUN` (or on the Runners page).
+3. **Merge mode.** Each space's `runner_merges_prs` (Space settings, or `scaffold-admin process set`) decides the end of a run: off (the default) leaves a reviewed, mergeable PR for you with the task in review; on merges it once CI is green and the review's findings are resolved.
+
+**Run it** from the main checkout, which it pulls before every task (it must be on `main`):
+
+```
+docker compose exec -d -u node -w /workspace/scaffold dev sh -c 'node packages/scaffold-runner/dist/main.js >> /home/node/runner.log 2>&1'
+docker compose exec -u node dev tail -f /home/node/runner.log
+```
+
+It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-runner/dist/main.js`: it stops after the current step (an agent that is running is cut short, and the next start resumes its session). The run, its stages, usage and PR show on the runner's page and in the task's drawer; questions it parks on are `question` comments on the task (the worktree stays for you to look at), and moving the task back to To Do after answering starts a new attempt that builds on it. To ask for changes on a waiting PR, comment on the PR or the task and move the task back to To Do.
+
+**Settings** (environment variables, D76 (6); defaults from D76):
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `SCAFFOLD_RUNNER_NAME` | `sandbox` | the runner's name in scaffold |
+| `SCAFFOLD_RUNNER_URL`, `SCAFFOLD_RUNNER_TOKEN` | from `SANDBOX_TASKER_MCP_URL`, `SANDBOX_TASKER_TOKEN` | the scaffold server and the runner's token |
+| `SCAFFOLD_RUNNER_REPO` | the current directory | the main checkout |
+| `SCAFFOLD_RUNNER_STATE_DIR` | `~/.local/state/scaffold-runner` | PR bodies and per-run notes |
+| `SCAFFOLD_RUNNER_POLL_SECONDS` | `60` | the wait between polls when there is nothing to do |
+| `SCAFFOLD_RUNNER_BUILD_MODEL`, `SCAFFOLD_RUNNER_REVIEW_MODEL` | `opus` | the agents' models (the latest Opus) |
+| `SCAFFOLD_RUNNER_REVIEW_EFFORT` | `auto` | `auto`: `medium`, `high` when the diff touches storage, migrations, auth or permissions; a re-review is always `low` |
+| `SCAFFOLD_RUNNER_RETRY_LIMIT` | `2` | follow-ups for findings, failing checks or red CI per hand-off before the task is parked |
+| `SCAFFOLD_RUNNER_LEASE_MINUTES` | `120` | the task's lease, renewed at every stage |
+| `SCAFFOLD_RUNNER_CI_MINUTES` | `60` | how long to wait for CI |
+| `SCAFFOLD_RUNNER_BRIEFING` | `on` | `off` starts build agents without the task's briefing (RUN-8), to compare |
+
+One task at a time (D76 (1)) until decision agents land (RUN-6); until then every judgment call (a blocked build, a disputed finding, the retry limit) parks the task with a `question` comment. The token report counts the runner's agents as `runner agent`, by task, so a run without a coordinator shows no `main session` share.
 
 ## After the loop merges
 
