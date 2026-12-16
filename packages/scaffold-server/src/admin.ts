@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { ROLES, ScaffoldError, legacyEnvNotice, readEnv, type ActorKind, type Role } from "@scaffold/platform-core";
 import { GITHUB_USAGE, readGitHubToken, runGitHubCommand } from "./admin-github.js";
 import { PROMPT_OPTIONS, PROMPT_USAGE, runPromptCommand } from "./admin-prompts.js";
+import { RUN_OPTIONS, RUN_USAGE, runRunCommand } from "./admin-run.js";
 import { RUNNER_USAGE, runRunnerCommand } from "./admin-runner.js";
 import { openServer } from "./modules.js";
 
@@ -19,7 +20,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
       A token for a persona someone registered needs --for naming that persona's human.
       --role (default member): members can do everything except the admin-only operations
       (playbooks, process settings, custom prompts, archiving spaces and fields, deleting
-      statuses, assigning spaces to runners, removing runners) and acting as another user's agent personas; admins can do everything.
+      statuses, assigning spaces to runners, removing runners and ending their runs) and acting as another user's agent personas; admins can do everything.
   scaffold-admin token list [--all]          Active tokens (--all includes revoked ones)
   scaffold-admin token revoke <tok_id>       Revoke one token
   scaffold-admin token revoke --user <id>    Revoke all tokens of an actor
@@ -40,6 +41,7 @@ const USAGE = `scaffold-admin: manage access to a scaffold server
 ${PROMPT_USAGE}
 ${GITHUB_USAGE}
 ${RUNNER_USAGE}
+${RUN_USAGE}
 
 Uses SCAFFOLD_DATABASE_URL like the server. Actions are logged as SCAFFOLD_ADMIN (default "admin").
 (tasker-admin is an alias of this command; the old TASKER_ variable names still work.)`;
@@ -57,6 +59,7 @@ const { values, positionals } = parseArgs({
     space: { type: "string" },
     file: { type: "string" },
     ...PROMPT_OPTIONS,
+    ...RUN_OPTIONS,
     help: { type: "boolean", short: "h", default: false },
   },
 });
@@ -139,6 +142,8 @@ try {
     // handled in admin-github.ts
   } else if (group === "runner") {
     await runRunnerCommand(svc, positionals.slice(1));
+  } else if (group === "run") {
+    await runRunCommand(svc, positionals.slice(1), values);
   } else if (group === "actors") {
     table((await svc.services.actors.listActors()).map((a) => ({ id: a.id, kind: a.kind, name: a.display_name, owner: a.owner, last_seen: a.last_seen_at?.slice(0, 16) })));
   } else {
