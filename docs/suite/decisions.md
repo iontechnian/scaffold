@@ -74,6 +74,9 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D66](decisions/D66-sync-by-polling-per-repo.md) (2026-12-09, GH-1) Sync by polling, per repo, incremental and rate-limit aware; webhooks wait for Q11
 - [D67](decisions/D67-status-automation-as-the-github-persona.md) (2026-12-09, GH-1) Status automation: two process settings, off by default, run as the github persona under the evidence gate
 - [D68](decisions/D68-github-pr-links-and-the-github-api-port.md) (2026-12-09, GH-1) github-pr:// links, and a fetch-based GitHubApi port
+- [D69](decisions/D69-sandboxes-are-made-by-a-separate-host-launcher.md) (2026-12-10, RUN space) Sandboxes are made by a separate host launcher; RUN space; single user for now
+- [D70](decisions/D70-runners-pull-work-and-only-agents-use-judgment.md) (2026-12-10, RUN space) Runners pull work from scaffold; control flow is code, agents only build, review and decide
+- [D71](decisions/D71-design-notes-stay-files-in-the-repo.md) (2026-12-10, RUN space) Design notes and decisions stay files in the repo, not Docs collections
 
 ## Open questions
 
@@ -90,3 +93,6 @@ Settle each in the task named and record the answer in the question's file (and 
 - [Q9](decisions/Q9-checking-a-diagram-against-the-code-flag-nodes.md) (later) Checking a diagram against the code: flag nodes whose file:// links no longer exist, or whose code changed a lot since the diagram was...
 - [Q10](decisions/Q10-drop-sqlite-and-support-postgres-only.md) (raised 2026-12-02, TASKER-41; numbered Q10 because Q6 to Q9 were taken) Drop SQLite and support Postgres only?
 - [Q11](decisions/Q11-a-github-webhook-receiver-as-a-third.md) (raised 2026-12-09, GH-1) Accept a GitHub webhook receiver as a third unauthenticated route?
+- [Q12](decisions/Q12-how-the-runner-starts-agents.md) (raised 2026-12-10, RUN space; settle in RUN-1) How does the runner start agents, and how does the Claude login work per sandbox?
+- [Q13](decisions/Q13-how-a-task-is-released-to-a-runner.md) (raised 2026-12-10, RUN space; settle in RUN-1) How is a task released to a runner?
+- [Q14](decisions/Q14-where-runners-and-runs-live.md) (raised 2026-12-10, RUN space; settle in RUN-1) Where do runners, runs and stages live: a module or Tasker entities?
