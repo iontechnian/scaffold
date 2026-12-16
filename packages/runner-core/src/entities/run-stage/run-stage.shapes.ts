@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { usageShape } from "../run/run-usage.js";
+import { usageShape } from "../run/run-usage.shapes.js";
 import { RUN_STAGE_STATUSES, RUN_STAGES } from "./run-stage-kind.js";
 
 const session = z.string().trim().min(1).max(200).describe("The agent session that does the stage (none for the scripts' stages: prepare, check, hand-off).");

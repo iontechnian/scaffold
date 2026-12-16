@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { usageShape } from "../run/run-usage.js";
+import { usageShape } from "../run/run-usage.shapes.js";
 import { DECISION_POINT_NAMES, DECISION_POINTS_TEXT } from "./decision-points.js";
 
 /** `POST /api/runs/:run/decisions`: the runner records a decision agent's reply (RUN-6, docs/suite/runner.md §6). */

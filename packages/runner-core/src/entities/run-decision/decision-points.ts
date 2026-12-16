@@ -1,17 +1,21 @@
 /**
  * The decision points a runner hands to a decision agent (docs/suite/runner.md §6, RUN-6), each with
- * the replies it accepts. A reply outside its point's list is refused here; the runner treats an
- * invalid reply as `park` before it records anything.
+ * the replies it accepts. `park` is accepted at every point: runner.md §6 treats an invalid reply as
+ * `park` and records every decision on the run, so the runner records that fallback where the agent's
+ * own choices don't include it (decisions.md D78 (5)). A reply outside its point's list is refused.
  */
 export const DECISION_POINTS = {
   /** A merge conflict a rebase can't resolve. */
   merge_conflict: ["resolve", "park"],
   /** A review finding marked disputed or out of scope. */
-  review_finding: ["follow_up", "defer", "dismiss"],
+  review_finding: ["follow_up", "defer", "dismiss", "park"],
   /** A task much bigger than described, or a build stuck after N tries. */
   oversized_task: ["split", "park"],
-  /** Two ready tasks likely to touch the same files. */
-  overlapping_tasks: ["serialize", "parallel"],
+  /**
+   * Two ready tasks likely to touch the same files. Decided before the second task has a run, so it is
+   * recorded on the open run of the task already being built; RUN-6 may settle it otherwise.
+   */
+  overlapping_tasks: ["serialize", "parallel", "park"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type DecisionPoint = keyof typeof DECISION_POINTS;

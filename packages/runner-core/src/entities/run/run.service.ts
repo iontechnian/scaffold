@@ -41,10 +41,21 @@ export class RunService {
     return this.view.one(this.db, await resolveRun(this.rows, this.db, run));
   }
 
-  /** A task's runs, by attempt. */
+  /**
+   * A task's runs, by attempt. A deleted task's runs stay readable by its id (`tsk_...`, or
+   * `task://tsk_...`), with a null ref and title; NOT_FOUND only when no task and no runs match.
+   */
   async listForTask(input: ListRunsInput): Promise<RunDTO[]> {
-    const task = await resolveTask(this.links, this.db, input.task);
-    return this.view.many(this.db, await this.rows.ofTask(this.db, task.id));
+    let taskId: string;
+    try {
+      taskId = (await resolveTask(this.links, this.db, input.task)).id;
+    } catch (e) {
+      const id = input.task.trim().replace(/^task:\/\//i, "");
+      const runs = e instanceof ScaffoldError && e.code === "NOT_FOUND" && id.startsWith("tsk_") ? await this.rows.ofTask(this.db, id) : [];
+      if (!runs.length) throw e;
+      return this.view.many(this.db, runs);
+    }
+    return this.view.many(this.db, await this.rows.ofTask(this.db, taskId));
   }
 
   /** A runner's open runs (`active` and `waiting`), oldest first: what it resumes after a restart. */
@@ -58,13 +69,14 @@ export class RunService {
    * runner already has an open run for the task (resume that one); another runner's doesn't block.
    */
   async open(runner: string, input: OpenRunInput): Promise<RunDTO> {
-    const now = this.clock.now();
     return this.db.transaction().execute(async (trx) => {
       const r = await resolveRunner(this.runners, trx, runner);
       requireRunnerActor(this.scope, r, "Opening a run");
       // One open at a time per runner, so two of its requests can't both find no open run for the task;
       // runs of the same task by different runners are kept apart by the unique (task_id, attempt).
       await this.runners.lock(trx, r.id);
+      // Read after the lock, so a run waiting on it isn't timed before one that committed first.
+      const now = this.clock.now();
       const task = await resolveTask(this.links, trx, input.task);
       await this.spaces.require(trx, r, task);
       const mine = (await this.rows.ofTask(trx, task.id)).find((x) => x.runner_id === r.id && isOpenRun(x.status));
@@ -102,9 +114,9 @@ export class RunService {
    * of its stages is still running. Nothing changed logs nothing.
    */
   async update(run: string, input: UpdateRunInput): Promise<RunDTO> {
-    const now = this.clock.now();
     return this.db.transaction().execute(async (trx) => {
       const { run: before } = await writableRun(trx, this.scope, this.rows, this.runners, run, "Changing a run");
+      const now = this.clock.now(); // after the run's lock
       const set: Partial<RunsTable> = {};
       const changes: Record<string, [unknown, unknown]> = {};
       const status: RunStatus | undefined = input.status !== undefined && input.status !== before.status ? input.status : undefined;

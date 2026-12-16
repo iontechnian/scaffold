@@ -32,9 +32,9 @@ export class RunStageService {
 
   /** Starts a stage as the run's next, `running` unless the input says it is already over. CONFLICT while another stage runs. */
   async start(run: string, input: StartRunStageInput): Promise<RunStageDTO> {
-    const now = this.clock.now();
     return this.db.transaction().execute(async (trx) => {
       const { run: r } = await writableRun(trx, this.scope, this.runs, this.runners, run, "Starting a stage", { open: true });
+      const now = this.clock.now(); // after the run's lock
       const running = await this.rows.running(trx, r.id);
       if (running) {
         throw new ScaffoldError(
@@ -68,9 +68,9 @@ export class RunStageService {
 
   /** Records a stage's progress (session, model, summary, usage) or its end. An ended stage keeps its status (CONFLICT). Nothing changed logs nothing. */
   async update(run: string, stage: string, input: UpdateRunStageInput): Promise<RunStageDTO> {
-    const now = this.clock.now();
     return this.db.transaction().execute(async (trx) => {
       const { run: r } = await writableRun(trx, this.scope, this.runs, this.runners, run, "Recording a stage", { open: true });
+      const now = this.clock.now(); // after the run's lock
       const id = stage.trim();
       if (!STAGE_ID.test(id)) throw invalid(`"${stage}" is not a stage id.`, `Pass the stage's id (rst_...), as GET /api/runs/${r.id} lists its stages.`);
       const before = await this.rows.byId(trx, id);

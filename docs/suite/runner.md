@@ -96,7 +96,7 @@ Where the coordinator really used judgment, the runner starts one short-lived ag
 | a task much bigger than described, or a build stuck after N tries | task, run history | `split` (tasks to create), `park` |
 | two ready tasks likely to touch the same files | both tasks, files each touched before | `serialize`, `parallel` |
 
-Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`. Each decision is recorded on the run, with its tokens.
+Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`, so `park` can be recorded at every point (D78 (5)). Each decision is recorded on the run, with its tokens.
 
 ## 7. Runs in the tracker, and what scaffold shows
 

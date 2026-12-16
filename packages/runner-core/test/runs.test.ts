@@ -51,14 +51,14 @@ describe("runs", () => {
     expect(build).toMatchObject({ seq: 2, status: "running", ended_at: null });
     await expect(r.runStages.start(run.id, { stage: "check" })).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining(build.id) });
     await r.runStages.update(run.id, build.id, { usage: { input_tokens: 1000, output_tokens: 200 } });
-    const built = await r.runStages.update(run.id, build.id, { status: "succeeded", usage: { input_tokens: 10_000, output_tokens: 2_000, cache_read_tokens: 300, cost_usd: 0.42 }, summary: "pushed" });
+    const built = await r.runStages.update(run.id, build.id, { status: "succeeded", usage: { input_tokens: 10_000, output_tokens: 2_000, cache_read_input_tokens: 300, total_cost_usd: 0.42, service_tier: "standard" } as never, summary: "pushed" });
     expect(built.usage).toEqual({ input_tokens: 10_000, output_tokens: 2_000, cache_read_tokens: 300, cache_write_tokens: 0, cost_usd: 0.42 });
     await expect(r.runStages.update(run.id, build.id, { status: "failed" })).rejects.toMatchObject({ code: "CONFLICT" });
     // The same again changes nothing and logs nothing.
     await r.runStages.update(run.id, build.id, { status: "succeeded", summary: "pushed" });
 
     await r.runs.update(run.id, { pr: "https://github.com/acme/web/pull/7", build_session_id: "sess-1" });
-    const decision = await r.runDecisions.record(run.id, { point: "review_finding", decision: "defer", reason: "Out of scope", payload: { title: "Follow-up" }, usage: { input_tokens: 50, cost_usd: 0.01 } });
+    const decision = await r.runDecisions.record(run.id, { point: "review_finding", decision: "defer", reason: "Out of scope", payload: { title: "Follow-up" }, usage: { input_tokens: 50, total_cost_usd: 0.01 } });
     expect(decision).toMatchObject({ point: "review_finding", decision: "defer", payload: { title: "Follow-up" } });
     await r.runStages.start(run.id, { stage: "hand-off", status: "succeeded" });
     const waiting = await r.runs.update(run.id, { status: "waiting", reason: "PR handed over" });
@@ -178,6 +178,35 @@ describe("runs", () => {
     expect((await taskHistory(svc, "WEB-1")).at(-1)).toBe("sandbox-bot updated run 1 of WEB-1 (rebased): PR https://github.com/acme/web/pull/9");
     await svc.services.spaces.updateSpace({ space: "WEB", archived: true });
     await expect(r.runs.open("sandbox-1", { task: "WEB-2" })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("archived") });
+  });
+
+  it("counts a resumed session once in a run's totals, and accepts park at every decision point", async () => {
+    const { runner } = await open();
+    const r = runner.services;
+    const run = await r.runs.open("sandbox-1", { task: "WEB-1" });
+    const build = await r.runStages.start(run.id, { stage: "build", session_id: "sess-b", usage: { input_tokens: 1000, cache_creation_input_tokens: 40, total_cost_usd: 0.1 } });
+    await r.runStages.update(run.id, build.id, { status: "succeeded" });
+    await r.runStages.start(run.id, { stage: "review", session_id: "sess-r", status: "succeeded", usage: { input_tokens: 300, total_cost_usd: 0.03 } });
+    // The follow-up resumes the build's session, whose result reports the whole session: build plus follow-up.
+    await r.runStages.start(run.id, { stage: "follow-up", session_id: "sess-b", status: "succeeded", usage: { input_tokens: 1500, cache_creation_input_tokens: 60, total_cost_usd: 0.15 } });
+    await r.runStages.start(run.id, { stage: "check", status: "failed", usage: { input_tokens: 7 } });
+    for (const point of ["merge_conflict", "review_finding", "oversized_task", "overlapping_tasks"] as const) {
+      await r.runDecisions.record(run.id, { point, decision: "park", reason: "invalid reply", session_id: `sess-d-${point}`, usage: { input_tokens: 1 } });
+    }
+    const after = await r.runs.get(run.id);
+    expect(after.usage).toEqual({ input_tokens: 1500 + 300 + 7 + 4, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 60, cost_usd: 0.18 });
+    expect(after.decisions.map((d) => d.decision)).toEqual(["park", "park", "park", "park"]);
+  });
+
+  it("keeps a deleted task's runs readable by its id", async () => {
+    const { svc, runner } = await open();
+    const run = await runner.services.runs.open("sandbox-1", { task: "WEB-1" });
+    // No service deletes a task today; a row gone from under the runner module is the case covered.
+    await (svc.db as never as { deleteFrom(t: string): { where(c: string, o: string, v: string): { execute(): Promise<unknown> } } }).deleteFrom("tasks").where("id", "=", run.task.id).execute();
+    const runs = await svc.services.runs.listForTask({ task: `task://${run.task.id}` });
+    expect(runs.map((x) => [x.id, x.task.ref, x.task.title])).toEqual([[run.id, null, null]]);
+    await expect(svc.services.runs.listForTask({ task: "WEB-1" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(svc.services.runs.listForTask({ task: "tsk_nothere" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("writes token counts in short units", () => {

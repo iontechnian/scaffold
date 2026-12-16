@@ -32,13 +32,16 @@ export async function writableRun(
   doing: string,
   opts: { open?: boolean } = {},
 ): Promise<{ run: RunsTable; runner: RunnersTable }> {
-  // Lock the run first, so every write to one run (status, stages, decisions) runs one after another
-  // and decides from its current row (D78 (3), (4)).
-  await runs.lock(db, ref.trim());
-  const run = await resolveRun(runs, db, ref);
-  const runner = await runners.byId(db, run.runner_id);
-  if (!runner) throw new ScaffoldError("CONFLICT", `${doing}: the runner of run ${run.id} no longer exists.`, "Open a new run with a registered runner (POST /api/runners/<runner>/runs).");
+  // The caller is checked before the lock (a run's runner, and that runner's actor, never change), so
+  // a caller who isn't the runner can't hold the run's row. Then the lock, so every write to one run
+  // (status, stages, decisions) runs one after another, and the row is read again under it to decide
+  // from its current state (D78 (3), (4)).
+  const found = await resolveRun(runs, db, ref);
+  const runner = await runners.byId(db, found.runner_id);
+  if (!runner) throw new ScaffoldError("CONFLICT", `${doing}: the runner of run ${found.id} no longer exists.`, "Open a new run with a registered runner (POST /api/runners/<runner>/runs).");
   requireRunnerActor(scope, runner, doing);
+  await runs.lock(db, found.id);
+  const run = await resolveRun(runs, db, found.id);
   if (opts.open && !isOpenRun(run.status)) {
     throw new ScaffoldError("CONFLICT", `${doing}: run ${run.id} has ended (${run.status}).`, "Stages and decisions are recorded only on an active or waiting run; open a new run for another attempt (POST /api/runners/<runner>/runs).");
   }

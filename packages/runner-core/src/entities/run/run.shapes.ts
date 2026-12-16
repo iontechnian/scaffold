@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RUN_STATUSES } from "./run-status.js";
 
-const task = z.string().trim().min(1).max(200).describe('The task: its ref (e.g. "WEB-12") or task:// link.');
+const task = z.string().trim().min(1).max(200).describe('The task: its ref (e.g. "WEB-12"), id (tsk_...) or task:// link.');
 const pr = z.string().trim().min(1).max(500).describe("The pull request's URL, e.g. https://github.com/acme/web/pull/42.");
 const buildSession = z.string().trim().min(1).max(200).describe("The build agent's session id, which follow-up builds resume.");
 
