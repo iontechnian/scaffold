@@ -1,4 +1,4 @@
-import { notFound, requireAdmin, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
+import { invalid, notFound, requireAdmin, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { RunRepository } from "../run/run.repository.js";
 import type { RunnerSpaceRepository } from "../runner-space/runner-space.repository.js";
@@ -15,7 +15,7 @@ import type { RunnerView } from "./runner-view.js";
  * sends heartbeats, and is shown online or offline from the last one. Anyone signed in reads them.
  * A runner belongs to the actor that registered it: registering its name again from another actor
  * is refused, and so are another actor's heartbeats. Registering is logged (again only when its
- * version or sandbox changed); heartbeats are bookkeeping and write no activity (D77 (1)).
+ * version, sandbox or sandbox version changed); heartbeats are bookkeeping and write no activity (D77 (1)).
  * An admin removes a runner (RUN-15, D79), which frees its name; not while it has open runs.
  */
 export class RunnerService {
@@ -49,17 +49,21 @@ export class RunnerService {
   async register(input: RegisterRunnerInput): Promise<RunnerDTO> {
     const name = runnerName(input.name);
     const sandbox = input.sandbox ?? null;
+    const sandboxVersion = input.sandbox_version ?? null;
+    if (sandboxVersion !== null && sandbox === null) {
+      throw invalid("sandbox_version was given without a sandbox.", "Pass the sandbox definition's name as sandbox along with its version, or leave both out.");
+    }
     const now = this.clock.now();
     const me = this.scope.actor.id;
     return this.db.transaction().execute(async (trx) => {
       let before = await this.rows.byName(trx, name);
       if (!before) {
-        const row: RunnersTable = { id: this.ids.newId("rnr"), name, version: input.version, sandbox, actor_id: me, registered_at: now, updated_at: now, last_heartbeat_at: now };
+        const row: RunnersTable = { id: this.ids.newId("rnr"), name, version: input.version, sandbox, sandbox_version: sandboxVersion, actor_id: me, registered_at: now, updated_at: now, last_heartbeat_at: now };
         if (await this.rows.insert(trx, row)) {
           await this.activity.log(trx, {
             subject: `runner://${row.id}`,
             action: "runner_registered",
-            summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}` : ""})`,
+            summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}${sandboxVersion !== null ? ` version ${sandboxVersion}` : ""}` : ""})`,
           });
           return this.view.one(trx, row);
         }
@@ -83,13 +87,15 @@ export class RunnerService {
       const changes: Record<string, [unknown, unknown]> = {};
       if (before.version !== input.version) changes.version = [before.version, input.version];
       if (before.sandbox !== sandbox) changes.sandbox = [before.sandbox, sandbox];
+      if (before.sandbox_version !== sandboxVersion) changes.sandbox_version = [before.sandbox_version, sandboxVersion];
       const changed = Object.keys(changes).length > 0;
-      await this.rows.update(trx, before.id, { last_heartbeat_at: now, ...(changed ? { version: input.version, sandbox, updated_at: now } : {}) });
+      const update = { version: input.version, sandbox, sandbox_version: sandboxVersion, updated_at: now };
+      await this.rows.update(trx, before.id, { last_heartbeat_at: now, ...(changed ? update : {}) });
       if (changed) {
         const what = Object.entries(changes).map(([k, [from, to]]) => `${k} ${from ?? "none"} -> ${to ?? "none"}`).join(", ");
         await this.activity.log(trx, { subject: `runner://${before.id}`, action: "runner_registered", summary: `${this.scope.who} registered runner ${name} again (${what})`, changes });
       }
-      return this.view.one(trx, { ...before, last_heartbeat_at: now, ...(changed ? { version: input.version, sandbox, updated_at: now } : {}) });
+      return this.view.one(trx, { ...before, last_heartbeat_at: now, ...(changed ? update : {}) });
     });
   }
 

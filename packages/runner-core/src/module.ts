@@ -2,6 +2,7 @@ import type { ScaffoldModule } from "@scaffold/platform-core";
 import { createRunnerServices, type RunnerServices } from "./container.js";
 import { migrations } from "./db/migrations/index.js";
 import { RunnerLinkResolver } from "./entities/runner/runner.links.js";
+import { SandboxLinkResolver } from "./entities/sandbox/sandbox.links.js";
 import type { RunnerNeeds } from "./needs.js";
 
 /**
@@ -15,6 +16,6 @@ import type { RunnerNeeds } from "./needs.js";
 export const runnerModule: ScaffoldModule<RunnerServices, RunnerNeeds> = {
   name: "runner",
   migrations,
-  links: [new RunnerLinkResolver()],
+  links: [new RunnerLinkResolver(), new SandboxLinkResolver()],
   createServices: (root, scope, needs, platform) => createRunnerServices(root, scope, platform, needs),
 };

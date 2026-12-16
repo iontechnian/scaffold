@@ -17,7 +17,7 @@ type Out = (line: string) => void;
 const spaces = (r: RunnerDTO) => (r.spaces.length ? r.spaces.map((s) => (s.archived ? `${s.key} (archived)` : s.key)).join(", ") : "(none)");
 
 const describe = (r: RunnerDTO, out: Out) => {
-  out(`${r.name} (${r.id}): ${r.status}, version ${r.version}${r.sandbox ? `, sandbox ${r.sandbox}` : ""}`);
+  out(`${r.name} (${r.id}): ${r.status}, version ${r.version}${r.sandbox ? `, sandbox ${r.sandbox}${r.sandbox_version !== null ? ` version ${r.sandbox_version}` : ""}` : ""}`);
   out(`  registered by ${r.actor} at ${r.registered_at.slice(0, 16)}, last heartbeat ${r.last_heartbeat_at.slice(0, 19)}`);
   out(`  spaces: ${spaces(r)}`);
 };
