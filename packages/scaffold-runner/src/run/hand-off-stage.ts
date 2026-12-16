@@ -56,9 +56,18 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
   }
 }
 
-/** A hand-off stage that succeeded before a restart, on a run still `active`: end the run as the hand-off meant. */
+/**
+ * A hand-off stage that succeeded before a restart, on a run still `active`: finish what the
+ * hand-off meant. A merged PR closes the task (if the restart came before that) and the run;
+ * otherwise the run waits.
+ */
 export async function finishHandOff(ctx: RunContext): Promise<void> {
+  const { api, gh } = ctx.deps;
   const pr = ctx.run.pr;
-  const merged = pr ? (await ctx.deps.gh.prStatus(pr)).state === "MERGED" : false;
-  await ctx.deps.api.updateRun(ctx.run.id, merged ? { status: "merged", reason: "merged by the runner" } : { status: "waiting", reason: "waiting for the person to merge" });
+  if (!pr || (await gh.prStatus(pr)).state !== "MERGED") return void (await api.updateRun(ctx.run.id, { status: "waiting", reason: "waiting for the person to merge" }));
+  if (ctx.task.status_category !== "done" && ctx.task.status_category !== "cancelled") {
+    await api.updateTask(ctx.ref, { status: "done", comment: resultComment(ctx.run, ctx.ref, pr, true), comment_kind: "result", metadata: { pr } });
+    await api.releaseTask(ctx.ref).catch(() => {});
+  }
+  await api.updateRun(ctx.run.id, { status: "merged", reason: "merged by the runner" });
 }
