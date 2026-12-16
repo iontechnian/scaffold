@@ -23,12 +23,17 @@ COPY packages/runner-core/package.json packages/runner-core/
 COPY packages/runner-mcp/package.json packages/runner-mcp/
 COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
+# The runner (RUN-5) runs in sandboxes, not in this image: listed so `npm ci` matches the lockfile.
+COPY packages/scaffold-runner/package.json packages/scaffold-runner/
 # Storybook (dev only, nothing of it ships): listed so `npm ci` matches the lockfile.
 COPY packages/storybook/package.json packages/storybook/
 RUN npm ci --no-audit --no-fund
 COPY packages packages
+# The runner's Agent SDK (with its bundled Claude Code binary) is a production dependency of a package
+# the server never loads, so it is dropped after the prune rather than shipped.
 RUN npm run build \
- && npm prune --omit=dev --no-audit --no-fund
+ && npm prune --omit=dev --no-audit --no-fund \
+ && rm -rf node_modules/@anthropic-ai node_modules/@scaffold/scaffold-runner
 
 # ---- runtime -----------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim

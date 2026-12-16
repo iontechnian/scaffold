@@ -2,6 +2,8 @@
 
 How one coordinating Claude Code session works through a set of tasks without the person: it hands each ready task to a `developer` agent, checks the PR, merges it, and moves on. It runs only inside the sandbox ([sandbox.md](sandbox.md)). Start it with `/build-loop` and, optionally, the scope (e.g. `/build-loop PLAT`); the default scope is the PLAT, DOCS and DIAG spaces and TASKER's *Evidence* list.
 
+**The runner replaces this loop** ([sandbox.md](sandbox.md#the-runner), [suite/runner.md](suite/runner.md) §5, RUN-5): a Node program that does the same steps without a coordinator session (claim, build, check and CI, review by a fresh agent, follow-ups, merge or hand-off), starting each agent fresh after a `git pull`, recording every stage in scaffold and resuming after a restart. Its rules are this file's, as code (D76): one task at a time, the retry limit of two, the review efforts below, no force-push. Two things differ: by default it leaves the merge to the person (a space's `runner_merges_prs`, D75) and keeps waiting PRs up to date with `main`; and release is a status, `todo` in a space assigned to it (D73), not the backlog and free text this loop takes. Prefer it; this loop stays for scopes the runner isn't assigned to, and until the runner has done a full run.
+
 The person decided (docs/suite/decisions.md D19) that **in this loop, the coordinator merges its own PRs** once every check below passes. Everywhere else, `CLAUDE.md`'s rule stands: the person merges.
 
 ## Rules

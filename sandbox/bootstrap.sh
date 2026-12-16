@@ -50,3 +50,14 @@ if [ -d "$REPO_DIR" ] && [ -n "${SANDBOX_TASKER_MCP_URL:-}" ] && [ -n "${SANDBOX
 else
   echo "bootstrap: SANDBOX_TASKER_MCP_URL or SANDBOX_TASKER_TOKEN not set; agents won't reach the tracker" >&2
 fi
+
+# The runner's Claude token (RUN-5, decisions.md D72 (2)). Claude Code strips CLAUDE_CODE_OAUTH_TOKEN
+# from the shells it starts, so the runner reads it from a file (CLAUDE_CODE_OAUTH_TOKEN_FILE, this
+# path by default). Written from the container's environment, mode 600; never printed.
+RUNNER_TOKEN_FILE=/home/node/.config/scaffold-runner/oauth-token
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  (umask 077 && mkdir -p "$(dirname "$RUNNER_TOKEN_FILE")" && printf '%s\n' "$CLAUDE_CODE_OAUTH_TOKEN" > "$RUNNER_TOKEN_FILE") \
+    && echo "bootstrap: runner Claude token -> $RUNNER_TOKEN_FILE"
+elif [ ! -s "$RUNNER_TOKEN_FILE" ]; then
+  echo "bootstrap: CLAUDE_CODE_OAUTH_TOKEN not set and $RUNNER_TOKEN_FILE missing; the runner can't start agents (docs/sandbox.md)" >&2
+fi

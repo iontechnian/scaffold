@@ -167,6 +167,9 @@ function readSession(file, opts) {
     if (!m) continue;
     // The first prompt names the task. A skill's prompt (e.g. /code-review's) is marked isMeta, so
     // only harness notes are skipped, by their tags.
+    // Sessions the runner starts with the Agent SDK (RUN-5) are top-level sessions too, but not a
+    // coordinator: their entries say `entrypoint: "sdk-..."`, and their first prompt names the task.
+    if (s.kind === "main session" && typeof j.entrypoint === "string" && j.entrypoint.startsWith("sdk")) s.kind = "runner agent";
     if (j.type === "user" && firstPrompt) {
       const text = textOf(m.content).trim();
       if (text && !text.startsWith("<")) {
