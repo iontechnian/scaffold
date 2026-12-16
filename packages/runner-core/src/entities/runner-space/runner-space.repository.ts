@@ -25,4 +25,9 @@ export class RunnerSpaceRepository {
     const res = await db.deleteFrom("runner_spaces").where("runner_id", "=", runnerId).where("space_id", "=", spaceId).executeTakeFirst();
     return Number(res.numDeletedRows) > 0;
   }
+
+  /** Drops every space of a runner, for removing it. */
+  async deleteOfRunner(db: Db, runnerId: string): Promise<void> {
+    await db.deleteFrom("runner_spaces").where("runner_id", "=", runnerId).execute();
+  }
 }

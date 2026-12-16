@@ -84,6 +84,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code
 - [D77](decisions/D77-runners-registration-heartbeats-and-released-work.md) (2026-12-16, RUN-3) Runners: owned by the actor that registered them, heartbeats without activity, online for 90 s, released work through Tasker's services
 - [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
+- [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
 
 ## Open questions
 

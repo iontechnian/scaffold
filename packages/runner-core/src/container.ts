@@ -42,7 +42,7 @@ export function createRunnerServices(root: Root, scope: ActorScope, platform: Pl
   const runView = new RunView(stageRows, decisionRows, runnerRows, platform.links);
   const runLog = new RunActivity(scope, activity, platform.links, needs.subjectActivity);
   return {
-    runners: new RunnerService(db, scope, runnerRows, view, activity, clock, ids),
+    runners: new RunnerService(db, scope, runnerRows, view, activity, clock, ids, runnerSpaceRows, runRows, platform.links),
     runnerSpaces: new RunnerSpaceService(db, scope, runnerRows, runnerSpaceRows, view, platform.links, activity, clock),
     releasedWork: new ReleasedWorkService(db, runnerRows, runnerSpaceRows, platform.links),
     runs: new RunService(db, scope, runRows, runnerRows, stageRows, new RunSpaceCheck(runnerSpaceRows), runView, runLog, platform.links, clock, ids),

@@ -1,5 +1,7 @@
-import { ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator } from "@scaffold/platform-core";
+import { requireAdmin, ScaffoldError, type ActivityLogger, type ActorScope, type Clock, type IdGenerator, type LinkRegistry } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
+import type { RunRepository } from "../run/run.repository.js";
+import type { RunnerSpaceRepository } from "../runner-space/runner-space.repository.js";
 import { runnerName } from "./runner-name.js";
 import { resolveRunner } from "./runner-ref.js";
 import type { RunnerDTO } from "./runner.dto.js";
@@ -14,6 +16,7 @@ import type { RunnerView } from "./runner-view.js";
  * A runner belongs to the actor that registered it: registering its name again from another actor
  * is refused, and so are another actor's heartbeats. Registering is logged (again only when its
  * version or sandbox changed); heartbeats are bookkeeping and write no activity (D77 (1)).
+ * An admin removes a runner (RUN-15, D79), which frees its name; not while it has open runs.
  */
 export class RunnerService {
   constructor(
@@ -24,6 +27,9 @@ export class RunnerService {
     private readonly activity: ActivityLogger,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
+    private readonly spaceRows: RunnerSpaceRepository,
+    private readonly runRows: RunRepository,
+    private readonly links: LinkRegistry,
   ) {}
 
   /** Every runner, by name. */
@@ -89,5 +95,54 @@ export class RunnerService {
       throw new ScaffoldError("FORBIDDEN", `Runner "${row.name}" is registered by ${row.actor_id}; ${this.scope.actor.id} may not send its heartbeats.`, `Send heartbeats with the token the runner registered with (${row.actor_id}'s).`);
     }
     return this.view.one(this.db, { ...row, last_heartbeat_at: now });
+  }
+
+  /**
+   * Removes a runner, admin-only (decisions.md D79): its name is free again, for any actor to
+   * register. Its spaces are dropped (each logged, with the space's id, as unassigning is) and the
+   * removal is logged under its stable `runner://rnr_...` subject, where its history stays. Its ended
+   * runs are kept and keep its id. CONFLICT while it has an open run: the runner ends those first.
+   * Answers the runner as it was.
+   */
+  async remove(runner: string): Promise<RunnerDTO> {
+    requireAdmin(this.scope, "Removing a runner", `scaffold-admin runner remove ${runner}`);
+    return this.db.transaction().execute(async (trx) => {
+      const found = await resolveRunner(this.rows, trx, runner);
+      // Locked as opening a run locks it, so a run can't open for it between the check and the delete.
+      await this.rows.lock(trx, found.id);
+      const row = await resolveRunner(this.rows, trx, found.id);
+      const open = await this.runRows.openOfRunner(trx, row.id);
+      if (open.length) {
+        const ids = open.map((r) => `${r.id} (${r.status})`).join(", ");
+        throw new ScaffoldError(
+          "CONFLICT",
+          `Runner "${row.name}" has ${open.length} open run${open.length === 1 ? "" : "s"}: ${ids}.`,
+          `End each first, with the runner's token (${row.actor_id}'s): PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). Then remove it again.`,
+        );
+      }
+      const before = await this.view.one(trx, row);
+      const assigned = await this.spaceRows.ofRunners(trx, [row.id]);
+      const described = assigned.length ? await this.links.describe(assigned.map((a) => `space://${a.space_id}`), trx) : new Map();
+      for (const a of assigned) {
+        const d = described.get(`space://${a.space_id}`);
+        const key = d?.exists && d.readable ? d.readable.slice("space://".length) : a.space_id;
+        await this.activity.log(trx, {
+          space_id: a.space_id,
+          subject: `runner://${row.id}`,
+          action: "runner_space_unassigned",
+          summary: `${this.scope.who} unassigned ${key} from runner ${row.name}, removing it`,
+          changes: { runner_space: [key, null] },
+        });
+      }
+      await this.activity.log(trx, {
+        subject: `runner://${row.id}`,
+        action: "runner_removed",
+        summary: `${this.scope.who} removed runner ${row.name} (registered by ${row.actor_id}); its name is free again`,
+        changes: { runner: [row.name, null] },
+      });
+      await this.spaceRows.deleteOfRunner(trx, row.id);
+      await this.rows.delete(trx, row.id);
+      return before;
+    });
   }
 }

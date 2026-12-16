@@ -100,7 +100,7 @@ Every reply has the shape `{ decision, reason, payload }`, where `payload` holds
 
 ## 7. Runs in the tracker, and what scaffold shows
 
-- **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces.
+- **Runner** (RUN-3): name, version, the definition it was made from, last heartbeat (shown as online or offline), its spaces. An admin removes one (RUN-15, D79), freeing its name; not while it has open runs.
 - **Run** (RUN-4): one per task attempt. It records its stages, attempt number, status, agent session ids, tokens and cost per stage, the PR, and the decisions taken. It links to `task://`; only its runner writes it, and every change shows in the task's history (D78). A task's runs are readable over HTTP and MCP (`list_runs`). Runners and runs are their own module, `runner` (`runner-core`, `runner-mcp`; D74), so Tasker doesn't know about them.
 - **Web UI** (RUN-7): a runner page (status, spaces, current work, open questions) and a task's runs in the task drawer. Budgets per task, per run and across sandboxes come later (RUN-12), since all sandboxes share one Claude account's limits.
 
