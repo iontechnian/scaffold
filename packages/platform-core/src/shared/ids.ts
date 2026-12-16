@@ -57,6 +57,7 @@ export type IdPrefix =
   | "run" // run (one attempt of a runner at a task)
   | "rst" // run stage
   | "rdc" // run decision (a decision agent's reply in a run)
+  | "sbx" // sandbox definition (what a sandbox is made from)
   | "doc"; // doc (a page or file in a collection)
 
 export function newId(prefix: IdPrefix): string {

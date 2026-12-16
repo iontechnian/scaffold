@@ -1,0 +1,50 @@
+{
+  "name": "scaffold",
+  "description": "The scaffold repo's own sandbox (docs/sandbox.md): Node, git, the GitHub CLI, Claude Code and Chromium for Playwright behind an outbound firewall, with a disposable Postgres for the tests. Made today from the files beside this one.",
+  "repos": ["iontechnian/scaffold"],
+  "image": "node:26-bookworm",
+  "toolchain": [
+    "git",
+    "gh",
+    "jq",
+    "python3",
+    "make",
+    "g++",
+    "iptables",
+    "ipset",
+    "@anthropic-ai/claude-code",
+    "playwright-chromium",
+    "postgres:17-alpine"
+  ],
+  "setup": [
+    "npm ci --ignore-scripts --no-audit --no-fund",
+    "npm run build",
+    "npx playwright install chromium"
+  ],
+  "allowlist": [
+    "registry.npmjs.org",
+    "api.anthropic.com",
+    "console.anthropic.com",
+    "claude.ai",
+    "platform.claude.com",
+    "statsig.com",
+    "sentry.io",
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "cdn.playwright.dev",
+    "playwright.download.prss.microsoft.com",
+    "playwright.azureedge.net"
+  ],
+  "secrets": ["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
+  "settings": {
+    "concurrency": 1,
+    "build_model": "opus",
+    "review_model": "opus",
+    "decision_model": "sonnet",
+    "review_effort": "auto",
+    "retry_limit": 2
+  }
+}

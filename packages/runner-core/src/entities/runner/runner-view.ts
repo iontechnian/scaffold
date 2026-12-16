@@ -41,6 +41,7 @@ export class RunnerView {
         link: `runner://${row.name}`,
         version: row.version,
         sandbox: row.sandbox,
+        sandbox_version: row.sandbox_version,
         actor: row.actor_id,
         status: runnerStatus(row.last_heartbeat_at, now),
         last_heartbeat_at: row.last_heartbeat_at,
