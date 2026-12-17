@@ -1,8 +1,9 @@
 /**
  * @scaffold/scaffold-runner: the runner (docs/suite/runner.md §5). `main.ts` is the program; these
- * exports are for tests and for later runner work (concurrency calls `decideOverlap`, D82 (4)).
+ * exports are for tests and for later runner work.
  */
-export { Runner, MAX_RUN_ERRORS } from "./runner.js";
+export { Runner, MAX_RUN_ERRORS, MAX_CANDIDATES_BESIDE } from "./runner.js";
+export { OverlapGate, overlapFiles, isBuilding, RUNS_ALONE_TAG, type OverlapVerdict } from "./run/overlap-gate.js";
 export { RunPipeline } from "./run/pipeline.js";
 export { WaitingRun, type WaitingOutcome } from "./run/waiting-run.js";
 export { renewLease, stopForTask, taskMoved } from "./run/task-signal.js";
@@ -10,7 +11,7 @@ export { nextStep, retriesUsed, currentRound, type NextStep } from "./run/next-s
 export { RunContext, StageRecord, type RunnerDeps } from "./run/run-context.js";
 export { FileRunNotes, MemoryRunNotes, type RunNotes, type RunNotesStore } from "./run/run-notes.js";
 export { SUMMARY } from "./run/stage-summaries.js";
-export { readRunnerConfig, baseOfMcpUrl, type RunnerConfig, type Effort } from "./config/runner-config.js";
+export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, type RunnerConfig, type Effort } from "./config/runner-config.js";
 export { readClaudeToken, DEFAULT_CLAUDE_TOKEN_FILE } from "./config/claude-token.js";
 export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from "./scaffold/scaffold-api.js";
 export type { TaskView } from "./scaffold/task-view.js";
@@ -18,8 +19,10 @@ export type { GitHub, PrStatus, ChecksResult } from "./github/github.js";
 export { GhCli, checksOutcome } from "./github/gh-cli.js";
 export type { Repo, ScriptResult, MainMerge, MergeState, ConflictCase } from "./repo/repo.js";
 export { ScriptsRepo } from "./repo/scripts-repo.js";
+export { SerialRepo } from "./repo/serial-repo.js";
 export type { Agents, AgentRequest, AgentResult } from "./agents/agents.js";
 export { SdkAgents } from "./agents/sdk-agents.js";
+export { ScopedAgents } from "./agents/scoped-agents.js";
 export { sessionTotals, priorSessionUsage } from "./agents/session-usage.js";
 export { buildPrompt, buildReply, BUILD_REPLY_SCHEMA } from "./prompts/build-prompt.js";
 export { followUpPrompt, type FollowUpReason } from "./prompts/follow-up-prompt.js";

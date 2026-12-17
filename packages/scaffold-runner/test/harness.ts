@@ -97,6 +97,9 @@ export class FakeRepo implements Repo {
     this.worktrees.add(ref);
     return { code: 0, output: "ok    ready" };
   }
+  async install() {
+    return { code: 0, output: "ok    npm ci\nok    build" };
+  }
   async check() {
     return this.checks.shift() ?? { code: 0, output: "ok    build\nok    tests" };
   }
@@ -215,7 +218,8 @@ export function testConfig(stateDir: string): RunnerConfig {
     scaffoldToken: "",
     repoDir: "/repo",
     stateDir,
-    pollSeconds: 5,
+    // No rest between a run's errors in tests (the runner waits a poll interval before retrying it).
+    pollSeconds: 0,
     buildModel: "opus",
     reviewModel: "opus",
     decisionModel: "sonnet",
@@ -223,6 +227,7 @@ export function testConfig(stateDir: string): RunnerConfig {
     retryLimit: 2,
     leaseMinutes: 120,
     ciMinutes: 60,
+    concurrency: 1,
     briefing: true,
   };
 }

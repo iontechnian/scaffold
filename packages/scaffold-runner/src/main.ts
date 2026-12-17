@@ -9,6 +9,7 @@ import { readRunnerConfig } from "./config/runner-config.js";
 import { GhCli } from "./github/gh-cli.js";
 import { consoleLog } from "./log.js";
 import { ScriptsRepo } from "./repo/scripts-repo.js";
+import { SerialRepo } from "./repo/serial-repo.js";
 import { FileRunNotes } from "./run/run-notes.js";
 import { Runner } from "./runner.js";
 import { HttpScaffoldApi } from "./scaffold/scaffold-api.js";
@@ -22,7 +23,7 @@ try {
   consoleLog.info(`scaffold-runner ${version}: Claude token from ${claude.source}; repo ${config.repoDir}`);
   const api = new HttpScaffoldApi(config.scaffoldUrl, config.scaffoldToken);
   const agents = new SdkAgents({ cwd: config.repoDir, claudeToken: claude.token, scaffoldMcpUrl: `${config.scaffoldUrl}/mcp`, scaffoldToken: config.scaffoldToken, version, log: consoleLog });
-  runner = new Runner({ api, gh: new GhCli(config.repoDir, undefined, undefined, consoleLog), repo: new ScriptsRepo(config.repoDir), agents, notes: new FileRunNotes(config.stateDir), config, log: consoleLog }, version);
+  runner = new Runner({ api, gh: new GhCli(config.repoDir, undefined, undefined, consoleLog), repo: new SerialRepo(new ScriptsRepo(config.repoDir)), agents, notes: new FileRunNotes(config.stateDir), config, log: consoleLog }, version);
 } catch (e) {
   consoleLog.error((e as Error).message);
   process.exit(2);

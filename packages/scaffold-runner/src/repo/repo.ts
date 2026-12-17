@@ -37,7 +37,10 @@ export interface Repo {
   worktreeExists(ref: string): Promise<boolean>;
   /** Fetches and fast-forwards the main checkout to `origin/main`, before every task and agent. */
   pullMain(): Promise<void>;
-  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }): Promise<ScriptResult>;
+  /** `scripts/task/start`; with `build: false` (`--no-build`) it only sets up the branch and worktree, and `install` does the rest. */
+  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }, opts?: { build?: boolean }): Promise<ScriptResult>;
+  /** `npm ci --ignore-scripts` and `npm run build` in the worktree: the part of `start` that touches only the worktree. */
+  install(ref: string): Promise<ScriptResult>;
   check(ref: string): Promise<ScriptResult>;
   /** Pushes (and on a first build opens the PR, with the body from `bodyFile`), keeping the worktree. */
   ship(ref: string, bodyFile: string | null): Promise<ScriptResult & { prUrl: string | null }>;

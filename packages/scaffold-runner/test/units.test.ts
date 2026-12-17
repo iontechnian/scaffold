@@ -32,12 +32,14 @@ describe("readClaudeToken", () => {
 describe("readRunnerConfig", () => {
   it("falls back to the sandbox's MCP connection and D76's defaults", () => {
     const c = readRunnerConfig({ SANDBOX_TASKER_MCP_URL: "http://host:4318/mcp", SANDBOX_TASKER_TOKEN: "t" }, "/repo");
-    expect(c).toMatchObject({ name: "sandbox", scaffoldUrl: "http://host:4318", scaffoldToken: "t", repoDir: "/repo", retryLimit: 2, reviewEffort: null, buildModel: "opus", briefing: true });
+    expect(c).toMatchObject({ name: "sandbox", scaffoldUrl: "http://host:4318", scaffoldToken: "t", repoDir: "/repo", retryLimit: 2, reviewEffort: null, buildModel: "opus", briefing: true, concurrency: 1 });
   });
   it("takes SCAFFOLD_RUNNER_* settings and names a bad one", () => {
     const c = readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s/", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_NAME: "box", SCAFFOLD_RUNNER_REVIEW_EFFORT: "high", SCAFFOLD_RUNNER_BRIEFING: "off", SCAFFOLD_RUNNER_RETRY_LIMIT: "1" });
     expect(c).toMatchObject({ scaffoldUrl: "http://s", name: "box", reviewEffort: "high", briefing: false, retryLimit: 1 });
     expect(() => readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_RETRY_LIMIT: "x" })).toThrow(/SCAFFOLD_RUNNER_RETRY_LIMIT is "x"/);
+    expect(readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_CONCURRENCY: "3" }).concurrency).toBe(3);
+    expect(() => readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_CONCURRENCY: "4" })).toThrow(/SCAFFOLD_RUNNER_CONCURRENCY is "4"; use a whole number from 1 to 3/);
     expect(() => readRunnerConfig({})).toThrow(/SCAFFOLD_RUNNER_URL/);
   });
 });

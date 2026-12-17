@@ -100,9 +100,10 @@ It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-
 | `SCAFFOLD_RUNNER_RETRY_LIMIT` | `2` | follow-ups for findings, failing checks or red CI per hand-off before the task is parked |
 | `SCAFFOLD_RUNNER_LEASE_MINUTES` | `120` | the task's lease, renewed at every stage |
 | `SCAFFOLD_RUNNER_CI_MINUTES` | `60` | how long to wait for CI |
+| `SCAFFOLD_RUNNER_CONCURRENCY` | `1` | tasks worked on at once, up to `3` (D84); a second task starts only when a decision agent says it won't touch the same files |
 | `SCAFFOLD_RUNNER_BRIEFING` | `on` | `off` starts build agents without the task's briefing (RUN-8), to compare |
 
-One task at a time (D76 (1)). Judgment calls go to short-lived decision agents (runner.md §6, D82): a conflict with main, a disputed review finding, a blocked build or the retry limit; each decision is on the run, and only a `park` (or a reply that doesn't fit) parks the task with a `question` comment. The token report counts the runner's agents as `runner agent`, by task, so a run without a coordinator shows no `main session` share.
+One task at a time unless `SCAFFOLD_RUNNER_CONCURRENCY` says more (D76 (1), D84): then, before it claims a task beside one it is building, a decision agent says whether the two may run together (`parallel`) or the second waits until the first is handed off (`serialize`); tag a task `runs-alone` to keep everything else off while it runs (one that renames or moves packages). Judgment calls go to short-lived decision agents (runner.md §6, D82): a conflict with main, a disputed review finding, a blocked build or the retry limit; each decision is on the run, and only a `park` (or a reply that doesn't fit) parks the task with a `question` comment. The token report counts the runner's agents as `runner agent`, by task, so a run without a coordinator shows no `main session` share.
 
 ## After the loop merges
 
