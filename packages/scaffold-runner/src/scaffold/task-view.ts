@@ -14,6 +14,8 @@ export interface TaskView {
   /** The task's list (`lst_...`), where a deferred finding's task goes. */
   list_id?: string;
   lease_owner?: string | null;
+  /** Its tags; `runs-alone` keeps the runner from building anything beside it (RUN-19). */
+  tags?: string[];
   /** Its subtasks, which a `split` adds to. */
   subtasks?: { ref: string; title: string }[];
   comments?: { author: string; kind: string; body: string; created_at: string }[];

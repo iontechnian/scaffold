@@ -30,7 +30,8 @@ export interface SdkAgentsOptions {
  * left out).
  */
 export class SdkAgents implements Agents {
-  private current: AbortController | null = null;
+  /** The agents running now: the runner drives several runs at once (RUN-19). */
+  private readonly running = new Set<AbortController>();
 
   constructor(private readonly opts: SdkAgentsOptions) {}
 
@@ -42,12 +43,15 @@ export class SdkAgents implements Agents {
   }
 
   abort() {
-    this.current?.abort();
+    for (const c of this.running) c.abort();
   }
 
   async run(req: AgentRequest): Promise<AgentResult> {
     const abortController = new AbortController();
-    this.current = abortController;
+    this.running.add(abortController);
+    const stop = () => abortController.abort();
+    if (req.signal?.aborted) stop();
+    else req.signal?.addEventListener("abort", stop, { once: true });
     const options: Options = {
       cwd: this.opts.cwd,
       model: req.model,
@@ -88,7 +92,8 @@ export class SdkAgents implements Agents {
     } catch (e) {
       return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
     } finally {
-      if (this.current === abortController) this.current = null;
+      this.running.delete(abortController);
+      req.signal?.removeEventListener("abort", stop);
     }
   }
 }

@@ -40,9 +40,19 @@ export interface RunnerConfig {
   leaseMinutes: number;
   /** How long to wait for CI, in minutes (`SCAFFOLD_RUNNER_CI_MINUTES`, default 60). */
   ciMinutes: number;
+  /**
+   * How many tasks it works on at once (`SCAFFOLD_RUNNER_CONCURRENCY`, 1 to 3 (D76 (1)), default 1
+   * as in a sandbox definition's settings (D83 (3)); RUN-19). A second task starts beside one being
+   * built only when the overlapping-tasks decision says `parallel`; waiting PRs don't count, but
+   * one being brought up to date or changed takes a place while it is worked on.
+   */
+  concurrency: number;
   /** Whether the first build agent gets the task's briefing (`SCAFFOLD_RUNNER_BRIEFING`: on, the default, or off; RUN-8). */
   briefing: boolean;
 }
+
+/** The most tasks a runner builds at once (D76 (1)). */
+export const MAX_CONCURRENCY = 3;
 
 const int = (name: string, fallback: number, min: number, max: number, env: NodeJS.ProcessEnv): number => {
   const raw = readEnv(name, env);
@@ -80,6 +90,7 @@ export function readRunnerConfig(env: NodeJS.ProcessEnv = process.env, cwd = pro
     retryLimit: int("RUNNER_RETRY_LIMIT", 2, 0, 10, env),
     leaseMinutes: int("RUNNER_LEASE_MINUTES", 120, 10, 1440, env),
     ciMinutes: int("RUNNER_CI_MINUTES", 60, 1, 600, env),
+    concurrency: int("RUNNER_CONCURRENCY", 1, 1, MAX_CONCURRENCY, env),
     briefing: briefing === "on",
   };
 }

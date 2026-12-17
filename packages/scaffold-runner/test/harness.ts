@@ -223,6 +223,7 @@ export function testConfig(stateDir: string): RunnerConfig {
     retryLimit: 2,
     leaseMinutes: 120,
     ciMinutes: 60,
+    concurrency: 1,
     briefing: true,
   };
 }

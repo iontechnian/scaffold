@@ -20,6 +20,8 @@ export interface AgentRequest {
   tracker?: boolean;
   /** Called once the session id is known, before the agent finishes, so a restart can resume it. An error it throws is logged, and the agent goes on. */
   onSession?: (sessionId: string) => void | Promise<void>;
+  /** Stops this agent when aborted (its run's task was moved, RUN-19), as `Agents.abort()` stops every one; the result then has `aborted: true`. */
+  signal?: AbortSignal;
 }
 
 export interface AgentResult {
@@ -42,6 +44,6 @@ export interface AgentResult {
 /** Starts agents (decisions.md D72). The SDK's in `sdk-agents.ts`; tests pass a fake. */
 export interface Agents {
   run(request: AgentRequest): Promise<AgentResult>;
-  /** Stops the agent that is running, if any (on shutdown). */
+  /** Stops every agent that is running (on shutdown); one run's agents are stopped through `AgentRequest.signal` (`ScopedAgents`). */
   abort(): void;
 }
