@@ -42,12 +42,17 @@ export interface DecisionCase<R extends DecisionReply> {
   key: string;
   /** Recorded decisions of this point and key at or after this time are reused; null never reuses. */
   reuseSince: string | null;
+  /** Whether a recorded `park` for an agent error or an invalid reply is asked again rather than reused (a passing failure shouldn't hold for the whole round). */
+  retryInvalid?: boolean;
 }
 
-/** What came of asking: a valid reply other than park, a park (the agent's, or an invalid reply), or the runner stopping the agent. */
+/**
+ * What came of asking: a valid reply other than park, a park (the agent's, or an invalid reply), or
+ * the runner stopping the agent. `reused` when it is a decision recorded before, without an agent.
+ */
 export type Decision<R extends DecisionReply> =
-  | { kind: "decided"; reply: R; record: RunDecisionDTO }
-  | { kind: "park"; reason: string; invalid: boolean; record: RunDecisionDTO }
+  | { kind: "decided"; reply: R; record: RunDecisionDTO; reused: boolean }
+  | { kind: "park"; reason: string; invalid: boolean; record: RunDecisionDTO; reused: boolean }
   | { kind: "aborted" };
 
 const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "reply"}: ${i.message}`).join("; ");
@@ -75,10 +80,15 @@ function recorded<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>):
   const since = c.reuseSince;
   const rec = (ctx.run.decisions ?? []).findLast((d) => d.point === c.point && d.created_at >= since && (d.payload as { case?: unknown } | null)?.case === c.key);
   if (!rec) return null;
-  if (rec.decision === "park") return { kind: "park", reason: rec.reason, invalid: false, record: rec };
   const { case: _key, ...payload } = (rec.payload ?? {}) as Record<string, unknown>;
+  if (rec.decision === "park") {
+    // `invalid_reply` marks a park the runner recorded for an agent error or an invalid reply.
+    const invalid = "invalid_reply" in payload;
+    if (invalid && c.retryInvalid) return null;
+    return { kind: "park", reason: rec.reason, invalid, record: rec, reused: true };
+  }
   const parsed = c.reply.safeParse({ decision: rec.decision, reason: rec.reason, payload });
-  return parsed.success ? { kind: "decided", reply: parsed.data, record: rec } : null;
+  return parsed.success ? { kind: "decided", reply: parsed.data, record: rec, reused: true } : null;
 }
 
 /**
@@ -115,8 +125,8 @@ export async function decide<R extends DecisionReply>(ctx: RunContext, c: Decisi
       const reply = parsed.data;
       const rec = await record(reply.decision, reply.reason, reply.payload);
       log.info(`${ctx.label}: ${c.point} (${c.key}): ${reply.decision}`);
-      if (reply.decision === "park") return { kind: "park", reason: reply.reason, invalid: false, record: rec };
-      return { kind: "decided", reply, record: rec };
+      if (reply.decision === "park") return { kind: "park", reason: reply.reason, invalid: false, record: rec, reused: false };
+      return { kind: "decided", reply, record: rec, reused: false };
     }
     invalid = `the decision agent's reply was invalid (${issues(parsed.error)})`;
   }
@@ -124,5 +134,5 @@ export async function decide<R extends DecisionReply>(ctx: RunContext, c: Decisi
   // Scaffold keeps at most 64k of payload; a long invalid reply is kept clipped, as text.
   const raw = JSON.stringify(result.structured ?? null);
   const rec = await record("park", invalid, { invalid_reply: raw.length > MAX_INVALID_REPLY ? `${raw.slice(0, MAX_INVALID_REPLY)}…` : (result.structured ?? null) });
-  return { kind: "park", reason: invalid, invalid: true, record: rec };
+  return { kind: "park", reason: invalid, invalid: true, record: rec, reused: false };
 }

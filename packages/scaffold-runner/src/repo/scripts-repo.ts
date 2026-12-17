@@ -35,9 +35,22 @@ export class ScriptsRepo implements Repo {
     await this.git(this.root, ["pull", "--ff-only", "--quiet", "origin", "main"]);
   }
 
-  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }) {
+  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }, opts: { build?: boolean } = {}) {
     const args = "title" in mode ? ["--title", mode.title] : ["--follow-up", ...(mode.conflictOk ? ["--conflict-ok"] : [])];
-    return this.script("start", [ref, ...args]);
+    return this.script("start", [ref, ...args, ...(opts.build === false ? ["--no-build"] : [])]);
+  }
+
+  async install(ref: string): Promise<ScriptResult> {
+    const lines: string[] = [];
+    for (const [label, args] of [
+      ["npm ci", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
+      ["build", ["run", "build"]],
+    ] as const) {
+      const r = await exec("npm", [...args], { cwd: this.worktree(ref), timeoutMs: TIMEOUTS.start });
+      if (r.code !== 0) return { code: r.code ?? 1, output: [...lines, lastLines(r.output, 30), `failed ${label} in ${this.worktree(ref)}`].join("\n") };
+      lines.push(`ok    ${label}`);
+    }
+    return { code: 0, output: lines.join("\n") };
   }
 
   check(ref: string) {

@@ -19,10 +19,11 @@ export const isBuilding = (run: RunDTO) => run.status === "active" && !run.stage
 
 const runsAlone = (task: Pick<TaskView, "tags">) => (task.tags ?? []).includes(RUNS_ALONE_TAG);
 
-/** Whether the next task may start, and if not, why it waits. */
+/** Whether the next task may start, and if not, why it waits; `asked` when a decision agent ran for it (not only recorded decisions). */
 export interface OverlapVerdict {
   start: boolean;
   reason: string;
+  asked: boolean;
 }
 
 /**
@@ -83,17 +84,23 @@ export class OverlapGate {
   }
 
   async check(next: TaskView): Promise<OverlapVerdict> {
-    if (!this.building.length) return { start: true, reason: "nothing else is being built" };
-    if (runsAlone(next)) return { start: false, reason: `it is tagged ${RUNS_ALONE_TAG} and other tasks are being built` };
-    let nextSide: OverlapSide | null = null;
+    if (!this.building.length) return { start: true, reason: "nothing else is being built", asked: false };
+    if (runsAlone(next)) return { start: false, reason: `it is tagged ${RUNS_ALONE_TAG} and other tasks are being built`, asked: false };
+    const sides = [];
     for (const run of this.building) {
       const b = await this.side(run);
       if (!b) continue;
-      if (runsAlone(b.ctx.task)) return { start: false, reason: `${b.ctx.ref} is tagged ${RUNS_ALONE_TAG}` };
+      if (runsAlone(b.ctx.task)) return { start: false, reason: `${b.ctx.ref} is tagged ${RUNS_ALONE_TAG}`, asked: false };
+      sides.push(b);
+    }
+    let nextSide: OverlapSide | null = null;
+    let asked = false;
+    for (const b of sides) {
       nextSide ??= { task: next, files: await overlapFiles(this.deps, next, false) };
       const d = await decideOverlap(b.ctx, b.side, nextSide, b.ctx.run.opened_at);
-      if (!d.parallel) return { start: false, reason: `beside ${b.ctx.ref}: ${d.reason}` };
+      asked ||= d.asked;
+      if (!d.parallel) return { start: false, reason: `beside ${b.ctx.ref}: ${d.reason}`, asked };
     }
-    return { start: true, reason: "the overlapping-tasks decision said parallel" };
+    return { start: true, reason: "the overlapping-tasks decision said parallel", asked };
   }
 }

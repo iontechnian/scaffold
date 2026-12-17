@@ -42,6 +42,7 @@ export function overlappingTasksCase(building: OverlapSide, next: OverlapSide, r
     point: "overlapping_tasks",
     key: `overlap:${next.task.ref}`,
     reuseSince,
+    retryInvalid: true,
     schema: OVERLAPPING_TASKS_SCHEMA,
     reply: overlappingTasksReply,
     body: ["## The case: two tasks that may touch the same files", "", ...side("Being built", building), "", ...side("Next", next)].join("\n"),
@@ -56,11 +57,12 @@ export function overlappingTasksCase(building: OverlapSide, next: OverlapSide, r
 /**
  * Asks whether `next` may run beside the task of `ctx` (the run being built). Anything but a valid
  * `parallel` (park, an invalid reply, a stop) means serialize: running them together is the risk.
- * `reuseSince` as in `overlappingTasksCase`.
+ * `reuseSince` as in `overlappingTasksCase`; an agent error or an invalid reply is asked again at the
+ * next poll rather than reused. `asked` when a decision agent ran (not a recorded decision).
  */
-export async function decideOverlap(ctx: RunContext, building: OverlapSide, next: OverlapSide, reuseSince: string | null = null): Promise<{ parallel: boolean; reason: string }> {
+export async function decideOverlap(ctx: RunContext, building: OverlapSide, next: OverlapSide, reuseSince: string | null = null): Promise<{ parallel: boolean; reason: string; asked: boolean }> {
   const d = await decide(ctx, overlappingTasksCase(building, next, reuseSince));
-  if (d.kind === "aborted") return { parallel: false, reason: "the decision agent was stopped" };
-  if (d.kind === "park") return { parallel: false, reason: d.reason };
-  return { parallel: d.reply.decision === "parallel", reason: d.reply.reason };
+  if (d.kind === "aborted") return { parallel: false, reason: "the decision agent was stopped", asked: true };
+  if (d.kind === "park") return { parallel: false, reason: d.reason, asked: !d.reused };
+  return { parallel: d.reply.decision === "parallel", reason: d.reply.reason, asked: !d.reused };
 }

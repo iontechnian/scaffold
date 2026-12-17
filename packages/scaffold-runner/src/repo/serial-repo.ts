@@ -5,7 +5,7 @@ import type { ConflictCase, MainMerge, MergeState, Repo, ScriptResult } from "./
  * (RUN-19). With several runs at once, two pipelines could otherwise pull main, fetch, add or remove
  * worktrees or push together, and git refuses a second writer of the same lock (`index.lock`,
  * `FETCH_HEAD`, a ref's lock). Commands that only touch one task's worktree (the checks, reading its
- * branch, its diff) run as they come.
+ * branch, its diff, and `start`'s install and build, run apart from its git part) run as they come.
  */
 export class SerialRepo implements Repo {
   private tail: Promise<unknown> = Promise.resolve();
@@ -31,8 +31,15 @@ export class SerialRepo implements Repo {
   pullMain() {
     return this.serial(() => this.inner.pullMain());
   }
-  start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }): Promise<ScriptResult> {
-    return this.serial(() => this.inner.start(ref, mode));
+  /** Sets up the branch and worktree one at a time (`--no-build`), then installs and builds in the worktree beside the others. */
+  async start(ref: string, mode: { title: string } | { followUp: true; conflictOk?: boolean }, opts: { build?: boolean } = {}): Promise<ScriptResult> {
+    const setUp = await this.serial(() => this.inner.start(ref, mode, { build: false }));
+    if (setUp.code !== 0 || opts.build === false) return setUp;
+    const built = await this.inner.install(ref);
+    return { code: built.code, output: `${setUp.output.trimEnd()}\n${built.output}` };
+  }
+  install(ref: string) {
+    return this.inner.install(ref);
   }
   check(ref: string) {
     return this.inner.check(ref);

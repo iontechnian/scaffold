@@ -7,7 +7,7 @@ import { park } from "./run/park.js";
 import { renewLease } from "./run/task-signal.js";
 import { ScopedAgents } from "./agents/scoped-agents.js";
 import { OverlapGate, isBuilding } from "./run/overlap-gate.js";
-import { WaitingRun } from "./run/waiting-run.js";
+import { WaitingRun, type WaitingWork } from "./run/waiting-run.js";
 
 /** Errors in a row on one run before the runner parks it rather than retrying it forever. */
 export const MAX_RUN_ERRORS = 3;
@@ -49,6 +49,8 @@ export class Runner {
   private readonly stopper = new AbortController();
   private readonly errors = new Map<string, number>();
   private readonly slots = new Map<string, Slot>();
+  /** A run whose drive hit an error isn't driven again before this time (a poll interval later), so its errors don't come in a burst. */
+  private readonly retryAt = new Map<string, number>();
   private actorId: string | null = null;
   /** Set when a drive ends well, so the loop polls again at once instead of resting. */
   private woken = false;
@@ -120,11 +122,32 @@ export class Runner {
     return this.slots.size < this.deps.config.concurrency;
   }
 
-  /** Drives a run in the background, in a slot of its own. */
-  private launch(run: RunDTO): Promise<boolean> {
+  /**
+   * Drives a run in the background, in a slot of its own; a waiting run's work (`WaitingRun.work`)
+   * is done there first. That work failing before the run is active again (GitHub or git
+   * unreachable) changes nothing and is only logged, as a failed waiting poll is; once the run is
+   * active, its errors count.
+   */
+  private launch(run: RunDTO, work?: WaitingWork): Promise<boolean> {
     const agents = new ScopedAgents(this.deps.agents);
-    const pipeline = new RunPipeline({ ...this.deps, agents });
-    const done = this.guard(run, () => pipeline.drive(run.id, () => this.stopped)).finally(() => this.slots.delete(run.id));
+    const deps = { ...this.deps, agents };
+    const pipeline = new RunPipeline(deps);
+    const label = `run ${run.attempt} of ${run.task.ref ?? run.task.id}`;
+    const drive = async () => {
+      if (work) {
+        // The lease is renewed while the work runs (a changes-requested follow-up is a build).
+        pipeline.current = run.task.ref;
+        const outcome = await new WaitingRun(deps).work(run, work).catch((e) => {
+          if (isTransient(e)) throw e;
+          this.deps.log.error(`${label}: ${work} failed: ${(e as Error).message}`);
+          return "unchanged" as const;
+        });
+        pipeline.current = null;
+        if (outcome !== "active") return;
+      }
+      await pipeline.drive(run.id, () => this.stopped);
+    };
+    const done = this.guard(run, drive).finally(() => this.slots.delete(run.id));
     this.slots.set(run.id, { pipeline, agents, done });
     done.then(
       (ok) => ok && this.wake(),
@@ -170,12 +193,12 @@ export class Runner {
       else if (!this.slots.has(run.id)) await this.endRun(run, "closed", "its task was deleted");
     }
     for (const run of open.filter((r) => r.status === "active")) {
-      if (this.slots.has(run.id)) continue;
+      if (this.slots.has(run.id) || (this.retryAt.get(run.id) ?? 0) > Date.now()) continue;
       if (this.stopped || !this.free) break;
       drives.push(this.launch(run));
     }
     for (const run of open.filter((r) => r.status === "waiting")) {
-      if (this.stopped || !this.free) break;
+      if (this.stopped) break;
       if (this.slots.has(run.id)) continue;
       // A failed poll (GitHub or git unreachable) changes nothing and is retried next time, so it
       // isn't counted; once the poll made the run active, its work is.
@@ -184,7 +207,8 @@ export class Runner {
         log.error(`run ${run.attempt} of ${run.task.ref ?? run.task.id}: waiting poll failed: ${(e as Error).message}`);
         return "unchanged" as const;
       });
-      if (outcome === "active") drives.push(this.launch(run));
+      // Its work waits for a free place; the poll itself (merged, closed) goes on while all are taken.
+      if (typeof outcome === "object" && this.free) drives.push(this.launch(run, outcome.work));
     }
     if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
     const busy = new Set(open.map((r) => r.task.id));
@@ -202,10 +226,12 @@ export class Runner {
           if (++beside > MAX_CANDIDATES_BESIDE) return { worked: drives.length > 0, drives };
           const verdict = await gate.check(await api.getTask(task.ref)).catch((e) => {
             if (isTransient(e)) throw e;
-            return { start: false, reason: `the overlap check failed: ${(e as Error).message}` };
+            return { start: false, reason: `the overlap check failed: ${(e as Error).message}`, asked: true };
           });
           if (!verdict.start) {
             log.info(`${task.ref} waits: ${verdict.reason}`);
+            // Decision agents run one candidate per poll, so a poll stays short (waiting runs are polled first).
+            if (verdict.asked) return { worked: drives.length > 0, drives };
             continue;
           }
         }
@@ -242,8 +268,10 @@ export class Runner {
     try {
       await work();
       this.errors.delete(run.id);
+      this.retryAt.delete(run.id);
       return true;
     } catch (e) {
+      this.retryAt.set(run.id, Date.now() + this.deps.config.pollSeconds * 1000);
       if (isTransient(e)) throw e;
       const n = (this.errors.get(run.id) ?? 0) + 1;
       this.errors.set(run.id, n);

@@ -136,16 +136,71 @@ describe("several tasks at once", () => {
     expect(h.agents.decisionRequests).toHaveLength(1);
   });
 
-  it("anything but parallel waits: a park or an invalid reply", async () => {
+  it("anything but parallel waits: a park, or an invalid reply, which is asked again; one task asked about per poll", async () => {
     const b = await withConcurrency(3);
     h.agents.decisions.push({ structured: { decision: "park", reason: "They contradict each other." } }, { structured: { decision: "maybe", reason: "?" } });
+    // The first poll claims WEB-1 and asks about WEB-2 (park), then stops looking.
     await h.runner.poll();
     await b.building("WEB-1");
+    expect(h.agents.decisionRequests).toHaveLength(1);
+    // The next reuses WEB-2's park and asks about WEB-3 (an invalid reply).
+    expect(await h.runner.poll()).toBe(false);
+    // The next asks about WEB-3 again (no canned reply: park); WEB-2's park still holds.
     expect(await h.runner.poll()).toBe(false);
     expect(h.runner.driving).toEqual(["WEB-1"]);
-    expect((await runsOf("WEB-1"))[0]!.decisions.map((d) => `${d.decision} ${(d.payload as { case: string }).case}`)).toEqual(["park overlap:WEB-2", "park overlap:WEB-3"]);
+    const decisions = (await runsOf("WEB-1"))[0]!.decisions;
+    expect(decisions.map((d) => `${d.decision} ${(d.payload as { case: string }).case}${"invalid_reply" in (d.payload as object) ? " (invalid)" : ""}`)).toEqual([
+      "park overlap:WEB-2",
+      "park overlap:WEB-3 (invalid)",
+      "park overlap:WEB-3",
+    ]);
     b.release("WEB-1");
     await h.runner.idle();
+  });
+
+  it("waiting runs are polled while every place is taken; their work waits for a place", async () => {
+    const b = await withConcurrency(1);
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-3", status: "backlog" });
+    await h.runner.poll();
+    await b.building("WEB-1");
+    b.release("WEB-1");
+    await h.runner.idle();
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("waiting");
+
+    // WEB-2 takes the only place; main moves on for WEB-1's PR, and then the person merges it.
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "todo" });
+    await h.runner.poll();
+    await b.building("WEB-2");
+    h.repo.behind.add("WEB-1-the-task");
+    expect(await h.runner.poll()).toBe(false);
+    expect(h.runner.driving).toEqual(["WEB-2"]);
+    expect(stageLines((await runsOf("WEB-1"))[0]!)).toHaveLength(5);
+    h.gh.prs.get((await runsOf("WEB-1"))[0]!.pr!)!.state = "MERGED";
+    await h.runner.poll();
+    expect((await runsOf("WEB-1"))[0]!.status).toBe("merged");
+    expect((await task("WEB-1")).status_category).toBe("done");
+    b.release("WEB-2");
+    await h.runner.idle();
+  });
+
+  it("a run whose drive failed isn't driven again before a poll interval has passed", async () => {
+    h = await harness();
+    h.deps.config.pollSeconds = 60;
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.deps.api.claimTask("WEB-1", 60);
+    const opened = await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    const startStage = h.deps.api.startStage.bind(h.deps.api);
+    let tries = 0;
+    h.deps.api.startStage = async () => {
+      tries++;
+      throw new Error("refused");
+    };
+    expect(await h.runner.tick()).toBe(false);
+    expect(await h.runner.tick()).toBe(false);
+    expect(tries).toBe(1);
+    h.deps.api.startStage = startStage;
+    expect((await h.deps.api.getRun(opened.id)).status).toBe("active");
   });
 
   it(`a task tagged ${RUNS_ALONE_TAG} runs alone, without a decision`, async () => {
@@ -239,5 +294,31 @@ describe("SerialRepo", () => {
     const all = [repo.pullMain().catch(() => log.push("pull rejected")), repo.deleteBranch("b"), repo.check("WEB-1")];
     await Promise.all(all);
     expect(log).toEqual(["check", "pull start", "pull end", "pull rejected", "delete start", "delete end"]);
+  });
+
+  it("start sets up the worktree in turn (--no-build), then installs and builds beside the others", async () => {
+    const log: string[] = [];
+    const inner = {
+      start: async (ref: string, _mode: unknown, opts: { build?: boolean }) => {
+        log.push(`start ${ref} build=${opts.build}`);
+        await new Promise((r) => setTimeout(r, 5));
+        return { code: 0, output: "ok    ready" };
+      },
+      install: async (ref: string) => {
+        log.push(`install ${ref}`);
+        await new Promise((r) => setTimeout(r, 20));
+        log.push(`installed ${ref}`);
+        return { code: 0, output: "ok    build" };
+      },
+      deleteBranch: async () => void log.push("delete"),
+    } as unknown as Repo;
+    const repo = new SerialRepo(inner);
+    const [started] = await Promise.all([repo.start("WEB-1", { title: "x" }), (async () => {
+      await new Promise((r) => setTimeout(r, 1));
+      await repo.deleteBranch("b");
+    })()]);
+    expect(started).toEqual({ code: 0, output: "ok    ready\nok    build" });
+    // The branch deletion waited for the worktree's set-up, not for its install.
+    expect(log).toEqual(["start WEB-1 build=false", "install WEB-1", "delete", "installed WEB-1"]);
   });
 });

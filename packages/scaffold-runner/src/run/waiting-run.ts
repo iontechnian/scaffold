@@ -6,8 +6,11 @@ import { park } from "./park.js";
 import { RunContext, type RunnerDeps } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
 
-/** What a poll of a waiting run did: nothing, ended it, or made it active again (the caller drives it on). */
-export type WaitingOutcome = "unchanged" | "ended" | "active";
+/** Work a waiting run needs, which the runner does in a place of its own (`WaitingRun.work`): changes requested, or main moved on. */
+export type WaitingWork = "changes-requested" | "catch-up";
+
+/** What a poll of a waiting run found: nothing to do, the run ended, or work to do. */
+export type WaitingOutcome = "unchanged" | "ended" | { work: WaitingWork };
 
 /**
  * One poll of a waiting run (runner.md §5's waiting row, D75 (3) and (4)): merged by the person
@@ -16,6 +19,10 @@ export type WaitingOutcome = "unchanged" | "ended" | "active";
  * (its branch on origin lacking commits of origin/main, which a conflict also means) merges main in (the runner itself when it
  * merges cleanly, a merge-conflict decision agent when it conflicts, D82 (1)),
  * never force-pushing. Catching up doesn't count against the retry limit.
+ *
+ * `poll` only looks, and ends the run when it is over, so the runner can poll its waiting runs while
+ * every place is taken; the work a poll finds is done by `work`, once the runner has a place for it
+ * (RUN-19, D84 (2)), with that place's agents.
  */
 export class WaitingRun {
   constructor(private readonly deps: RunnerDeps) {}
@@ -50,12 +57,26 @@ export class WaitingRun {
       log.info(`${ctx.label}: task ${task.status_category}; run closed, PR left open`);
       return "ended";
     }
-    if (task.status_category === "todo") return this.changesRequested(ctx, run);
+    if (task.status_category === "todo") return { work: "changes-requested" };
     // Only a branch really behind origin/main is caught up. GitHub's `mergeable` can say CONFLICTING
     // for a while after the branch already contains main (it is computed lazily), and a branch that
     // contains main can't conflict with it, so acting on it would catch up the same PR on every poll.
-    if (await repo.isBehindMain(pr.headRefName)) return this.catchUp(ctx, run);
+    if (await repo.isBehindMain(pr.headRefName)) return { work: "catch-up" };
     return "unchanged";
+  }
+
+  /**
+   * Does the work a poll found: "active" when the run is active again (the caller drives it on),
+   * "ended" when it was parked, "unchanged" when it stays waiting (the task couldn't be claimed, or
+   * was moved on since the poll). The task is read again, since the poll may be a while ago.
+   */
+  async work(run: RunDTO, kind: WaitingWork): Promise<"unchanged" | "ended" | "active"> {
+    const fresh = await this.deps.api.getRun(run.id);
+    if (fresh.status !== "waiting") return "unchanged";
+    const task = await this.deps.api.getTask(run.task.id);
+    const ctx = new RunContext(this.deps, fresh, task);
+    if (kind === "changes-requested") return task.status_category === "todo" ? this.changesRequested(ctx, fresh) : "unchanged";
+    return ["todo", "done", "cancelled"].includes(task.status_category) ? "unchanged" : this.catchUp(ctx, fresh);
   }
 
   /**
@@ -80,7 +101,7 @@ export class WaitingRun {
     return new RunContext(this.deps, await this.deps.api.getRun(run.id), ctx.task);
   }
 
-  private async changesRequested(ctx: RunContext, run: RunDTO): Promise<WaitingOutcome> {
+  private async changesRequested(ctx: RunContext, run: RunDTO): Promise<"unchanged" | "ended" | "active"> {
     const { api, config } = this.deps;
     if (!(await this.worktree(ctx))) return "ended";
     const claim = await api.claimTask(ctx.ref, config.leaseMinutes).catch(() => null);
@@ -91,7 +112,7 @@ export class WaitingRun {
     return "active";
   }
 
-  private async catchUp(ctx: RunContext, run: RunDTO): Promise<WaitingOutcome> {
+  private async catchUp(ctx: RunContext, run: RunDTO): Promise<"unchanged" | "ended" | "active"> {
     if (!(await this.worktree(ctx))) return "ended";
     // A merge left in progress by a restart reports the same conflicts again.
     const merge = await this.deps.repo.mergeMain(ctx.ref);

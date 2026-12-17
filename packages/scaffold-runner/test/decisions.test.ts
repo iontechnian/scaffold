@@ -300,7 +300,7 @@ describe("overlapping_tasks: whether a second task may run beside the first", ()
     const ctx = new RunContext(h.deps, (await h.deps.api.getRun(run!.id)), await h.deps.api.getTask("WEB-1"));
     const side = (ref: string, files: string[]) => ({ task: { ref, title: ref, description: null }, files });
     h.agents.decisions.push({ structured: { decision: "parallel", reason: "Different packages." } }, { structured: { decision: "maybe", reason: "?" } });
-    expect(await decideOverlap(ctx, side("WEB-1", ["src/login.ts"]), side("WEB-2", ["src/signup.ts"]))).toEqual({ parallel: true, reason: "Different packages." });
+    expect(await decideOverlap(ctx, side("WEB-1", ["src/login.ts"]), side("WEB-2", ["src/signup.ts"]))).toEqual({ parallel: true, reason: "Different packages.", asked: true });
     expect((await decideOverlap(ctx, side("WEB-1", ["src/login.ts"]), side("WEB-2", ["src/login.ts"]))).parallel).toBe(false);
     expect(h.agents.decisionRequests[0]!.prompt).toContain("Files it touched before: src/signup.ts");
     const decisions = (await h.deps.api.getRun(run!.id)).decisions;
