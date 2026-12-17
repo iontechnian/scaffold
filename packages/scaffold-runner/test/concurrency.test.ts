@@ -15,6 +15,8 @@ import { harness, stageLines, type Harness } from "./harness.js";
 let h: Harness;
 afterEach(async () => {
   await h?.close();
+  // The unit tests below have no harness: don't close this one twice.
+  h = undefined as unknown as Harness;
 });
 
 const runsOf = async (ref: string) => h.svc.services.runs.listForTask({ task: ref });
@@ -80,7 +82,8 @@ describe("several tasks at once", () => {
     const prompt = h.agents.decisionRequests[0]!.prompt;
     expect(prompt).toContain('### Being built: WEB-1 ("Login")');
     expect(prompt).toContain('### Next: WEB-2 ("Signup")');
-    expect(prompt).toContain("Files it touched before: docs/suite/runner.md");
+    // WEB-1's worktree may or may not have its changes yet: the description's doc is there either way.
+    expect(prompt).toMatch(/### Being built[^#]*Files it touched before: [^\n]*docs\/suite\/runner\.md/);
 
     b.release("WEB-2");
     b.release("WEB-1");
