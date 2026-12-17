@@ -1,5 +1,5 @@
 // Story fixtures: runners, their runs with stages and decisions, and open questions (RUN-7).
-import type { RunDTO, RunnerDTO, RunQuestionDTO, RunStageDTO, UsageDTO } from "../../api";
+import type { RunDTO, RunnerDTO, RunQuestionDTO, RunStageDTO, UsageDTO, UsageSummaryDTO } from "../../api";
 
 /** An ISO time `seconds` ago, so "last heartbeat" and "opened" read the same whenever the story renders. */
 export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
@@ -17,7 +17,7 @@ export function runner(patch: Partial<RunnerDTO> = {}): RunnerDTO {
     version: "0.3.0",
     sandbox: "scaffold-sandbox",
     sandbox_version: 3,
-    run_budget_usd: 5,
+    run_budget_usd: 7,
     task_budget_usd: 20,
     actor: "sandbox-bot",
     status: "online",
@@ -103,6 +103,38 @@ export function question(patch: Partial<RunQuestionDTO> = {}): RunQuestionDTO {
     run: parkedRun,
     task: { ref: "WEB-7", title: "Remember me for 30 days", status: "In Review", status_category: "review" },
     question: { author: "sandbox-bot", body: "Sessions live in memory today. Should *remember me* move them to the **database**, or use a signed cookie?", created_at: ago(1500) },
+    ...patch,
+  };
+}
+
+/** Usage against budgets (RUN-12): sandbox-1 ($7 per run, $20 per task): the active run well inside both, the waiting one near its run budget and past its task's; sandbox-2 without budgets. */
+export function usageSummary(patch: Partial<UsageSummaryDTO> = {}): UsageSummaryDTO {
+  return {
+    at: ago(0),
+    windows: [
+      { key: "5h", hours: 5, since: ago(5 * 3600) },
+      { key: "7d", hours: 168, since: ago(168 * 3600) },
+    ],
+    runners: [
+      {
+        runner: { id: "rnr_sandbox1", name: "sandbox-1", link: "runner://sandbox-1" },
+        run_budget_usd: 7,
+        task_budget_usd: 20,
+        usage: { "5h": usage({ input_tokens: 42_000, output_tokens: 9_000, cache_read_tokens: 1_800_000, cost_usd: 6.4 }), "7d": usage({ input_tokens: 310_000, output_tokens: 70_000, cache_read_tokens: 14_000_000, cost_usd: 48.75 }) },
+        open_runs: [
+          { run: activeRun.id, task_id: activeRun.task.id, run_usd: activeRun.usage.cost_usd, task_usd: 9.1 },
+          { run: waitingRun.id, task_id: waitingRun.task.id, run_usd: waitingRun.usage.cost_usd, task_usd: 21.4 },
+        ],
+      },
+      {
+        runner: { id: "rnr_sandbox2", name: "sandbox-2", link: "runner://sandbox-2" },
+        run_budget_usd: null,
+        task_budget_usd: null,
+        usage: { "5h": usage(), "7d": usage({ input_tokens: 20_000, cost_usd: 3.1 }) },
+        open_runs: [],
+      },
+    ],
+    total: { "5h": usage({ input_tokens: 42_000, output_tokens: 9_000, cache_read_tokens: 1_800_000, cost_usd: 6.4 }), "7d": usage({ input_tokens: 330_000, output_tokens: 70_000, cache_read_tokens: 14_000_000, cost_usd: 51.85 }) },
     ...patch,
   };
 }

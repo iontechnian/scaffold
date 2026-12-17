@@ -68,3 +68,18 @@
 @media (max-width: 720px) {
   .runners-layout { grid-template-columns: 1fr; }
 }
+
+/* Usage against budgets (RUN-12, D85). */
+.usage-overview { margin-bottom: 14px; }
+.usage-table { border-collapse: collapse; font-size: 13px; width: 100%; max-width: 720px; }
+.usage-table th, .usage-table td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--border); font-weight: normal; }
+.usage-table thead th { color: var(--text-3); font-size: 12px; }
+.usage-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-table tfoot th, .usage-table tfoot td { font-weight: 650; border-bottom: none; }
+.run-row-budgets { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.budget-meter { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.budget-meter-bar { width: 72px; height: 5px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.budget-meter-bar span { display: block; height: 100%; background: var(--ok); }
+.budget-near .budget-meter-bar span { background: var(--warn); }
+.budget-over .budget-meter-bar span { background: var(--danger); }
+.budget-over .budget-meter-label { color: var(--danger); font-weight: 600; }

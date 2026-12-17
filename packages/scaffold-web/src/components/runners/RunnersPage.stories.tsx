@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 import { ApiError, type RunnerDTO } from "../../api";
 import type { RunnerClient } from "../../api/runners";
-import { activeRun, offlineRunner, overview, question, runner, waitingRun } from "../../stories/fixtures";
+import { activeRun, offlineRunner, overview, question, runner, usageSummary, waitingRun } from "../../stories/fixtures";
 import { RunnersPage } from "./RunnersPage";
 
 /** A client without a server: two runners, sandbox-1 with work and a question; assigning changes the runner in memory. */
@@ -16,6 +16,7 @@ function stubClient(runners: RunnerDTO[] = [runner(), offlineRunner], refuse?: A
   };
   return {
     runners: async () => runners,
+    runnerUsage: async () => usageSummary(),
     runnerOpenRuns: async (name) => (name === "sandbox-1" ? [activeRun, waitingRun] : []),
     runnerQuestions: async (name) => (name === "sandbox-1" ? [question()] : []),
     assignRunnerSpace: (name, space) => change(name, (r) => ({ ...r, spaces: [...r.spaces, { key: space, name: spaceNames[space] ?? space, archived: false }] })),
@@ -40,6 +41,8 @@ export const Admin: Story = {
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText("Pull requests waiting for you")).toBeVisible();
     await expect(await canvas.findByText(/Rate-limit the sign-in form/)).toBeVisible();
+    await expect(await canvas.findByText("Usage across sandboxes")).toBeVisible();
+    await expect(await canvas.findByText("Task $21.40 of $20.00")).toBeVisible();
     await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Assign a space" }), "APP");
     await expect(await canvas.findByRole("button", { name: "Unassign APP" })).toBeVisible();
   },
@@ -63,5 +66,16 @@ export const QuestionsFail: Story = {
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/Rate-limit the sign-in form/)).toBeVisible();
     await expect(await canvas.findByRole("alert")).toHaveTextContent("Reading WEB-7 failed.");
+  },
+};
+/** The usage read fails (RUN-12): the runners and their work still show, without budgets, with the failure above them. */
+export const UsageFails: Story = {
+  args: {
+    client: { ...stubClient(), runnerUsage: async () => { throw new ApiError("Reading usage failed.", "Retry in a moment."); } },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(/Rate-limit the sign-in form/)).toBeVisible();
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("Reading usage failed.");
+    await expect(canvas.queryByText("Usage across sandboxes")).toBeNull();
   },
 };

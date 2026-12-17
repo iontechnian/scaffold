@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { activeRun, question, runner, waitingRun } from "../../stories/fixtures";
+import { activeRun, question, runner, usageSummary, waitingRun } from "../../stories/fixtures";
 import { RunnerDetail } from "./RunnerDetail";
 
 const meta = {
@@ -23,5 +23,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Working on one task, one PR waiting for the person and an open question. */
 export const WorkingWaitingAndQuestion: Story = {};
+/** The same with its budgets and each run's spend against them (RUN-12). */
+export const WithBudgets: Story = { args: { usage: usageSummary().runners[0] } };
 export const Loading: Story = { args: { runs: null, questions: null } };
 export const Member: Story = { args: { admin: false } };

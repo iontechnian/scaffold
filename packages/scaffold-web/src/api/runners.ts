@@ -1,4 +1,4 @@
-import type { RunDTO, RunnerDTO, RunQuestionDTO } from "@scaffold/runner-core";
+import type { RunDTO, RunnerDTO, RunQuestionDTO, UsageSummaryDTO } from "@scaffold/runner-core";
 import { enc, req } from "./client";
 
 /**
@@ -10,6 +10,8 @@ import { enc, req } from "./client";
 export const runnerApi = {
   runners: () => req<RunnerDTO[]>("GET", "/api/runners"),
   runnerOpenRuns: (runner: string) => req<RunDTO[]>("GET", `/api/runners/${enc(runner)}/runs`),
+  /** Every runner's usage over 5 hours and 7 days, its budgets and its open runs' spend, and the total (RUN-12). */
+  runnerUsage: () => req<UsageSummaryDTO>("GET", "/api/runner-usage"),
   runnerQuestions: (runner: string) => req<RunQuestionDTO[]>("GET", `/api/runners/${enc(runner)}/questions`),
   assignRunnerSpace: (runner: string, space: string) => req<RunnerDTO>("PUT", `/api/runners/${enc(runner)}/spaces/${enc(space)}`),
   unassignRunnerSpace: (runner: string, space: string) => req<RunnerDTO>("DELETE", `/api/runners/${enc(runner)}/spaces/${enc(space)}`),

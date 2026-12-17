@@ -60,4 +60,4 @@ export type DocPage = DocDTO & { content?: string; outline?: OutlineEntry[] | st
 export type { GitHubConnectionDTO, GitHubConnectionStatus, GitHubConnectionSummaryDTO } from "@scaffold/github-core";
 
 /** The runner module's DTO types, from runner-core (RUN-7). */
-export type { RunDecisionDTO, RunDTO, RunnerDTO, RunnerSpaceDTO, RunnerStatus, RunQuestionDTO, RunStageDTO, RunStageKind, RunStageStatus, RunStatus, UsageDTO } from "@scaffold/runner-core";
+export type { RunDecisionDTO, RunDTO, RunnerDTO, RunnerSpaceDTO, RunnerStatus, RunQuestionDTO, RunStageDTO, RunStageKind, RunStageStatus, RunStatus, UsageDTO, UsageSummaryDTO, RunnerUsageDTO, OpenRunUsageDTO } from "@scaffold/runner-core";
