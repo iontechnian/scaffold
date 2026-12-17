@@ -41,7 +41,8 @@ interface Slot {
  * to `concurrency` runs at once (RUN-19, D76 (1)), each in the background with its own pipeline and
  * agents; a task starts beside one being built only when the overlapping-tasks decision says
  * `parallel` (`overlap-gate.ts`). Waiting runs don't count, but one made active again (a catch-up,
- * changes requested) takes a place while it is driven. Everything it needs to carry on is in
+ * changes requested) takes a place while it is driven, and an active run waiting out a retry after a
+ * failed drive keeps its place (`taken`) and counts for the gate. Everything it needs to carry on is in
  * scaffold, so a restart reads its open runs back.
  */
 export class Runner {
@@ -49,8 +50,13 @@ export class Runner {
   private readonly stopper = new AbortController();
   private readonly errors = new Map<string, number>();
   private readonly slots = new Map<string, Slot>();
-  /** A run whose drive hit an error isn't driven again before this time (a poll interval later), so its errors don't come in a burst. */
-  private readonly retryAt = new Map<string, number>();
+  /**
+   * A run whose drive hit an error, or whose waiting work changed nothing, isn't driven again before
+   * `at` (a poll interval later), so its errors don't come in a burst and the loop doesn't spin.
+   * `holds`: the run may be active (its drive failed), so it keeps its place while it waits
+   * (`taken`); a waiting run's work that failed or changed nothing leaves it waiting, which holds none.
+   */
+  private readonly retryAt = new Map<string, { at: number; holds: boolean }>();
   private actorId: string | null = null;
   /** Set when a drive ends well, so the loop polls again at once instead of resting. */
   private woken = false;
@@ -118,8 +124,28 @@ export class Runner {
     );
   }
 
+  /**
+   * The places taken: the runs being driven, and the runs whose drive failed and that wait out
+   * their retry (`retryAt` with `holds`), so a backed-off active run isn't overtaken by a new task
+   * (D76 (1)). An entry for a run that has ended since holds its place at most a poll interval.
+   */
+  private get taken() {
+    const now = Date.now();
+    let held = 0;
+    for (const [id, r] of this.retryAt) if (r.holds && r.at > now && !this.slots.has(id)) held++;
+    return this.slots.size + held;
+  }
+
   private get free() {
-    return this.slots.size < this.deps.config.concurrency;
+    return this.taken < this.deps.config.concurrency;
+  }
+
+  private backedOff(run: RunDTO) {
+    return (this.retryAt.get(run.id)?.at ?? 0) > Date.now();
+  }
+
+  private retryLater(run: RunDTO, holds: boolean) {
+    this.retryAt.set(run.id, { at: Date.now() + this.deps.config.pollSeconds * 1000, holds });
   }
 
   /**
@@ -140,13 +166,17 @@ export class Runner {
         const outcome = await new WaitingRun(deps).work(run, work).catch((e) => {
           if (isTransient(e)) throw e;
           this.deps.log.error(`${label}: ${work} failed: ${(e as Error).message}`);
-          // Tried again a poll interval later, like a failed waiting poll, and not counted.
-          this.retryAt.set(run.id, Date.now() + this.deps.config.pollSeconds * 1000);
           return "failed" as const;
         });
         pipeline.current = null;
-        if (outcome === "failed") return false;
-        if (outcome !== "active") return true;
+        if (outcome === "unchanged" || outcome === "failed") {
+          // Tried again a poll interval later, like a failed waiting poll, and not counted. Unchanged
+          // (the task couldn't be claimed: a person holds its lease) isn't work either, or the loop
+          // would launch the same work again at once, poll after poll.
+          this.retryLater(run, false);
+          return false;
+        }
+        if (outcome === "ended") return true;
       }
       await pipeline.drive(run.id, () => this.stopped);
       return true;
@@ -197,7 +227,7 @@ export class Runner {
       else if (!this.slots.has(run.id)) await this.endRun(run, "closed", "its task was deleted");
     }
     for (const run of open.filter((r) => r.status === "active")) {
-      if (this.slots.has(run.id) || (this.retryAt.get(run.id) ?? 0) > Date.now()) continue;
+      if (this.slots.has(run.id) || this.backedOff(run)) continue;
       if (this.stopped || !this.free) break;
       drives.push(this.launch(run));
     }
@@ -212,21 +242,19 @@ export class Runner {
         return "unchanged" as const;
       });
       // Its work waits for a free place; the poll itself (merged, closed) goes on while all are taken.
-      if (typeof outcome === "object" && this.free && (this.retryAt.get(run.id) ?? 0) <= Date.now()) drives.push(this.launch(run, outcome.work));
+      if (typeof outcome === "object" && this.free && !this.backedOff(run)) drives.push(this.launch(run, outcome.work));
     }
     if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
     const busy = new Set(open.map((r) => r.task.id));
-    const gate = new OverlapGate(
-      this.deps,
-      open.filter((r) => isBuilding(r) && this.slots.has(r.id)),
-    );
+    // Every run building its task counts, driven now or waiting out a retry after a failed drive.
+    const gate = new OverlapGate(this.deps, open.filter(isBuilding));
     const work = await api.work(config.name);
     let beside = 0;
     for (const space of work.spaces) {
       for (const task of space.tasks) {
         if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
         if (busy.has(task.id) || (task.lease_owner && task.lease_owner !== this.actorId)) continue;
-        if (this.slots.size > 0) {
+        if (this.taken > 0) {
           if (++beside > MAX_CANDIDATES_BESIDE) return { worked: drives.length > 0, drives };
           const verdict = await gate.check(await api.getTask(task.ref)).catch((e) => {
             if (isTransient(e)) throw e;
@@ -276,7 +304,8 @@ export class Runner {
       this.retryAt.delete(run.id);
       return true;
     } catch (e) {
-      this.retryAt.set(run.id, Date.now() + this.deps.config.pollSeconds * 1000);
+      // Usually an active run's drive: it keeps its place while it waits.
+      this.retryLater(run, true);
       if (isTransient(e)) throw e;
       const n = (this.errors.get(run.id) ?? 0) + 1;
       this.errors.set(run.id, n);

@@ -217,6 +217,59 @@ describe("several tasks at once", () => {
     expect((await h.deps.api.getRun(opened.id)).status).toBe("active");
   });
 
+  it("a run waiting out a retry keeps its place: with concurrency 1 no other task is claimed beside it", async () => {
+    h = await harness();
+    h.deps.config.pollSeconds = 60;
+    await h.deps.api.claimTask("WEB-1", 60);
+    await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    h.deps.api.startStage = async () => {
+      throw new Error("refused");
+    };
+    expect(await h.runner.tick()).toBe(false);
+    expect(await h.runner.tick()).toBe(false);
+    expect(await runsOf("WEB-2")).toEqual([]);
+    expect((await task("WEB-2")).status_category).toBe("todo");
+  });
+
+  it("above 1, a task beside a run waiting out a retry goes through the overlapping-tasks decision", async () => {
+    h = await harness();
+    h.deps.config.concurrency = 2;
+    h.deps.config.pollSeconds = 60;
+    await h.deps.api.claimTask("WEB-1", 60);
+    await h.deps.api.openRun("sandbox-1", { task: "WEB-1" });
+    const startStage = h.deps.api.startStage.bind(h.deps.api);
+    h.deps.api.startStage = async () => {
+      throw new Error("refused");
+    };
+    expect(await h.runner.tick()).toBe(false);
+    h.deps.api.startStage = startStage;
+    // No decision queued: the decision agent parks, so WEB-2 waits.
+    expect(await h.runner.tick()).toBe(false);
+    expect(h.agents.decisionRequests).toHaveLength(1);
+    expect(h.agents.decisionRequests[0]!.prompt).toContain('### Being built: WEB-1 ("Login")');
+    expect(await runsOf("WEB-2")).toEqual([]);
+  });
+
+  it("a waiting run's work that changes nothing (the task can't be claimed) isn't launched again before a poll interval", async () => {
+    h = await harness();
+    h.deps.config.pollSeconds = 60;
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo", comment: "Please rename the button." });
+    let claims = 0;
+    h.deps.api.claimTask = async () => {
+      claims++;
+      return { claimed: false } as never;
+    };
+    expect(await h.runner.poll()).toBe(true);
+    await h.runner.idle();
+    // The loop would poll again at once: the same work isn't launched, so it rests.
+    expect(await h.runner.poll()).toBe(false);
+    expect(claims).toBe(1);
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+  });
+
   it(`a task tagged ${RUNS_ALONE_TAG} runs alone, without a decision`, async () => {
     const b = await withConcurrency(3);
     await h.svc.services.taskWrites.updateTask({ task: "WEB-1", tags: [RUNS_ALONE_TAG] });
