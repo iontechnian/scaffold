@@ -85,6 +85,9 @@ describe("/api/runners", () => {
     const runner = await issue("sandbox-bot", "agent", "member");
     const member = await issue("bob", "human", "member");
     expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", run_budget_usd: -1 })).status).toBe(400);
+    expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", task_budget_usd: 2001 })).status).toBe(400);
+    // The largest budget fits the column on Postgres too.
+    expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", task_budget_usd: 2000 })).body).toMatchObject({ task_budget_usd: 2000 });
     const reg = await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", run_budget_usd: 2.5, task_budget_usd: 10 });
     expect(reg.body).toMatchObject({ run_budget_usd: 2.5, task_budget_usd: 10 });
     const usage = await call(a, "GET", "/api/runner-usage", member);

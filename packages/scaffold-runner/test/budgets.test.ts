@@ -120,5 +120,6 @@ describe("budget settings", () => {
     expect([...c.setByEnv].sort()).toEqual(["run_budget_usd", "task_budget_usd"]);
     expect(() => readRunnerConfig({ ...env, SCAFFOLD_RUNNER_RUN_BUDGET_USD: "0" })).toThrow(/SCAFFOLD_RUNNER_RUN_BUDGET_USD is "0"; use an amount in USD/);
     expect(() => readRunnerConfig({ ...env, SCAFFOLD_RUNNER_TASK_BUDGET_USD: "lots" })).toThrow(/SCAFFOLD_RUNNER_TASK_BUDGET_USD/);
+    expect(() => readRunnerConfig({ ...env, SCAFFOLD_RUNNER_TASK_BUDGET_USD: "2500" })).toThrow(/up to 2000/);
   });
 });

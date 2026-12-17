@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { RUNNER_NAME_RULE } from "./runner-name.js";
 
-const budget = z.number().positive().max(100_000).nullable().optional();
+const budget = z.number().positive().max(2_000).nullable().optional();
 
 /** `POST /api/runners`: a runner registers, or registers again after a restart or an upgrade. */
 export const registerRunnerShape = {

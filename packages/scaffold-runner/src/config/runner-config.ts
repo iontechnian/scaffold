@@ -87,8 +87,8 @@ const int = (name: string, fallback: number, min: number, max: number, env: Node
   return n;
 };
 
-/** The largest budget a setting takes, in USD (as a sandbox definition's). */
-export const MAX_BUDGET_USD = 100_000;
+/** The largest budget a setting takes, in USD (as a sandbox definition's and registration's): scaffold stores it in micro-dollars in an integer column, which holds up to about $2,147 on Postgres. */
+export const MAX_BUDGET_USD = 2_000;
 
 /** A budget in USD, or null: unset, or `none` (which, set, keeps a definition's budget from applying). */
 const budget = (name: string, env: NodeJS.ProcessEnv): number | null => {

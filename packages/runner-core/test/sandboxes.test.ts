@@ -100,6 +100,8 @@ describe("SandboxService", () => {
     // Budgets (RUN-12): an amount in USD above zero.
     expect(shape.safeParse({ name: "x", settings: { run_budget_usd: 0 } }).success).toBe(false);
     expect(shape.safeParse({ name: "x", settings: { task_budget_usd: "5" } }).success).toBe(false);
+    // At most $2,000: scaffold stores a reported budget in micro-dollars in a 32-bit integer on Postgres.
+    expect(shape.safeParse({ name: "x", settings: { task_budget_usd: 2001 } }).success).toBe(false);
     expect(shape.safeParse({ name: "x", settings: { run_budget_usd: 2.5, task_budget_usd: 10 } }).success).toBe(true);
   });
 
