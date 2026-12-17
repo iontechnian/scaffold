@@ -7,6 +7,7 @@ import type {
   RunStageDTO,
   RunnerDTO,
   RunnerWorkDTO,
+  SandboxDTO,
   StartRunStageInput,
   UpdateRunInput,
   UpdateRunStageInput,
@@ -15,7 +16,9 @@ import type { ClaimView, CreatedTasksView, EvidenceView, NewTaskInput, ProcessSe
 
 /** What the runner asks of scaffold, over HTTP with its own token (decisions.md D70: outward only). */
 export interface ScaffoldApi {
-  register(input: { name: string; version: string; sandbox?: string | null }): Promise<RunnerDTO>;
+  register(input: { name: string; version: string; sandbox?: string | null; sandbox_version?: number | null }): Promise<RunnerDTO>;
+  /** A stored sandbox definition, with its `version` and `runner_settings` (RUN-9, D83; read with the runner's own token). */
+  sandbox(name: string): Promise<SandboxDTO>;
   heartbeat(runner: string): Promise<unknown>;
   work(runner: string, limit?: number): Promise<RunnerWorkDTO>;
   openRuns(runner: string): Promise<RunDTO[]>;
@@ -88,7 +91,8 @@ export class HttpScaffoldApi implements ScaffoldApi {
     return json as T;
   }
 
-  register = (input: { name: string; version: string; sandbox?: string | null }) => this.call<RunnerDTO>("POST", "/api/runners", input);
+  register = (input: Parameters<ScaffoldApi["register"]>[0]) => this.call<RunnerDTO>("POST", "/api/runners", input);
+  sandbox = (name: string) => this.call<SandboxDTO>("GET", `/api/sandboxes/${enc(name)}`);
   heartbeat = (runner: string) => this.call<unknown>("POST", `/api/runners/${enc(runner)}/heartbeat`);
   work = (runner: string, limit?: number) => this.call<RunnerWorkDTO>("GET", `/api/runners/${enc(runner)}/work${limit ? `?limit=${limit}` : ""}`);
   openRuns = (runner: string) => this.call<RunDTO[]>("GET", `/api/runners/${enc(runner)}/runs`);

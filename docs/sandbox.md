@@ -77,33 +77,34 @@ The runner (`packages/scaffold-runner`, [suite/runner.md](suite/runner.md) §5) 
 **Run it** from the main checkout, which it pulls before every task (it must be on `main`):
 
 ```
-docker compose exec -d -u node -w /workspace/scaffold dev sh -c 'node packages/scaffold-runner/dist/main.js >> /home/node/runner.log 2>&1'
+docker compose exec -d -u node -w /workspace/scaffold -e SCAFFOLD_RUNNER_SANDBOX=scaffold dev sh -c 'node packages/scaffold-runner/dist/main.js >> /home/node/runner.log 2>&1'
 docker compose exec -u node dev tail -f /home/node/runner.log
 ```
 
 It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-runner/dist/main.js`: it stops after the current step (an agent that is running is cut short, and the next start resumes its session). The run, its stages, usage and PR show on the runner's page and in the task's drawer; questions it parks on are `question` comments on the task (the worktree stays for you to look at), and moving the task back to To Do after answering starts a new attempt that builds on it. To ask for changes on a waiting PR, comment on the PR or the task and move the task back to To Do.
 
-**Sandbox definition.** `sandbox/definition.json` describes this sandbox as a definition stored in scaffold (RUN-9, decisions.md D83): its repo, image, tools, setup, allowlist, the names of the secrets it needs and the runner settings below. Store it once with `node packages/scaffold-server/dist/admin.js sandbox create --file sandbox/definition.json` (`sandbox update scaffold --file ...` for later edits, which move its version up). The files in `sandbox/` still make the container until the host launcher (RUN-10) builds from definitions, and the runner still reads the environment below, so keep the two in step when you change either.
+**Sandbox definition.** `sandbox/definition.json` describes this sandbox as a definition stored in scaffold (RUN-9, decisions.md D83): its repo, image, tools, setup, allowlist, the names of the secrets it needs and the runner settings below. Store it once with `node packages/scaffold-server/dist/admin.js sandbox create --file sandbox/definition.json` (`sandbox update scaffold --file ...` for later edits, which move its version up). The files in `sandbox/` still make the container until the host launcher (RUN-10) builds from definitions, so keep the two in step when you change either. With `SCAFFOLD_RUNNER_SANDBOX` naming a stored definition (`scaffold` in the command above), the runner reads it at each registration (each start), takes six of its settings from the definition's `runner_settings` (the table's third column; a setting left unset there is D76's default) and reports the definition's `version` as `sandbox_version`, shown on the runner's page (RUN-18). A `SCAFFOLD_RUNNER_*` variable that is set still wins over the definition, for local runs. If the definition can't be read (it isn't stored, the value isn't a valid definition name, or the server predates RUN-9), the runner logs it and registers without a version, on the variables and their defaults; only a transient error (unreachable, 5xx) makes it retry. A definition allows `concurrency` up to 10, but a runner works on at most 3 tasks (D76 (1), D84): a higher value is clamped to 3 with a logged warning, not refused, so the runner still starts.
 
-**Settings** (environment variables, D76 (6); defaults from D76):
+**Settings** (environment variables, D76 (6); defaults from D76). A setting with a name in the third column comes from the sandbox definition named by `SCAFFOLD_RUNNER_SANDBOX` when that is stored, unless its variable is set; the rest come only from the environment:
 
-| Variable | Default | What |
-| --- | --- | --- |
-| `SCAFFOLD_RUNNER_NAME` | `sandbox` | the runner's name in scaffold |
-| `SCAFFOLD_RUNNER_URL`, `SCAFFOLD_RUNNER_TOKEN` | from `SANDBOX_TASKER_MCP_URL`, `SANDBOX_TASKER_TOKEN` | the scaffold server and the runner's token |
-| `SCAFFOLD_RUNNER_REPO` | the current directory | the main checkout |
-| `SCAFFOLD_RUNNER_STATE_DIR` | `~/.local/state/scaffold-runner` | PR bodies and per-run notes |
-| `SCAFFOLD_RUNNER_POLL_SECONDS` | `60` | the wait between polls when there is nothing to do |
-| `SCAFFOLD_RUNNER_BUILD_MODEL`, `SCAFFOLD_RUNNER_REVIEW_MODEL` | `opus` | the agents' models (the latest Opus) |
-| `SCAFFOLD_RUNNER_DECISION_MODEL` | `sonnet` | decision agents' model (runner.md §6, D82) |
-| `SCAFFOLD_RUNNER_REVIEW_EFFORT` | `auto` | `auto`: `medium`, `high` when the diff touches storage, migrations, auth or permissions; a re-review is always `low` |
-| `SCAFFOLD_RUNNER_RETRY_LIMIT` | `2` | follow-ups for findings, failing checks or red CI per hand-off before the task is parked |
-| `SCAFFOLD_RUNNER_LEASE_MINUTES` | `120` | the task's lease, renewed at every stage |
-| `SCAFFOLD_RUNNER_CI_MINUTES` | `60` | how long to wait for CI |
-| `SCAFFOLD_RUNNER_CONCURRENCY` | `1` | tasks worked on at once, up to `3` (D84); a second task starts only when a decision agent says it won't touch the same files |
-| `SCAFFOLD_RUNNER_BRIEFING` | `on` | `off` starts build agents without the task's briefing (RUN-8), to compare |
+| Variable | Default | Definition setting | What |
+| --- | --- | --- | --- |
+| `SCAFFOLD_RUNNER_NAME` | `sandbox` |  | the runner's name in scaffold |
+| `SCAFFOLD_RUNNER_SANDBOX` | none |  | the sandbox definition it was made from: its settings are read from it and its version reported (RUN-18) |
+| `SCAFFOLD_RUNNER_URL`, `SCAFFOLD_RUNNER_TOKEN` | from `SANDBOX_TASKER_MCP_URL`, `SANDBOX_TASKER_TOKEN` |  | the scaffold server and the runner's token |
+| `SCAFFOLD_RUNNER_REPO` | the current directory |  | the main checkout |
+| `SCAFFOLD_RUNNER_STATE_DIR` | `~/.local/state/scaffold-runner` |  | PR bodies and per-run notes |
+| `SCAFFOLD_RUNNER_POLL_SECONDS` | `60` |  | the wait between polls when there is nothing to do |
+| `SCAFFOLD_RUNNER_BUILD_MODEL`, `SCAFFOLD_RUNNER_REVIEW_MODEL` | `opus` | `build_model`, `review_model` | the agents' models (the latest Opus) |
+| `SCAFFOLD_RUNNER_DECISION_MODEL` | `sonnet` | `decision_model` | decision agents' model (runner.md §6, D82) |
+| `SCAFFOLD_RUNNER_REVIEW_EFFORT` | `auto` | `review_effort` | `auto`: `medium`, `high` when the diff touches storage, migrations, auth or permissions; a re-review is always `low` |
+| `SCAFFOLD_RUNNER_RETRY_LIMIT` | `2` | `retry_limit` | follow-ups for findings, failing checks or red CI per hand-off before the task is parked |
+| `SCAFFOLD_RUNNER_LEASE_MINUTES` | `120` |  | the task's lease, renewed at every stage |
+| `SCAFFOLD_RUNNER_CI_MINUTES` | `60` |  | how long to wait for CI |
+| `SCAFFOLD_RUNNER_CONCURRENCY` | `1` | `concurrency` (clamped to 3) | tasks worked on at once, up to `3` (D84); a second task starts only when a decision agent says it won't touch the same files |
+| `SCAFFOLD_RUNNER_BRIEFING` | `on` |  | `off` starts build agents without the task's briefing (RUN-8), to compare |
 
-One task at a time unless `SCAFFOLD_RUNNER_CONCURRENCY` says more (D76 (1), D84): then, before it claims a task beside one it is building, a decision agent says whether the two may run together (`parallel`) or the second waits until the first is handed off (`serialize`); tag a task `runs-alone` to keep everything else off while it runs (one that renames or moves packages). Judgment calls go to short-lived decision agents (runner.md §6, D82): a conflict with main, a disputed review finding, a blocked build or the retry limit; each decision is on the run, and only a `park` (or a reply that doesn't fit) parks the task with a `question` comment. The token report counts the runner's agents as `runner agent`, by task, so a run without a coordinator shows no `main session` share.
+One task at a time unless the definition's `concurrency` or `SCAFFOLD_RUNNER_CONCURRENCY` says more (D76 (1), D84): then, before it claims a task beside one it is building, a decision agent says whether the two may run together (`parallel`) or the second waits until the first is handed off (`serialize`); tag a task `runs-alone` to keep everything else off while it runs (one that renames or moves packages). Judgment calls go to short-lived decision agents (runner.md §6, D82): a conflict with main, a disputed review finding, a blocked build or the retry limit; each decision is on the run, and only a `park` (or a reply that doesn't fit) parks the task with a `question` comment. The token report counts the runner's agents as `runner agent`, by task, so a run without a coordinator shows no `main session` share.
 
 ## After the loop merges
 

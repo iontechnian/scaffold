@@ -1,4 +1,6 @@
-import type { RunDTO } from "@scaffold/runner-core";
+import type { RunDTO, SandboxDTO } from "@scaffold/runner-core";
+import { applySandboxSettings } from "./config/sandbox-settings.js";
+import { ScaffoldApiError } from "./scaffold/scaffold-api.js";
 import { RUNNER_HEARTBEAT_INTERVAL_MS } from "@scaffold/runner-core";
 import { RunPipeline } from "./run/pipeline.js";
 import { isTransient } from "./scaffold/transient.js";
@@ -84,11 +86,44 @@ export class Runner {
     this.deps.agents.abort();
   }
 
+  /**
+   * Registers with scaffold. When `config.sandbox` names a stored definition, its settings are taken
+   * first (`applySandboxSettings`: a `SCAFFOLD_RUNNER_*` variable that is set still wins) and its
+   * version is reported as `sandbox_version` (RUN-18, D83 (6)). A definition that can't be read (not
+   * stored, a name outside the rule, a server without the route) is logged, and the runner registers
+   * without a version on the environment's settings; only a transient error reading it (`isTransient`)
+   * fails the registration, which the loop retries.
+   */
   async register(): Promise<void> {
     const { api, config, log } = this.deps;
-    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox });
+    const definition = config.sandbox ? await this.sandboxDefinition(config.sandbox) : null;
+    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox, ...(definition ? { sandbox_version: definition.version } : {}) });
     this.actorId = r.actor;
     log.info(`runner ${r.name} registered on ${config.scaffoldUrl} as ${r.actor} (up to ${config.concurrency} at once); spaces: ${r.spaces.map((s) => s.key).join(", ") || "none yet (an admin assigns them)"}`);
+  }
+
+  /** Reads the runner's sandbox definition and applies its settings, or null when it isn't stored. */
+  private async sandboxDefinition(name: string): Promise<SandboxDTO | null> {
+    const { api, config, log } = this.deps;
+    let definition: SandboxDTO;
+    try {
+      definition = await api.sandbox(name);
+    } catch (e) {
+      // Only a blip (unreachable, 5xx, 429) fails the registration, for the loop to retry. Any other
+      // answer means this name gets no definition, now or on a retry: a scaffold without the route
+      // (before RUN-9: a plain 404, HTTP_404), or a SCAFFOLD_RUNNER_SANDBOX label that can't name one
+      // (VALIDATION, or HTTP_404 when it holds a "/"). The runner still registers, as before RUN-18.
+      if (!(e instanceof ScaffoldApiError) || isTransient(e)) throw e;
+      const fallback = "registering without its version, on the SCAFFOLD_RUNNER_* settings and their defaults";
+      if (e.code === "NOT_FOUND") log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox create --file <definition>.json); ${fallback}`);
+      else if (e.code === "HTTP_404") log.error(`sandbox definition "${name}" can't be read: scaffold has no GET /api/sandboxes/:name for it (a server older than RUN-9, or a name with a "/"); ${fallback}`);
+      else log.error(`sandbox definition "${name}" can't be read (${e.code}: ${e.message}${e.hint ? `; ${e.hint}` : ""}); ${fallback}`);
+      return null;
+    }
+    const applied = applySandboxSettings(config, definition.runner_settings);
+    for (const w of applied.warnings) log.error(`sandbox definition "${name}" v${definition.version}: ${w}`);
+    log.info(`sandbox definition "${name}" v${definition.version}: ${applied.changed.length ? applied.changed.join("; ") : "settings unchanged"}`);
+    return definition;
   }
 
   /** Beats every 30 s until stopped, and renews the leases every LEASE_RENEW_MS (`renewLeases`). Misses are logged, never fatal. */

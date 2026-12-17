@@ -11,7 +11,8 @@ export { nextStep, retriesUsed, currentRound, type NextStep } from "./run/next-s
 export { RunContext, StageRecord, type RunnerDeps } from "./run/run-context.js";
 export { FileRunNotes, MemoryRunNotes, type RunNotes, type RunNotesStore } from "./run/run-notes.js";
 export { SUMMARY } from "./run/stage-summaries.js";
-export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, type RunnerConfig, type Effort } from "./config/runner-config.js";
+export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, SANDBOX_SETTING_ENV, type RunnerConfig, type Effort } from "./config/runner-config.js";
+export { applySandboxSettings, type AppliedSettings } from "./config/sandbox-settings.js";
 export { readClaudeToken, DEFAULT_CLAUDE_TOKEN_FILE } from "./config/claude-token.js";
 export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from "./scaffold/scaffold-api.js";
 export type { TaskView } from "./scaffold/task-view.js";
