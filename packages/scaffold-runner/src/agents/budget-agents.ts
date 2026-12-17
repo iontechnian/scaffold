@@ -2,8 +2,11 @@ import type { AgentRequest, AgentResult, Agents } from "./agents.js";
 
 /**
  * Agents with a spending cap (RUN-12, decisions.md D85): each query gets what is left of the run's
- * and task's budgets as the Agent SDK's `maxBudgetUsd`, which counts only that query's own spend,
- * so one long agent can't run far past a budget. What a query spent (its session's cost less what the
+ * and task's budgets as the Agent SDK's `maxBudgetUsd`, so one long agent can't run far past a
+ * budget. That cap counts only the query's own spend, a resumed session's included: the SDK's types
+ * (0.3.350, `SDKResultSuccess.total_cost_usd`) say a resumed session's `total_cost_usd` carries on
+ * from the session's earlier total, but "maxBudgetUsd counts only the spend since this query() call
+ * started", so the cap is what is left, not that plus the session's earlier cost. What a query spent (its session's cost less what the
  * session had spent before) is taken off for the next query of the same step. The pipeline makes a
  * new one per step, from the costs recorded in scaffold, and checks the budgets themselves there.
  */

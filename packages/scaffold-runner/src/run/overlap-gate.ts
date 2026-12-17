@@ -2,6 +2,7 @@ import type { RunDTO } from "@scaffold/runner-core";
 import { decideOverlap, type OverlapSide } from "../decisions/overlapping-tasks.js";
 import type { TaskView } from "../scaffold/task-view.js";
 import { rethrowTransient } from "../scaffold/transient.js";
+import { budgetFor } from "./budget.js";
 import { RunContext, type RunnerDeps } from "./run-context.js";
 
 /** A task with this tag runs alone: nothing starts beside it, and it waits until nothing else is being built (D76 (1): a task that renames or moves packages). */
@@ -57,7 +58,7 @@ export async function overlapFiles(deps: RunnerDeps, task: TaskView, worktree: b
  * decision recorded on a run for the same next task is reused until that run is handed off.
  */
 export class OverlapGate {
-  private readonly sides = new Map<string, Promise<{ ctx: RunContext; side: OverlapSide } | null>>();
+  private readonly sides = new Map<string, Promise<{ ctx: RunContext; side: OverlapSide; over: string | null } | null>>();
 
   constructor(
     private readonly deps: RunnerDeps,
@@ -76,7 +77,9 @@ export class OverlapGate {
         const fresh = await this.deps.api.getRun(run.id);
         if (!isBuilding(fresh)) return null;
         const task = await this.deps.api.getTask(fresh.task.id);
-        return { ctx: new RunContext(this.deps, fresh, task), side: { task, files: await overlapFiles(this.deps, task, true) } };
+        // The decision is recorded on this run, so its budgets cap the decision agent (RUN-12, D85).
+        const budget = await budgetFor(this.deps, fresh, `run ${fresh.attempt} of ${task.ref}`);
+        return { ctx: new RunContext(budget.deps, fresh, task), side: { task, files: await overlapFiles(this.deps, task, true) }, over: budget.over };
       })();
       this.sides.set(run.id, s);
     }
@@ -96,6 +99,8 @@ export class OverlapGate {
     let nextSide: OverlapSide | null = null;
     let asked = false;
     for (const b of sides) {
+      // Past its budget the run being built is parked at its next step; nothing is spent asking about it meanwhile.
+      if (b.over) return { start: false, reason: `beside ${b.ctx.ref}: its run is past its budget and stops at its next step`, asked: false };
       nextSide ??= { task: next, files: await overlapFiles(this.deps, next, false) };
       const d = await decideOverlap(b.ctx, b.side, nextSide, b.ctx.run.opened_at);
       asked ||= d.asked;

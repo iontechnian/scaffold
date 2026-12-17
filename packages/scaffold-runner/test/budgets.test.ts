@@ -61,6 +61,61 @@ describe("budgets, end to end", () => {
     expect(q.body).toContain("raise task_budget_usd");
   });
 
+  it("a waiting run's changes-requested follow-up is capped at what is left, or parked instead when nothing is", async () => {
+    h = await harness();
+    h.deps.config.runBudgetUsd = 1.5;
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    expect((await h.svc.services.runs.listForTask({ task: "WEB-1" }))[0]!.status).toBe("waiting");
+    // Build and review cost $1.00 of $1.50: the follow-up build resumes its session with $0.50 as its cap.
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo", comment: "Rename the button." });
+    await h.runner.tick();
+    expect(h.agents.buildRequests).toHaveLength(2);
+    expect(h.agents.buildRequests[1]).toMatchObject({ resume: "ses-1", maxBudgetUsd: expect.closeTo(0.5) });
+    // That took the run to $1.50: it parks before its review, and stays parked.
+    const [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(run!.status).toBe("parked");
+    expect((await h.svc.services.tasks.getTask({ task: "WEB-1" })).comments.at(-1)!.body).toContain("budget per run reached");
+  });
+
+  it("a waiting run at its budget is parked when changes are requested, without starting an agent", async () => {
+    h = await harness();
+    h.deps.config.runBudgetUsd = 1.5;
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    h.deps.config.runBudgetUsd = 1;
+    const asked = h.agents.requests.length;
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-1", status: "todo", comment: "Rename the button." });
+    await h.runner.tick();
+    const [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(run!.status).toBe("parked");
+    expect(stageLines(run!).slice(5)).toEqual([]);
+    expect(h.agents.requests.length).toBe(asked);
+    const t = await h.svc.services.tasks.getTask({ task: "WEB-1" });
+    expect(t.status_category).toBe("review");
+    expect(t.comments.at(-1)!.body).toContain("budget per run reached: this run (run 1 of WEB-1) has cost $1.00");
+  });
+
+  it("a park already due keeps its reason past a budget, with the numbers after it, and asks no decision agent", async () => {
+    h = await harness();
+    h.deps.config.runBudgetUsd = 0.5;
+    h.agents.builds.push({ structured: { status: "blocked", summary: "This is two tasks." } });
+    await h.runner.tick();
+    const [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(run!.status).toBe("parked");
+    expect(h.agents.decisionRequests).toEqual([]);
+    const body = (await h.svc.services.tasks.getTask({ task: "WEB-1" })).comments.at(-1)!.body;
+    expect(body).toMatch(/: build failed: .*blocked: This is two tasks\.; also budget per run reached: this run \(run 1 of WEB-1\) has cost \$0\.50/);
+  });
+
+  it("the oversized-task decision agent is capped at what is left", async () => {
+    h = await harness();
+    h.deps.config.runBudgetUsd = 2;
+    h.agents.builds.push({ structured: { status: "blocked", summary: "This is two tasks." } });
+    await h.runner.tick();
+    expect(h.agents.decisionRequests.map((r) => r.maxBudgetUsd)).toEqual([expect.closeTo(1.5)]);
+  });
+
   it("without budgets nothing is capped", async () => {
     h = await harness({ merges: true });
     await h.runner.tick();
@@ -103,7 +158,8 @@ describe("budget units", () => {
     const a = new BudgetAgents(inner, 1.2);
     await a.run({ prompt: "Build it", model: "opus" });
     expect(a.remaining).toBeCloseTo(0.7);
-    // A resumed query: only what it spent beyond the session's earlier cost counts.
+    // A resumed query: only what it spent beyond the session's earlier cost counts, and its cap is
+    // only what is left (the SDK's maxBudgetUsd counts a query's own spend, not its session's).
     await a.run({ prompt: "Fix it", model: "opus", resume: "ses-1", priorUsage: { total_cost_usd: 0.5 } });
     expect(a.remaining).toBeCloseTo(0.2);
     expect(inner.requests.map((r) => r.maxBudgetUsd)).toEqual([1.2, expect.closeTo(0.7)]);

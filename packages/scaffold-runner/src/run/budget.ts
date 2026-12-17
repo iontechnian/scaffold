@@ -1,6 +1,8 @@
 import type { RunDTO, UsageDTO } from "@scaffold/runner-core";
+import { BudgetAgents } from "../agents/budget-agents.js";
 import type { RunnerConfig } from "../config/runner-config.js";
 import type { ScaffoldApi } from "../scaffold/scaffold-api.js";
+import type { RunnerDeps } from "./run-context.js";
 
 /** What a run and its task have spent, against the runner's budgets (RUN-12, decisions.md D85). */
 export interface BudgetCheck {
@@ -67,6 +69,22 @@ export function budgetReached(b: BudgetCheck, label: string, stopped = false): s
     ? "To carry on, raise task_budget_usd in the runner's sandbox definition (or SCAFFOLD_RUNNER_TASK_BUDGET_USD) and restart the runner, or split the task"
     : "Moving the task back to To Do starts a new run with a fresh budget per run";
   return `${which}: ${parts.join("; ")}. ${fix}.`;
+}
+
+/**
+ * The budgets for whatever is about to start agents on a run (a pipeline step, a waiting run's work,
+ * a decision recorded on it): `over`, the reason to park when one is reached (null while both have
+ * room or the runner has none), and `deps` whose agents are capped at what is left. `label` as
+ * `RunContext.label`.
+ */
+export async function budgetFor(deps: RunnerDeps, run: RunDTO, label: string): Promise<{ deps: RunnerDeps; over: string | null }> {
+  const budget = await readBudget(deps.api, deps.config, run);
+  if (!budget) return { deps, over: null };
+  const left = remainingUsd(budget);
+  return {
+    deps: left === null ? deps : { ...deps, agents: new BudgetAgents(deps.agents, left) },
+    over: budgetReached(budget, label, !!run.stages.at(-1)?.summary?.includes(BUDGET_STOP)),
+  };
 }
 
 /** "budgets $5.00 per run, none per task", for the registration's log line. */

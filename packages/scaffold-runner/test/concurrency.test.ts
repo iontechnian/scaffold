@@ -92,6 +92,20 @@ describe("several tasks at once", () => {
     expect((await runsOf("WEB-2"))[0]!.status).toBe("waiting");
   });
 
+  it("the overlapping-tasks decision is capped by the budgets of the run it is recorded on (RUN-12)", async () => {
+    const b = await withConcurrency(2);
+    h.deps.config.runBudgetUsd = 5;
+    h.agents.decisions.push({ structured: { decision: "parallel", reason: "Different files." } });
+    expect(await h.runner.poll()).toBe(true);
+    await b.building("WEB-1");
+    await b.building("WEB-2");
+    // WEB-1's run has spent nothing yet (its build is held): the decision may spend all of its $5.
+    expect(h.agents.decisionRequests.map((r) => r.maxBudgetUsd)).toEqual([5]);
+    b.release("WEB-1");
+    b.release("WEB-2");
+    await h.runner.idle();
+  });
+
   it("three at once when the setting allows it and every decision says parallel", async () => {
     const b = await withConcurrency(3);
     h.agents.decisions.push(...Array.from({ length: 3 }, () => ({ structured: { decision: "parallel", reason: "Apart." } })));
