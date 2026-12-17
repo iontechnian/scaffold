@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SANDBOX_SETTING_DEFAULTS } from "@scaffold/runner-core";
 import { applySandboxSettings } from "../src/config/sandbox-settings.js";
 import { readRunnerConfig } from "../src/config/runner-config.js";
+import { ScaffoldApiError } from "../src/scaffold/scaffold-api.js";
 import type { Log } from "../src/log.js";
 import { harness, testConfig, type Harness } from "./harness.js";
 
@@ -100,5 +101,36 @@ describe("a runner started with a stored sandbox definition", () => {
     expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox: "nowhere", sandbox_version: null });
     expect(h.deps.config).toMatchObject({ concurrency: 1, buildModel: "opus", retryLimit: 2 });
     expect(lines[0]).toMatchObject({ level: "error", line: expect.stringContaining(`sandbox definition "nowhere" isn't stored in scaffold`) });
+  });
+
+  it("registers without a version when the name can't name a definition, or the server has no such route", async () => {
+    for (const sandbox of ["my_box", "local sandbox", "a/b"]) {
+      h = await harness();
+      const { lines, log } = capture();
+      Object.assign(h.deps, { log });
+      Object.assign(h.deps.config, { sandbox });
+      await h.runner.register();
+      expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox, sandbox_version: null });
+      expect(lines[0]).toMatchObject({ level: "error", line: expect.stringContaining(`sandbox definition "${sandbox}" can't be read`) });
+      await h.close();
+      h = undefined;
+    }
+
+    // A scaffold older than RUN-9 answers the route with Hono's plain 404.
+    h = await harness();
+    const { lines, log } = capture();
+    Object.assign(h.deps, { log, api: Object.assign(Object.create(h.deps.api), { sandbox: async () => Promise.reject(new ScaffoldApiError(404, "HTTP_404", "Not Found")) }) });
+    Object.assign(h.deps.config, { sandbox: "box" });
+    await h.runner.register();
+    expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox: "box", sandbox_version: null });
+    expect(lines[0]).toMatchObject({ level: "error", line: expect.stringContaining("a server older than RUN-9") });
+  });
+
+  it("fails the registration, for the loop to retry, when reading the definition hits a transient error", async () => {
+    h = await harness();
+    Object.assign(h.deps, { api: Object.assign(Object.create(h.deps.api), { sandbox: async () => Promise.reject(new ScaffoldApiError(503, "HTTP_503", "Service Unavailable")) }) });
+    Object.assign(h.deps.config, { sandbox: "box" });
+    await expect(h.runner.register()).rejects.toThrow("Service Unavailable");
+    expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox: null });
   });
 });

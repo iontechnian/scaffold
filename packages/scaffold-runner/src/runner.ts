@@ -89,9 +89,10 @@ export class Runner {
   /**
    * Registers with scaffold. When `config.sandbox` names a stored definition, its settings are taken
    * first (`applySandboxSettings`: a `SCAFFOLD_RUNNER_*` variable that is set still wins) and its
-   * version is reported as `sandbox_version` (RUN-18, D83 (6)). A definition that isn't stored is
-   * logged, and the runner registers without a version on the environment's settings; any other
-   * error reading it fails the registration, which the loop retries.
+   * version is reported as `sandbox_version` (RUN-18, D83 (6)). A definition that can't be read (not
+   * stored, a name outside the rule, a server without the route) is logged, and the runner registers
+   * without a version on the environment's settings; only a transient error reading it (`isTransient`)
+   * fails the registration, which the loop retries.
    */
   async register(): Promise<void> {
     const { api, config, log } = this.deps;
@@ -108,8 +109,15 @@ export class Runner {
     try {
       definition = await api.sandbox(name);
     } catch (e) {
-      if (!(e instanceof ScaffoldApiError && e.code === "NOT_FOUND")) throw e;
-      log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox create --file <definition>.json); registering without its version, on the SCAFFOLD_RUNNER_* settings and their defaults`);
+      // Only a blip (unreachable, 5xx, 429) fails the registration, for the loop to retry. Any other
+      // answer means this name gets no definition, now or on a retry: a scaffold without the route
+      // (before RUN-9: a plain 404, HTTP_404), or a SCAFFOLD_RUNNER_SANDBOX label that can't name one
+      // (VALIDATION, or HTTP_404 when it holds a "/"). The runner still registers, as before RUN-18.
+      if (!(e instanceof ScaffoldApiError) || isTransient(e)) throw e;
+      const fallback = "registering without its version, on the SCAFFOLD_RUNNER_* settings and their defaults";
+      if (e.code === "NOT_FOUND") log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox create --file <definition>.json); ${fallback}`);
+      else if (e.code === "HTTP_404") log.error(`sandbox definition "${name}" can't be read: scaffold has no GET /api/sandboxes/:name for it (a server older than RUN-9, or a name with a "/"); ${fallback}`);
+      else log.error(`sandbox definition "${name}" can't be read (${e.code}: ${e.message}${e.hint ? `; ${e.hint}` : ""}); ${fallback}`);
       return null;
     }
     const applied = applySandboxSettings(config, definition.runner_settings);
