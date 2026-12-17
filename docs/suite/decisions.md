@@ -89,6 +89,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
 - [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply
 - [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from
+- [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time
 
 ## Open questions
 
