@@ -6,6 +6,7 @@ import { RunPipeline } from "./run/pipeline.js";
 import { isTransient } from "./scaffold/transient.js";
 import { RunContext, type RunnerDeps } from "./run/run-context.js";
 import { park } from "./run/park.js";
+import { budgetLine } from "./run/budget.js";
 import { renewLease } from "./run/task-signal.js";
 import { ScopedAgents } from "./agents/scoped-agents.js";
 import { OverlapGate, isBuilding } from "./run/overlap-gate.js";
@@ -97,9 +98,11 @@ export class Runner {
   async register(): Promise<void> {
     const { api, config, log } = this.deps;
     const definition = config.sandbox ? await this.sandboxDefinition(config.sandbox) : null;
-    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox, ...(definition ? { sandbox_version: definition.version } : {}) });
+    // The budgets it enforces (RUN-12, D85), for the Runners screen; a server older than RUN-12 ignores them.
+    const budgets = { run_budget_usd: config.runBudgetUsd, task_budget_usd: config.taskBudgetUsd };
+    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox, ...(definition ? { sandbox_version: definition.version } : {}), ...budgets });
     this.actorId = r.actor;
-    log.info(`runner ${r.name} registered on ${config.scaffoldUrl} as ${r.actor} (up to ${config.concurrency} at once); spaces: ${r.spaces.map((s) => s.key).join(", ") || "none yet (an admin assigns them)"}`);
+    log.info(`runner ${r.name} registered on ${config.scaffoldUrl} as ${r.actor} (up to ${config.concurrency} at once; ${budgetLine(config)}); spaces: ${r.spaces.map((s) => s.key).join(", ") || "none yet (an admin assigns them)"}`);
   }
 
   /** Reads the runner's sandbox definition and applies its settings, or null when it isn't stored. */

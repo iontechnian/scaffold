@@ -80,6 +80,20 @@ describe("/api/runners", () => {
     expect((await call(a, "DELETE", "/api/runners/sandbox-1/spaces/WEB", admin)).body.spaces).toEqual([]);
   });
 
+  it("takes a runner's budgets at registration and shows usage against them (RUN-12)", async () => {
+    const a = app();
+    const runner = await issue("sandbox-bot", "agent", "member");
+    const member = await issue("bob", "human", "member");
+    expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", run_budget_usd: -1 })).status).toBe(400);
+    expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", task_budget_usd: 2001 })).status).toBe(400);
+    // The largest budget fits the column on Postgres too.
+    expect((await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", task_budget_usd: 2000 })).body).toMatchObject({ task_budget_usd: 2000 });
+    const reg = await call(a, "POST", "/api/runners", runner, { name: "sandbox-1", version: "1", run_budget_usd: 2.5, task_budget_usd: 10 });
+    expect(reg.body).toMatchObject({ run_budget_usd: 2.5, task_budget_usd: 10 });
+    const usage = await call(a, "GET", "/api/runner-usage", member);
+    expect(usage).toMatchObject({ status: 200, body: { windows: [{ key: "5h" }, { key: "7d" }], runners: [{ runner: { name: "sandbox-1" }, run_budget_usd: 2.5, task_budget_usd: 10, open_runs: [] }], total: { "5h": { cost_usd: 0 } } } });
+  });
+
   it("answers a bad body with 400, another actor's name with 409, another's heartbeat with 403 and an unknown runner with 404", async () => {
     const a = app();
     const runner = await issue("sandbox-bot", "agent", "member");

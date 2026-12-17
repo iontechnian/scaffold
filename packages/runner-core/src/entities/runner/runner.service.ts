@@ -2,6 +2,7 @@ import { invalid, notFound, requireAdmin, ScaffoldError, type ActivityLogger, ty
 import type { Db } from "../../shared/db.js";
 import type { RunRepository } from "../run/run.repository.js";
 import type { RunnerSpaceRepository } from "../runner-space/runner-space.repository.js";
+import { budgetText, microsToUsd, usdToMicros } from "./runner-budget.js";
 import { runnerName } from "./runner-name.js";
 import { LIST_RUNNERS_HINT, lockRunner, resolveRunner } from "./runner-ref.js";
 import type { RunnerDTO } from "./runner.dto.js";
@@ -15,7 +16,7 @@ import type { RunnerView } from "./runner-view.js";
  * sends heartbeats, and is shown online or offline from the last one. Anyone signed in reads them.
  * A runner belongs to the actor that registered it: registering its name again from another actor
  * is refused, and so are another actor's heartbeats. Registering is logged (again only when its
- * version, sandbox or sandbox version changed); heartbeats are bookkeeping and write no activity (D77 (1)).
+ * version, sandbox, sandbox version or budgets changed); heartbeats are bookkeeping and write no activity (D77 (1)).
  * An admin removes a runner (RUN-15, D79), which frees its name; not while it has open runs.
  */
 export class RunnerService {
@@ -53,17 +54,19 @@ export class RunnerService {
     if (sandboxVersion !== null && sandbox === null) {
       throw invalid("sandbox_version was given without a sandbox.", "Pass the sandbox definition's name as sandbox along with its version, or leave both out.");
     }
+    const runBudget = usdToMicros(input.run_budget_usd);
+    const taskBudget = usdToMicros(input.task_budget_usd);
     const now = this.clock.now();
     const me = this.scope.actor.id;
     return this.db.transaction().execute(async (trx) => {
       let before = await this.rows.byName(trx, name);
       if (!before) {
-        const row: RunnersTable = { id: this.ids.newId("rnr"), name, version: input.version, sandbox, sandbox_version: sandboxVersion, actor_id: me, registered_at: now, updated_at: now, last_heartbeat_at: now };
+        const row: RunnersTable = { id: this.ids.newId("rnr"), name, version: input.version, sandbox, sandbox_version: sandboxVersion, run_budget_micros: runBudget, task_budget_micros: taskBudget, actor_id: me, registered_at: now, updated_at: now, last_heartbeat_at: now };
         if (await this.rows.insert(trx, row)) {
           await this.activity.log(trx, {
             subject: `runner://${row.id}`,
             action: "runner_registered",
-            summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}${sandboxVersion !== null ? ` version ${sandboxVersion}` : ""}` : ""})`,
+            summary: `${this.scope.who} registered runner ${name} (version ${row.version}${sandbox ? `, sandbox ${sandbox}${sandboxVersion !== null ? ` version ${sandboxVersion}` : ""}` : ""}${budgetText(runBudget, taskBudget)})`,
           });
           return this.view.one(trx, row);
         }
@@ -88,8 +91,10 @@ export class RunnerService {
       if (before.version !== input.version) changes.version = [before.version, input.version];
       if (before.sandbox !== sandbox) changes.sandbox = [before.sandbox, sandbox];
       if (before.sandbox_version !== sandboxVersion) changes.sandbox_version = [before.sandbox_version, sandboxVersion];
+      if (before.run_budget_micros !== runBudget) changes.run_budget_usd = [microsToUsd(before.run_budget_micros), microsToUsd(runBudget)];
+      if (before.task_budget_micros !== taskBudget) changes.task_budget_usd = [microsToUsd(before.task_budget_micros), microsToUsd(taskBudget)];
       const changed = Object.keys(changes).length > 0;
-      const update = { version: input.version, sandbox, sandbox_version: sandboxVersion, updated_at: now };
+      const update = { version: input.version, sandbox, sandbox_version: sandboxVersion, run_budget_micros: runBudget, task_budget_micros: taskBudget, updated_at: now };
       await this.rows.update(trx, before.id, { last_heartbeat_at: now, ...(changed ? update : {}) });
       if (changed) {
         const what = Object.entries(changes).map(([k, [from, to]]) => `${k} ${from ?? "none"} -> ${to ?? "none"}`).join(", ");

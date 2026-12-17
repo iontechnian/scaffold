@@ -11,7 +11,7 @@ export { nextStep, retriesUsed, currentRound, type NextStep } from "./run/next-s
 export { RunContext, StageRecord, type RunnerDeps } from "./run/run-context.js";
 export { FileRunNotes, MemoryRunNotes, type RunNotes, type RunNotesStore } from "./run/run-notes.js";
 export { SUMMARY } from "./run/stage-summaries.js";
-export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, SANDBOX_SETTING_ENV, type RunnerConfig, type Effort } from "./config/runner-config.js";
+export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, MAX_BUDGET_USD, SANDBOX_SETTING_ENV, type RunnerConfig, type Effort } from "./config/runner-config.js";
 export { applySandboxSettings, type AppliedSettings } from "./config/sandbox-settings.js";
 export { readClaudeToken, DEFAULT_CLAUDE_TOKEN_FILE } from "./config/claude-token.js";
 export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from "./scaffold/scaffold-api.js";
@@ -24,6 +24,8 @@ export { SerialRepo } from "./repo/serial-repo.js";
 export type { Agents, AgentRequest, AgentResult } from "./agents/agents.js";
 export { SdkAgents } from "./agents/sdk-agents.js";
 export { ScopedAgents } from "./agents/scoped-agents.js";
+export { BudgetAgents } from "./agents/budget-agents.js";
+export { readBudget, remainingUsd, budgetReached, budgetLine, BUDGET_STOP, type BudgetCheck } from "./run/budget.js";
 export { sessionTotals, priorSessionUsage } from "./agents/session-usage.js";
 export { buildPrompt, buildReply, BUILD_REPLY_SCHEMA } from "./prompts/build-prompt.js";
 export { followUpPrompt, type FollowUpReason } from "./prompts/follow-up-prompt.js";

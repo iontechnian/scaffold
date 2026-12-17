@@ -229,6 +229,8 @@ export function testConfig(stateDir: string): RunnerConfig {
     ciMinutes: 60,
     concurrency: 1,
     briefing: true,
+    runBudgetUsd: null,
+    taskBudgetUsd: null,
     setByEnv: new Set(),
   };
 }

@@ -97,6 +97,12 @@ describe("SandboxService", () => {
     expect(shape.safeParse({ name: "x", allowlist: ["https://example.com"] }).success).toBe(false);
     expect(shape.safeParse({ name: "x", settings: { review_effort: "max" } }).success).toBe(false);
     expect(shape.safeParse({ name: "x", settings: { unknown: 1 } }).success).toBe(false);
+    // Budgets (RUN-12): an amount in USD above zero.
+    expect(shape.safeParse({ name: "x", settings: { run_budget_usd: 0 } }).success).toBe(false);
+    expect(shape.safeParse({ name: "x", settings: { task_budget_usd: "5" } }).success).toBe(false);
+    // At most $2,000: scaffold stores a reported budget in micro-dollars in a 32-bit integer on Postgres.
+    expect(shape.safeParse({ name: "x", settings: { task_budget_usd: 2001 } }).success).toBe(false);
+    expect(shape.safeParse({ name: "x", settings: { run_budget_usd: 2.5, task_budget_usd: 10 } }).success).toBe(true);
   });
 
   it("edits move the version up by one and are logged with what changed; an edit that changes nothing writes nothing", async () => {

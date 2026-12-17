@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Overview, type RunDTO, type RunnerDTO, type RunQuestionDTO } from "../../api";
+import { api, type Overview, type RunDTO, type RunnerDTO, type RunQuestionDTO, type UsageSummaryDTO } from "../../api";
 import type { RunnerClient } from "../../api/runners";
 import { failureMessage } from "../../api-failure";
 import { RunnerDetail } from "./RunnerDetail";
 import { RunnerList } from "./RunnerList";
+import { UsageOverview } from "./UsageOverview";
 
 /** How often the screen rereads: heartbeats write no activity (D77), so the live tick alone wouldn't show a runner going offline. */
 const POLL_MS = 30_000;
 
 /** Where a failure came from: one of the screen's reads, or an assignment. */
-type Source = "runners" | "runs" | "questions" | "change";
+type Source = "runners" | "usage" | "runs" | "questions" | "change";
 
 interface Props {
   you: Overview["you"] | undefined;
@@ -26,13 +27,14 @@ interface Props {
 }
 
 /**
- * Runners (RUN-7, docs/suite/runner.md §7): every runner with its status, and the selected one's page
+ * Runners (RUN-7, docs/suite/runner.md §7): usage across sandboxes against the runners' budgets (RUN-12, `UsageOverview`), every runner with its status, and the selected one's page
  * (`RunnerDetail`). Anyone signed in reads it; admins assign and unassign spaces. Rereads on the live
  * tick and every 30 seconds.
  */
 export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick, onAuthRequired, client = api }: Props) {
   const [runners, setRunners] = useState<RunnerDTO[] | null>(null);
   const [runs, setRuns] = useState<RunDTO[] | null>(null);
+  const [usage, setUsage] = useState<UsageSummaryDTO | null>(null);
   const [questions, setQuestions] = useState<RunQuestionDTO[] | null>(null);
   // A failure per source, each cleared by that source's next success, so one recovering doesn't hide another still failing.
   const [errors, setErrors] = useState<Partial<Record<Source, string>>>({});
@@ -59,6 +61,14 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
       (rs) => n === latest.current && (setRunners(rs), ok("runners")),
       (e) => n === latest.current && fail("runners")(e),
     );
+  }, [tick, poll, client]);
+  // Usage against budgets (RUN-12) loads on its own, so a failure there doesn't hide the runners.
+  useEffect(() => {
+    let live = true;
+    void client.runnerUsage().then((u) => live && (setUsage(u), ok("usage")), (e) => live && fail("usage")(e));
+    return () => {
+      live = false;
+    };
   }, [tick, poll, client]);
   // A newly selected runner shows Loading, not the previous runner's lists.
   useEffect(() => (setRuns(null), setQuestions(null)), [name]);
@@ -109,22 +119,26 @@ export function RunnersPage({ you, spaces, selected, onSelect, onOpenTask, tick,
             No runners yet. A runner registers itself with its agent token when it starts in a sandbox (<code>POST /api/runners</code>).
           </p>
         ) : (
-          <div className="runners-layout">
-            <RunnerList runners={runners} selected={name} onSelect={onSelect} />
-            {current && (
-              <RunnerDetail
-                runner={current}
-                runs={runs}
-                questions={questions}
-                spaces={spaces}
-                admin={you?.role === "admin"}
-                busy={busy}
-                onAssign={(space) => change(() => client.assignRunnerSpace(current.name, space))}
-                onUnassign={(space) => change(() => client.unassignRunnerSpace(current.name, space))}
-                onOpenTask={onOpenTask}
-              />
-            )}
-          </div>
+          <>
+            {usage && <UsageOverview usage={usage} onSelect={onSelect} />}
+            <div className="runners-layout">
+              <RunnerList runners={runners} selected={name} onSelect={onSelect} />
+              {current && (
+                <RunnerDetail
+                  runner={current}
+                  runs={runs}
+                  questions={questions}
+                  usage={usage?.runners.find((u) => u.runner.id === current.id) ?? null}
+                  spaces={spaces}
+                  admin={you?.role === "admin"}
+                  busy={busy}
+                  onAssign={(space) => change(() => client.assignRunnerSpace(current.name, space))}
+                  onUnassign={(space) => change(() => client.unassignRunnerSpace(current.name, space))}
+                  onOpenTask={onOpenTask}
+                />
+              )}
+            </div>
+          </>
         )}
       </div>
     </>

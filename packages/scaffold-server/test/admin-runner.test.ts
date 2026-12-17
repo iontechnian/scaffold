@@ -34,7 +34,7 @@ describe("scaffold-admin runner", () => {
     await run("assign", "sandbox-1", "WEB");
     expect(lines.pop()).toBe("sandbox-1 works in: WEB.");
     await run("show", "sandbox-1");
-    expect(lines).toEqual([expect.stringMatching(/^sandbox-1 \(rnr_\w+\): online, version 0\.1\.0$/), expect.stringContaining("registered by sandbox-bot"), "  spaces: WEB"]);
+    expect(lines).toEqual([expect.stringMatching(/^sandbox-1 \(rnr_\w+\): online, version 0\.1\.0$/), expect.stringContaining("registered by sandbox-bot"), "  spaces: WEB", "  budgets: none per run, none per task"]);
     await expect(run("assign", "sandbox-1")).rejects.toMatchObject({ code: "VALIDATION", message: "runner assign needs <SPACE>." });
     await expect(run("remove")).rejects.toMatchObject({ code: "VALIDATION", message: "runner remove needs <RUNNER>." });
     await expect(run("frobnicate")).rejects.toMatchObject({ code: "VALIDATION", message: "Unknown command: runner frobnicate" });

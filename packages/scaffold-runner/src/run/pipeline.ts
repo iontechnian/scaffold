@@ -1,4 +1,5 @@
 import { buildStage } from "./build-stage.js";
+import { budgetFor } from "./budget.js";
 import { checkStage } from "./check-stage.js";
 import { conflictStage } from "./conflict-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
@@ -13,10 +14,19 @@ import { SUMMARY } from "./stage-summaries.js";
 import { stopForTask, taskMoved } from "./task-signal.js";
 
 /**
+ * Steps that start no agent and spend nothing, so the budgets aren't checked before them: closing a
+ * stage a restart cut short, and handing off work that already passed its checks and review.
+ */
+const BUDGET_FREE = new Set(["close-interrupted", "hand-off", "finish-hand-off"]);
+
+/**
  * Drives one active run through its stages (runner.md §5) until it is `waiting` or ended. Each step
  * is read from the run's record in scaffold (`nextStep`), so a restart carries on where the last
  * process stopped. Scaffold being unreachable propagates (the run stays as it is and the next poll
- * resumes it); every other failure inside a stage ends it as failed, which parks the run.
+ * resumes it); every other failure inside a stage ends it as failed, which parks the run. Before
+ * every other step it checks the runner's budgets per run and per task (RUN-12, D85): one reached
+ * parks the task with the numbers (after a park's own reason, when one is due), and every agent of
+ * the step is capped at what is left.
  */
 export class RunPipeline {
   /** The ref of the task being driven, for the runner's lease renewal. */
@@ -38,9 +48,11 @@ export class RunPipeline {
       const run = await api.getRun(runId);
       if (!run.open || run.status === "waiting") return;
       const task = await api.getTask(run.task.id);
-      const ctx = new RunContext(this.deps, run, task);
       this.current = task.ref;
       const step = nextStep(run, config.retryLimit);
+      // Budgets (RUN-12, D85): read before every step that may start an agent; the agents get what is left as their cap.
+      const budget = BUDGET_FREE.has(step.kind) ? { deps: this.deps, over: null } : await budgetFor(this.deps, run, `run ${run.attempt} of ${task.ref}`);
+      const ctx = new RunContext(budget.deps, run, task);
       if (step.kind !== "close-interrupted" && step.kind !== "finish-hand-off") {
         // A person who closed the task or moved it back stops the run (task-signal.ts); a claim
         // would undo the move, so the lease is renewed only after this check.
@@ -50,6 +62,8 @@ export class RunPipeline {
         if (step.kind !== "park") await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
       }
       if (stop()) return;
+      // A park already due keeps its own reason (below).
+      if (budget.over && step.kind !== "park") return void (await park(ctx, budget.over));
       switch (step.kind) {
         case "close-interrupted":
           await api.updateStage(run.id, step.stage.id, { status: "skipped", summary: SUMMARY.restart });
@@ -97,7 +111,10 @@ export class RunPipeline {
           await finishHandOff(ctx);
           return;
         case "park":
-          if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
+          // Past a budget the park's own reason comes first, with the budget's numbers after it, and
+          // no decision agent is asked whether to split the task: there is nothing left to spend on it.
+          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`);
+          else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
           else await park(ctx, step.reason);
           return;
       }
