@@ -140,12 +140,16 @@ export class Runner {
         const outcome = await new WaitingRun(deps).work(run, work).catch((e) => {
           if (isTransient(e)) throw e;
           this.deps.log.error(`${label}: ${work} failed: ${(e as Error).message}`);
-          return "unchanged" as const;
+          // Tried again a poll interval later, like a failed waiting poll, and not counted.
+          this.retryAt.set(run.id, Date.now() + this.deps.config.pollSeconds * 1000);
+          return "failed" as const;
         });
         pipeline.current = null;
-        if (outcome !== "active") return;
+        if (outcome === "failed") return false;
+        if (outcome !== "active") return true;
       }
       await pipeline.drive(run.id, () => this.stopped);
+      return true;
     };
     const done = this.guard(run, drive).finally(() => this.slots.delete(run.id));
     this.slots.set(run.id, { pipeline, agents, done });
@@ -208,7 +212,7 @@ export class Runner {
         return "unchanged" as const;
       });
       // Its work waits for a free place; the poll itself (merged, closed) goes on while all are taken.
-      if (typeof outcome === "object" && this.free) drives.push(this.launch(run, outcome.work));
+      if (typeof outcome === "object" && this.free && (this.retryAt.get(run.id) ?? 0) <= Date.now()) drives.push(this.launch(run, outcome.work));
     }
     if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
     const busy = new Set(open.map((r) => r.task.id));
@@ -264,9 +268,10 @@ export class Runner {
    * sleeps before the next try; after MAX_RUN_ERRORS in a row the run is parked with it, or, when
    * parking fails too (its task gone), ended `failed` so it can't block the runner.
    */
-  private async guard(run: RunDTO, work: () => Promise<unknown>): Promise<boolean> {
+  private async guard(run: RunDTO, work: () => Promise<boolean>): Promise<boolean> {
     try {
-      await work();
+      // False: it didn't go through, but not for an error that counts (a waiting run's work failing).
+      if (!(await work())) return false;
       this.errors.delete(run.id);
       this.retryAt.delete(run.id);
       return true;

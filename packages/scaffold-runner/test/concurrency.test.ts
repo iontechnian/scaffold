@@ -184,6 +184,20 @@ describe("several tasks at once", () => {
     await h.runner.idle();
   });
 
+  it("a waiting run's work that fails before the run is active again is only logged and tried again later, never parked", async () => {
+    h = await harness();
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    h.repo.behind.add("WEB-1-the-task");
+    h.repo.mergeMain = async () => {
+      throw new Error("git fetch failed");
+    };
+    for (let i = 0; i < 4; i++) expect(await h.runner.tick()).toBe(false);
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!)).toHaveLength(5);
+  });
+
   it("a run whose drive failed isn't driven again before a poll interval has passed", async () => {
     h = await harness();
     h.deps.config.pollSeconds = 60;
