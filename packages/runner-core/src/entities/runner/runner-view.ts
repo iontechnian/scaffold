@@ -3,6 +3,7 @@ import type { Db } from "../../shared/db.js";
 import type { RunnerSpaceRepository } from "../runner-space/runner-space.repository.js";
 import type { RunnerDTO, RunnerSpaceDTO } from "./runner.dto.js";
 import { runnerStatus } from "./runner-status.js";
+import { microsToUsd } from "./runner-budget.js";
 import type { RunnersTable } from "./runner.table.js";
 
 /**
@@ -42,6 +43,8 @@ export class RunnerView {
         version: row.version,
         sandbox: row.sandbox,
         sandbox_version: row.sandbox_version,
+        run_budget_usd: microsToUsd(row.run_budget_micros),
+        task_budget_usd: microsToUsd(row.task_budget_micros),
         actor: row.actor_id,
         status: runnerStatus(row.last_heartbeat_at, now),
         last_heartbeat_at: row.last_heartbeat_at,

@@ -21,6 +21,8 @@ import { RunQuestionService } from "./entities/run-question/run-question.service
 import { SandboxRepository } from "./entities/sandbox/sandbox.repository.js";
 import { SandboxService } from "./entities/sandbox/sandbox.service.js";
 import { SandboxView } from "./entities/sandbox/sandbox-view.js";
+import { UsageRepository } from "./entities/usage/usage.repository.js";
+import { UsageService } from "./entities/usage/usage.service.js";
 import type { RunnerNeeds } from "./needs.js";
 
 /** The root scope (platform-core's `Root`) seen through the runner module's tables. */
@@ -57,6 +59,7 @@ export function createRunnerServices(root: Root, scope: ActorScope, platform: Pl
     runDecisions: new RunDecisionService(db, scope, runRows, runnerRows, decisionRows, runLog, clock, ids),
     runQuestions: new RunQuestionService(db, runnerRows, runRows, runView),
     briefings: new BriefingService(db, new BriefingRunsRepository(), platform.links),
+    usage: new UsageService(db, runnerRows, runRows, new UsageRepository(), clock),
     sandboxes: new SandboxService(db, scope, new SandboxRepository(), new SandboxView(), activity, clock, ids, platform.links),
   };
 }

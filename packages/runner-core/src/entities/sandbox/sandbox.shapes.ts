@@ -27,6 +27,8 @@ const settingFields = {
   decision_model: z.string().trim().min(1).max(100).describe("Decision agents' model (default sonnet)."),
   review_effort: z.enum(REVIEW_EFFORTS).describe("Review effort: auto (the default: medium, high for storage, migrations, auth or permissions), low, medium or high."),
   retry_limit: z.number().int().min(0).max(10).describe("Follow-up builds for findings or failing checks before the task is parked (default 2)."),
+  run_budget_usd: z.number().positive().max(100_000).describe("The most one run (an attempt at a task) may cost, in USD, before the runner parks the task (decisions.md D85). Unset: no budget."),
+  task_budget_usd: z.number().positive().max(100_000).describe("The most a task may cost over all its runs, in USD, before the runner parks it (decisions.md D85). Unset: no budget."),
 };
 
 const SETTINGS_TEXT = "Runner settings; a setting left out reads as its default (decisions.md D76).";

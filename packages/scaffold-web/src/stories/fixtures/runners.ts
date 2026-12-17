@@ -17,6 +17,8 @@ export function runner(patch: Partial<RunnerDTO> = {}): RunnerDTO {
     version: "0.3.0",
     sandbox: "scaffold-sandbox",
     sandbox_version: 3,
+    run_budget_usd: 5,
+    task_budget_usd: 20,
     actor: "sandbox-bot",
     status: "online",
     last_heartbeat_at: ago(12),
@@ -27,7 +29,7 @@ export function runner(patch: Partial<RunnerDTO> = {}): RunnerDTO {
   };
 }
 
-export const offlineRunner = runner({ name: "sandbox-2", status: "offline", last_heartbeat_at: ago(5400), sandbox: null, sandbox_version: null, version: "0.2.1", spaces: [] });
+export const offlineRunner = runner({ name: "sandbox-2", status: "offline", last_heartbeat_at: ago(5400), sandbox: null, sandbox_version: null, run_budget_usd: null, task_budget_usd: null, version: "0.2.1", spaces: [] });
 
 export function stage(patch: Partial<RunStageDTO> & Pick<RunStageDTO, "seq" | "stage">): RunStageDTO {
   return { id: `rst_${patch.seq}${patch.stage}`, run_id: "run_1", status: "succeeded", session_id: null, model: null, summary: null, usage: usage(), started_at: ago(3600), updated_at: ago(3000), ended_at: ago(3000), ...patch };

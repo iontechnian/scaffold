@@ -10,8 +10,8 @@ export type Effort = "low" | "medium" | "high";
  * The runner's settings (decisions.md D76 (6)). Each is a `SCAFFOLD_RUNNER_*` variable read with
  * `readEnv`; the scaffold server's URL and token fall back to the sandbox's MCP connection
  * (`SANDBOX_TASKER_MCP_URL` without its `/mcp`, `SANDBOX_TASKER_TOKEN`), so a sandbox needs no new
- * settings. When `sandbox` names a stored definition, the six settings it holds (concurrency, the
- * three models, review effort, retry limit) are taken from its `runner_settings` at each registration,
+ * settings. When `sandbox` names a stored definition, the eight settings it holds (concurrency, the
+ * three models, review effort, retry limit, the budgets per run and per task) are taken from its `runner_settings` at each registration,
  * except the ones a variable set (`setByEnv`), which win for local runs (RUN-18,
  * `sandbox-settings.ts`); the values here are then the environment's or D76's defaults.
  */
@@ -51,6 +51,13 @@ export interface RunnerConfig {
    * one being brought up to date or changed takes a place while it is worked on.
    */
   concurrency: number;
+  /**
+   * The most a run (one attempt at a task) may cost, in USD, before the task is parked
+   * (`SCAFFOLD_RUNNER_RUN_BUDGET_USD`; unset: no budget; RUN-12, D85).
+   */
+  runBudgetUsd: number | null;
+  /** The most a task may cost over all its runs, in USD, before it is parked (`SCAFFOLD_RUNNER_TASK_BUDGET_USD`; unset: no budget). */
+  taskBudgetUsd: number | null;
   /** Whether the first build agent gets the task's briefing (`SCAFFOLD_RUNNER_BRIEFING`: on, the default, or off; RUN-8). */
   briefing: boolean;
   /** The sandbox definition's settings a `SCAFFOLD_RUNNER_*` variable set, so the definition's value doesn't replace them. */
@@ -65,6 +72,8 @@ export const SANDBOX_SETTING_ENV: Record<keyof SandboxSettings, string> = {
   decision_model: "RUNNER_DECISION_MODEL",
   review_effort: "RUNNER_REVIEW_EFFORT",
   retry_limit: "RUNNER_RETRY_LIMIT",
+  run_budget_usd: "RUNNER_RUN_BUDGET_USD",
+  task_budget_usd: "RUNNER_TASK_BUDGET_USD",
 };
 
 /** The most tasks a runner builds at once (D76 (1)). */
@@ -75,6 +84,18 @@ const int = (name: string, fallback: number, min: number, max: number, env: Node
   if (raw === undefined || raw.trim() === "") return fallback;
   const n = Number(raw);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${envName(name, env)} is "${raw}"; use a whole number from ${min} to ${max} (default ${fallback}).`);
+  return n;
+};
+
+/** The largest budget a setting takes, in USD (as a sandbox definition's). */
+export const MAX_BUDGET_USD = 100_000;
+
+/** A budget in USD, or null: unset, or `none` (which, set, keeps a definition's budget from applying). */
+const budget = (name: string, env: NodeJS.ProcessEnv): number | null => {
+  const raw = readEnv(name, env)?.trim();
+  if (!raw || raw.toLowerCase() === "none") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_BUDGET_USD) throw new Error(`${envName(name, env)} is "${raw}"; use an amount in USD above 0 and up to ${MAX_BUDGET_USD} (e.g. 5 or 12.50), or none for no budget (the default).`);
   return n;
 };
 
@@ -108,6 +129,8 @@ export function readRunnerConfig(env: NodeJS.ProcessEnv = process.env, cwd = pro
     ciMinutes: int("RUNNER_CI_MINUTES", 60, 1, 600, env),
     concurrency: int("RUNNER_CONCURRENCY", 1, 1, MAX_CONCURRENCY, env),
     briefing: briefing === "on",
+    runBudgetUsd: budget("RUNNER_RUN_BUDGET_USD", env),
+    taskBudgetUsd: budget("RUNNER_TASK_BUDGET_USD", env),
     setByEnv: new Set((Object.keys(SANDBOX_SETTING_ENV) as (keyof SandboxSettings)[]).filter((k) => !!readEnv(SANDBOX_SETTING_ENV[k], env)?.trim())),
   };
 }

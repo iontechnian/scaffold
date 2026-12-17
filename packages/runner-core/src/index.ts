@@ -16,4 +16,5 @@ export * from "./entities/run-decision/index.js";
 export * from "./entities/run-question/index.js";
 export * from "./entities/briefing/index.js";
 export * from "./entities/sandbox/index.js";
+export * from "./entities/usage/index.js";
 export type { SubjectActivityPort, SubjectActivityColumns } from "./subject-activity.port.js";

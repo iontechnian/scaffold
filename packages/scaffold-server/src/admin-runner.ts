@@ -20,7 +20,10 @@ const describe = (r: RunnerDTO, out: Out) => {
   out(`${r.name} (${r.id}): ${r.status}, version ${r.version}${r.sandbox ? `, sandbox ${r.sandbox}${r.sandbox_version !== null ? ` version ${r.sandbox_version}` : ""}` : ""}`);
   out(`  registered by ${r.actor} at ${r.registered_at.slice(0, 16)}, last heartbeat ${r.last_heartbeat_at.slice(0, 19)}`);
   out(`  spaces: ${spaces(r)}`);
+  out(`  budgets: ${budget(r.run_budget_usd)} per run, ${budget(r.task_budget_usd)} per task`);
 };
+
+const budget = (usd: number | null) => (usd === null ? "none" : `$${usd.toFixed(2)}`);
 
 /** Runs `runner <cmd> ...`; `args` are the words after `runner`. */
 export async function runRunnerCommand(svc: { services: Pick<Services, "runners" | "runnerSpaces"> }, args: readonly (string | undefined)[], out: Out = console.log): Promise<void> {

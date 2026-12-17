@@ -4,6 +4,7 @@ import { registerBriefingRoutes } from "./briefings.js";
 import { registerRunnerSpaceRoutes } from "./runner-spaces.js";
 import { registerRunnerWorkRoutes } from "./runner-work.js";
 import { registerRunnerRoutes } from "./runners.js";
+import { registerRunnerUsageRoutes } from "./runner-usage.js";
 import { registerRunRoutes } from "./runs.js";
 import { registerSandboxRoutes } from "./sandboxes.js";
 
@@ -16,4 +17,5 @@ export function registerRunnerModuleRoutes(app: App) {
   registerRunnerQuestionRoutes(app);
   registerBriefingRoutes(app);
   registerSandboxRoutes(app);
+  registerRunnerUsageRoutes(app);
 }
