@@ -1,15 +1,19 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { envName, readEnv } from "@scaffold/platform-core";
+import type { SandboxSettings } from "@scaffold/runner-core";
 
 /** A review's effort level, as `/code-review` and the Agent SDK take it. */
 export type Effort = "low" | "medium" | "high";
 
 /**
- * The runner's settings (decisions.md D76 (6): in its own config until RUN-9 moves them into the
- * sandbox definition). Each is a `SCAFFOLD_RUNNER_*` variable read with `readEnv`; the scaffold
- * server's URL and token fall back to the sandbox's MCP connection (`SANDBOX_TASKER_MCP_URL` without
- * its `/mcp`, `SANDBOX_TASKER_TOKEN`), so a sandbox needs no new settings.
+ * The runner's settings (decisions.md D76 (6)). Each is a `SCAFFOLD_RUNNER_*` variable read with
+ * `readEnv`; the scaffold server's URL and token fall back to the sandbox's MCP connection
+ * (`SANDBOX_TASKER_MCP_URL` without its `/mcp`, `SANDBOX_TASKER_TOKEN`), so a sandbox needs no new
+ * settings. When `sandbox` names a stored definition, the six settings it holds (concurrency, the
+ * three models, review effort, retry limit) are taken from its `runner_settings` at each registration,
+ * except the ones a variable set (`setByEnv`), which win for local runs (RUN-18,
+ * `sandbox-settings.ts`); the values here are then the environment's or D76's defaults.
  */
 export interface RunnerConfig {
   /** The runner's name in scaffold (`SCAFFOLD_RUNNER_NAME`, default `sandbox`). */
@@ -49,7 +53,19 @@ export interface RunnerConfig {
   concurrency: number;
   /** Whether the first build agent gets the task's briefing (`SCAFFOLD_RUNNER_BRIEFING`: on, the default, or off; RUN-8). */
   briefing: boolean;
+  /** The sandbox definition's settings a `SCAFFOLD_RUNNER_*` variable set, so the definition's value doesn't replace them. */
+  setByEnv: ReadonlySet<keyof SandboxSettings>;
 }
+
+/** The variable (without `SCAFFOLD_`) behind each setting a sandbox definition holds. */
+export const SANDBOX_SETTING_ENV: Record<keyof SandboxSettings, string> = {
+  concurrency: "RUNNER_CONCURRENCY",
+  build_model: "RUNNER_BUILD_MODEL",
+  review_model: "RUNNER_REVIEW_MODEL",
+  decision_model: "RUNNER_DECISION_MODEL",
+  review_effort: "RUNNER_REVIEW_EFFORT",
+  retry_limit: "RUNNER_RETRY_LIMIT",
+};
 
 /** The most tasks a runner builds at once (D76 (1)). */
 export const MAX_CONCURRENCY = 3;
@@ -92,5 +108,6 @@ export function readRunnerConfig(env: NodeJS.ProcessEnv = process.env, cwd = pro
     ciMinutes: int("RUNNER_CI_MINUTES", 60, 1, 600, env),
     concurrency: int("RUNNER_CONCURRENCY", 1, 1, MAX_CONCURRENCY, env),
     briefing: briefing === "on",
+    setByEnv: new Set((Object.keys(SANDBOX_SETTING_ENV) as (keyof SandboxSettings)[]).filter((k) => !!readEnv(SANDBOX_SETTING_ENV[k], env)?.trim())),
   };
 }

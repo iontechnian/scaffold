@@ -1,4 +1,6 @@
-import type { RunDTO } from "@scaffold/runner-core";
+import type { RunDTO, SandboxDTO } from "@scaffold/runner-core";
+import { applySandboxSettings } from "./config/sandbox-settings.js";
+import { ScaffoldApiError } from "./scaffold/scaffold-api.js";
 import { RUNNER_HEARTBEAT_INTERVAL_MS } from "@scaffold/runner-core";
 import { RunPipeline } from "./run/pipeline.js";
 import { isTransient } from "./scaffold/transient.js";
@@ -84,11 +86,36 @@ export class Runner {
     this.deps.agents.abort();
   }
 
+  /**
+   * Registers with scaffold. When `config.sandbox` names a stored definition, its settings are taken
+   * first (`applySandboxSettings`: a `SCAFFOLD_RUNNER_*` variable that is set still wins) and its
+   * version is reported as `sandbox_version` (RUN-18, D83 (6)). A definition that isn't stored is
+   * logged, and the runner registers without a version on the environment's settings; any other
+   * error reading it fails the registration, which the loop retries.
+   */
   async register(): Promise<void> {
     const { api, config, log } = this.deps;
-    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox });
+    const definition = config.sandbox ? await this.sandboxDefinition(config.sandbox) : null;
+    const r = await api.register({ name: config.name, version: this.version, sandbox: config.sandbox, ...(definition ? { sandbox_version: definition.version } : {}) });
     this.actorId = r.actor;
     log.info(`runner ${r.name} registered on ${config.scaffoldUrl} as ${r.actor} (up to ${config.concurrency} at once); spaces: ${r.spaces.map((s) => s.key).join(", ") || "none yet (an admin assigns them)"}`);
+  }
+
+  /** Reads the runner's sandbox definition and applies its settings, or null when it isn't stored. */
+  private async sandboxDefinition(name: string): Promise<SandboxDTO | null> {
+    const { api, config, log } = this.deps;
+    let definition: SandboxDTO;
+    try {
+      definition = await api.sandbox(name);
+    } catch (e) {
+      if (!(e instanceof ScaffoldApiError && e.code === "NOT_FOUND")) throw e;
+      log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox create --file <definition>.json); registering without its version, on the SCAFFOLD_RUNNER_* settings and their defaults`);
+      return null;
+    }
+    const applied = applySandboxSettings(config, definition.runner_settings);
+    for (const w of applied.warnings) log.error(`sandbox definition "${name}" v${definition.version}: ${w}`);
+    log.info(`sandbox definition "${name}" v${definition.version}: ${applied.changed.length ? applied.changed.join("; ") : "settings unchanged"}`);
+    return definition;
   }
 
   /** Beats every 30 s until stopped, and renews the leases every LEASE_RENEW_MS (`renewLeases`). Misses are logged, never fatal. */
