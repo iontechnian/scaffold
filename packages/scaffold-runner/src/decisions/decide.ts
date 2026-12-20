@@ -1,6 +1,11 @@
-import type { DecisionPoint, RunDecisionDTO } from "@scaffold/runner-core";
+import { STOPPED_DECISION, type DecisionPoint, type RunDecisionDTO } from "@scaffold/runner-core";
 import type { z } from "zod";
+import type { UsageInput } from "@scaffold/runner-core";
 import type { RunContext } from "../run/run-context.js";
+import { rethrowTransient } from "../scaffold/transient.js";
+
+/** Whether a query spent anything (a stopped one may not have started). */
+const spent = (u: UsageInput) => Boolean((u.total_cost_usd ?? 0) > 0 || (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) > 0);
 
 /** Turns a decision agent may take: one that only reads, and one that resolves a conflict in the worktree. */
 export const DECISION_TURNS = { read: 30, write: 80 } as const;
@@ -78,7 +83,7 @@ function prompt(ctx: RunContext, c: DecisionCase<DecisionReply>): string {
 function recorded<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>): Exclude<Decision<R>, { kind: "aborted" }> | null {
   if (!c.reuseSince) return null;
   const since = c.reuseSince;
-  const rec = (ctx.run.decisions ?? []).findLast((d) => d.point === c.point && d.created_at >= since && (d.payload as { case?: unknown } | null)?.case === c.key);
+  const rec = (ctx.run.decisions ?? []).findLast((d) => d.point === c.point && d.decision !== STOPPED_DECISION && d.created_at >= since && (d.payload as { case?: unknown } | null)?.case === c.key);
   if (!rec) return null;
   const { case: _key, ...payload } = (rec.payload ?? {}) as Record<string, unknown>;
   if (rec.decision === "park") {
@@ -94,8 +99,8 @@ function recorded<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>):
 /**
  * Asks a decision agent (runner.md §6, D72, D76 (2)): a new, short-lived session on the decision
  * model with only the case, answering `{ decision, reason, payload }`. The reply is checked with
- * zod; an agent error or a reply that doesn't match counts as `park`. Every outcome but a stop is
- * recorded on the run, with the agent's session, model and usage, before the caller acts on it, and
+ * zod; an agent error or a reply that doesn't match counts as `park`. Every outcome is recorded on
+ * the run (a stop as `stopped`, when the agent spent anything, RUN-23), with the agent's session, model and usage, before the caller acts on it, and
  * a decision recorded for the same case before a restart is reused instead of asked again.
  */
 export async function decide<R extends DecisionReply>(ctx: RunContext, c: DecisionCase<R>): Promise<Decision<R>> {
@@ -113,8 +118,17 @@ export async function decide<R extends DecisionReply>(ctx: RunContext, c: Decisi
     readOnly: !c.writes,
     tracker: false,
   });
-  if (result.aborted) return { kind: "aborted" };
   const meta = { session_id: result.sessionId, model: result.model, usage: result.usage };
+  if (result.aborted) {
+    // What a stopped agent spent still counts for the run and its budgets (RUN-23): recorded as
+    // `stopped`, which every point accepts and which is never reused as a reply.
+    if (spent(result.usage))
+      await api.recordDecision(ctx.run.id, { point: c.point, decision: STOPPED_DECISION, reason: "The runner stopped the decision agent before it answered.", payload: { case: c.key }, ...meta }).catch((e) => {
+        rethrowTransient(e);
+        log.error(`${ctx.label}: ${c.point} (${c.key}): stopped agent's spend not recorded: ${(e as Error).message}`);
+      });
+    return { kind: "aborted" };
+  }
   const record = (decision: string, reason: string, payload: unknown) =>
     api.recordDecision(ctx.run.id, { point: c.point, decision, reason: reason.slice(0, 4000), payload: { ...(payload && typeof payload === "object" ? payload : {}), case: c.key }, ...meta });
   let invalid: string;

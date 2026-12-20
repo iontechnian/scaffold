@@ -1,4 +1,5 @@
 import type { UsageDTO, UsageInput } from "@scaffold/runner-core";
+import type { TallyTotals } from "./usage-tally.js";
 
 /** The token counts of one query, as the SDK's result message gives them. */
 export interface QueryUsage {
@@ -42,4 +43,37 @@ export function priorSessionUsage(stages: { session_id: string | null; usage: Us
     cache_creation_input_tokens: max((u) => u.cache_write_tokens),
     total_cost_usd: max((u) => u.cost_usd),
   };
+}
+
+/**
+ * A query's session totals from whatever it reported (RUN-23): the result's usage and cost when it
+ * sent one, and the tally of its streamed assistant messages (`UsageTally`) either way. Each token
+ * count is the higher of the two (the result's `usage` leaves subagents out; an aborted query sends
+ * no result). A new session's reported cost is taken as is; without one, or on a resumed session
+ * (whose reported cost carries on from the total its transcript last saved, which leaves out a query
+ * cut short before it), the cost is at least what the session had plus the estimate of this query.
+ */
+export function queryTotals(prior: UsageInput | null, result: { usage: QueryUsage; totalCostUsd: number | undefined } | null, streamed: TallyTotals): UsageInput {
+  const r = result?.usage ?? {};
+  const s = streamed.tokens;
+  const max = (a: number | undefined, b: number | undefined) => Math.max(a ?? 0, b ?? 0);
+  const tokens: QueryUsage = {
+    input_tokens: max(r.input_tokens, s.input_tokens),
+    output_tokens: max(r.output_tokens, s.output_tokens),
+    cache_read_input_tokens: max(r.cache_read_input_tokens, s.cache_read_input_tokens),
+    cache_creation_input_tokens: max(r.cache_creation_input_tokens, s.cache_creation_input_tokens),
+  };
+  const reported = result?.totalCostUsd;
+  const cost = reported !== undefined && reported > 0 && !prior ? reported : Math.max(reported ?? 0, (prior?.total_cost_usd ?? 0) + streamed.costUsd);
+  return sessionTotals(prior, tokens, cost);
+}
+
+/**
+ * The usage of a stage a restart cut short without recording it (the runner killed: no stop, no
+ * result), from what the session's transcript holds since the stage started (RUN-23): added to
+ * what the run had recorded for the session, the cost as the transcript's estimate, priced per
+ * message.
+ */
+export function interruptedUsage(prior: UsageInput | null, since: TallyTotals): UsageInput {
+  return sessionTotals(prior, since.tokens, (prior?.total_cost_usd ?? 0) + since.costUsd);
 }

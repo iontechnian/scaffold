@@ -1,12 +1,28 @@
 // RUN-5 review of PR #120, finding 3: recording the session as the agent starts may fail (scaffold
 // briefly down) without ending the agent. The Agent SDK's query() is mocked.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const seen: { options: Record<string, unknown> }[] = [];
+const assistant = (id: string, output: number) => ({ type: "assistant", session_id: "ses-1", parent_tool_use_id: null, message: { id, model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } });
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
   query: (q: { prompt: string; options: Record<string, unknown> }) =>
     (seen.push(q), async function* () {
       yield { type: "system", subtype: "init", session_id: "ses-1", model: "claude-test" };
+      if (q.prompt === "stream") {
+        // Spends, then is aborted: the SDK throws and sends no result (RUN-23).
+        // m1's assistant messages carry a usage that isn't final (2 output tokens); its message_delta gives 30.
+        yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } } };
+        yield assistant("m1", 2);
+        yield assistant("m1", 2);
+        yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", usage: { output_tokens: 30 } } };
+        yield assistant("m2", 20);
+        const ctrl = q.options.abortController as AbortController;
+        await new Promise((resolve) => (ctrl.signal.aborted ? resolve(null) : ctrl.signal.addEventListener("abort", resolve, { once: true })));
+        throw new Error("Claude Code process aborted by user");
+      }
       if (q.prompt === "hold") {
         // Runs until its abort controller is aborted, as the SDK stops a query.
         const ctrl = q.options.abortController as AbortController;
@@ -58,5 +74,40 @@ describe("SdkAgents", () => {
     expect(secondDone).toBe(false);
     agents.abort();
     expect(await second).toMatchObject({ ok: false, aborted: true });
+  });
+
+  it("an aborted agent reports what its streamed messages add up to, on top of its session's earlier spend (RUN-23)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} }, projectsDir: mkdtempSync(join(tmpdir(), "projects-")) });
+    const stop = new AbortController();
+    const run = agents.run({ prompt: "stream", model: "opus", resume: "ses-1", priorUsage: { output_tokens: 100, total_cost_usd: 1 }, signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 10));
+    stop.abort();
+    const r = await run;
+    expect(r).toMatchObject({ ok: false, aborted: true, sessionId: "ses-1" });
+    // m1 counted once at its highest (30) plus m2 (20); 2,000 cache reads at $0.20 and 200 writes at $5 per million.
+    const cost = (2 * 4 + 50 * 20 + 2000 * 0.2 + 200 * 5) / 1_000_000;
+    expect(r.usage).toMatchObject({ input_tokens: 2, output_tokens: 150, cache_read_input_tokens: 2000, cache_creation_input_tokens: 200, total_cost_usd: expect.closeTo(1 + cost, 9) });
+  });
+
+  it("an aborted agent also counts what its transcript holds since it started: subagents stream no usage (RUN-23)", async () => {
+    const projects = mkdtempSync(join(tmpdir(), "projects-"));
+    mkdirSync(join(projects, "-repo", "ses-1", "subagents"), { recursive: true });
+    const soon = new Date(Date.now() + 60_000).toISOString();
+    const entry = (at: string, id: string, output: number) => JSON.stringify({ type: "assistant", timestamp: at, message: { id, model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } });
+    // m1 again (the stream already has it, at 30), and an earlier query's message, which doesn't count.
+    writeFileSync(join(projects, "-repo", "ses-1.jsonl"), [entry("2026-01-01T00:00:00.000Z", "old", 9000), entry(soon, "m1", 30)].join("\n"));
+    writeFileSync(join(projects, "-repo", "ses-1", "subagents", "agent-a.jsonl"), entry(soon, "sub1", 500));
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} }, projectsDir: projects });
+    const stop = new AbortController();
+    const run = agents.run({ prompt: "stream", model: "opus", resume: "ses-1", signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 10));
+    stop.abort();
+    expect((await run).usage).toMatchObject({ input_tokens: 3, output_tokens: 550 });
+  });
+
+  it("asks for the stream events, which carry each message's final usage (RUN-23)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
+    await agents.run({ prompt: "build", model: "opus" });
+    expect(seen.at(-1)!.options.includePartialMessages).toBe(true);
   });
 });

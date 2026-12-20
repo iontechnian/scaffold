@@ -33,4 +33,8 @@ export class BudgetAgents implements Agents {
   abort() {
     this.inner.abort();
   }
+
+  sessionUsage(sessionId: string, since: string) {
+    return this.inner.sessionUsage(sessionId, since);
+  }
 }

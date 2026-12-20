@@ -3,6 +3,7 @@ import { budgetFor } from "./budget.js";
 import { checkStage } from "./check-stage.js";
 import { conflictStage } from "./conflict-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
+import { closeInterrupted } from "./interrupted-stage.js";
 import { finishHandOff, handOffStage } from "./hand-off-stage.js";
 import { nextStep } from "./next-step.js";
 import { oversizedOrPark } from "./oversized.js";
@@ -10,7 +11,6 @@ import { park } from "./park.js";
 import { prepareStage } from "./prepare-stage.js";
 import { reviewStage } from "./review-stage.js";
 import { RunContext, type RunnerDeps } from "./run-context.js";
-import { SUMMARY } from "./stage-summaries.js";
 import { stopForTask, taskMoved } from "./task-signal.js";
 
 /**
@@ -66,7 +66,7 @@ export class RunPipeline {
       if (budget.over && step.kind !== "park") return void (await park(ctx, budget.over));
       switch (step.kind) {
         case "close-interrupted":
-          await api.updateStage(run.id, step.stage.id, { status: "skipped", summary: SUMMARY.restart });
+          await closeInterrupted(this.deps, run, step.stage);
           break;
         case "prepare":
           await prepareStage(ctx);
