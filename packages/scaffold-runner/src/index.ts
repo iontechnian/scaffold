@@ -15,6 +15,8 @@ export { readRunnerConfig, baseOfMcpUrl, MAX_CONCURRENCY, MAX_BUDGET_USD, SANDBO
 export { applySandboxSettings, type AppliedSettings } from "./config/sandbox-settings.js";
 export { readClaudeToken, DEFAULT_CLAUDE_TOKEN_FILE } from "./config/claude-token.js";
 export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from "./scaffold/scaffold-api.js";
+export { Reachability, causeOf, formatDuration } from "./scaffold/reachability.js";
+export { isTransient, isUnreachable } from "./scaffold/transient.js";
 export type { TaskView } from "./scaffold/task-view.js";
 export type { GitHub, PrStatus, ChecksResult } from "./github/github.js";
 export { GhCli, checksOutcome } from "./github/gh-cli.js";

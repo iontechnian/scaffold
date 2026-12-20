@@ -7,6 +7,11 @@ import { ScaffoldApiError } from "./scaffold-api.js";
  */
 export function isTransient(e: unknown): boolean {
   if (e instanceof ScaffoldApiError) return e.status >= 500 || e.status === 429;
+  return isUnreachable(e);
+}
+
+/** Whether scaffold couldn't be reached at all: `fetch`'s `TypeError` (refused, DNS, reset), not an answer with a status. */
+export function isUnreachable(e: unknown): boolean {
   return e instanceof TypeError && /fetch/i.test(e.message);
 }
 

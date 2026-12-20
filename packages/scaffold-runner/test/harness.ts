@@ -205,8 +205,10 @@ export interface Harness {
   agents: FakeAgents;
   deps: RunnerDeps;
   runner: Runner;
+  /** While `down` is set, every call to scaffold fails like `fetch` does when nothing listens (a `TypeError` whose cause is ECONNREFUSED). */
+  net: { down: boolean };
   /** A new runner process on the same server, fakes and notes: a restart. */
-  restart(): Runner;
+  restart(now?: () => number): Runner;
   close(): Promise<void>;
 }
 
@@ -249,7 +251,11 @@ export async function harness(opts: { merges?: boolean } = {}): Promise<Harness>
   });
   app.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(app);
-  const api = new HttpScaffoldApi(BASE, token, async (url, init) => app.request(url.slice(BASE.length), init));
+  const net = { down: false };
+  const api = new HttpScaffoldApi(BASE, token, async (url, init) => {
+    if (net.down) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:4318"), { code: "ECONNREFUSED" }) });
+    return app.request(url.slice(BASE.length), init);
+  });
   await api.register({ name: "sandbox-1", version: "0.1.0" });
   await svc.services.runnerSpaces.assign("sandbox-1", "WEB");
   if (opts.merges) await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "runner_merges_prs", value: true });
@@ -257,8 +263,8 @@ export async function harness(opts: { merges?: boolean } = {}): Promise<Harness>
   const repo = new FakeRepo(gh);
   const agents = new FakeAgents();
   const deps: RunnerDeps = { api, gh, repo, agents, notes: new MemoryRunNotes(), config: testConfig(mkdtempSync(join(tmpdir(), "runner-test-"))), log: silentLog };
-  const make = () => {
-    const r = new Runner(deps, "0.1.0");
+  const make = (now?: () => number) => {
+    const r = new Runner(deps, "0.1.0", now);
     return r;
   };
   const runner = make();
@@ -270,7 +276,8 @@ export async function harness(opts: { merges?: boolean } = {}): Promise<Harness>
     agents,
     deps,
     runner,
-    restart: () => make(),
+    net,
+    restart: (now) => make(now),
     close: async () => {
       await svc.close();
       await db.drop();
