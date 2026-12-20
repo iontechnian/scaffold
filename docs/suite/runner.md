@@ -34,7 +34,7 @@ A program does the fixed steps for free, pulls before every task, and starts eve
   |  repos, worktrees, Postgres for tests, firewall allowlist      |
   +---------------------------------------------------------------+
           ^
-  host launcher: `scaffold-sandbox up <name>` (RUN-10); holds the secrets
+  host launcher: `scaffold sandbox up <name>` (RUN-10, D89); holds the secrets
 ```
 
 ## 2. Sandboxes: definition and instance
@@ -52,6 +52,8 @@ Each edit that changes a definition moves its `version` up by one. `GET /api/san
 A **sandbox instance** is a running container made from a definition. It holds the runner, the clones and worktrees, a Postgres for tests and a Claude login. Today's `sandbox/` folder is described by the first definition, `sandbox/definition.json`; until the launcher (RUN-10) builds from definitions, the folder's files are still what makes the container.
 
 ## 3. The host launcher
+
+**Amended by D89 (2026-12-19):** the launcher is the `sandbox` group of the one `scaffold` CLI ([instance.md §4](instance.md#4-one-scaffold-cli-d89-amends-d69-1)), not a separate tool; what it does is unchanged. Read `scaffold-sandbox <cmd>` below as `scaffold sandbox <cmd>`.
 
 A separate tool, installable on whatever host a sandbox should run on (D69): `scaffold-sandbox up | down | status | logs | update <name>`. It fetches the definition from scaffold, builds the container and volumes, injects the secrets it holds, issues the runner's scaffold token, and starts the runner.
 

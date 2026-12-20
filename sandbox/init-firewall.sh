@@ -18,12 +18,14 @@ DOMAINS=(
   api.anthropic.com console.anthropic.com claude.ai platform.claude.com
   statsig.com sentry.io
   github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com
-  cdn.playwright.dev playwright.download.prss.microsoft.com playwright.azureedge.net
+  # Playwright 1.6x fetches Chromium as Chrome for Testing: cdn.playwright.dev redirects to storage.googleapis.com.
+  cdn.playwright.dev playwright.download.prss.microsoft.com playwright.azureedge.net storage.googleapis.com
 )
 # shellcheck disable=SC2206
 DOMAINS+=(${EXTRA_DOMAINS:-})
 
-resolve() { dig +short +time=3 +tries=2 A "$1" | grep -E '^[0-9]+(\.[0-9]+){3}$' || true; }
+# getent, not dig: bookworm's dig segfaulted in a fresh build (2026-12-16), which left the allowlist empty.
+resolve() { getent ahostsv4 "$1" | awk '{print $1}' | grep -E '^[0-9]+(\.[0-9]+){3}$' | sort -u || true; }
 
 # Resolve everything before blocking traffic.
 ipset create sandbox-allow hash:net -exist

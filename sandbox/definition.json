@@ -36,7 +36,8 @@
     "raw.githubusercontent.com",
     "cdn.playwright.dev",
     "playwright.download.prss.microsoft.com",
-    "playwright.azureedge.net"
+    "playwright.azureedge.net",
+    "storage.googleapis.com"
   ],
   "secrets": ["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
   "settings": {

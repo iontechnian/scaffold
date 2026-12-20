@@ -45,7 +45,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D37](decisions/D37-reading-docs-by-outline-and-section-editing-one.md) (2026-12-02, DOCS-5) Reading docs by outline and section, editing one section, and search
 - [D38](decisions/D38-attachments-and-ports-between-tasker-and-docs.md) (2026-12-02, DOCS-7) Attachments, and ports between Tasker and Docs
 - [D39](decisions/D39-agent-uploads.md) (2026-12-02, DOCS-6) Agent uploads
-- [D40](decisions/D40-one-mcp-server-scaffold-for-every-tool-with-a.md) (2026-12-02, DOCS-11; the person's decision) One MCP server, scaffold, for every tool, with a module filter
+- [D40](decisions/D40-one-mcp-server-scaffold-for-every-tool-with-a.md) (2026-12-02, DOCS-11; the person's decision) One MCP server, scaffold, for every tool, with a module filter (amended by D88)
 - [D41](decisions/D41-the-web-app-s-docs-section-and-signed-content-urls.md) (2026-12-03, DOCS-8; the person's decision on signed URLs) The web app's Docs section and signed content URLs
 - [D42](decisions/D42-the-web-editor-for-markdown-pages-and-uploads-from.md) (2026-12-03, DOCS-9; settles Q5 by its leaning) The web editor for markdown pages, and uploads from the web
 - [D43](decisions/D43-the-task-drawer-s-attachments.md) (2026-12-03, DOCS-10) The task drawer's attachments
@@ -74,7 +74,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D66](decisions/D66-sync-by-polling-per-repo.md) (2026-12-09, GH-1) Sync by polling, per repo, incremental and rate-limit aware; webhooks wait for Q11
 - [D67](decisions/D67-status-automation-as-the-github-persona.md) (2026-12-09, GH-1) Status automation: two process settings, off by default, run as the github persona under the evidence gate
 - [D68](decisions/D68-github-pr-links-and-the-github-api-port.md) (2026-12-09, GH-1) github-pr:// links, and a fetch-based GitHubApi port
-- [D69](decisions/D69-sandboxes-are-made-by-a-separate-host-launcher.md) (2026-12-10, RUN space) Sandboxes are made by a separate host launcher; RUN space; single user for now
+- [D69](decisions/D69-sandboxes-are-made-by-a-separate-host-launcher.md) (2026-12-10, RUN space) Sandboxes are made by a separate host launcher; RUN space; single user for now (amended by D89)
 - [D70](decisions/D70-runners-pull-work-and-only-agents-use-judgment.md) (2026-12-10, RUN space) Runners pull work from scaffold; control flow is code, agents only build, review and decide
 - [D71](decisions/D71-design-notes-stay-files-in-the-repo.md) (2026-12-10, RUN space) Design notes and decisions stay files in the repo, not Docs collections
 - [D72](decisions/D72-the-runner-starts-agents-with-the-agent-sdk.md) (2026-12-16, RUN-1; settles Q12; confirmed by RUN-5, D81) The runner starts agents with the Agent SDK, logged in with the person's subscription
@@ -91,6 +91,10 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from
 - [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time
 - [D85](decisions/D85-budgets-per-run-and-per-task.md) (2026-12-17, RUN-12) Budgets per run and per task: in USD, set in the runner's settings, checked before each agent step, reported at registration; usage across sandboxes shown, not enforced
+- [D86](decisions/D86-postgres-only.md) (2026-12-19, planning; the person's decision; settles Q10) Postgres only: SQLite support removed, the storage rule becomes Postgres, a one-time SQLite importer
+- [D87](decisions/D87-always-authenticated-people-sign-in-everything-else-uses-tokens.md) (2026-12-19, planning; the person's decision) Always authenticated: people sign in to the web app with a session cookie, everything else uses tokens; no `none` mode
+- [D88](decisions/D88-mcp-over-http-only.md) (2026-12-19, planning; the person's decision; amends D40) MCP over HTTP only: the stdio server and `upload_file` are removed
+- [D89](decisions/D89-one-scaffold-cli-over-http.md) (2026-12-19, planning; the person's decision; amends D69 (1)) One `scaffold` CLI over HTTP: replaces `scaffold-admin` and the separate sandbox launcher
 
 ## Open questions
 
@@ -105,7 +109,7 @@ Settle each in the task named and record the answer in the question's file (and 
 - [Q7](decisions/Q7-do-superseded-evidence-records-count-for-the.md) (decided 2026-12-03, see D46) Do superseded evidence records count for the review gate?
 - [Q8](decisions/Q8-edge-routing-react-flow-s-built-in-smooth-step.md) (decided 2026-12-04, see D58) Edge routing: React Flow's built-in smooth-step edges, or ELK's orthogonal routes stored as points?
 - [Q9](decisions/Q9-checking-a-diagram-against-the-code-flag-nodes.md) (later) Checking a diagram against the code: flag nodes whose file:// links no longer exist, or whose code changed a lot since the diagram was...
-- [Q10](decisions/Q10-drop-sqlite-and-support-postgres-only.md) (raised 2026-12-02, TASKER-41; numbered Q10 because Q6 to Q9 were taken) Drop SQLite and support Postgres only?
+- [Q10](decisions/Q10-drop-sqlite-and-support-postgres-only.md) (decided 2026-12-19, see D86) Drop SQLite and support Postgres only?
 - [Q11](decisions/Q11-a-github-webhook-receiver-as-a-third.md) (raised 2026-12-09, GH-1) Accept a GitHub webhook receiver as a third unauthenticated route?
 - [Q12](decisions/Q12-how-the-runner-starts-agents.md) (decided 2026-12-16, see D72) How does the runner start agents, and how does the Claude login work per sandbox?
 - [Q13](decisions/Q13-how-a-task-is-released-to-a-runner.md) (decided 2026-12-16, see D73) How is a task released to a runner?
