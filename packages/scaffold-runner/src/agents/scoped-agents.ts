@@ -20,4 +20,8 @@ export class ScopedAgents implements Agents {
     this.stopper.abort();
     this.stopper = new AbortController();
   }
+
+  sessionUsage(sessionId: string) {
+    return this.inner.sessionUsage(sessionId);
+  }
 }

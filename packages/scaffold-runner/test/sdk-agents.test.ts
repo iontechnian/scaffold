@@ -3,10 +3,21 @@
 import { describe, expect, it, vi } from "vitest";
 
 const seen: { options: Record<string, unknown> }[] = [];
+const assistant = (id: string, output: number) => ({ type: "assistant", session_id: "ses-1", parent_tool_use_id: null, message: { id, model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } });
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
+  getSessionMessages: async (id: string, opts: { dir?: string }) => (id === "ses-1" && opts.dir === "/repo" ? [{ type: "user", message: {} }, assistant("m1", 10), assistant("m1", 30), assistant("m2", 20)] : []),
   query: (q: { prompt: string; options: Record<string, unknown> }) =>
     (seen.push(q), async function* () {
       yield { type: "system", subtype: "init", session_id: "ses-1", model: "claude-test" };
+      if (q.prompt === "stream") {
+        // Spends, then is aborted: the SDK throws and sends no result (RUN-23).
+        yield assistant("m1", 10);
+        yield assistant("m1", 30);
+        yield assistant("m2", 20);
+        const ctrl = q.options.abortController as AbortController;
+        await new Promise((resolve) => (ctrl.signal.aborted ? resolve(null) : ctrl.signal.addEventListener("abort", resolve, { once: true })));
+        throw new Error("Claude Code process aborted by user");
+      }
       if (q.prompt === "hold") {
         // Runs until its abort controller is aborted, as the SDK stops a query.
         const ctrl = q.options.abortController as AbortController;
@@ -58,5 +69,24 @@ describe("SdkAgents", () => {
     expect(secondDone).toBe(false);
     agents.abort();
     expect(await second).toMatchObject({ ok: false, aborted: true });
+  });
+
+  it("an aborted agent reports what its streamed messages add up to, on top of its session's earlier spend (RUN-23)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
+    const stop = new AbortController();
+    const run = agents.run({ prompt: "stream", model: "opus", resume: "ses-1", priorUsage: { output_tokens: 100, total_cost_usd: 1 }, signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 10));
+    stop.abort();
+    const r = await run;
+    expect(r).toMatchObject({ ok: false, aborted: true, sessionId: "ses-1" });
+    // m1 counted once at its highest (30) plus m2 (20); 2,000 cache reads at $0.20 and 200 writes at $5 per million.
+    const cost = (2 * 4 + 50 * 20 + 2000 * 0.2 + 200 * 5) / 1_000_000;
+    expect(r.usage).toMatchObject({ input_tokens: 2, output_tokens: 150, cache_read_input_tokens: 2000, cache_creation_input_tokens: 200, total_cost_usd: expect.closeTo(1 + cost, 9) });
+  });
+
+  it("reads a session's usage back from its transcript in the agents' project, or null (RUN-23)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
+    expect(await agents.sessionUsage("ses-1")).toMatchObject({ tokens: { output_tokens: 50 }, model: "claude-opus-5-5" });
+    expect(await agents.sessionUsage("ses-other")).toBeNull();
   });
 });

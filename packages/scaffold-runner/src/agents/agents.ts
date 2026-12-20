@@ -1,5 +1,6 @@
 import type { UsageInput } from "@scaffold/runner-core";
 import type { Effort } from "../config/runner-config.js";
+import type { TallyTotals } from "./usage-tally.js";
 
 /** One agent query: a new session, or a resumed one (a follow-up resumes the build's, runner.md §5). */
 export interface AgentRequest {
@@ -39,7 +40,7 @@ export interface AgentResult {
   text: string;
   /** The answer matching `schema`, when one was asked for and given. */
   structured: unknown;
-  /** The session's totals, for the stage's record. */
+  /** The session's totals, for the stage's record; for a query cut short, what its streamed messages add up to (RUN-23). */
   usage: UsageInput;
 }
 
@@ -48,4 +49,6 @@ export interface Agents {
   run(request: AgentRequest): Promise<AgentResult>;
   /** Stops every agent that is running (on shutdown); one run's agents are stopped through `AgentRequest.signal` (`ScopedAgents`). */
   abort(): void;
+  /** What a session's transcript says it spent (its assistant messages' usage, the cost estimated), or null when it can't be read: a stage a killed runner left running is closed with it (RUN-23). */
+  sessionUsage(sessionId: string): Promise<TallyTotals | null>;
 }

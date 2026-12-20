@@ -345,6 +345,7 @@ describe("ScopedAgents", () => {
         return {} as AgentResult;
       },
       abort: () => {},
+      sessionUsage: async () => null,
     };
     const a = new ScopedAgents(inner);
     const other = new ScopedAgents(inner);

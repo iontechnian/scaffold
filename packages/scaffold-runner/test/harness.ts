@@ -18,6 +18,7 @@ import { validationError } from "../../scaffold-server/dist/validation-error.js"
 import { sharedTestDatabase } from "../../tasker-core/test/db.js";
 import type { AgentRequest, AgentResult, Agents } from "../src/agents/agents.js";
 import { sessionTotals } from "../src/agents/session-usage.js";
+import type { TallyTotals } from "../src/agents/usage-tally.js";
 import type { RunnerConfig } from "../src/config/runner-config.js";
 import type { ChecksResult, GitHub, PrStatus } from "../src/github/github.js";
 import { silentLog } from "../src/log.js";
@@ -190,6 +191,11 @@ export class FakeAgents implements Agents {
     };
   }
   abort() {}
+  /** Session transcripts' usage, as `SdkAgents.sessionUsage` reads it back (RUN-23); none when unset. */
+  transcripts = new Map<string, TallyTotals>();
+  async sessionUsage(sessionId: string) {
+    return this.transcripts.get(sessionId) ?? null;
+  }
   get reviewRequests() {
     return this.requests.filter((r) => kindOf(r) === "review");
   }

@@ -1,7 +1,8 @@
-import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRequest, AgentResult, Agents } from "./agents.js";
 import type { Log } from "../log.js";
-import { sessionTotals } from "./session-usage.js";
+import { queryTotals } from "./session-usage.js";
+import { UsageTally, type TallyTotals } from "./usage-tally.js";
 
 /**
  * The tools a read-only agent loses (`AgentRequest.readOnly`): every edit, the shell, which could
@@ -71,9 +72,13 @@ export class SdkAgents implements Agents {
     };
     let sessionId: string | null = req.resume ?? null;
     let model: string | null = null;
+    // What the agent spends as it goes, so a query cut short (no result) still records it (RUN-23).
+    const streamed = new UsageTally();
+    const unfinished = () => queryTotals(req.priorUsage ?? null, null, streamed.totals());
     try {
       for await (const m of query({ prompt: req.prompt, options })) {
-        if (m.type === "system" && m.subtype === "init") {
+        if (m.type === "assistant") streamed.add(m.message);
+        else if (m.type === "system" && m.subtype === "init") {
           sessionId = m.session_id;
           model = m.model;
           // Recording the session (for a restart to resume it) is worth a try, not the agent's life:
@@ -84,17 +89,24 @@ export class SdkAgents implements Agents {
             this.opts.log.error(`session ${m.session_id}: not recorded: ${(e as Error).message}`);
           }
         } else if (m.type === "result") {
-          const usage = sessionTotals(req.priorUsage ?? null, m.usage ?? {}, m.total_cost_usd);
+          const usage = queryTotals(req.priorUsage ?? null, { usage: m.usage ?? {}, totalCostUsd: m.total_cost_usd }, streamed.totals());
           if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text: m.result, structured: m.structured_output ?? null, usage };
           return { sessionId: m.session_id, model, ok: false, aborted: abortController.signal.aborted, error: m.subtype, text: "", structured: null, usage };
         }
       }
-      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: "the agent ended without a result", text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: "the agent ended without a result", text: "", structured: null, usage: unfinished() };
     } catch (e) {
-      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: sessionTotals(req.priorUsage ?? null, {}, undefined) };
+      return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: unfinished() };
     } finally {
       this.running.delete(abortController);
       req.signal?.removeEventListener("abort", stop);
     }
+  }
+
+  /** Reads the session's transcript back from the agents' project (their working directory); null when it has no usage (RUN-23). */
+  async sessionUsage(sessionId: string): Promise<TallyTotals | null> {
+    const tally = new UsageTally();
+    for (const m of await getSessionMessages(sessionId, { dir: this.opts.cwd })) if (m.type === "assistant") tally.add(m.message);
+    return tally.empty ? null : tally.totals();
   }
 }
