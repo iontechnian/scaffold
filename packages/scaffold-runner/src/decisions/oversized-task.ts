@@ -20,35 +20,34 @@ export const oversizedTaskReply = z.discriminatedUnion("decision", [
 ]);
 export type OversizedTaskReply = z.infer<typeof oversizedTaskReply>;
 
-export const OVERSIZED_TASK_SCHEMA = replySchema(
-  ["split", "park"],
-  {
-    tasks: {
-      type: "array",
-      minItems: 2,
-      maxItems: 8,
-      description: "split: the parts, 2 to 8, in the order to build them.",
-      items: {
-        type: "object",
-        properties: {
-          title: { type: "string", minLength: 1, maxLength: 300, description: "At most 300 characters." },
-          description: { type: "string", minLength: 1, maxLength: 4_000, description: "Markdown, at most 4000 characters: what this part does and its own \"Done when:\" line." },
-          after_previous: { type: "boolean", description: "True when this part needs the previous one done first." },
-        },
-        required: ["title", "description"],
+/** A split's payload in the JSON schema: shared by the oversized-task and stuck points. */
+export const SPLIT_PAYLOAD_SCHEMA = {
+  tasks: {
+    type: "array",
+    minItems: 2,
+    maxItems: 8,
+    description: "split: the parts, 2 to 8, in the order to build them.",
+    items: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 300, description: "At most 300 characters." },
+        description: { type: "string", minLength: 1, maxLength: 4_000, description: "Markdown, at most 4000 characters: what this part does and its own \"Done when:\" line." },
+        after_previous: { type: "boolean", description: "True when this part needs the previous one done first." },
       },
+      required: ["title", "description"],
     },
   },
-  "Required for split, with tasks (2 to 8 parts); a split without it is rejected. Leave it out for park.",
-);
+};
 
-/** Why the run is at this point: the build agent said blocked, or the follow-ups reached the retry limit. */
-export type OversizedTrigger = { kind: "blocked"; summary: string } | { kind: "stuck"; retryLimit: number; summary: string };
+export const OVERSIZED_TASK_SCHEMA = replySchema(["split", "park"], SPLIT_PAYLOAD_SCHEMA, "Required for split, with tasks (2 to 8 parts); a split without it is rejected. Leave it out for park.");
+
+/** Why the run is at this point: the build agent said blocked (the retry limit is the stuck point's, `stuck.ts`, RUN-24). */
+export type OversizedTrigger = { kind: "blocked"; summary: string };
 
 /**
  * The oversized-task decision point (runner.md §6): a task much bigger than described (the build
- * agent answered blocked) or a build stuck after the retry limit. The agent gets the task and the
- * run's history, and splits the task into subtasks or parks it.
+ * agent answered blocked). The agent gets the task and the run's history, and splits the task into
+ * subtasks or parks it. A build stuck at the retry limit is the stuck point's (`stuck.ts`).
  */
 export function oversizedTaskCase(task: Pick<TaskView, "ref" | "title" | "description">, stages: RunStageDTO[], trigger: OversizedTrigger, pr: string | null, reuseSince: string | null): DecisionCase<OversizedTaskReply> {
   const history = stages.map((s) => `${s.seq}. ${s.stage} ${s.status}${s.summary ? `: ${s.summary}` : ""}`).join("\n");
@@ -59,11 +58,9 @@ export function oversizedTaskCase(task: Pick<TaskView, "ref" | "title" | "descri
     schema: OVERSIZED_TASK_SCHEMA,
     reply: oversizedTaskReply,
     body: [
-      "## The case: a task too big, or a build that doesn't get there",
+      "## The case: a task too big, or blocked",
       "",
-      trigger.kind === "blocked"
-        ? `The build agent stopped on ${task.ref} ("${task.title}") and answered blocked: ${trigger.summary}`
-        : `${task.ref} ("${task.title}") reached the retry limit (${trigger.retryLimit} follow-ups for findings or failing checks) without passing: ${trigger.summary}`,
+      `The build agent stopped on ${task.ref} ("${task.title}") and answered blocked: ${trigger.summary}`,
       ...(pr ? ["", `Its work so far is on ${pr}; the PR stays open either way.`] : []),
       "",
       "### The task",
@@ -76,7 +73,7 @@ export function oversizedTaskCase(task: Pick<TaskView, "ref" | "title" | "descri
     ].join("\n"),
     guide: [
       "- **split**: the task is several pieces of work, each buildable and checkable on its own. payload.tasks: the parts in build order, each with a title, a description with its own \"Done when:\" line, and after_previous when it needs the part before it. They become subtasks of the task, which the runner builds; the task itself waits for them. Split only when the parts are clear from the task and its docs.",
-      "- **park**: the task is blocked on something only the person can settle (a missing decision, access, a contradiction), or the build fails for a reason splitting wouldn't fix.",
+      "- **park**: the task is blocked on something only the person can settle (a missing decision, access, a contradiction), or the task is blocked for a reason splitting wouldn't fix.",
     ].join("\n"),
   };
 }

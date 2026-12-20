@@ -40,8 +40,10 @@ export { decide, clip, DECISION_PROMPT_START, DECISION_TURNS, type DecisionCase,
 export { replySchema } from "./decisions/reply-schema.js";
 export { mergeConflictCase, mergeConflictReply, MERGE_CONFLICT_SCHEMA } from "./decisions/merge-conflict.js";
 export { reviewFindingCase, reviewFindingReply, REVIEW_FINDING_SCHEMA, type DisputedFinding } from "./decisions/review-finding.js";
-export { oversizedTaskCase, oversizedTaskReply, OVERSIZED_TASK_SCHEMA, type OversizedTrigger } from "./decisions/oversized-task.js";
+export { oversizedTaskCase, oversizedTaskReply, OVERSIZED_TASK_SCHEMA, SPLIT_PAYLOAD_SCHEMA, type OversizedTrigger } from "./decisions/oversized-task.js";
+export { failedRounds, stuckCase, stuckReply, STUCK_SCHEMA, type StuckNotes, type StuckTrigger } from "./decisions/stuck.js";
 export { overlappingTasksCase, overlappingTasksReply, OVERLAPPING_TASKS_SCHEMA, decideOverlap, type OverlapSide } from "./decisions/overlapping-tasks.js";
 export { conflictStage } from "./run/conflict-stage.js";
 export { settleDisputed, settlementComment, settlementLine, type Settlement } from "./run/disputed-findings.js";
-export { oversizedOrPark } from "./run/oversized.js";
+export { oversizedOrPark, releaseToTodo, splitTask } from "./run/oversized.js";
+export { stuckOrPark } from "./run/stuck.js";

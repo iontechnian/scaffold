@@ -99,12 +99,13 @@ Where the coordinator really used judgment, the runner starts one short-lived ag
 | --- | --- | --- |
 | merge conflict a rebase can't resolve | task, both diffs, the conflict | `resolve` (it fixes it in the worktree), `park` |
 | a review finding marked disputed or out of scope | task, finding, diff | `follow_up`, `defer` (new task), `dismiss` |
-| a task much bigger than described, or a build stuck after N tries | task, run history | `split` (tasks to create), `park` |
+| a task much bigger than described (the build agent answered blocked) | task, run history | `split` (tasks to create), `park` |
+| stuck: the retry limit reached with checks or findings still failing | task, what failed in each try (check summaries, the last check's output, the last findings), run history | `park` (with a question), `split` (only when the task really is too big), `hand_back` (one more attempt) |
 | two ready tasks likely to touch the same files | both tasks, files each touched before | `serialize`, `parallel` |
 
 Every reply has the shape `{ decision, reason, payload }`, where `payload` holds what the decision needs (the tasks to create for `split`, the new task for `defer`). An invalid reply is treated as `park`, so `park` can be recorded at every point (D78 (5)). Each decision is recorded on the run, with its tokens.
 
-How the runner asks and acts (RUN-6, D82): each agent runs on Sonnet with a turn limit and without the tracker, read-only except for a conflict's `resolve`. A conflict when catching up a waiting PR goes to the decision agent instead of the build session; disputed findings are settled one by one (`defer` creates the task, `follow_up` goes back to the build session once); a blocked build and the retry limit ask before parking, and `split` creates the parts as subtasks of the task, which waits for them in To Do. Before the runner starts a task beside tasks being built, it asks the overlapping-tasks point against each (RUN-19, D84). Every decision is recorded before the runner acts on it.
+How the runner asks and acts (RUN-6, D82): each agent runs on Sonnet with a turn limit and without the tracker, read-only except for a conflict's `resolve`. A conflict when catching up a waiting PR goes to the decision agent instead of the build session; disputed findings are settled one by one (`defer` creates the task, `follow_up` goes back to the build session once); a blocked build asks the oversized-task point and the retry limit the stuck point (RUN-24) before parking, and `split` creates the parts as subtasks of the task, which waits for them in To Do; the stuck point's `hand_back` sends the task back to To Do for one more attempt when the failures aren't its own (timeouts under load, a flaky test), once per task. Before the runner starts a task beside tasks being built, it asks the overlapping-tasks point against each (RUN-19, D84). Every decision is recorded before the runner acts on it.
 
 ## 7. Runs in the tracker, and what scaffold shows
 

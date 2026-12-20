@@ -32,22 +32,15 @@ async function createParts(ctx: RunContext, parts: z.infer<typeof splitPart>[], 
 }
 
 /**
- * The oversized-task point (runner.md §6, D82 (3)): a build that answered blocked, or a run at the
- * retry limit, asks a decision agent before parking. `split` creates the parts as subtasks, moves
- * the task back to To Do (where it waits for them: a task with open subtasks isn't ready), and ends
- * the run `closed`; the worktree and any PR stay for the task's next attempt. `park` (or an invalid
- * reply) parks as before, with the agent's reason. A stop leaves the run as it was: the next drive
- * asks again.
+ * Acts on a decision agent's `split` (the oversized-task and stuck points): creates the parts as
+ * subtasks of the task, moves the task back to To Do (where it waits for them: a task with open
+ * subtasks isn't ready), and ends the run `closed`; the worktree and any PR stay for the task's next
+ * attempt.
  */
-export async function oversizedOrPark(ctx: RunContext, why: string, trigger: OversizedTrigger): Promise<void> {
+export async function splitTask(ctx: RunContext, why: string, parts: z.infer<typeof splitPart>[], reason: string): Promise<void> {
   const { api, log } = ctx.deps;
-  const since = ctx.run.stages.at(-1)?.ended_at ?? null;
-  const d = await decide(ctx, oversizedTaskCase(ctx.task, ctx.run.stages, trigger, ctx.run.pr, since));
-  if (d.kind === "aborted") return;
-  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
-  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`);
-  const { refs, backlog } = await createParts(ctx, d.reply.payload.tasks, d.reply.reason);
-  const list = d.reply.payload.tasks.map((p, i) => `- ${refs[i]}: ${p.title}${p.after_previous && i > 0 ? ` (after ${refs[i - 1]})` : ""}`).join("\n");
+  const { refs, backlog } = await createParts(ctx, parts, reason);
+  const list = parts.map((p, i) => `- ${refs[i]}: ${p.title}${p.after_previous && i > 0 ? ` (after ${refs[i - 1]})` : ""}`).join("\n");
   await api.addComment(
     ctx.ref,
     [
@@ -55,14 +48,25 @@ export async function oversizedOrPark(ctx: RunContext, why: string, trigger: Ove
       "",
       list,
       "",
-      `Why: ${d.reply.reason}`,
+      `Why: ${reason}`,
       "",
       `The task goes back to To Do and waits for its subtasks; ${backlog ? "they start in Backlog (the space's new_tasks_start_in_backlog), so release them for the runner to build them" : "the runner builds them as released work"}.${ctx.run.pr ? ` Its PR ${ctx.run.pr} stays open, and the task's next attempt builds on it.` : ""}`,
     ].join("\n"),
     "decision",
   );
-  // Released before the run ends: a transient failure leaves the run open, and the next drive reuses
-  // the recorded split (its parts aren't created twice). Another failure is logged, the run still ends.
+  await releaseToTodo(ctx);
+  await api.updateRun(ctx.run.id, { status: "closed", reason: `split into ${refs.join(", ")}`.slice(0, 300) });
+  ctx.deps.notes.drop(ctx.run.id);
+  log.info(`${ctx.label}: split into ${refs.join(", ")}`);
+}
+
+/**
+ * Releases the task to To Do before its run ends: a transient failure leaves the run open, and the
+ * next drive reuses the recorded decision (a split's parts aren't created twice). Another failure
+ * is logged, and the task is released as it is.
+ */
+export async function releaseToTodo(ctx: RunContext): Promise<void> {
+  const { api, log } = ctx.deps;
   await api.releaseTask(ctx.ref, { status: "todo" }).catch(async (e) => {
     rethrowTransient(e);
     log.error(`${ctx.label}: not moved back to To Do (${(e as Error).message}); releasing it as it is`);
@@ -71,7 +75,18 @@ export async function oversizedOrPark(ctx: RunContext, why: string, trigger: Ove
       log.error(`${ctx.label}: not released: ${(re as Error).message}`);
     });
   });
-  await api.updateRun(ctx.run.id, { status: "closed", reason: `split into ${refs.join(", ")}`.slice(0, 300) });
-  ctx.deps.notes.drop(ctx.run.id);
-  log.info(`${ctx.label}: split into ${refs.join(", ")}`);
+}
+
+/**
+ * The oversized-task point (runner.md §6, D82 (3)): a build that answered blocked asks a decision
+ * agent before parking. `split` acts through `splitTask`. `park` (or an invalid reply) parks as
+ * before, with the agent's reason. A stop leaves the run as it was: the next drive asks again.
+ */
+export async function oversizedOrPark(ctx: RunContext, why: string, trigger: OversizedTrigger): Promise<void> {
+  const since = ctx.run.stages.at(-1)?.ended_at ?? null;
+  const d = await decide(ctx, oversizedTaskCase(ctx.task, ctx.run.stages, trigger, ctx.run.pr, since));
+  if (d.kind === "aborted") return;
+  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
+  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`);
+  await splitTask(ctx, why, d.reply.payload.tasks, d.reply.reason);
 }

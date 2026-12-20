@@ -37,7 +37,8 @@ describe("nextStep", () => {
     expect(next([st("check failed", "CI red: test")])).toEqual({ kind: "follow-up", reason: "ci" });
     const two = [st("check failed", "CI red: test"), st("follow-up succeeded", "CI: fixed"), st("check failed", "checks failed: x"), st("follow-up succeeded", "checks: fixed"), st("check failed", "CI red: test")];
     expect(retriesUsed(two)).toBe(2);
-    expect(next(two)).toMatchObject({ kind: "park", reason: expect.stringContaining("retry limit reached (2 follow-ups)"), oversized: { kind: "stuck", retryLimit: 2, summary: "CI red: test" } });
+    expect(next(two)).toMatchObject({ kind: "park", reason: expect.stringContaining("retry limit reached (2 follow-ups)"), stuck: { retryLimit: 2, summary: "CI red: test" } });
+    expect("oversized" in next(two)).toBe(false);
   });
 
   it("doesn't count catching up with main or the person's changes, and each hand-off round starts afresh", () => {
