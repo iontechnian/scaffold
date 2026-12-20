@@ -162,7 +162,7 @@ The rule that every mutation writes an activity entry with a human-readable summ
 
 Tool names stay unprefixed and specific: `create_doc`, `get_doc`, `request_upload`, `add_evidence`, `edit_diagram`. The tool count grows to around 35, which is fine for one server. Every tool keeps going through `run()` so `actor` personas keep working.
 
-stdio (scaffold-server's `mcp-stdio.ts`) and HTTP (`/mcp`) both use `createMcpServer` with every module, under one name, `scaffold` (DOCS-11, D40).
+Planned (D88, [instance.md §3](instance.md#3-mcp-over-http-only-d88)): MCP over HTTP only, the stdio server removed. Until then, stdio (scaffold-server's `mcp-stdio.ts`) and HTTP (`/mcp`) both use `createMcpServer` with every module, under one name, `scaffold` (DOCS-11, D40).
 
 Built in PLAT-6 (decisions.md D26):
 
@@ -190,6 +190,6 @@ The web app gains top-level sections in its sidebar: `scaffold-web/src/sections.
 
 ## 9. Testing
 
-- Each module's tests run against in-memory SQLite and, after storage changes, Postgres (`compose.test.yaml`), as today.
+- Each module's tests run against in-memory SQLite and, after storage changes, Postgres (`compose.test.yaml`), as today. Planned (D86, [instance.md §1](instance.md#1-postgres-only-d86-settles-q10)): Postgres only, with PGlite or the Docker Postgres for tests.
 - A platform test opens `Scaffold` with all modules and checks that migrations apply both on an empty database and on a database created by the current release (a fixture), that service keys don't collide, and that links resolve across modules. Since PLAT-3: `platform-core/test/scaffold.test.ts` checks the contract with fake modules (composed migrations, merged services, collisions, `withNeeds`), and `tasker-core/test/scaffold.test.ts` opens every module (its `allModules` list) on an empty database and on a fixture built in the test by running Tasker's migrations the way the release did and inserting rows (D24), on both dialects. Since PLAT-5: `platform-core/test/links.test.ts` checks the registry with fake resolvers, and `tasker-core/test/links.test.ts` resolves `task://` and `space://` links through a fake module that only sees `platform.links`, counting queries (one per scheme per `describe`), on both dialects. Since PLAT-7: `scaffold-server/test/modules.test.ts` opens the server's own composition (`src/modules.ts`) and checks every module's services, links across them, and that the composed /mcp serves exactly what tasker-mcp's `createMcpServer` served (D30); since DOCS-1, that it still serves all of it unchanged, followed by Docs' tools and section (D33).
 - The MCP smoke test (`packages/tasker-mcp/scripts/smoke.mjs`) keeps working unchanged after the split, as proof nothing regressed, and grows a section per tool.
