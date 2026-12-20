@@ -64,6 +64,7 @@ export class SdkAgents implements Agents {
       mcpServers: req.tracker === false ? {} : { scaffold: { type: "http", url: this.opts.scaffoldMcpUrl, headers: { Authorization: `Bearer ${this.opts.scaffoldToken}` } } },
       strictMcpConfig: true,
       ...(req.maxTurns ? { maxTurns: req.maxTurns } : {}),
+      ...(req.maxBudgetUsd !== undefined ? { maxBudgetUsd: req.maxBudgetUsd } : {}),
       ...(req.readOnly ? { disallowedTools: [...READ_ONLY_DENIED] } : {}),
       ...(req.schema ? { outputFormat: { type: "json_schema", schema: req.schema } } : {}),
       abortController,

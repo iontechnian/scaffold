@@ -3,6 +3,7 @@ import type {
   OpenRunInput,
   RecordRunDecisionInput,
   RunDecisionDTO,
+  RegisterRunnerInput,
   RunDTO,
   RunStageDTO,
   RunnerDTO,
@@ -16,13 +17,15 @@ import type { ClaimView, CreatedTasksView, EvidenceView, NewTaskInput, ProcessSe
 
 /** What the runner asks of scaffold, over HTTP with its own token (decisions.md D70: outward only). */
 export interface ScaffoldApi {
-  register(input: { name: string; version: string; sandbox?: string | null; sandbox_version?: number | null }): Promise<RunnerDTO>;
+  register(input: RegisterRunnerInput): Promise<RunnerDTO>;
   /** A stored sandbox definition, with its `version` and `runner_settings` (RUN-9, D83; read with the runner's own token). */
   sandbox(name: string): Promise<SandboxDTO>;
   heartbeat(runner: string): Promise<unknown>;
   work(runner: string, limit?: number): Promise<RunnerWorkDTO>;
   openRuns(runner: string): Promise<RunDTO[]>;
   getRun(run: string): Promise<RunDTO>;
+  /** A task's runs, by attempt (`GET /api/runs?task=`), for its spend against the budget per task (RUN-12). */
+  taskRuns(task: string): Promise<RunDTO[]>;
   openRun(runner: string, input: OpenRunInput): Promise<RunDTO>;
   updateRun(run: string, input: UpdateRunInput): Promise<RunDTO>;
   startStage(run: string, input: StartRunStageInput): Promise<RunStageDTO>;
@@ -97,6 +100,7 @@ export class HttpScaffoldApi implements ScaffoldApi {
   work = (runner: string, limit?: number) => this.call<RunnerWorkDTO>("GET", `/api/runners/${enc(runner)}/work${limit ? `?limit=${limit}` : ""}`);
   openRuns = (runner: string) => this.call<RunDTO[]>("GET", `/api/runners/${enc(runner)}/runs`);
   getRun = (run: string) => this.call<RunDTO>("GET", `/api/runs/${enc(run)}`);
+  taskRuns = (task: string) => this.call<RunDTO[]>("GET", `/api/runs?task=${enc(task)}`);
   openRun = (runner: string, input: OpenRunInput) => this.call<RunDTO>("POST", `/api/runners/${enc(runner)}/runs`, input);
   updateRun = (run: string, input: UpdateRunInput) => this.call<RunDTO>("PATCH", `/api/runs/${enc(run)}`, input);
   startStage = (run: string, input: StartRunStageInput) => this.call<RunStageDTO>("POST", `/api/runs/${enc(run)}/stages`, input);

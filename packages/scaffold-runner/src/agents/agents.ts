@@ -14,6 +14,8 @@ export interface AgentRequest {
   schema?: Record<string, unknown>;
   /** At most this many turns (decision agents are short-lived, runner.md §6); unlimited when absent. */
   maxTurns?: number;
+  /** Stop once this query has cost this much, in USD (the SDK's `maxBudgetUsd`: the result is then an `error_max_budget_usd`); RUN-12's budgets, set by `BudgetAgents`. */
+  maxBudgetUsd?: number;
   /** No file edits and no shell (Write, Edit, NotebookEdit and Bash are taken away): a decision agent that only reads. */
   readOnly?: boolean;
   /** Whether the agent gets the scaffold MCP server (default true); decision agents don't, since the runner acts on their reply. */

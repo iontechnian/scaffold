@@ -23,7 +23,7 @@ const capture = () => {
 };
 
 describe("readRunnerConfig: which sandbox settings a variable set", () => {
-  it("records the six definition settings set in the environment, and no others", () => {
+  it("records the definition settings set in the environment, and no others", () => {
     const c = readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t", SCAFFOLD_RUNNER_BUILD_MODEL: "sonnet", SCAFFOLD_RUNNER_CONCURRENCY: "2", SCAFFOLD_RUNNER_POLL_SECONDS: "10", SCAFFOLD_RUNNER_REVIEW_MODEL: " " });
     expect([...c.setByEnv].sort()).toEqual(["build_model", "concurrency"]);
     expect(readRunnerConfig({ SCAFFOLD_RUNNER_URL: "http://s", SCAFFOLD_RUNNER_TOKEN: "t" }).setByEnv.size).toBe(0);
@@ -33,7 +33,7 @@ describe("readRunnerConfig: which sandbox settings a variable set", () => {
 describe("applySandboxSettings", () => {
   it("takes every setting no variable set, and says what changed", () => {
     const config = testConfig("/tmp/x");
-    const applied = applySandboxSettings(config, { concurrency: 2, build_model: "sonnet", review_model: "opus", decision_model: "haiku", review_effort: "high", retry_limit: 1 });
+    const applied = applySandboxSettings(config, { concurrency: 2, build_model: "sonnet", review_model: "opus", decision_model: "haiku", review_effort: "high", retry_limit: 1, run_budget_usd: null, task_budget_usd: null });
     expect(config).toMatchObject({ concurrency: 2, buildModel: "sonnet", reviewModel: "opus", decisionModel: "haiku", reviewEffort: "high", retryLimit: 1 });
     expect(applied).toEqual({ changed: ["concurrency 1 -> 2", "build_model opus -> sonnet", "decision_model sonnet -> haiku", "review_effort auto -> high", "retry_limit 2 -> 1"], warnings: [] });
     // auto reads as null (D76 (3)'s choice), and nothing changes the second time.
@@ -46,6 +46,18 @@ describe("applySandboxSettings", () => {
     const applied = applySandboxSettings(config, { ...SANDBOX_SETTING_DEFAULTS, build_model: "sonnet", retry_limit: 0 });
     expect(config).toMatchObject({ buildModel: "local-model", retryLimit: 0 });
     expect(applied.changed).toEqual(["build_model stays local-model (SCAFFOLD_RUNNER_BUILD_MODEL is set; the definition says sonnet)"]);
+  });
+
+  it("takes the budgets per run and per task (RUN-12), unless a variable set them", () => {
+    const config = testConfig("/tmp/x");
+    const applied = applySandboxSettings(config, { ...SANDBOX_SETTING_DEFAULTS, run_budget_usd: 5, task_budget_usd: 20 });
+    expect(config).toMatchObject({ runBudgetUsd: 5, taskBudgetUsd: 20 });
+    expect(applied.changed).toEqual(["run_budget_usd none -> $5.00", "task_budget_usd none -> $20.00"]);
+    // A budget the definition drops is no budget again.
+    expect(applySandboxSettings(config, { ...SANDBOX_SETTING_DEFAULTS, run_budget_usd: 5 }).changed).toEqual(["task_budget_usd $20.00 -> none"]);
+    const local = { ...testConfig("/tmp/x"), setByEnv: new Set(["task_budget_usd"] as const) };
+    expect(applySandboxSettings(local, { ...SANDBOX_SETTING_DEFAULTS, task_budget_usd: 20 }).changed).toEqual(["task_budget_usd stays none (SCAFFOLD_RUNNER_TASK_BUDGET_USD is set; the definition says $20.00)"]);
+    expect(local.taskBudgetUsd).toBeNull();
   });
 
   it("clamps a concurrency above 3 to 3, with a warning, unless the variable set it", () => {
@@ -82,6 +94,12 @@ describe("a runner started with a stored sandbox definition", () => {
     expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox_version: 2 });
     expect(h.deps.config).toMatchObject({ concurrency: 2, buildModel: "opus" });
     expect(lines.at(-2)).toEqual({ level: "info", line: `sandbox definition "box" v2: concurrency 3 -> 2; build_model sonnet -> opus` });
+
+    // Budgets set on the definition are enforced and reported at the next registration (RUN-12).
+    await h.svc.services.sandboxes.update(h.svc.services, "box", { settings: { run_budget_usd: 4, task_budget_usd: 10 } });
+    await h.runner.register();
+    expect(h.deps.config).toMatchObject({ runBudgetUsd: 4, taskBudgetUsd: 10 });
+    expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox_version: 3, run_budget_usd: 4, task_budget_usd: 10 });
   });
 
   it("keeps a setting a SCAFFOLD_RUNNER_* variable set", async () => {

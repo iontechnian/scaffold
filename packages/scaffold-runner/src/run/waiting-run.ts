@@ -1,5 +1,6 @@
 import type { RunDTO } from "@scaffold/runner-core";
 import { lastLines } from "../exec.js";
+import { budgetFor } from "./budget.js";
 import { conflictStage } from "./conflict-stage.js";
 import { followUpStage } from "./follow-up-stage.js";
 import { park } from "./park.js";
@@ -69,14 +70,23 @@ export class WaitingRun {
    * Does the work a poll found: "active" when the run is active again (the caller drives it on),
    * "ended" when it was parked, "unchanged" when it stays waiting (the task couldn't be claimed, or
    * was moved on since the poll). The task is read again, since the poll may be a while ago.
+   * Its budgets are checked as before a pipeline step (RUN-12, D85): one reached parks the run
+   * rather than start the work, and its agents (the follow-up build, the merge-conflict decision)
+   * are capped at what is left.
    */
   async work(run: RunDTO, kind: WaitingWork): Promise<"unchanged" | "ended" | "active"> {
     const fresh = await this.deps.api.getRun(run.id);
     if (fresh.status !== "waiting") return "unchanged";
     const task = await this.deps.api.getTask(run.task.id);
-    const ctx = new RunContext(this.deps, fresh, task);
-    if (kind === "changes-requested") return task.status_category === "todo" ? this.changesRequested(ctx, fresh) : "unchanged";
-    return ["todo", "done", "cancelled"].includes(task.status_category) ? "unchanged" : this.catchUp(ctx, fresh);
+    const due = kind === "changes-requested" ? task.status_category === "todo" : !["todo", "done", "cancelled"].includes(task.status_category);
+    if (!due) return "unchanged";
+    const budget = await budgetFor(this.deps, fresh, `run ${fresh.attempt} of ${task.ref}`);
+    const ctx = new RunContext(budget.deps, fresh, task);
+    if (budget.over) {
+      await park(ctx, budget.over);
+      return "ended";
+    }
+    return kind === "changes-requested" ? this.changesRequested(ctx, fresh) : this.catchUp(ctx, fresh);
   }
 
   /**
@@ -95,10 +105,10 @@ export class WaitingRun {
     return false;
   }
 
-  /** Makes the run active again and reads it back; the caller starts a stage right after, so a restart finds it. */
+  /** Makes the run active again and reads it back, keeping the context's capped agents; the caller starts a stage right after, so a restart finds it. */
   private async activate(ctx: RunContext, run: RunDTO, reason: string): Promise<RunContext> {
     await this.deps.api.updateRun(run.id, { status: "active", reason });
-    return new RunContext(this.deps, await this.deps.api.getRun(run.id), ctx.task);
+    return new RunContext(ctx.deps, await this.deps.api.getRun(run.id), ctx.task);
   }
 
   private async changesRequested(ctx: RunContext, run: RunDTO): Promise<"unchanged" | "ended" | "active"> {

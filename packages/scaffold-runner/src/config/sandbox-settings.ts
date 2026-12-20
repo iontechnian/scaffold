@@ -20,11 +20,11 @@ export function applySandboxSettings(config: RunnerConfig, settings: SandboxSett
   const warnings: string[] = [];
   const take = <K extends keyof RunnerConfig>(setting: keyof SandboxSettings, key: K, value: RunnerConfig[K]) => {
     if (config.setByEnv.has(setting)) {
-      if (config[key] !== value) changed.push(`${setting} stays ${show(config[key])} (SCAFFOLD_${SANDBOX_SETTING_ENV[setting]} is set; the definition says ${show(value)})`);
+      if (config[key] !== value) changed.push(`${setting} stays ${show(setting, config[key])} (SCAFFOLD_${SANDBOX_SETTING_ENV[setting]} is set; the definition says ${show(setting, value)})`);
       return;
     }
     if (config[key] === value) return;
-    changed.push(`${setting} ${show(config[key])} -> ${show(value)}`);
+    changed.push(`${setting} ${show(setting, config[key])} -> ${show(setting, value)}`);
     config[key] = value;
   };
   let concurrency = settings.concurrency;
@@ -39,7 +39,11 @@ export function applySandboxSettings(config: RunnerConfig, settings: SandboxSett
   take("decision_model", "decisionModel", settings.decision_model);
   take("review_effort", "reviewEffort", settings.review_effort === "auto" ? null : (settings.review_effort as Effort));
   take("retry_limit", "retryLimit", settings.retry_limit);
+  // A definition stored before RUN-12 has no budgets: none.
+  take("run_budget_usd", "runBudgetUsd", settings.run_budget_usd ?? null);
+  take("task_budget_usd", "taskBudgetUsd", settings.task_budget_usd ?? null);
   return { changed, warnings };
 }
 
-const show = (v: unknown) => (v === null ? "auto" : String(v));
+/** A value for the log: no review effort is `auto`, no budget `none`, a budget in dollars. */
+const show = (setting: keyof SandboxSettings, v: unknown) => (v === null ? (setting === "review_effort" ? "auto" : "none") : setting.endsWith("_usd") ? `$${Number(v).toFixed(2)}` : String(v));
