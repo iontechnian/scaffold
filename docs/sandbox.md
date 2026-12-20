@@ -62,6 +62,7 @@ What the sandbox can still reach, and the limit on each:
 - **Allow another domain:** add it to `SANDBOX_EXTRA_DOMAINS` in `sandbox/.env`, then `docker compose up -d` to recreate the container. Re-running `sudo init-firewall.sh` inside refreshes addresses of the existing allowlist.
 - **Firewall off for debugging:** `SANDBOX_FIREWALL=off docker compose up -d`. Don't run an unattended loop like that.
 - **Token report:** `node sandbox/token-report.mjs` prints where this checkout's Claude Code sessions spent tokens: totals, a cost-weighted share by agent type, model and task, context sizes per turn, and tool calls by category. `--since 2026-12-05` (and `--until`) limits it to a run, so two runs can be compared; `--json` for the raw numbers; `--dir` for another project's transcripts. See [pipeline.md](pipeline.md) for what the numbers mean so far.
+- **Agent conversations:** `sandbox/convo.sh` prints a Claude Code session one line per message (`[say]`) and tool call (`[tool]`): the most recent by default, or `sandbox/convo.sh <session-id>` (a prefix is enough; the run page and `list_runs` give each stage's session), with `-f` to follow it as it is written. From the host: `docker compose exec -u node dev sandbox/convo.sh -f`. Read-only: don't `claude --resume` a session the runner is still using.
 - **Start over:** `docker compose down -v` removes the clone and the Claude login. Anything not pushed is lost.
 
 ## The runner
