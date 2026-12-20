@@ -1,4 +1,4 @@
-export type { SandboxDTO, SandboxSpaceDTO } from "./sandbox.dto.js";
+export type { SandboxApplyDTO, SandboxDTO, SandboxSpaceDTO } from "./sandbox.dto.js";
 export * from "./sandbox.shapes.js";
 export { SandboxService } from "./sandbox.service.js";
 export { SandboxLinkResolver } from "./sandbox.links.js";

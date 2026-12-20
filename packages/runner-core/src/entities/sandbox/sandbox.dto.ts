@@ -43,3 +43,16 @@ export interface SandboxDTO {
   updated_by: string;
   updated_at: string;
 }
+
+/**
+ * What applying a definition file did (`PUT /api/sandboxes/:sandbox`, `scaffold-admin sandbox apply`,
+ * decisions.md D90): created it, made it match the file, or found it already did.
+ */
+export interface SandboxApplyDTO {
+  outcome: "created" | "updated" | "unchanged";
+  /** The version before applying; null when it was created. */
+  from_version: number | null;
+  /** Each field that changed, as `[before, after]` (spaces by key), as in the activity entry; empty unless updated. */
+  changes: Record<string, [unknown, unknown]>;
+  sandbox: SandboxDTO;
+}
