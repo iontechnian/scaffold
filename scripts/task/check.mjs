@@ -19,6 +19,8 @@ import { fail, failed, main, ok, out, seconds, tail, usage } from "./lib/report.
 import { failureReport, testCounts } from "./lib/vitest-summary.mjs";
 
 const COMPOSE_TEST_URL = "postgres://tasker:tasker@127.0.0.1:55432/tasker_test";
+/** Vitest's per-test and per-hook limits for the Postgres run (see where it runs). */
+const PG_TEST_TIMEOUTS = ["--testTimeout=30000", "--hookTimeout=30000"];
 
 await main("check", async () => {
   let args;
@@ -59,12 +61,12 @@ await main("check", async () => {
   const workspaces = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).workspaces.filter(
     (ws) => JSON.parse(readFileSync(join(root, ws, "package.json"), "utf8")).scripts?.test,
   );
-  const runTests = (label, testEnv) => {
+  const runTests = (label, testEnv, vitestArgs = []) => {
     const t = Date.now();
     let passed = 0;
     const failing = [];
     for (const ws of workspaces) {
-      const r = exec("npm", ["run", "test", "--silent"], { cwd: join(root, ws), env: testEnv });
+      const r = exec("npm", ["run", "test", "--silent", ...(vitestArgs.length ? ["--", ...vitestArgs] : [])], { cwd: join(root, ws), env: testEnv });
       const counts = testCounts(r.out);
       passed += counts?.passed ?? 0;
       if (!r.ok) {
@@ -98,7 +100,9 @@ await main("check", async () => {
       details.push(`--- postgres up: set SCAFFOLD_TEST_DATABASE_URL, or start Docker for compose.test.yaml\n${tail(r.out, 10)}`);
     }
   }
-  if (pgUrl) runTests("test postgres", { ...env, SCAFFOLD_TEST_DATABASE_URL: pgUrl });
+  // On Postgres every integration test migrates a fresh schema on a shared server, which under load
+  // (another check, a busy host) outlasts vitest's 5 s default; SQLite keeps it, so a hang shows fast.
+  if (pgUrl) runTests("test postgres", { ...env, SCAFFOLD_TEST_DATABASE_URL: pgUrl }, PG_TEST_TIMEOUTS);
   else if (!args.values.postgres) out("skip  test postgres (no SCAFFOLD_TEST_DATABASE_URL or SANDBOX_POSTGRES_URL; --postgres starts compose.test.yaml)");
 
   const dir = mkdtempSync(join(tmpdir(), "scaffold-smoke-"));
