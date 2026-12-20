@@ -191,9 +191,11 @@ export class FakeAgents implements Agents {
     };
   }
   abort() {}
-  /** Session transcripts' usage, as `SdkAgents.sessionUsage` reads it back (RUN-23); none when unset. */
+  /** Session transcripts' usage since a stage started, as `SdkAgents.sessionUsage` reads it back (RUN-23); none when unset. */
   transcripts = new Map<string, TallyTotals>();
-  async sessionUsage(sessionId: string) {
+  transcriptReads: { sessionId: string; since: string }[] = [];
+  async sessionUsage(sessionId: string, since: string) {
+    this.transcriptReads.push({ sessionId, since });
     return this.transcripts.get(sessionId) ?? null;
   }
   get reviewRequests() {

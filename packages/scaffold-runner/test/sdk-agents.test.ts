@@ -5,14 +5,16 @@ import { describe, expect, it, vi } from "vitest";
 const seen: { options: Record<string, unknown> }[] = [];
 const assistant = (id: string, output: number) => ({ type: "assistant", session_id: "ses-1", parent_tool_use_id: null, message: { id, model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: output, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } });
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
-  getSessionMessages: async (id: string, opts: { dir?: string }) => (id === "ses-1" && opts.dir === "/repo" ? [{ type: "user", message: {} }, assistant("m1", 10), assistant("m1", 30), assistant("m2", 20)] : []),
   query: (q: { prompt: string; options: Record<string, unknown> }) =>
     (seen.push(q), async function* () {
       yield { type: "system", subtype: "init", session_id: "ses-1", model: "claude-test" };
       if (q.prompt === "stream") {
         // Spends, then is aborted: the SDK throws and sends no result (RUN-23).
-        yield assistant("m1", 10);
-        yield assistant("m1", 30);
+        // m1's assistant messages carry a usage that isn't final (2 output tokens); its message_delta gives 30.
+        yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 1000, cache_creation_input_tokens: 100 } } } };
+        yield assistant("m1", 2);
+        yield assistant("m1", 2);
+        yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", usage: { output_tokens: 30 } } };
         yield assistant("m2", 20);
         const ctrl = q.options.abortController as AbortController;
         await new Promise((resolve) => (ctrl.signal.aborted ? resolve(null) : ctrl.signal.addEventListener("abort", resolve, { once: true })));
@@ -84,9 +86,9 @@ describe("SdkAgents", () => {
     expect(r.usage).toMatchObject({ input_tokens: 2, output_tokens: 150, cache_read_input_tokens: 2000, cache_creation_input_tokens: 200, total_cost_usd: expect.closeTo(1 + cost, 9) });
   });
 
-  it("reads a session's usage back from its transcript in the agents' project, or null (RUN-23)", async () => {
+  it("asks for the stream events, which carry each message's final usage (RUN-23)", async () => {
     const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
-    expect(await agents.sessionUsage("ses-1")).toMatchObject({ tokens: { output_tokens: 50 }, model: "claude-opus-5-5" });
-    expect(await agents.sessionUsage("ses-other")).toBeNull();
+    await agents.run({ prompt: "build", model: "opus" });
+    expect(seen.at(-1)!.options.includePartialMessages).toBe(true);
   });
 });

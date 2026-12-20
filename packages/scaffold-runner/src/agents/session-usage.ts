@@ -1,5 +1,4 @@
 import type { UsageDTO, UsageInput } from "@scaffold/runner-core";
-import { estimateCostUsd } from "./token-prices.js";
 import type { TallyTotals } from "./usage-tally.js";
 
 /** The token counts of one query, as the SDK's result message gives them. */
@@ -71,19 +70,10 @@ export function queryTotals(prior: UsageInput | null, result: { usage: QueryUsag
 
 /**
  * The usage of a stage a restart cut short without recording it (the runner killed: no stop, no
- * result), from the session's transcript read back (RUN-23): the transcript holds the session's
- * whole history, so each token count is the higher of it and what the run had recorded for the
- * session, and the cost is the recorded one plus an estimate of the tokens the transcript adds.
+ * result), from what the session's transcript holds since the stage started (RUN-23): added to
+ * what the run had recorded for the session, the cost as the transcript's estimate, priced per
+ * message.
  */
-export function interruptedUsage(prior: UsageInput | null, transcript: TallyTotals): UsageInput {
-  const p = prior ?? {};
-  const t = transcript.tokens;
-  const delta = (a: number | undefined, b: number | undefined) => Math.max((a ?? 0) - (b ?? 0), 0);
-  const added: QueryUsage = {
-    input_tokens: delta(t.input_tokens, p.input_tokens),
-    output_tokens: delta(t.output_tokens, p.output_tokens),
-    cache_read_input_tokens: delta(t.cache_read_input_tokens, p.cache_read_input_tokens),
-    cache_creation_input_tokens: delta(t.cache_creation_input_tokens, p.cache_creation_input_tokens),
-  };
-  return sessionTotals(prior, added, (p.total_cost_usd ?? 0) + estimateCostUsd(transcript.model, added));
+export function interruptedUsage(prior: UsageInput | null, since: TallyTotals): UsageInput {
+  return sessionTotals(prior, since.tokens, (prior?.total_cost_usd ?? 0) + since.costUsd);
 }

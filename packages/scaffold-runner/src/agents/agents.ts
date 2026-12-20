@@ -49,6 +49,6 @@ export interface Agents {
   run(request: AgentRequest): Promise<AgentResult>;
   /** Stops every agent that is running (on shutdown); one run's agents are stopped through `AgentRequest.signal` (`ScopedAgents`). */
   abort(): void;
-  /** What a session's transcript says it spent (its assistant messages' usage, the cost estimated), or null when it can't be read: a stage a killed runner left running is closed with it (RUN-23). */
-  sessionUsage(sessionId: string): Promise<TallyTotals | null>;
+  /** What a session's transcript says it spent since a time (its assistant messages' usage, subagents' included, the cost estimated), or null when it isn't found: a stage a killed runner left running is closed with it (RUN-23). */
+  sessionUsage(sessionId: string, since: string): Promise<TallyTotals | null>;
 }

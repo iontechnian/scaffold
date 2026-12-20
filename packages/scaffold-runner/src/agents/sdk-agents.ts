@@ -1,7 +1,10 @@
-import { getSessionMessages, query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentRequest, AgentResult, Agents } from "./agents.js";
 import type { Log } from "../log.js";
 import { queryTotals } from "./session-usage.js";
+import { transcriptUsage } from "./transcript-usage.js";
 import { UsageTally, type TallyTotals } from "./usage-tally.js";
 
 /**
@@ -68,6 +71,8 @@ export class SdkAgents implements Agents {
       ...(req.maxBudgetUsd !== undefined ? { maxBudgetUsd: req.maxBudgetUsd } : {}),
       ...(req.readOnly ? { disallowedTools: [...READ_ONLY_DENIED] } : {}),
       ...(req.schema ? { outputFormat: { type: "json_schema", schema: req.schema } } : {}),
+      // The stream events carry each message's final usage, which the assistant messages don't (RUN-23).
+      includePartialMessages: true,
       abortController,
     };
     let sessionId: string | null = req.resume ?? null;
@@ -78,6 +83,7 @@ export class SdkAgents implements Agents {
     try {
       for await (const m of query({ prompt: req.prompt, options })) {
         if (m.type === "assistant") streamed.add(m.message);
+        else if (m.type === "stream_event") streamed.addStreamEvent(m.event, m.parent_tool_use_id);
         else if (m.type === "system" && m.subtype === "init") {
           sessionId = m.session_id;
           model = m.model;
@@ -103,10 +109,11 @@ export class SdkAgents implements Agents {
     }
   }
 
-  /** Reads the session's transcript back from the agents' project (their working directory); null when it has no usage (RUN-23). */
-  async sessionUsage(sessionId: string): Promise<TallyTotals | null> {
-    const tally = new UsageTally();
-    for (const m of await getSessionMessages(sessionId, { dir: this.opts.cwd })) if (m.type === "assistant") tally.add(m.message);
-    return tally.empty ? null : tally.totals();
+  /**
+   * What the session spent since `since`, from its transcript files under Claude's projects directory
+   * (`CLAUDE_CONFIG_DIR`, Claude's own name, read directly, else `~/.claude`); null when not found (RUN-23).
+   */
+  sessionUsage(sessionId: string, since: string): Promise<TallyTotals | null> {
+    return transcriptUsage(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects"), sessionId, since);
   }
 }

@@ -5,7 +5,7 @@ import { writableRun } from "../run/run-access.js";
 import type { RunActivity } from "../run/run-activity.js";
 import type { RunRepository } from "../run/run.repository.js";
 import { NO_USAGE, usageColumns, usageText } from "../run/run-usage.js";
-import { DECISION_POINTS, DECISION_POINTS_TEXT } from "./decision-points.js";
+import { DECISION_POINTS, DECISION_POINTS_TEXT, STOPPED_DECISION } from "./decision-points.js";
 import { runDecisionDTO, type RunDecisionDTO } from "./run-decision.dto.js";
 import type { RunDecisionRepository } from "./run-decision.repository.js";
 import type { RecordRunDecisionInput } from "./run-decision.shapes.js";
@@ -37,8 +37,8 @@ export class RunDecisionService {
       // Who may write comes first (D78 (1)), then whether the reply is one the point accepts.
       const { run: r } = await writableRun(trx, this.scope, this.runs, this.runners, run, "Recording a decision", { open: true });
       const allowed: readonly string[] = DECISION_POINTS[input.point];
-      if (!allowed.includes(input.decision)) {
-        throw invalid(`"${input.decision}" is not a decision for ${input.point}.`, `Pass one of ${allowed.join(", ")} for ${input.point} (${DECISION_POINTS_TEXT}). An invalid reply from the decision agent is recorded as park, which every point accepts.`);
+      if (!allowed.includes(input.decision) && input.decision !== STOPPED_DECISION) {
+        throw invalid(`"${input.decision}" is not a decision for ${input.point}.`, `Pass one of ${allowed.join(", ")} for ${input.point} (${DECISION_POINTS_TEXT}). An invalid reply from the decision agent is recorded as park, which every point accepts; an agent the runner stopped, as ${STOPPED_DECISION}.`);
       }
       const payload = input.payload === undefined || input.payload === null ? null : JSON.stringify(input.payload);
       if (payload !== null && payload.length > MAX_PAYLOAD) throw invalid(`The payload is ${payload.length} characters of JSON; at most ${MAX_PAYLOAD} are kept.`, "Keep only what the decision needs (e.g. the tasks to create) in payload.");
