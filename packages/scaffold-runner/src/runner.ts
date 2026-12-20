@@ -123,7 +123,7 @@ export class Runner {
       // (VALIDATION, or HTTP_404 when it holds a "/"). The runner still registers, as before RUN-18.
       if (!(e instanceof ScaffoldApiError) || isTransient(e)) throw e;
       const fallback = "registering without its version, on the SCAFFOLD_RUNNER_* settings and their defaults";
-      if (e.code === "NOT_FOUND") log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox create --file <definition>.json); ${fallback}`);
+      if (e.code === "NOT_FOUND") log.error(`sandbox definition "${name}" isn't stored in scaffold (scaffold-admin sandbox apply --file <definition>.json); ${fallback}`);
       else if (e.code === "HTTP_404") log.error(`sandbox definition "${name}" can't be read: scaffold has no GET /api/sandboxes/:name for it (a server older than RUN-9, or a name with a "/"); ${fallback}`);
       else log.error(`sandbox definition "${name}" can't be read (${e.code}: ${e.message}${e.hint ? `; ${e.hint}` : ""}); ${fallback}`);
       return null;

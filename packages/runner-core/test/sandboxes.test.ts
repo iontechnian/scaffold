@@ -6,7 +6,7 @@ import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createSandboxShape, RUNNER_PROCESS_SETTINGS, runnerModule, SANDBOX_SETTING_DEFAULTS, type SandboxTaskerServices } from "../src/index.js";
+import { applySandboxShape, createSandboxShape, RUNNER_PROCESS_SETTINGS, runnerModule, SANDBOX_SETTING_DEFAULTS, type SandboxTaskerServices } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -83,7 +83,7 @@ describe("SandboxService", () => {
 
     await expect(member.services.sandboxes.create(member.services, { name: "mine" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(member.services.sandboxes.update(member.services, "web-box", { image: "x" })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(svc.services.sandboxes.create(svc.services, { name: "web-box" })).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("sandbox update web-box") });
+    await expect(svc.services.sandboxes.create(svc.services, { name: "web-box" })).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("PUT /api/sandboxes/web-box") });
     await expect(svc.services.sandboxes.create(svc.services, { name: "web box" })).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(svc.services.sandboxes.create(svc.services, { name: "other", spaces: ["NOPE"] })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(svc.services.sandboxes.get(svc.services, "missing")).rejects.toMatchObject({ code: "NOT_FOUND", hint: expect.stringContaining("sandbox list") });
@@ -151,12 +151,78 @@ describe("SandboxService", () => {
   it("holds the scaffold repo's own sandbox (sandbox/definition.json)", async () => {
     const { svc } = await open();
     const file = JSON.parse(readFileSync(new URL("../../../sandbox/definition.json", import.meta.url), "utf8"));
-    const parsed = z.object(createSandboxShape).strict().parse(file);
-    const s = await svc.services.sandboxes.create(svc.services, parsed);
+    // Parsed as `scaffold-admin sandbox apply --file` does, unknown fields refused.
+    const parsed = z.object(applySandboxShape).strict().parse(file);
+    const { outcome, sandbox: s } = await svc.services.sandboxes.apply(svc.services, parsed);
+    expect(outcome).toBe("created");
     expect(s).toMatchObject({ name: "scaffold", version: 1, clone: ["iontechnian/scaffold"], image: "node:26-bookworm" });
     expect(s.secrets).toEqual(["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]);
     expect(s.allowlist).toContain("registry.npmjs.org");
     expect(s.runner_settings).toEqual(SANDBOX_SETTING_DEFAULTS);
+  });
+});
+
+// RUN-20 (decisions.md D90): `apply` creates a definition or makes the stored one match a whole file.
+describe("SandboxService.apply", () => {
+  const file = {
+    name: "box",
+    description: "A box",
+    spaces: ["WEB"],
+    image: "node:26-bookworm",
+    setup: ["npm ci"],
+    allowlist: ["registry.npmjs.org", "github.com"],
+    secrets: ["GH_TOKEN"],
+    settings: { concurrency: 2, retry_limit: 1 },
+  };
+
+  it("creates a definition at version 1, then reports unchanged without writing", async () => {
+    const { svc } = await open();
+    const created = await svc.services.sandboxes.apply(svc.services, file);
+    expect(created).toMatchObject({ outcome: "created", from_version: null, changes: {}, sandbox: { name: "box", version: 1, spaces: [{ key: "WEB" }], settings: { concurrency: 2, retry_limit: 1 } } });
+    const again = await svc.services.sandboxes.apply(svc.services, { ...file, name: "BOX", allowlist: ["Registry.npmjs.org", "github.com"] });
+    expect(again).toMatchObject({ outcome: "unchanged", from_version: 1, changes: {}, sandbox: { version: 1 } });
+    expect(again.sandbox).toEqual(created.sandbox);
+    expect(await summaries(svc, "sandbox://box")).toEqual(["Alice created sandbox definition box (version 1)"]);
+  });
+
+  it("puts a field the file leaves out back to its default and replaces settings whole, in one version and one entry", async () => {
+    const { svc } = await open();
+    await svc.services.sandboxes.apply(svc.services, file);
+    // An edit over PATCH (the web app) that the file doesn't have: the file wins.
+    await svc.services.sandboxes.update(svc.services, "box", { toolchain: ["gh"], settings: { build_model: "sonnet" } });
+    const { image: _image, description: _description, ...rest } = file;
+    const r = await svc.services.sandboxes.apply(svc.services, { ...rest, allowlist: [...file.allowlist, "storage.googleapis.com"], settings: { concurrency: 2 } });
+    expect(r).toMatchObject({
+      outcome: "updated",
+      from_version: 2,
+      sandbox: { version: 3, description: null, image: null, toolchain: [], allowlist: ["registry.npmjs.org", "github.com", "storage.googleapis.com"], settings: { concurrency: 2 }, runner_settings: { ...SANDBOX_SETTING_DEFAULTS, concurrency: 2 } },
+    });
+    expect(r.changes).toEqual({
+      description: ["A box", null],
+      image: ["node:26-bookworm", null],
+      toolchain: [["gh"], []],
+      allowlist: [["registry.npmjs.org", "github.com"], ["registry.npmjs.org", "github.com", "storage.googleapis.com"]],
+      settings: [{ concurrency: 2, retry_limit: 1, build_model: "sonnet" }, { concurrency: 2 }],
+    });
+    const entries = (await svc.services.activity.getActivity({ subject: "sandbox://box" })).entries.map((e) => e.summary);
+    expect(entries).toHaveLength(3);
+    expect(entries).toContain("Alice applied sandbox definition box (version 2 -> 3: description, image, toolchain, allowlist, settings)");
+    expect((await svc.services.sandboxes.get(svc.services, "box")).settings).toEqual({ concurrency: 2 });
+  });
+
+  it("is CONFLICT on a stale expected_version, admin-only, and checks the name against the path", async () => {
+    const { svc, member } = await open();
+    await expect(svc.services.sandboxes.apply(svc.services, { ...file, expected_version: 1 })).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("Leave out expected_version") });
+    await svc.services.sandboxes.apply(svc.services, file);
+    await svc.services.sandboxes.apply(svc.services, { ...file, setup: ["make"] });
+    await expect(svc.services.sandboxes.apply(svc.services, { ...file, image: "x", expected_version: 1 })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("version 2, not 1") });
+    expect((await svc.services.sandboxes.apply(svc.services, { ...file, image: "x", expected_version: 2 })).sandbox.version).toBe(3);
+    await expect(member.services.sandboxes.apply(member.services, file)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(member.services.sandboxes.apply(member.services, { ...file, name: "new-one" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(svc.services.sandboxes.apply(svc.services, file, "other")).rejects.toMatchObject({ code: "VALIDATION", message: expect.stringContaining('"other"') });
+    await expect(svc.services.sandboxes.apply(svc.services, { setup: [] })).rejects.toMatchObject({ code: "VALIDATION", message: "The definition has no name." });
+    expect((await svc.services.sandboxes.apply(svc.services, { setup: [] }, "fresh")).sandbox).toMatchObject({ name: "fresh", version: 1 });
+    await expect(svc.services.sandboxes.apply(svc.services, { ...file, name: "new-box", spaces: ["NOPE"] })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
 

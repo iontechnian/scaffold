@@ -6,7 +6,7 @@ import type { SandboxDefinitionsTable } from "./sandbox.table.js";
 
 const ID = /^sbx_[0-9a-z]+$/;
 /** How to find a definition, for NOT_FOUND hints. */
-export const LIST_SANDBOXES_HINT = "Name the sandbox definition by its name or id (GET /api/sandboxes or `scaffold-admin sandbox list` lists them); an admin creates one with POST /api/sandboxes or `scaffold-admin sandbox create --file <definition>.json`.";
+export const LIST_SANDBOXES_HINT = "Name the sandbox definition by its name or id (GET /api/sandboxes or `scaffold-admin sandbox list` lists them); an admin stores one with PUT /api/sandboxes/<name> or `scaffold-admin sandbox apply --file <definition>.json`.";
 
 /** Splits `sandbox://x` to `x`; anything else is returned trimmed. */
 export const sandboxTarget = (ref: string) => {

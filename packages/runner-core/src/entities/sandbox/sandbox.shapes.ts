@@ -31,9 +31,10 @@ const settingFields = {
   task_budget_usd: z.number().positive().max(2_000).describe("The most a task may cost over all its runs, in USD, before the runner parks it (decisions.md D85), up to 2000. Unset: no budget."),
 };
 
+const EXPECTED_VERSION_TEXT = "Fail with CONFLICT unless the definition is still at this version (its `version` when you read it).";
 const SETTINGS_TEXT = "Runner settings; a setting left out reads as its default (decisions.md D76).";
 
-/** `POST /api/sandboxes`, `scaffold-admin sandbox create --file`: a new definition, at version 1. */
+/** `POST /api/sandboxes`: a new definition, at version 1 (CONFLICT when the name is taken; `apply` doesn't care). */
 export const createSandboxShape = {
   name: z.string().trim().min(1).max(64).describe(`The definition's name, unique on this server: ${SANDBOX_NAME_RULE}. A runner made from it reports this name as its sandbox.`),
   description: fields.description.optional(),
@@ -49,7 +50,7 @@ export const createSandboxShape = {
 export type CreateSandboxInput = z.infer<z.ZodObject<typeof createSandboxShape>>;
 
 /**
- * `PATCH /api/sandboxes/:sandbox`, `scaffold-admin sandbox update <NAME> --file`: each field given
+ * `PATCH /api/sandboxes/:sandbox` (small edits, e.g. from the web app): each field given
  * replaces the stored one (lists whole); `settings` is merged, a setting set to null goes back to its
  * default. The name doesn't change.
  */
@@ -68,6 +69,29 @@ export const updateSandboxShape = {
     .strict()
     .optional()
     .describe(`${SETTINGS_TEXT} Merged into the stored ones; null puts one back to its default.`),
-  expected_version: z.number().int().min(1).optional().describe("Fail with CONFLICT unless the definition is still at this version (its `version` when you read it)."),
+  expected_version: z.number().int().min(1).optional().describe(EXPECTED_VERSION_TEXT),
 };
 export type UpdateSandboxInput = z.infer<z.ZodObject<typeof updateSandboxShape>>;
+
+/**
+ * `PUT /api/sandboxes/:sandbox`, `scaffold-admin sandbox apply --file` (decisions.md D90): the whole
+ * definition, as in sandbox/definition.json. Creates it at version 1, or makes the stored one match
+ * exactly: a field left out goes back to its default (empty, null, no settings set) and `settings`
+ * is replaced whole, not merged.
+ */
+export const applySandboxShape = {
+  name: createSandboxShape.name
+    .optional()
+    .describe(`The definition's name: ${SANDBOX_NAME_RULE}. Required in a file; over PUT the path names it, and a name given here must be the same.`),
+  description: fields.description.optional().describe("What the sandbox is for. Left out or null: none."),
+  spaces: fields.spaces.optional().describe(`${fields.spaces.description} Left out: none.`),
+  repos: fields.repos.optional().describe(`${fields.repos.description} Left out: none.`),
+  image: fields.image.optional().describe("The base image or toolchain the sandbox starts from, e.g. node:26-bookworm. Left out or null: unset."),
+  toolchain: fields.toolchain.optional().describe(`${fields.toolchain.description} Left out: none.`),
+  setup: fields.setup.optional().describe(`${fields.setup.description} Left out: none.`),
+  allowlist: fields.allowlist.optional().describe(`${fields.allowlist.description} Left out: none.`),
+  secrets: fields.secrets.optional().describe(`${fields.secrets.description} Left out: none.`),
+  settings: z.object(settingFields).partial().strict().optional().describe(`${SETTINGS_TEXT} Replaces the stored settings whole: one left out goes back to its default.`),
+  expected_version: z.number().int().min(1).optional().describe(`${EXPECTED_VERSION_TEXT} Leave it out to create a definition.`),
+};
+export type ApplySandboxInput = z.infer<z.ZodObject<typeof applySandboxShape>>;
