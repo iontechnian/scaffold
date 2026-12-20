@@ -70,6 +70,8 @@ export class FakeRepo implements Repo {
   readonly root = "/repo";
   worktrees = new Set<string>();
   checks: ScriptResult[] = [];
+  /** The worktrees each full check ran in, in order. */
+  checked: string[] = [];
   starts: string[] = [];
   pulls = 0;
   heads = 0;
@@ -100,7 +102,8 @@ export class FakeRepo implements Repo {
   async install() {
     return { code: 0, output: "ok    npm ci\nok    build" };
   }
-  async check() {
+  async check(ref: string) {
+    this.checked.push(ref);
     return this.checks.shift() ?? { code: 0, output: "ok    build\nok    tests" };
   }
   async ship(ref: string, bodyFile: string | null) {

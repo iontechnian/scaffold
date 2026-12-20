@@ -1,22 +1,33 @@
 import type { ConflictCase, MainMerge, MergeState, Repo, ScriptResult } from "./repo.js";
 
+/** Runs each command once every one queued before it has ended, whether it succeeded or not. */
+class Queue {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(fn, fn);
+    this.tail = next.catch(() => {});
+    return next;
+  }
+}
+
 /**
  * A `Repo` whose commands on the main checkout and the repository's shared refs run one at a time
  * (RUN-19). With several runs at once, two pipelines could otherwise pull main, fetch, add or remove
  * worktrees or push together, and git refuses a second writer of the same lock (`index.lock`,
- * `FETCH_HEAD`, a ref's lock). Commands that only touch one task's worktree (the checks, reading its
- * branch, its diff, and `start`'s install and build, run apart from its git part) run as they come.
+ * `FETCH_HEAD`, a ref's lock). The full checks run one at a time too, in a queue of their own
+ * (RUN-22, decisions.md D91): they share the sandbox's one Postgres, and two at once made its
+ * migrations time out. Commands that only touch one task's worktree (reading its branch, its diff,
+ * and `start`'s install and build, run apart from its git part) run as they come.
  */
 export class SerialRepo implements Repo {
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly git = new Queue();
+  private readonly checks = new Queue();
 
   constructor(private readonly inner: Repo) {}
 
-  /** Runs `fn` once every command queued before it has ended, whether it succeeded or not. */
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(fn, fn);
-    this.tail = next.catch(() => {});
-    return next;
+    return this.git.run(fn);
   }
 
   get root() {
@@ -41,8 +52,9 @@ export class SerialRepo implements Repo {
   install(ref: string) {
     return this.inner.install(ref);
   }
+  /** One check at a time, beside the git commands rather than behind them. */
   check(ref: string) {
-    return this.inner.check(ref);
+    return this.checks.run(() => this.inner.check(ref));
   }
   ship(ref: string, bodyFile: string | null) {
     return this.serial(() => this.inner.ship(ref, bodyFile));

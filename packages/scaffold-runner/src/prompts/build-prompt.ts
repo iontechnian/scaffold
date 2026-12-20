@@ -46,6 +46,13 @@ export const RUNNER_OWNS =
   "Commit your work but don't push, open or merge a PR, run /code-review, or change the task's status: the runner checks, pushes, reviews and hands off.";
 
 /**
+ * Who checks what (decisions.md D91): the agent runs the quick check, which never touches the
+ * sandbox's Postgres; the runner's check stage runs the full one, once per round.
+ */
+export const AGENT_CHECK =
+  "Run node scripts/task/check.mjs --quick from the worktree (build, typecheck and the SQLite tests of the packages you changed), not the full check: the runner runs the full check (Postgres, the smoke test, every package) after you.";
+
+/**
  * The first build agent's prompt (decisions.md D76 (5)): short, naming the task, the workflow and
  * the docs the task names; the briefing (RUN-8) after it.
  */
@@ -54,7 +61,7 @@ export function buildPrompt(i: BuildPromptInput): string {
   const lines = [
     `First build of ${i.ref}, started by the scaffold runner in the sandbox (SANDBOX=1); no person or coordinator is watching.`,
     `Read docs/task-workflow.md and follow its step 3 ("Build it"). The runner did steps 1 and 2: the task is claimed and its worktree is ${i.worktree} (branch ${i.branch}), installed and built. Work only there, with absolute paths.`,
-    `${RUNNER_OWNS} Before you finish, run node scripts/task/check.mjs from the worktree, and write the PR body (summary, how it was checked) to ${i.bodyFile}.`,
+    `${RUNNER_OWNS} Before you finish: ${AGENT_CHECK} Write the PR body (summary, how it was checked) to ${i.bodyFile}.`,
     "If the task can't be built as described (too thin, blocked, much bigger than described), stop and answer with status blocked and why.",
   ];
   if (i.earlier) lines.push(`An earlier attempt was parked and left work (${i.earlier}): read the task's latest comments, the runner's question and its answer included, and build on that work.`);
