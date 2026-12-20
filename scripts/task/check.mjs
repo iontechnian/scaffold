@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// scripts/task/check.mjs [--postgres] [--ui] [--allow-main]   (run it inside the task's worktree)
+// scripts/task/check.mjs [--quick | --postgres] [--ui] [--allow-main]   (run it inside the task's worktree)
 //
 // The checks docs/task-workflow.md asks for before a push, with short output: build, typecheck,
 // the tests on SQLite, the tests on Postgres (when SCAFFOLD_TEST_DATABASE_URL or
@@ -7,6 +7,9 @@
 // the MCP smoke test, and with --ui the Storybook build and story tests. One line per step; a
 // failing step adds only its failing tests' report (or its error output). A failed build stops
 // there; any other failure still runs the remaining steps, so one run shows everything to fix.
+// --quick is a runner build agent's check (decisions.md D91): build, typecheck and the SQLite tests
+// of only the workspaces the branch changes (committed or not, against origin/main), no Postgres,
+// no smoke test; the runner's check stage runs the full check afterwards, one at a time.
 // Exit codes: see lib/report.mjs.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +17,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
+import { quickWorkspaces } from "./lib/quick-workspaces.mjs";
 import { git, mainRoot } from "./lib/repo.mjs";
 import { fail, failed, main, ok, out, seconds, tail, usage } from "./lib/report.mjs";
 import { failureReport, testCounts } from "./lib/vitest-summary.mjs";
@@ -24,11 +28,13 @@ await main("check", async () => {
   let args;
   try {
     args = parseArgs({
-      options: { postgres: { type: "boolean", default: false }, ui: { type: "boolean", default: false }, "allow-main": { type: "boolean", default: false } },
+      options: { quick: { type: "boolean", default: false }, postgres: { type: "boolean", default: false }, ui: { type: "boolean", default: false }, "allow-main": { type: "boolean", default: false } },
     });
   } catch (e) {
-    throw usage(`${e.message}; usage: check [--postgres] [--ui] [--allow-main]`);
+    throw usage(`${e.message}; usage: check [--quick | --postgres] [--ui] [--allow-main]`);
   }
+  const quick = args.values.quick;
+  if (quick && (args.values.postgres || args.values.ui)) throw usage("--quick runs neither Postgres nor the UI checks; leave --postgres and --ui to the full check");
   const root = resolve(git(process.cwd(), ["rev-parse", "--show-toplevel"]));
   if (root === resolve(mainRoot()) && !args.values["allow-main"])
     throw usage("this is the main checkout, not a task's worktree: cd into .worktrees/<REF> first (--allow-main checks the main checkout on purpose)");
@@ -56,9 +62,10 @@ await main("check", async () => {
   step("typecheck", "npm", ["run", "typecheck"], { lines: 60 });
 
   // Each workspace's tests on their own, so the report names the package and keeps only failures.
-  const workspaces = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).workspaces.filter(
+  const allWorkspaces = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).workspaces.filter(
     (ws) => JSON.parse(readFileSync(join(root, ws, "package.json"), "utf8")).scripts?.test,
   );
+  const workspaces = quick ? quickWorkspaces(allWorkspaces, changedPaths(root)) : allWorkspaces;
   const runTests = (label, testEnv) => {
     const t = Date.now();
     let passed = 0;
@@ -82,7 +89,12 @@ await main("check", async () => {
   // The SQLite run must not pick up a Postgres URL from the environment.
   const sqliteEnv = { ...env };
   for (const prefix of ["SCAFFOLD_", "TASKER_", "SCAFFOLD_DEFAULT_"]) delete sqliteEnv[`${prefix}TEST_DATABASE_URL`];
-  runTests("test sqlite", sqliteEnv);
+  if (workspaces.length) runTests("test sqlite", sqliteEnv);
+  else out("skip  test sqlite (the branch changes no package with tests)");
+  if (quick) {
+    if (problems.length) throw fail(`failed: ${problems.join("; ")}`, details.join("\n\n"));
+    return void ok("quick check passed", "Postgres, the smoke test and the full check are the runner's");
+  }
 
   const { readEnv } = await import(pathToFileURL(join(root, "packages/platform-core/dist/index.js")).href);
   let pgUrl = readEnv("TEST_DATABASE_URL")?.trim() || process.env.SANDBOX_POSTGRES_URL?.trim() || null;
@@ -116,3 +128,13 @@ await main("check", async () => {
   if (problems.length) throw fail(`failed: ${problems.join("; ")}`, details.join("\n\n"));
   ok("check passed");
 });
+
+/** Files the worktree changes against its merge base with origin/main (commits, edits, new files), or null when that can't be read. */
+function changedPaths(root) {
+  const base = exec("git", ["merge-base", "origin/main", "HEAD"], { cwd: root });
+  if (!base.ok) return null;
+  const diff = exec("git", ["diff", "--name-only", base.stdout.trim()], { cwd: root });
+  const untracked = exec("git", ["ls-files", "--others", "--exclude-standard"], { cwd: root });
+  if (!diff.ok || !untracked.ok) return null;
+  return `${diff.stdout}\n${untracked.stdout}`.split("\n").map((l) => l.trim()).filter(Boolean);
+}
