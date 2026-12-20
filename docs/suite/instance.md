@@ -39,7 +39,7 @@ A new package, `scaffold-cli`, with a single bin, `scaffold`. It installs on its
 **Instance commands, over HTTP with a token.** These make up most of the CLI.
 
 - `scaffold login <url>` stores a profile (URL and token) in `~/.scaffold/cli.json`, readable by its owner only. `--profile <name>` and `SCAFFOLD_URL`/`SCAFFOLD_TOKEN` choose or override it. The first version asks for a token pasted from the token screen. A later one opens the browser, where the signed-in person approves a new CLI token (a follow-up task).
-- `scaffold user ...`, `scaffold token create | list | revoke`, `scaffold runner list | assign | remove`, `scaffold run list | end`, `scaffold sandbox-def create | update | show`, `scaffold prompt ...`, `scaffold playbook ...`, `scaffold settings ...`, `scaffold github ...`: one command group per `scaffold-admin` group today, each calling HTTP routes. A group whose operations have no route yet gets its routes in the same task. Admin-only operations are checked by the server (`requireAdmin`), so the CLI isn't a backdoor any more.
+- `scaffold user ...`, `scaffold token create | list | revoke`, `scaffold runner list | assign | remove`, `scaffold run list | end`, `scaffold sandbox list | show | apply` (definitions; `apply --file <def>.json` is `PUT /api/sandboxes/:sandbox`, D90), `scaffold prompt ...`, `scaffold playbook ...`, `scaffold settings ...`, `scaffold github ...`: one command group per `scaffold-admin` group today, each calling HTTP routes. A group whose operations have no route yet gets its routes in the same task. Admin-only operations are checked by the server (`requireAdmin`), so the CLI isn't a backdoor any more.
 - Output is a short table by default and the DTO itself with `--json`.
 
 **Host commands, beside the database.** These are only what can't go through HTTP: things that come before any user exists, or that touch the database itself. They read `SCAFFOLD_DATABASE_URL` and need no token.
@@ -49,7 +49,7 @@ A new package, `scaffold-cli`, with a single bin, `scaffold`. It installs on its
 
 **Sandbox commands, on the host that runs Docker.** This is RUN-10's launcher, folded in.
 
-- `scaffold sandbox up | down | status | logs | update <name>`: fetch the definition (D83) with the profile's token, build the container and volumes, inject the secrets held on this host, issue the runner's token (`POST /api/tokens`: an agent token for the signed-in person, D48 (5), D50; scoped to the runner's spaces once RUN-11 lands), and start the runner.
+- `scaffold sandbox up | down | status | logs | update <name>`: fetch the definition (D83) with the profile's token, build the container and volumes, inject the secrets held on this host, issue the runner's token (`POST /api/tokens`: an agent token for the signed-in person, D48 (5), D50; scoped to the runner's spaces once RUN-11 lands), and start the runner. They sit beside `scaffold sandbox apply --file <def>.json` (D90), which stores a definition or makes the stored one match the file; `update <name>` may call `apply` first, so a changed file and its rebuild are one step.
 - `scaffold sandbox daemon` is RUN-13: it polls the instance for requested actions, so a sandbox can be started from the web UI.
 - D69's reason still holds: the server never gets Docker access. The CLI does the Docker work on the host, with connections going outward (D70).
 

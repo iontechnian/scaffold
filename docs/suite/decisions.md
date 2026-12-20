@@ -88,13 +88,14 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D80](decisions/D80-an-admin-ends-a-lost-runner-s-open-run.md) (2026-12-16, RUN-16; amends D78 (1)) An admin ends a lost runner's open run: not while the runner is online, a running stage only when named, logged in the task's history
 - [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
 - [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply
-- [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from
+- [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from (amended by D90)
 - [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time
 - [D85](decisions/D85-budgets-per-run-and-per-task.md) (2026-12-17, RUN-12) Budgets per run and per task: in USD, set in the runner's settings, checked before each agent step, reported at registration; usage across sandboxes shown, not enforced
 - [D86](decisions/D86-postgres-only.md) (2026-12-19, planning; the person's decision; settles Q10) Postgres only: SQLite support removed, the storage rule becomes Postgres, a one-time SQLite importer
 - [D87](decisions/D87-always-authenticated-people-sign-in-everything-else-uses-tokens.md) (2026-12-19, planning; the person's decision) Always authenticated: people sign in to the web app with a session cookie, everything else uses tokens; no `none` mode
 - [D88](decisions/D88-mcp-over-http-only.md) (2026-12-19, planning; the person's decision; amends D40) MCP over HTTP only: the stdio server and `upload_file` are removed
 - [D89](decisions/D89-one-scaffold-cli-over-http.md) (2026-12-19, planning; the person's decision; amends D69 (1)) One `scaffold` CLI over HTTP: replaces `scaffold-admin` and the separate sandbox launcher
+- [D90](decisions/D90-sandbox-apply-one-declarative-write-for-definitions.md) (2026-12-20, RUN-20; amends D83 (4), (5), (7)) `sandbox apply`: one declarative write for sandbox definitions (`PUT /api/sandboxes/:sandbox`); the file wins over edits made in the web app
 
 ## Open questions
 
