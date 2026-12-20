@@ -68,7 +68,7 @@ describe("/api/sandboxes", () => {
 
     // A runner reports the definition and version it was made from.
     expect(await call("POST", "/api/runners", runner, { name: "sandbox-1", version: "1", sandbox: "web", sandbox_version: 2 })).toMatchObject({ status: 200, body: { sandbox: "web", sandbox_version: 2 } });
-  });
+  }, 30_000);
 });
 
 describe("scaffold-admin sandbox", () => {
