@@ -142,7 +142,7 @@ describe("a runner started with a stored sandbox definition", () => {
     await h.runner.register();
     expect(await h.svc.services.runners.get("sandbox-1")).toMatchObject({ sandbox: "box", sandbox_version: null });
     expect(lines[0]).toMatchObject({ level: "error", line: expect.stringContaining("a server older than RUN-9") });
-  }, 30_000);
+  });
 
   it("fails the registration, for the loop to retry, when reading the definition hits a transient error", async () => {
     h = await harness();

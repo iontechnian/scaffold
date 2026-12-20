@@ -27,7 +27,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --config ../../vitest.config.mjs"
   },
   "dependencies": {
     "@scaffold/diagram-core": "0.1.0",
