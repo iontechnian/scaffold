@@ -77,6 +77,16 @@ describe("/api/sandboxes", () => {
     });
     expect(await call("PUT", "/api/sandboxes/box", admin, { setup: [], expected_version: 1 })).toMatchObject({ status: 409, body: { error: "CONFLICT" } });
     expect(await call("PUT", "/api/sandboxes/box", admin, { name: "web" })).toMatchObject({ status: 400, body: { error: "VALIDATION" } });
+    // A body that is missing, isn't JSON or misspells a field fails instead of resetting the definition.
+    const raw = async (text: string | undefined) => {
+      const res = await a.request("/api/sandboxes/box", { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${admin}` }, body: text });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    expect(await raw(undefined)).toMatchObject({ status: 400, body: { error: "VALIDATION", message: expect.stringContaining("missing or isn't JSON") } });
+    expect(await raw('{"setup": ["ma')).toMatchObject({ status: 400, body: { error: "VALIDATION" } });
+    expect(await raw("[]")).toMatchObject({ status: 400, body: { error: "VALIDATION", message: expect.stringContaining("isn't a JSON object") } });
+    expect(await call("PUT", "/api/sandboxes/box", admin, { setup: ["make"], allowlists: ["github.com"] })).toMatchObject({ status: 400, body: { error: "VALIDATION" } });
+    expect(await call("GET", "/api/sandboxes/box", admin)).toMatchObject({ status: 200, body: { version: 2, setup: ["make"] } });
     expect(await call("PUT", "/api/sandboxes/web", admin, { spaces: ["WEB"], secrets: ["GH_TOKEN"] })).toMatchObject({ status: 200, body: { outcome: "updated", from_version: 2, sandbox: { version: 3, image: null, settings: {} } } });
 
     // A runner reports the definition and version it was made from.

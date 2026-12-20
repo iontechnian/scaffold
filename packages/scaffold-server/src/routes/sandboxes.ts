@@ -1,6 +1,6 @@
 import { applySandboxShape, createSandboxShape, updateSandboxShape } from "@scaffold/runner-core";
 import type { App } from "../env.js";
-import { body } from "./body.js";
+import { body, strictBody } from "./body.js";
 
 /**
  * Sandbox definitions (RUN-9, docs/suite/runner.md §2, decisions.md D83): anyone signed in lists and
@@ -23,7 +23,7 @@ export function registerSandboxRoutes(app: App) {
   });
   app.put("/api/sandboxes/:sandbox", async (c) => {
     const svc = c.get("svc");
-    return c.json(await svc.services.sandboxes.apply(svc.services, await body(c, applySandboxShape), c.req.param("sandbox")));
+    return c.json(await svc.services.sandboxes.apply(svc.services, await strictBody(c, applySandboxShape), c.req.param("sandbox")));
   });
   app.patch("/api/sandboxes/:sandbox", async (c) => {
     const svc = c.get("svc");
