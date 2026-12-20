@@ -132,6 +132,30 @@ describe("follow-ups and parking", () => {
     expect(h.agents.reviewRequests[1]!.prompt).toContain("--first-parent --no-merges sha2..HEAD");
   });
 
+  it("each round runs the full check once, in the check stage; the agents are told to run only the quick one (D91)", async () => {
+    h = await harness({ merges: true });
+    h.agents.reviews.push({ structured: { findings: [{ title: "Missing hint", severity: "high", file: "src/a.ts", line: 3, detail: "Add a hint." }] } });
+    h.repo.checks.push({ code: 1, output: "ok    build\nFAIL  test postgres in runner-core" });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    // Build, then a failed check; follow-up, check; review findings; follow-up, check: one full check per round.
+    const lines = stageLines(run!);
+    expect(lines.filter((l) => l.startsWith("check "))).toHaveLength(3);
+    expect(h.repo.checked).toEqual(["WEB-1", "WEB-1", "WEB-1"]);
+    const prompts = h.agents.buildRequests.map((r) => r.prompt);
+    expect(prompts).toHaveLength(3);
+    for (const p of prompts) {
+      expect(p).toContain("node scripts/task/check.mjs --quick");
+      expect(p).toContain("the runner runs the full check");
+      expect(p).not.toMatch(/run node scripts\/task\/check\.mjs from/);
+    }
+    expect(prompts[1]).toContain("The runner's full check (node scripts/task/check.mjs) failed");
+    // Nothing sends the agent to the sandbox's Postgres, which the runner's checks use one at a time.
+    for (const p of prompts) expect(p).not.toMatch(/SCAFFOLD_TEST_DATABASE_URL=/);
+    expect(prompts[1]).toContain("don't point any test at the sandbox's Postgres");
+  });
+
   it("failing checks and red CI go to follow-ups; past the retry limit the task is parked with a question", async () => {
     h = await harness({ merges: true });
     h.repo.checks.push({ code: 1, output: "ok    build\nFAIL  tests (2 failed)" });

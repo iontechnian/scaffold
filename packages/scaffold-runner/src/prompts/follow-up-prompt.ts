@@ -1,5 +1,5 @@
 import type { Finding } from "../review/findings.js";
-import { RUNNER_OWNS } from "./build-prompt.js";
+import { AGENT_CHECK, RUNNER_OWNS } from "./build-prompt.js";
 import type { DisputedFinding } from "../decisions/review-finding.js";
 
 /** Why a follow-up build runs (runner.md §5's follow-up and waiting rows). */
@@ -13,7 +13,7 @@ export type FollowUpReason =
 
 /** The prompt that resumes the build session for a follow-up (the session already has the task). */
 export function followUpPrompt(reason: FollowUpReason, wt: string): string {
-  const finish = `Then run node scripts/task/check.mjs from ${wt} and commit. ${RUNNER_OWNS}`;
+  const finish = `Then commit, in ${wt}. ${AGENT_CHECK} ${RUNNER_OWNS}`;
   switch (reason.kind) {
     case "findings":
       return [
@@ -23,7 +23,11 @@ export function followUpPrompt(reason: FollowUpReason, wt: string): string {
         finish,
       ].join("\n");
     case "check":
-      return [`node scripts/task/check.mjs failed in ${wt}.`, reason.output ? "```\n" + reason.output + "\n```" : "Run it to see the failures.", `Fix the cause. ${finish}`].join("\n");
+      return [
+        `The runner's full check (node scripts/task/check.mjs) failed in ${wt}.`,
+        reason.output ? "```\n" + reason.output + "\n```" : "Its output wasn't kept: run the failing package's tests (npm test in its folder) to see the failures.",
+        `Fix the cause. Reproduce on SQLite (npm test in the failing package, with no database URL); don't point any test at the sandbox's Postgres (SANDBOX_POSTGRES_URL), which another run's check may be using: a failure only Postgres shows is fixed from its output, and the runner's next check confirms it. ${finish}`,
+      ].join("\n");
     case "ci":
       return `CI is red on ${reason.pr} (${reason.summary}). See why with gh pr checks ${reason.pr} and gh run view --log-failed, fix it in ${wt}. ${finish}`;
     case "changes-requested":

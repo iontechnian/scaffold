@@ -374,7 +374,24 @@ describe("SerialRepo", () => {
     const repo = new SerialRepo(inner);
     const all = [repo.pullMain().catch(() => log.push("pull rejected")), repo.deleteBranch("b"), repo.check("WEB-1")];
     await Promise.all(all);
-    expect(log).toEqual(["check", "pull start", "pull end", "pull rejected", "delete start", "delete end"]);
+    expect(log).toEqual(["pull start", "check", "pull end", "pull rejected", "delete start", "delete end"]);
+  });
+
+  it("runs the full checks one at a time, in their own queue beside the git commands (D91)", async () => {
+    const log: string[] = [];
+    const slow = (name: string, ms: number, fail = false) => async () => {
+      log.push(`${name} start`);
+      await new Promise((r) => setTimeout(r, ms));
+      log.push(`${name} end`);
+      if (fail) throw new Error(`${name} failed`);
+      return { code: 0, output: "" };
+    };
+    const checks: Record<string, () => Promise<unknown>> = { "WEB-1": slow("check WEB-1", 10, true), "WEB-2": slow("check WEB-2", 10) };
+    const inner = { root: "/repo", pullMain: slow("pull", 30), check: (ref: string) => checks[ref]!() } as unknown as Repo;
+    const repo = new SerialRepo(inner);
+    await Promise.all([repo.pullMain(), repo.check("WEB-1").catch(() => log.push("check WEB-1 rejected")), repo.check("WEB-2")]);
+    // The second check waits for the first (even a failed one), not for the pull.
+    expect(log).toEqual(["pull start", "check WEB-1 start", "check WEB-1 end", "check WEB-1 rejected", "check WEB-2 start", "check WEB-2 end", "pull end"]);
   });
 
   it("start sets up the worktree in turn (--no-build), then installs and builds beside the others", async () => {

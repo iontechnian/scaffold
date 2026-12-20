@@ -81,7 +81,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D73](decisions/D73-a-task-is-released-by-its-status.md) (2026-12-16, RUN-1; settles Q13) A task is released by its status: `todo` in a space assigned to the runner
 - [D74](decisions/D74-runners-and-runs-are-their-own-module.md) (2026-12-16, RUN-1; settles Q14) Runners and runs are their own module, `runner`
 - [D75](decisions/D75-merge-mode-the-runner-leaves-the-merge-to-the-person-by-default.md) (2026-12-16, RUN-1) Merge mode: by default the runner reviews but leaves the merge to the person
-- [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code
+- [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code (amended by D91)
 - [D77](decisions/D77-runners-registration-heartbeats-and-released-work.md) (2026-12-16, RUN-3) Runners: owned by the actor that registered them, heartbeats without activity, online for 90 s, released work through Tasker's services
 - [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
@@ -89,13 +89,14 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
 - [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply
 - [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from (amended by D90)
-- [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time
+- [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time (amended by D91)
 - [D85](decisions/D85-budgets-per-run-and-per-task.md) (2026-12-17, RUN-12) Budgets per run and per task: in USD, set in the runner's settings, checked before each agent step, reported at registration; usage across sandboxes shown, not enforced
 - [D86](decisions/D86-postgres-only.md) (2026-12-19, planning; the person's decision; settles Q10) Postgres only: SQLite support removed, the storage rule becomes Postgres, a one-time SQLite importer
 - [D87](decisions/D87-always-authenticated-people-sign-in-everything-else-uses-tokens.md) (2026-12-19, planning; the person's decision) Always authenticated: people sign in to the web app with a session cookie, everything else uses tokens; no `none` mode
 - [D88](decisions/D88-mcp-over-http-only.md) (2026-12-19, planning; the person's decision; amends D40) MCP over HTTP only: the stdio server and `upload_file` are removed
 - [D89](decisions/D89-one-scaffold-cli-over-http.md) (2026-12-19, planning; the person's decision; amends D69 (1)) One `scaffold` CLI over HTTP: replaces `scaffold-admin` and the separate sandbox launcher
 - [D90](decisions/D90-sandbox-apply-one-declarative-write-for-definitions.md) (2026-12-20, RUN-20; amends D83 (4), (5), (7)) `sandbox apply`: one declarative write for sandbox definitions (`PUT /api/sandboxes/:sandbox`); the file wins over edits made in the web app
+- [D91](decisions/D91-the-runner-owns-the-full-check.md) (2026-12-20, RUN-22; amends D76 (5), D84 (7)) The runner owns the full check: build and follow-up agents run `check.mjs --quick`, the check stage runs the full check once per round, one check at a time
 
 ## Open questions
 
