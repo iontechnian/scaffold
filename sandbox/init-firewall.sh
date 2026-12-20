@@ -18,7 +18,8 @@ DOMAINS=(
   api.anthropic.com console.anthropic.com claude.ai platform.claude.com
   statsig.com sentry.io
   github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com
-  cdn.playwright.dev playwright.download.prss.microsoft.com playwright.azureedge.net
+  # Playwright 1.6x fetches Chromium as Chrome for Testing: cdn.playwright.dev redirects to storage.googleapis.com.
+  cdn.playwright.dev playwright.download.prss.microsoft.com playwright.azureedge.net storage.googleapis.com
 )
 # shellcheck disable=SC2206
 DOMAINS+=(${EXTRA_DOMAINS:-})
