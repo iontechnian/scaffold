@@ -4,6 +4,7 @@ import { ScaffoldApiError } from "./scaffold/scaffold-api.js";
 import { RUNNER_HEARTBEAT_INTERVAL_MS } from "@scaffold/runner-core";
 import { RunPipeline } from "./run/pipeline.js";
 import { isTransient } from "./scaffold/transient.js";
+import { Reachability } from "./scaffold/reachability.js";
 import { RunContext, type RunnerDeps } from "./run/run-context.js";
 import { park } from "./run/park.js";
 import { budgetLine } from "./run/budget.js";
@@ -64,12 +65,16 @@ export class Runner {
   /** Set when a drive ends well, so the loop polls again at once instead of resting. */
   private woken = false;
   private wakeUp: (() => void) | null = null;
+  /** Shared by the registration, the heartbeat and the poll loop, so an outage is logged once and its end once (RUN-21). */
+  readonly reachability: Reachability;
 
   constructor(
     private readonly deps: RunnerDeps,
     private readonly version: string,
+    now: () => number = Date.now,
   ) {
     this.waiting = new WaitingRun(deps);
+    this.reachability = new Reachability(deps.log, deps.config.scaffoldUrl, now);
   }
 
   get stopped() {
@@ -131,9 +136,7 @@ export class Runner {
 
   /** Beats every 30 s until stopped, and renews the leases every LEASE_RENEW_MS (`renewLeases`). Misses are logged, never fatal. */
   heartbeats(): void {
-    const { api, config, log } = this.deps;
-    const beat = () => api.heartbeat(config.name).catch((e) => log.error(`heartbeat failed: ${(e as Error).message}`));
-    const timers = [setInterval(beat, RUNNER_HEARTBEAT_INTERVAL_MS), setInterval(() => void this.renewLeases(), LEASE_RENEW_MS)];
+    const timers = [setInterval(() => void this.beat(), RUNNER_HEARTBEAT_INTERVAL_MS), setInterval(() => void this.renewLeases(), LEASE_RENEW_MS)];
     for (const t of timers) t.unref();
     this.stopper.signal.addEventListener("abort", () => timers.forEach(clearInterval), { once: true });
   }
@@ -247,6 +250,29 @@ export class Runner {
     const results = await Promise.all(drives);
     await this.idle();
     return worked && results.every(Boolean);
+  }
+
+  /** One heartbeat. A miss is logged and never thrown; scaffold being unreachable is logged once for the outage (`reachability`). */
+  async beat(): Promise<void> {
+    const { api, config, log } = this.deps;
+    try {
+      await api.heartbeat(config.name);
+      this.reachability.reached();
+    } catch (e) {
+      if (!this.reachability.failed(e)) log.error(`heartbeat failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** One poll as the loop makes it: an error is logged (scaffold being unreachable once for the outage) and answers false. */
+  async pollLogged(): Promise<boolean> {
+    try {
+      const worked = await this.poll();
+      this.reachability.reached();
+      return worked;
+    } catch (e) {
+      if (!this.reachability.failed(e)) this.deps.log.error(`poll failed: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /** Resolves once no run is being driven. */
@@ -404,9 +430,10 @@ export class Runner {
     for (;;) {
       try {
         await this.register();
+        this.reachability.reached();
         break;
       } catch (e) {
-        log.error(`registering failed: ${(e as Error).message}`);
+        if (!this.reachability.failed(e)) log.error(`registering failed: ${(e as Error).message}`);
         await sleep(config.pollSeconds * 1000, this.stopper.signal);
         if (this.stopped) return;
       }
@@ -414,12 +441,7 @@ export class Runner {
     this.heartbeats();
     while (!this.stopped) {
       this.woken = false;
-      let worked = false;
-      try {
-        worked = await this.poll();
-      } catch (e) {
-        log.error(`poll failed: ${(e as Error).message}`);
-      }
+      const worked = await this.pollLogged();
       if (!worked) await this.rest(config.pollSeconds * 1000);
     }
     await this.idle();
