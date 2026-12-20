@@ -11,13 +11,18 @@ import { UsageTally, type TallyTotals } from "./usage-tally.js";
  * timestamps. Null when the session's transcript isn't found.
  */
 export async function transcriptUsage(projectsDir: string, sessionId: string, since: string): Promise<TallyTotals | null> {
+  const tally = new UsageTally();
+  return (await addTranscript(projectsDir, sessionId, since, tally)) ? tally.totals() : null;
+}
+
+/** Adds what `transcriptUsage` reads to a tally, which keeps each message once (its highest counts); false when the transcript isn't found. */
+export async function addTranscript(projectsDir: string, sessionId: string, since: string, tally: UsageTally): Promise<boolean> {
   const project = await findProject(projectsDir, sessionId);
-  if (!project) return null;
+  if (!project) return false;
   const files = [join(project, `${sessionId}.jsonl`)];
   const subagents = join(project, sessionId, "subagents");
   for (const f of await readdir(subagents).catch(() => [] as string[])) if (f.endsWith(".jsonl")) files.push(join(subagents, f));
   const from = Date.parse(since);
-  const tally = new UsageTally();
   for (const file of files) {
     const text = await readFile(file, "utf8").catch(() => "");
     for (const line of text.split("\n")) {
@@ -34,7 +39,7 @@ export async function transcriptUsage(projectsDir: string, sessionId: string, si
       tally.add(entry.message);
     }
   }
-  return tally.totals();
+  return true;
 }
 
 /** The project directory holding the session's transcript (one per working directory). */
