@@ -10,10 +10,25 @@ import type { RunContext } from "./run-context.js";
  * (an agent that forgot), and the result comment names each item left open, with the agent's reason.
  */
 
-/** Keeps a build or follow-up agent's checklist report: finished items add up, the latest list of open ones wins. */
-export function noteChecklist(ctx: RunContext, reply: BuildReply): void {
+/**
+ * Keeps a build or follow-up agent's checklist report. Finished items add up across replies, except
+ * that an item a later reply names as left is no longer counted done (it reverted that work or
+ * unticked it), and the latest list of open items wins. References are resolved against the task's
+ * checklist, so an item given by text in one reply and by id in another still matches; one that
+ * names no item (or when the checklist can't be read) is compared as given.
+ */
+export async function noteChecklist(ctx: RunContext, reply: BuildReply): Promise<void> {
   if (!reply.checklistDone?.length && !reply.checklistLeft) return;
-  const done = [...new Set([...(ctx.notes.checklistDone ?? []), ...(reply.checklistDone ?? [])])];
+  let items: ChecklistItemView[] = [];
+  try {
+    items = (await ctx.deps.api.getTask(ctx.ref)).checklist ?? [];
+  } catch (e) {
+    rethrowTransient(e);
+    ctx.deps.log.error(`${ctx.label}: reading the checklist failed: ${(e as Error).message}`);
+  }
+  const key = (ref: string) => findItem(items, ref)?.id ?? ref.trim();
+  const left = new Set((reply.checklistLeft ?? []).map((l) => key(l.item)));
+  const done = [...new Set([...(ctx.notes.checklistDone ?? []), ...(reply.checklistDone ?? [])].map(key))].filter((k) => !left.has(k));
   ctx.note({ checklistDone: done, ...(reply.checklistLeft ? { checklistLeft: reply.checklistLeft } : {}) });
 }
 

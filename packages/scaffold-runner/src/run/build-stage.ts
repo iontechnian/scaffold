@@ -64,7 +64,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
-    noteChecklist(ctx, reply);
+    await noteChecklist(ctx, reply);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);
   } catch (e) {
     rethrowTransient(e);

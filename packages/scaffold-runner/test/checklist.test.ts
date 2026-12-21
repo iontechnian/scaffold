@@ -57,6 +57,25 @@ describe("the task's checklist through a run", () => {
     expect(h.agents.buildRequests[1]!.prompt).toContain(CHECKLIST_FOLLOW_UP);
   });
 
+  it("an item a follow-up reports left (here by text, after the build reported it done by id) stays open and is named", async () => {
+    const h = await open({ merges: true });
+    const [a, b, c] = await withChecklist();
+    // The build agent reports every item done; the form is left unticked, as the follow-up's untick
+    // leaves it (the runner ticks only at hand-off, so the order doesn't matter here).
+    await h!.svc.services.checklists.editChecklist({ task: "WEB-1", check: [b!, c!] });
+    h.agents.builds.push({ structured: { status: "done", summary: "Built it.", checklist_done: [a, b, c], checklist_left: [] } });
+    h.agents.reviews.push({ structured: { findings: [{ title: "Wrong form", severity: "high", file: "src/a.ts", line: 3, detail: "Revert the form." }] } });
+    // The follow-up reverts the form and reports it left, by its text (case aside).
+    h.agents.builds.push({ structured: { status: "done", summary: "Reverted the form.", checklist_left: [{ item: "add the form", reason: "reverted after the review" }] } });
+    await h.runner.tick();
+
+    const t = await task("WEB-1");
+    expect(t.checklist.map((i) => [i.id, i.checked])).toEqual([[a, false], [b, true], [c, true]]);
+    const body = await resultOf("WEB-1");
+    expect(body).toContain("- Checklist: 2 of 3 done; left open:");
+    expect(body).toContain("  - Add the form: reverted after the review");
+  });
+
   it("with the PR left for the person, an item nobody reported is named as open without a reason", async () => {
     const h = await open();
     await withChecklist();

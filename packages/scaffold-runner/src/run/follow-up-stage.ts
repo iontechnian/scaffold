@@ -45,7 +45,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
     if (!result.ok) return await ctx.fail(stage, `${prefix}: agent error: ${result.error}`, `The follow-up agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${reply.summary}`, `The follow-up agent stopped: ${reply.summary}`, extra);
-    noteChecklist(ctx, reply);
+    await noteChecklist(ctx, reply);
     if (reply.disputed?.length) {
       const s = await settleDisputed(ctx, reply.disputed);
       if (s.aborted) return void (await stage.end("skipped", stopped(s), extra));
@@ -65,7 +65,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
         if (!again.ok) return await ctx.fail(stage, `${prefix}: agent error: ${again.error}`, `The follow-up agent stopped with an error: ${again.error}`, more);
         const second = buildReply(again.structured);
         if (second.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${second.summary}`, `The follow-up agent stopped: ${second.summary}`, more);
-        noteChecklist(ctx, second);
+        await noteChecklist(ctx, second);
         if (second.disputed?.length) {
           const list = second.disputed.map((d) => `- **${d.finding}**: ${d.reason}`).join("\n");
           return await ctx.fail(stage, `${prefix}: upheld finding(s) disputed again`, `A decision agent upheld review findings the build agent disputed, and it disputes them again:\n\n${list}`, more);
