@@ -1,7 +1,7 @@
 import type { RunDTO, RunStageDTO } from "@scaffold/runner-core";
 import type { OversizedTrigger } from "../decisions/oversized-task.js";
 import type { StuckTrigger } from "../decisions/stuck.js";
-import { SUMMARY, countsAsRetry } from "./stage-summaries.js";
+import { SUMMARY, asksPerson, countsAsRetry, limitedFollowUp } from "./stage-summaries.js";
 
 /** What an active run does next, read from its recorded stages (runner.md §5's table). */
 export type NextStep =
@@ -10,14 +10,15 @@ export type NextStep =
   | { kind: "build"; resume: boolean }
   | { kind: "check" }
   | { kind: "review"; reReview: boolean }
-  | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "interrupted" }
+  | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "changes-requested" | "interrupted" }
   | { kind: "hand-off" }
   | { kind: "finish-hand-off" }
   /**
    * With `oversized` (a blocked build) or `stuck` (the retry limit), a decision agent is asked first
-   * (runner.md §6's oversized-task and stuck points).
+   * (runner.md §6's oversized-task and stuck points). `question` when a decision agent left the call
+   * to the person, so the park asks them (RUN-26); otherwise it reports a problem they fix.
    */
-  | { kind: "park"; reason: string; oversized?: OversizedTrigger; stuck?: StuckTrigger };
+  | { kind: "park"; reason: string; question?: boolean; oversized?: OversizedTrigger; stuck?: StuckTrigger };
 
 /** The stages of the current round: those after the last hand-off (a run starts a new round when it leaves `waiting`). */
 export function currentRound(stages: RunStageDTO[]): RunStageDTO[] {
@@ -48,7 +49,12 @@ export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retry
   if (!last) return { kind: "prepare" };
   if (last.status === "running") return { kind: "close-interrupted", stage: last };
   const summary = last.summary ?? "";
-  const failed = (why: string) => ({ kind: "park" as const, reason: `${last.stage} failed: ${summary || why}` });
+  // The stage's name once: a summary that already starts with it (an older runner's "review failed: ...") isn't prefixed again (RUN-26).
+  const failed = (why: string) => ({
+    kind: "park" as const,
+    reason: summary.startsWith(`${last.stage} failed`) ? summary : `${last.stage} failed: ${summary || why}`,
+    ...(asksPerson(summary) ? { question: true } : {}),
+  });
   const retryOr = (step: NextStep): NextStep =>
     retriesUsed(stages) >= retryLimit ? { kind: "park", reason: `retry limit reached (${retryLimit} follow-ups): ${summary}`, stuck: { retryLimit, summary } } : step;
   switch (last.stage) {
@@ -79,7 +85,9 @@ export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retry
       return failed("the review agent didn't finish");
     case "follow-up":
       if (last.status === "succeeded") return { kind: "check" };
-      return last.status === "skipped" ? { kind: "follow-up", reason: "interrupted" } : failed("the follow-up didn't finish");
+      // A follow-up a usage limit stopped is sent again with its own reason (RUN-26); one the runner stopped carries on.
+      if (last.status === "skipped") return { kind: "follow-up", reason: limitedFollowUp(last.summary) ?? "interrupted" };
+      return failed("the follow-up didn't finish");
     case "hand-off":
       if (last.status === "succeeded") return { kind: "finish-hand-off" };
       return last.status === "skipped" ? { kind: "hand-off" } : failed("the hand-off didn't go through");

@@ -100,8 +100,12 @@ export class RunPipeline {
               : step.reason === "check"
                 ? { kind: "check" as const, output: n.checkOutput ?? null }
                 : step.reason === "ci"
-                  ? { kind: "ci" as const, pr, summary: run.stages.at(-1)?.summary ?? "CI red" }
-                  : { kind: "interrupted" as const };
+                  ? // The last check's summary: after a usage limit the last stage is the skipped follow-up.
+                    { kind: "ci" as const, pr, summary: run.stages.findLast((s) => s.stage === "check")?.summary ?? "CI red" }
+                  : step.reason === "changes-requested"
+                    ? // As WaitingRun gave it: the person's feedback since the last hand-off.
+                      { kind: "changes-requested" as const, pr, since: run.stages.findLast((s) => s.stage === "hand-off")?.ended_at ?? run.updated_at }
+                    : { kind: "interrupted" as const };
           await followUpStage(ctx, reason);
           break;
         }
@@ -114,10 +118,10 @@ export class RunPipeline {
         case "park":
           // Past a budget the park's own reason comes first, with the budget's numbers after it, and
           // no decision agent is asked (oversized or stuck): there is nothing left to spend on it.
-          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`);
+          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`, { question: step.question });
           else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
           else if (step.stuck) await stuckOrPark(ctx, step.reason, step.stuck);
-          else await park(ctx, step.reason);
+          else await park(ctx, step.reason, { question: step.question });
           return;
       }
     }

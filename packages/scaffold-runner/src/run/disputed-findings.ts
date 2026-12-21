@@ -1,3 +1,4 @@
+import type { UsageLimit } from "../agents/usage-limit.js";
 import { decide } from "../decisions/decide.js";
 import { reviewFindingCase, type DisputedFinding } from "../decisions/review-finding.js";
 import type { Finding } from "../review/findings.js";
@@ -13,6 +14,8 @@ export interface Settlement {
   parked: string | null;
   /** The runner stopped a decision agent (a shutdown). */
   aborted: boolean;
+  /** The usage limit that stopped a decision agent (RUN-26), when one did. */
+  limit?: UsageLimit | null;
 }
 
 /** A deferred finding's task, unless an open task with its title is in the space already (a restart after creating it, or the same work filed before). */
@@ -41,7 +44,7 @@ export async function settleDisputed(ctx: RunContext, disputed: { finding: strin
     const finding: Finding | { title: string } = known.find((f) => f.title === d.finding) ?? { title: d.finding };
     const one: DisputedFinding = { finding, reason: d.reason };
     const r = await decide(ctx, reviewFindingCase(ctx.task, ctx.run.pr ?? "the PR", one, diff, since));
-    if (r.kind === "aborted") return { ...out, aborted: true };
+    if (r.kind === "aborted") return { ...out, aborted: true, limit: r.limit ?? null };
     if (r.kind === "park") return { ...out, parked: `"${d.finding}": ${r.reason}` };
     const reply = r.reply;
     if (reply.decision === "follow_up") out.upheld.push(one);

@@ -27,6 +27,7 @@ export type { Agents, AgentRequest, AgentResult } from "./agents/agents.js";
 export { SdkAgents } from "./agents/sdk-agents.js";
 export { ScopedAgents } from "./agents/scoped-agents.js";
 export { BudgetAgents } from "./agents/budget-agents.js";
+export { PausingAgents, UsagePause, DEFAULT_LIMIT_PAUSE_MS, isLimitText, resetFromText, type UsageLimit } from "./agents/usage-limit.js";
 export { readBudget, remainingUsd, budgetReached, budgetLine, BUDGET_STOP, type BudgetCheck } from "./run/budget.js";
 export { sessionTotals, priorSessionUsage } from "./agents/session-usage.js";
 export { buildPrompt, buildReply, BUILD_REPLY_SCHEMA, CHECKLIST_NOTE, CHECKLIST_FOLLOW_UP } from "./prompts/build-prompt.js";

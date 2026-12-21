@@ -26,11 +26,11 @@ export async function stuckOrPark(ctx: RunContext, why: string, trigger: StuckTr
   const handedBack = await handedBackBefore(ctx);
   const d = await decide(ctx, stuckCase(ctx.task, ctx.run.stages, trigger, { checkOutput: n.checkOutput ?? null, findings: n.findings ?? null, handedBack }, ctx.run.pr, since));
   if (d.kind === "aborted") return;
-  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
+  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`, { question: true });
   const reply = d.reply;
   if (reply.decision === "split") return splitTask(ctx, why, reply.payload.tasks, reply.reason);
   // The reply schema doesn't offer hand_back once handed back; should one come anyway, it parks.
-  if (reply.decision !== "hand_back" || handedBack) return park(ctx, `${why}; a decision agent parked it: ${reply.reason}`);
+  if (reply.decision !== "hand_back" || handedBack) return park(ctx, `${why}; a decision agent parked it: ${reply.reason}`, { question: true });
   await api.addComment(
     ctx.ref,
     [

@@ -169,8 +169,11 @@ describe("merge_conflict: a conflict when catching up a waiting PR", () => {
     await h!.runner.tick();
     const [run] = await runsOf("WEB-1");
     expect(run!.status).toBe("parked");
+    // The person resolves the conflict themselves; there is nothing to answer (RUN-26).
     const q = await lastComment("WEB-1");
-    expect(q.kind).toBe("question");
+    expect(q.kind).toBe("progress");
+    expect(q.body).toContain("Nothing here needs an answer");
+    expect(q.body).not.toContain("Answer here");
     expect(q.body).toContain("still unmerged: src/a.ts");
     expect(h!.repo.aborted).toBe(1);
   });
