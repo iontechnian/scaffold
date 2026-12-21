@@ -7,7 +7,9 @@ import { ScaffoldError, legacyEnvNotice, readEnv, type ActorKind } from "@scaffo
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { stdioStartup } from "./mcp-stdio-startup.js";
 import { mcpServerInfo, openServer } from "./modules.js";
+import { checkStartupDatabaseUrl } from "./startup-database.js";
 
+checkStartupDatabaseUrl();
 // The served modules, and Docs' data directory when Docs is among them (mcp-stdio-startup.ts).
 let startup: ReturnType<typeof stdioStartup>;
 try {

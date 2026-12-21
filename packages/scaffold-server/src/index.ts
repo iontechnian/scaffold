@@ -13,6 +13,7 @@ import { createAuthenticate } from "./auth.js";
 import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
+import { checkStartupDatabaseUrl } from "./startup-database.js";
 import { ERROR_STATUS } from "./error-status.js";
 import { githubSyncInterval, startGitHubPoller } from "./github-poller.js";
 import { syncPasses } from "./github-sync-passes.js";
@@ -38,6 +39,7 @@ if (AUTH !== "none" && AUTH !== "token") {
   process.exit(1);
 }
 
+checkStartupDatabaseUrl();
 const DATA_DIR = startupDataDir();
 // Signs asset content URLs for the web app (decisions.md D41); the key lives in the data dir.
 let contentUrls: ContentUrlSigner;
