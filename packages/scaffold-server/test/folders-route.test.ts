@@ -7,12 +7,13 @@ import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerFolderRoutes } from "../src/routes/folders.js";
 import { registerListRoutes } from "../src/routes/lists.js";
 import { validationError } from "../src/validation-error.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 let svc: ServerScaffold;
 let app: Hono<Env>;
 
 beforeEach(async () => {
-  svc = await openServer({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
+  svc = await openServer({ databaseUrl: await testDatabaseUrl(), actor: { id: "elly", kind: "human" } });
   await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
   app = new Hono<Env>();
   app.use(async (c, next) => {

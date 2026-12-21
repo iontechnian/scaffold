@@ -11,11 +11,11 @@ import type { Env } from "../src/env.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-asset-route-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-asset-route-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

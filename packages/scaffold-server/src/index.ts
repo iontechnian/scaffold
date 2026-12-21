@@ -139,7 +139,7 @@ const tokens = AUTH === "token" ? await svc.services.tokens.countTokens() : 0;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
   console.log(`scaffold web UI: ${base}   MCP endpoint: ${base}/mcp (${MCP_MODULES.map((m) => m.name).join(", ")})`);
-  console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR ?? "in memory"}`);
+  console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
   const deprecated = legacyEnvNotice();

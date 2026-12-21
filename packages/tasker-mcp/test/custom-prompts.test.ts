@@ -4,12 +4,13 @@ import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as composeMcpServer, type McpModule } from "@scaffold/platform-mcp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMcpServer, taskerMcp } from "../src/server.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 let svc: TaskerService;
 const clients: Client[] = [];
 
 beforeEach(async () => {
-  svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "admin", kind: "human" } });
+  svc = await TaskerService.open({ databaseUrl: await testDatabaseUrl(), actor: { id: "admin", kind: "human" } });
 });
 
 afterEach(async () => {

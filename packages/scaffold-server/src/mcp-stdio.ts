@@ -27,7 +27,7 @@ const svc = await openServer({ actor: { id: actorId, kind: actorKind, display_na
 const server = await createMcpServer(svc, modules, mcpServerInfo);
 await server.connect(new StdioServerTransport());
 console.error(
-  `${mcpServerInfo.name} MCP server ready (actor: ${svc.actor.id}, modules: ${modules.map((m) => m.name).join(", ")}, db: ${svc.location}, files: ${dataDir ?? (modules.some((m) => m.name === "docs") ? "in memory" : "not served")})`,
+  `${mcpServerInfo.name} MCP server ready (actor: ${svc.actor.id}, modules: ${modules.map((m) => m.name).join(", ")}, db: ${svc.location}, files: ${dataDir ?? "not served"})`,
 );
 const deprecated = legacyEnvNotice();
 if (deprecated) console.error(deprecated);

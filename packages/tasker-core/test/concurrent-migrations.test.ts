@@ -1,6 +1,6 @@
 // decisions.md D25: several processes (the HTTP server, stdio MCP servers, the admin CLI) may start
-// together on one database and all migrate it. Each test migrates one database (a SQLite file in a
-// temp dir, or one Postgres schema) twice at once: in two child processes where both sides run
+// together on one database and all migrate it. Each test migrates one database (one Postgres
+// schema) twice at once: in two child processes where both sides run
 // freely, or in this process with one side held at a chosen point while the other migrates.
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -47,9 +47,7 @@ const child = fileURLToPath(new URL("./migrate-child.ts", import.meta.url));
 const packageDir = fileURLToPath(new URL("..", import.meta.url)); // where `--import tsx` resolves
 
 /**
- * Runs `migrate-child.ts` in a separate process. Two connections in this process would share one
- * event loop, and better-sqlite3 waits for a busy database synchronously, so one side's wait could
- * stall the side holding the lock; separate processes are also how the suite really runs.
+ * Runs `migrate-child.ts` in a separate process, which is how the suite really runs.
  */
 async function inChild(url: string, ...args: string[]): Promise<void> {
   try {

@@ -7,11 +7,11 @@ import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AttachmentDetail, AttachmentSummary, docsModule } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-attachments-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-attachments-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

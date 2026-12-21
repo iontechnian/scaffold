@@ -1,16 +1,22 @@
 // The module contract with fake modules (no Tasker): migrations are composed, services merged,
-// collisions refused and needs passed through. In-memory SQLite; Tasker's own suite covers Postgres.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { DummyDriver, Kysely, MysqlAdapter, sql, MysqlIntrospector, MysqlQueryCompiler } from "kysely";
+// collisions refused and needs passed through. On Postgres, a fresh schema per test.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sql } from "kysely";
 import { composeMigrations, createDatabase, migrateToLatest, migrationPasses, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, withNeeds, type ScaffoldModule } from "../src/index.js";
 import { platformTables } from "./platform-tables.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const actor = { id: "elly", kind: "human" as const };
 // The fakes don't create the platform's tables (Tasker's migrations do, decisions.md D23), so don't record the actor.
-const base = { databaseUrl: "sqlite::memory:", actor, register: false } as const;
+// Each test opens a fresh Postgres schema (the shared helper, decisions.md D86).
+let base: { databaseUrl: string; actor: typeof actor; register: false };
+let drop: () => Promise<void>;
+beforeEach(async () => {
+  const db = await freshDatabase();
+  base = { databaseUrl: db.url, actor, register: false };
+  drop = db.drop;
+});
+afterEach(() => drop());
 
 const notes: ScaffoldModule<{ notes: { tables: () => Promise<string[]> } }> = {
   name: "notes",
@@ -19,7 +25,7 @@ const notes: ScaffoldModule<{ notes: { tables: () => Promise<string[]> } }> = {
   },
   createServices: (root) => ({
     notes: {
-      tables: async () => (await sql<{ name: string }>`select name from sqlite_master where type = 'table' order by name`.execute(root.db)).rows.map((r) => r.name),
+      tables: async () => (await sql<{ name: string }>`select table_name as name from information_schema.tables where table_schema = current_schema() order by table_name`.execute(root.db)).rows.map((r) => r.name),
     },
   }),
 };
@@ -54,26 +60,15 @@ describe("Scaffold.open", () => {
     expect((err as ScaffoldError).message).toContain('"actors" is used by both platform and module "people"');
   });
 
-  it("checks the module set before opening the database, so a bad set leaves no new SQLite file", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "scaffold-open-"));
-    try {
-      const file = join(dir, "sub", "never.db");
-      const alsoNotes: ScaffoldModule<{ notes: number }> = { name: "also-notes", migrations: {}, createServices: () => ({ notes: 1 }) };
-      await expect(Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes, alsoNotes] })).rejects.toThrow('Service key "notes"');
-      const subjects = { activitySubjects: () => ({}) as never };
-      const a: ScaffoldModule<{ a: number }> = { name: "a", migrations: {}, createServices: () => ({ a: 1 }), ...subjects };
-      const b: ScaffoldModule<{ b: number }> = { name: "b", migrations: {}, createServices: () => ({ b: 1 }), ...subjects };
-      await expect(Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [a, b] })).rejects.toThrow("both provide activity subjects");
-      expect(existsSync(join(dir, "sub"))).toBe(false);
-      // An existing 0-byte file is new too: refused before it is opened, and left untouched.
-      const empty = join(dir, "empty.db");
-      writeFileSync(empty, "");
-      const emptyErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${empty}`, modules: [notes] }).catch((e: unknown) => e);
-      expect((emptyErr as ScaffoldError).message).toContain(`Cannot create the new database "${empty}"`);
-      expect(statSync(empty).size).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it("checks the module set before connecting to the database", async () => {
+    // Nothing listens on port 1: a set that reached the connection would fail with ECONNREFUSED instead.
+    const unreachable = { ...base, databaseUrl: "postgres://scaffold:x@127.0.0.1:1/never" };
+    const alsoNotes: ScaffoldModule<{ notes: number }> = { name: "also-notes", migrations: {}, createServices: () => ({ notes: 1 }) };
+    await expect(Scaffold.open({ ...unreachable, modules: [notes, alsoNotes] })).rejects.toThrow('Service key "notes"');
+    const subjects = { activitySubjects: () => ({}) as never };
+    const a: ScaffoldModule<{ a: number }> = { name: "a", migrations: {}, createServices: () => ({ a: 1 }), ...subjects };
+    const b: ScaffoldModule<{ b: number }> = { name: "b", migrations: {}, createServices: () => ({ b: 1 }), ...subjects };
+    await expect(Scaffold.open({ ...unreachable, modules: [a, b] })).rejects.toThrow("both provide activity subjects");
   });
 
   it("throws if a module's migration carries another module's prefix, or a module is repeated", async () => {
@@ -115,52 +110,13 @@ describe("Scaffold.open", () => {
     }
   });
 
-  it("refuses that set before creating a new SQLite file, so none is left behind", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "scaffold-open-"));
-    try {
-      const file = join(dir, "sub", "new.db");
-      for (const register of [true, false]) {
-        const err = await Scaffold.open({ ...base, register, databaseUrl: `sqlite:${file}`, modules: [notes] }).catch((e: unknown) => e);
-        expect(err).toBeInstanceOf(ScaffoldError);
-        expect((err as ScaffoldError).code).toBe("VALIDATION");
-        expect((err as ScaffoldError).message).toContain("no loaded module creates them");
-        expect((err as ScaffoldError).hint).toContain("Load taskerModule");
-      }
-      expect(existsSync(join(dir, "sub"))).toBe(false);
-      // An existing 0-byte file is new too: refused before it is opened, and left untouched.
-      const empty = join(dir, "empty.db");
-      writeFileSync(empty, "");
-      const emptyErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${empty}`, modules: [notes] }).catch((e: unknown) => e);
-      expect((emptyErr as ScaffoldError).message).toContain(`Cannot create the new database "${empty}"`);
-      expect(statSync(empty).size).toBe(0);
-      // A path whose stat throws (Node returns undefined for ENOENT/ENOTDIR but throws ELOOP and
-      // EACCES) keeps the ScaffoldError too. POSIX only: symlinks and chmod 000 need it, and root ignores modes.
-      if (process.platform !== "win32") {
-        symlinkSync(join(dir, "loop-b"), join(dir, "loop-a"));
-        symlinkSync(join(dir, "loop-a"), join(dir, "loop-b"));
-        const unreachable = [join(dir, "loop-a")];
-        if (process.getuid?.() !== 0) {
-          mkdirSync(join(dir, "locked"), { mode: 0o000 });
-          unreachable.push(join(dir, "locked", "x.db"));
-        }
-        for (const path of unreachable) {
-          const statErr = await Scaffold.open({ ...base, databaseUrl: `sqlite:${path}`, modules: [notes] }).catch((e: unknown) => e);
-          expect(statErr).toBeInstanceOf(ScaffoldError);
-          expect((statErr as ScaffoldError).message).toContain(`Cannot create the new database "${path}"`);
-          expect((statErr as ScaffoldError).hint).toContain("Load taskerModule");
-        }
-      }
-      // A module set that creates the tables makes the file; after that, a subset may open it.
-      await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [platformTables] })).close();
-      await (await Scaffold.open({ ...base, databaseUrl: `sqlite:${file}`, modules: [notes] })).close();
-    } finally {
-      if (existsSync(join(dir, "locked"))) chmodSync(join(dir, "locked"), 0o700);
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it("lets a module subset open a database a set with the platform's tables has migrated", async () => {
+    await (await Scaffold.open({ ...base, modules: [platformTables] })).close();
+    await (await Scaffold.open({ ...base, modules: [notes] })).close();
   });
 
   it("gives a direct migrateToLatest the same refusal as Scaffold.open", async () => {
-    const db = await createDatabase<any>(resolveDatabaseUrl("sqlite::memory:"));
+    const db = await createDatabase<any>(resolveDatabaseUrl(base.databaseUrl));
     try {
       const err = await migrateToLatest(db, [{ name: "platform", migrations: platformMigrations }, notes]).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ScaffoldError);
@@ -269,23 +225,5 @@ describe("migration names", () => {
     ]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toBe('Migration "notes/0001_notes" is defined by both notes and notes.');
-  });
-});
-
-describe("platform/0001_activity_subject", () => {
-  it("refuses a dialect it has no index definition for, instead of falling back to SQLite's", async () => {
-    const db = new Kysely<any>({
-      dialect: {
-        createAdapter: () => new MysqlAdapter(),
-        createDriver: () => new DummyDriver(),
-        createIntrospector: (k) => new MysqlIntrospector(k),
-        createQueryCompiler: () => new MysqlQueryCompiler(),
-      },
-    });
-    const err = await platformMigrations["platform/0001_activity_subject"]!.up(db).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ScaffoldError);
-    expect((err as ScaffoldError).code).toBe("VALIDATION");
-    expect((err as ScaffoldError).message).toContain("MysqlAdapter");
-    await db.destroy();
   });
 });

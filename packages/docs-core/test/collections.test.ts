@@ -128,7 +128,6 @@ describe("collections", () => {
     cleanups.push(db.drop);
     const both = await Scaffold.open({ modules: [taskerModule, docsModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
     cleanups.push(() => both.close());
-    if (db.url === "sqlite::memory:") return; // a second connection to :memory: is another database
     const taskerOnly = await Scaffold.open({ modules: [taskerModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
     cleanups.push(() => taskerOnly.close());
     expect(Object.keys(taskerOnly.services)).not.toContain("collections");

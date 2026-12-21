@@ -4,8 +4,7 @@ import { checkSha256, hashMismatch, rangeBounds } from "./blob-hash.js";
 import type { BlobStore, ByteRange } from "./blob-store.js";
 
 /**
- * A `BlobStore` in memory, for tests and for an in-memory database (`sqlite::memory:`), where
- * nothing outlives the process anyway. Same contract as `FsBlobStore`.
+ * A `BlobStore` in memory, for tests. Same contract as `FsBlobStore`.
  */
 export class MemoryBlobStore implements BlobStore {
   private readonly blobs = new Map<string, Uint8Array>();

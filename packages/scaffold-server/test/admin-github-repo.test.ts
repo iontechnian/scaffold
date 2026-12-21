@@ -50,7 +50,7 @@ describe("runGitHubCommand repo", () => {
 
 describe("the built CLI", () => {
   // Needs the built dist (npm run build). A preload stands in for GitHub, so nothing reaches the network.
-  it("sets and clears a space's repo against a SQLite database", async () => {
+  it("sets and clears a space's repo against a Postgres schema", async () => {
     const dir = mkdtempSync(join(tmpdir(), "scaffold-admin-github-repo-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const preload = join(dir, "fake-github.mjs");
@@ -64,7 +64,9 @@ describe("the built CLI", () => {
         return json({ message: "Not Found" }, 404);
       };\n`,
     );
-    const databaseUrl = `sqlite:${join(dir, "s.db")}`;
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
+    const databaseUrl = db.url;
     const setup = await openServer({ databaseUrl, actor: { id: "admin", kind: "human" } });
     await setup.services.spaces.createSpace({ name: "Website", key: "WEB" });
     await setup.services.spaces.createSpace({ name: "Mobile", key: "APP" });
@@ -72,7 +74,7 @@ describe("the built CLI", () => {
 
     const base: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_|NODE_OPTIONS)/.test(k)) base[k] = v;
-    Object.assign(base, { SCAFFOLD_DATABASE_URL: databaseUrl, SCAFFOLD_SECRET_KEY: randomBytes(32).toString("base64"), NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` });
+    Object.assign(base, { SCAFFOLD_DATABASE_URL: databaseUrl, SCAFFOLD_DATA_DIR: dir, SCAFFOLD_SECRET_KEY: randomBytes(32).toString("base64"), NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` });
     const admin = (args: string[], stdin = "") =>
       new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
         const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env: base });

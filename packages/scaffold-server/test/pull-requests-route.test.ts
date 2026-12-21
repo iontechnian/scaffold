@@ -17,7 +17,7 @@ import { syncPasses } from "../src/github-sync-passes.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const GOOD = "github_pat_11AAAAAAA0reposecret9fQ2";
 const pr = (number: number) => ({
@@ -41,7 +41,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") dataDir = mkdtempSync(join(tmpdir(), "scaffold-github-repos-route-"));
+  dataDir = mkdtempSync(join(tmpdir(), "scaffold-github-repos-route-"));
 });
 afterAll(() => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });

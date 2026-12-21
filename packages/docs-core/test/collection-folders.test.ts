@@ -1,13 +1,10 @@
 // SCAFF-5: collections in a Tasker folder of their space, through folder:// links (decisions.md D59).
 // In-memory SQLite, or Postgres with SCAFFOLD_TEST_DATABASE_URL.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Scaffold, ScaffoldError } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { docsModule } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -181,17 +178,9 @@ describe("collections in folders", () => {
 
 describe("docs/0006_collection_folders", () => {
   it("adds an empty folder to the collections a database already has", async () => {
-    // A second connection to :memory: is another database, so SQLite uses a file here.
-    let url: string;
-    if (testDialect === "sqlite") {
-      const dir = mkdtempSync(join(tmpdir(), "scaff5-"));
-      cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-      url = `sqlite:${join(dir, "x.db")}`;
-    } else {
-      const db = await freshDatabase();
-      cleanups.push(db.drop);
-      url = db.url;
-    }
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
+    const url = db.url;
     const { "docs/0006_collection_folders": _added, ...before } = docsModule.migrations;
     const old = await Scaffold.open({ modules: [taskerModule, { ...docsModule, migrations: before }] as const, databaseUrl: url, actor: { id: "elly", kind: "human" } });
     await old.db

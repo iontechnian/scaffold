@@ -6,7 +6,7 @@ import { Scaffold } from "@scaffold/platform-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { taskerModule } from "../src/index.js";
 import { TaskRepository } from "../src/entities/task/task.repository.js";
-import { sharedTestDatabase, testDialect } from "./db.js";
+import { sharedTestDatabase } from "./db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -14,7 +14,7 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-it.skipIf(testDialect !== "postgres")("two updates with the same expected_version on two connections: one wins, the other gets CONFLICT and writes nothing", async () => {
+it("two updates with the same expected_version on two connections: one wins, the other gets CONFLICT and writes nothing", async () => {
   const shared = await sharedTestDatabase();
   cleanups.push(shared.drop);
   const a = await Scaffold.open({ modules: [taskerModule] as const, databaseUrl: shared.url, actor: { id: "alice", kind: "human" } });

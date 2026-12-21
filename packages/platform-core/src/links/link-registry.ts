@@ -20,7 +20,7 @@ export interface LinkOwner {
  * hand it to their own services through the `platform` argument of `createServices`.
  *
  * Methods that read take an optional executor last: pass `trx` when calling inside a transaction
- * (on SQLite, touching the root handle there deadlocks); otherwise the root handle is used.
+ * (the root handle would run outside it, on another connection); otherwise the root handle is used.
  */
 export class LinkRegistry {
   private readonly resolvers = new Map<string, LinkResolver>();

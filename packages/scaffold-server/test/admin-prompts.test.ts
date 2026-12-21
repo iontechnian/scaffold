@@ -77,13 +77,15 @@ describe("runPromptCommand", () => {
 });
 
 describe("the built CLI and stdio server", () => {
-  // Needs the built dist (npm run build). SQLite file, so both processes share the database.
+  // Needs the built dist (npm run build). Both processes share one Postgres schema.
   it("scaffold-admin prompt set creates a prompt the stdio server lists and renders after a reconnect", async () => {
     const dir = mkdtempSync(join(tmpdir(), "scaffold-prompts-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
-    Object.assign(env, { SCAFFOLD_DATABASE_URL: `sqlite:${join(dir, "s.db")}`, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_ACTOR: "prompt-test" });
+    Object.assign(env, { SCAFFOLD_DATABASE_URL: db.url, SCAFFOLD_DATA_DIR: dir, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_ACTOR: "prompt-test" });
     const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
     const connect = async () => {
       const client = new Client({ name: "test", version: "0.0.0" });

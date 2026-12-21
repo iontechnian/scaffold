@@ -8,13 +8,13 @@ import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocsAssetPort, docsModule, MAX_INLINE_TEXT_BYTES } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 import { chunks, jpeg, png, readAll, text } from "./fixtures/files.js";
 
 // Postgres has no SQLite file to keep files next to, so give it a data dir (docs.md §3).
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-assets-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-assets-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

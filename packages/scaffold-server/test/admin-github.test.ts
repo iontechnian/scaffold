@@ -75,9 +75,11 @@ describe("readGitHubToken", () => {
 
 describe("the built CLI", () => {
   // Needs the built dist (npm run build). A preload stands in for GitHub's GET /user, so nothing reaches the network.
-  it("connects from stdin or SCAFFOLD_GITHUB_TOKEN against a SQLite database, shows the status and disconnects", async () => {
+  it("connects from stdin or SCAFFOLD_GITHUB_TOKEN against a Postgres schema, shows the status and disconnects", async () => {
     const dir = mkdtempSync(join(tmpdir(), "scaffold-admin-github-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
     const preload = join(dir, "fake-github.mjs");
     writeFileSync(
       preload,
@@ -90,7 +92,7 @@ describe("the built CLI", () => {
     );
     const base: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_|NODE_OPTIONS)/.test(k)) base[k] = v;
-    Object.assign(base, { SCAFFOLD_DATABASE_URL: `sqlite:${join(dir, "s.db")}`, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` });
+    Object.assign(base, { SCAFFOLD_DATABASE_URL: db.url, SCAFFOLD_DATA_DIR: dir, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` });
     const key = randomBytes(32).toString("base64");
     const admin = (args: string[], opts: { env?: Record<string, string>; stdin?: string } = {}) =>
       new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {

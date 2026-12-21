@@ -1,12 +1,21 @@
 // PLAT-5: the link registry with fake modules (no Tasker): parsing, unknown and unchecked schemes,
 // scheme conflicts, batching per scheme, missing objects and both forms. Tasker's own resolvers are
 // tested against real data in tasker-core/test/links.test.ts.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ActivityLogger, ActorScope, defaultIdGenerator, LinkRegistry, Scaffold, ScaffoldError, splitLink, type LinkResolver, type LinkTarget, type ParsedLink, systemClock, type ScaffoldModule, withNeeds } from "../src/index.js";
 import { platformTables } from "./platform-tables.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const actor = { id: "elly", kind: "human" as const };
-const base = { databaseUrl: "sqlite::memory:", actor, register: false } as const;
+// Each test opens a fresh Postgres schema (the shared helper, decisions.md D86).
+let base: { databaseUrl: string; actor: typeof actor; register: false };
+let drop: () => Promise<void>;
+beforeEach(async () => {
+  const db = await freshDatabase();
+  base = { databaseUrl: db.url, actor, register: false };
+  drop = db.drop;
+});
+afterEach(() => drop());
 
 /** A fake `note://n1` resolver over an in-memory list; `n1` is readable, `id-n1` stable. Records each describe call. */
 function noteResolver(existing: Record<string, string>, calls: string[][] = []): LinkResolver {

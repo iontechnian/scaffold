@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase, migrateToLatest as migrateSources, platformMigrations, resolveDatabaseUrl, Scaffold, ScaffoldError, type ScaffoldModule } from "@scaffold/platform-core";
 import { migrateToLatest, taskerModule, TaskerService } from "../src/index.js";
 import { migrations as releaseMigrations } from "../src/db/migrations/index.js";
-import { sharedTestDatabase } from "./db.js";
+import { sharedTestDatabase, testDatabaseUrl } from "./db.js";
 
 const allModules = [taskerModule] as const;
 /** What migrating with Tasker leaves recorded: its historical migrations plus the platform's. */
@@ -106,7 +106,7 @@ describe("Scaffold with every module", () => {
 
   it("throws at open when another module reuses one of Tasker's service keys", async () => {
     const clash: ScaffoldModule<{ tasks: string }> = { name: "clash", migrations: {}, createServices: () => ({ tasks: "mine" }) };
-    await expect(Scaffold.open({ modules: [...allModules, clash], databaseUrl: "sqlite::memory:", actor })).rejects.toThrow(
+    await expect(Scaffold.open({ modules: [...allModules, clash], databaseUrl: await testDatabaseUrl(), actor })).rejects.toThrow(
       'Service key "tasks" is used by both module "tasker" and module "clash".',
     );
   });

@@ -8,13 +8,13 @@ import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocsAssetPort, docsModule, publicBaseUrl, uploadCommand } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 import { chunks, png, readAll, text } from "./fixtures/files.js";
 
 let dataDir: string | null = null;
 const scratch = mkdtempSync(join(tmpdir(), "scaffold-uploads-files-"));
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-uploads-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-uploads-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

@@ -6,7 +6,7 @@ import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { docsModule, updateDocShape, createDocShape, type DocKind, type DocNode } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -280,7 +280,7 @@ describe("docs", () => {
 
   // Deterministic on Postgres: another transaction holds the row while the edit reads version 1,
   // then bumps the version and commits; the edit's guarded UPDATE then matches nothing.
-  it.skipIf(testDialect !== "postgres")("refuses an edit whose row changed between its read and its write (Postgres)", async () => {
+  it("refuses an edit whose row changed between its read and its write (Postgres)", async () => {
     const svc = await open();
     const page = await svc.services.docs.createDoc({ collection: "arch", title: "Raced", content: "start" });
     let edit!: Promise<unknown>;
