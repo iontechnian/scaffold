@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { priorSessionUsage } from "../agents/session-usage.js";
 import { BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt } from "../prompts/follow-up-prompt.js";
+import { noteChecklist } from "./checklist.js";
 import type { RunContext } from "./run-context.js";
 import { stoppedSummary } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
@@ -40,7 +41,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     const brief = session ? null : await briefing(ctx);
     const prompt = session
       ? followUpPrompt({ kind: "interrupted" }, ctx.worktree)
-      : buildPrompt({ ref: ctx.ref, worktree: ctx.worktree, branch: await repo.branch(ctx.ref), description: ctx.task.description, bodyFile: prBodyFile(ctx), briefing: brief, earlier: ctx.run.attempt > 1 ? (ctx.run.pr ?? "the commits in its worktree, if any") : null });
+      : buildPrompt({ ref: ctx.ref, worktree: ctx.worktree, branch: await repo.branch(ctx.ref), description: ctx.task.description, bodyFile: prBodyFile(ctx), briefing: brief, earlier: ctx.run.attempt > 1 ? (ctx.run.pr ?? "the commits in its worktree, if any") : null, checklist: ctx.task.checklist?.length ?? 0 });
     let recorded: string | null = null;
     const result = await agents.run({
       prompt,
@@ -63,6 +64,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
+    await noteChecklist(ctx, reply);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);
   } catch (e) {
     rethrowTransient(e);

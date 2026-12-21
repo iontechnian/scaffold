@@ -16,6 +16,9 @@ export interface RunNotes {
   checkOutput?: string;
   /** Titles of findings decision agents dismissed or deferred, which a re-review doesn't raise again. */
   settled?: string[];
+  /** Checklist items the build and follow-up agents reported finished, and left open with why (RUN-25), for the hand-off. */
+  checklistDone?: string[];
+  checklistLeft?: { item: string; reason: string }[];
   /** The full reason a stage failed, for the `question` comment when the run is parked. */
   parkDetail?: string;
 }

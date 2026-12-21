@@ -1,5 +1,5 @@
 import type { Finding } from "../review/findings.js";
-import { AGENT_CHECK, RUNNER_OWNS } from "./build-prompt.js";
+import { AGENT_CHECK, CHECKLIST_FOLLOW_UP, RUNNER_OWNS } from "./build-prompt.js";
 import type { DisputedFinding } from "../decisions/review-finding.js";
 
 /** Why a follow-up build runs (runner.md §5's follow-up and waiting rows). */
@@ -13,7 +13,7 @@ export type FollowUpReason =
 
 /** The prompt that resumes the build session for a follow-up (the session already has the task). */
 export function followUpPrompt(reason: FollowUpReason, wt: string): string {
-  const finish = `Then commit, in ${wt}. ${AGENT_CHECK} ${RUNNER_OWNS}`;
+  const finish = `Then commit, in ${wt}. ${AGENT_CHECK} ${RUNNER_OWNS} ${CHECKLIST_FOLLOW_UP}`;
   switch (reason.kind) {
     case "findings":
       return [

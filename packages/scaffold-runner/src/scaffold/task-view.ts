@@ -18,7 +18,17 @@ export interface TaskView {
   tags?: string[];
   /** Its subtasks, which a `split` adds to. */
   subtasks?: { ref: string; title: string }[];
+  /** Its checklist, in order (RUN-25: ticked by the build agent, or by the runner at hand-off). */
+  checklist?: ChecklistItemView[];
   comments?: { author: string; kind: string; body: string; created_at: string }[];
+}
+
+/** A checklist item as the task detail lists it; `index` is 1-based. */
+export interface ChecklistItemView {
+  id: string;
+  index: number;
+  text: string;
+  checked: boolean;
 }
 
 /** A claim's answer (`POST /api/tasks/:ref/claim`): the task, or null when someone else holds it or it isn't ready. */

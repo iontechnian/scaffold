@@ -17,7 +17,7 @@ export { readClaudeToken, DEFAULT_CLAUDE_TOKEN_FILE } from "./config/claude-toke
 export { HttpScaffoldApi, ScaffoldApiError, type ScaffoldApi, type Fetch } from "./scaffold/scaffold-api.js";
 export { Reachability, causeOf, formatDuration } from "./scaffold/reachability.js";
 export { isTransient, isUnreachable } from "./scaffold/transient.js";
-export type { TaskView } from "./scaffold/task-view.js";
+export type { TaskView, ChecklistItemView } from "./scaffold/task-view.js";
 export type { GitHub, PrStatus, ChecksResult } from "./github/github.js";
 export { GhCli, checksOutcome } from "./github/gh-cli.js";
 export type { Repo, ScriptResult, MainMerge, MergeState, ConflictCase } from "./repo/repo.js";
@@ -30,7 +30,8 @@ export { BudgetAgents } from "./agents/budget-agents.js";
 export { PausingAgents, UsagePause, DEFAULT_LIMIT_PAUSE_MS, isLimitText, resetFromText, type UsageLimit } from "./agents/usage-limit.js";
 export { readBudget, remainingUsd, budgetReached, budgetLine, BUDGET_STOP, type BudgetCheck } from "./run/budget.js";
 export { sessionTotals, priorSessionUsage } from "./agents/session-usage.js";
-export { buildPrompt, buildReply, BUILD_REPLY_SCHEMA } from "./prompts/build-prompt.js";
+export { buildPrompt, buildReply, BUILD_REPLY_SCHEMA, CHECKLIST_NOTE, CHECKLIST_FOLLOW_UP } from "./prompts/build-prompt.js";
+export { noteChecklist, findItem, settleChecklist } from "./run/checklist.js";
 export { followUpPrompt, type FollowUpReason } from "./prompts/follow-up-prompt.js";
 export { reviewPrompt } from "./prompts/review-prompt.js";
 export { namedDocs } from "./prompts/named-docs.js";
