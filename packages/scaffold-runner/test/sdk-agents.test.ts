@@ -42,6 +42,10 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
         yield { type: "result", subtype: "success", session_id: "ses-1", result: line, usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0.02 };
         return;
       }
+      if (q.prompt === "github-limit") {
+        yield { type: "result", subtype: "success", session_id: "ses-1", result: "Blocked: GitHub API rate limit exceeded", usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0.1 };
+        return;
+      }
       yield { type: "result", subtype: "success", session_id: "ses-1", result: "done", structured_output: { status: "done", summary: "ok" }, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0.1 };
     })(),
 }));
@@ -133,6 +137,10 @@ describe("SdkAgents", () => {
     const line = await agents.run({ prompt: "limit-line", model: "opus", schema: { type: "object" } });
     expect(line.ok).toBe(false);
     expect(line.limit!.resetsAt).toMatch(/T02:40:00\.000Z$/);
+    // Another service's rate limit, in an answer without structured output, is no limit (review of PR #135).
+    const other = await agents.run({ prompt: "github-limit", model: "opus", schema: { type: "object" } });
+    expect(other).toMatchObject({ ok: true, structured: null });
+    expect(other.limit).toBeUndefined();
     // An answer is still an answer.
     expect((await agents.run({ prompt: "build", model: "opus" })).limit).toBeUndefined();
   });

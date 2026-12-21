@@ -97,4 +97,21 @@ describe("nextStep", () => {
     expect(next([st("hand-off succeeded"), st("follow-up failed", "catch-up: decision park: main removed it")])).toMatchObject({ kind: "park", question: true });
     expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: agent error: error_max_turns")]).question).toBeUndefined();
   });
+
+  it("resumes a follow-up a usage limit stopped with its own reason, counted once (review of PR #135)", () => {
+    const lim = "usage limit: You've hit your 5-hour limit";
+    const found = [st("check succeeded"), st("review failed", "1 finding (medium): x")];
+    expect(next([...found, st("follow-up skipped", `findings: ${lim}`)])).toEqual({ kind: "follow-up", reason: "findings" });
+    expect(next([st("check failed", "checks failed: tests"), st("follow-up skipped", `checks: ${lim}`)])).toEqual({ kind: "follow-up", reason: "check" });
+    expect(next([st("check failed", "CI red: test"), st("follow-up skipped", `CI: ${lim}`)])).toEqual({ kind: "follow-up", reason: "ci" });
+    expect(next([st("hand-off succeeded"), st("follow-up skipped", `changes requested: ${lim}`)])).toEqual({ kind: "follow-up", reason: "changes-requested" });
+    expect(next([st("hand-off succeeded"), st("follow-up skipped", `catch-up: ${lim}`)])).toEqual({ kind: "follow-up", reason: "interrupted" });
+    expect(retriesUsed([...found, st("follow-up skipped", `findings: ${lim}`), st("follow-up succeeded", "findings: fixed")])).toBe(1);
+  });
+
+  it("a build or follow-up agent's blocker asks the person (review of PR #135)", () => {
+    expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: blocked: which wins?")])).toMatchObject({ kind: "park", question: true });
+    // A blocked build asks the oversized point first; a park past the budget keeps the question.
+    expect(next([st("prepare succeeded"), st("build failed", "briefing: no; blocked: which form?")])).toMatchObject({ kind: "park", question: true, oversized: { kind: "blocked" } });
+  });
 });

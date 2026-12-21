@@ -1,7 +1,7 @@
 import type { RunDTO, RunStageDTO } from "@scaffold/runner-core";
 import type { OversizedTrigger } from "../decisions/oversized-task.js";
 import type { StuckTrigger } from "../decisions/stuck.js";
-import { SUMMARY, asksPerson, countsAsRetry } from "./stage-summaries.js";
+import { SUMMARY, asksPerson, countsAsRetry, limitedFollowUp } from "./stage-summaries.js";
 
 /** What an active run does next, read from its recorded stages (runner.md §5's table). */
 export type NextStep =
@@ -10,7 +10,7 @@ export type NextStep =
   | { kind: "build"; resume: boolean }
   | { kind: "check" }
   | { kind: "review"; reReview: boolean }
-  | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "interrupted" }
+  | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "changes-requested" | "interrupted" }
   | { kind: "hand-off" }
   | { kind: "finish-hand-off" }
   /**
@@ -85,7 +85,9 @@ export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retry
       return failed("the review agent didn't finish");
     case "follow-up":
       if (last.status === "succeeded") return { kind: "check" };
-      return last.status === "skipped" ? { kind: "follow-up", reason: "interrupted" } : failed("the follow-up didn't finish");
+      // A follow-up a usage limit stopped is sent again with its own reason (RUN-26); one the runner stopped carries on.
+      if (last.status === "skipped") return { kind: "follow-up", reason: limitedFollowUp(last.summary) ?? "interrupted" };
+      return failed("the follow-up didn't finish");
     case "hand-off":
       if (last.status === "succeeded") return { kind: "finish-hand-off" };
       return last.status === "skipped" ? { kind: "hand-off" } : failed("the hand-off didn't go through");

@@ -76,6 +76,12 @@ export class Runner {
   readonly pause: UsagePause;
   /** The `until` of the pause last logged, so a pause is logged once as it starts and once as it ends. */
   private pauseLogged: string | null = null;
+  /**
+   * The active runs a pause stopped between steps (run id to task ref): their slots are gone, but
+   * their tasks stay leased to the runner through the pause (`renewLeases`), which can outlast a
+   * lease (a five-hour limit against the default 120 minutes). Cleared once the pause ends.
+   */
+  private readonly held = new Map<string, string>();
 
   constructor(
     private readonly deps: RunnerDeps,
@@ -155,12 +161,27 @@ export class Runner {
    * Renews the lease of each task being driven, since one stage (a build, a CI wait) may outlast
    * it. A task a person moved out of in progress (or review, for a waiting PR being caught up) isn't
    * renewed, and only that run's agent is stopped: its stage is left to resume, and the pipeline
-   * then ends the run (`task-signal.ts`). Failures are logged.
+   * then ends the run (`task-signal.ts`). The tasks of runs a usage limit holds between steps
+   * (`held`) are renewed too, for the whole pause (RUN-26). Failures are logged.
    */
   async renewLeases(): Promise<void> {
     const { log } = this.deps;
-    await Promise.all(
-      [...this.slots.values()].map(async (slot) => {
+    if (!this.pause.active) this.held.clear();
+    await Promise.all([
+      // Runs a usage limit holds between steps: their leases are kept; a task a person moved
+      // meanwhile isn't renewed, and the pipeline ends its run once the pause is over.
+      ...[...this.held].map(async ([id, ref]) => {
+        if (this.slots.has(id)) return;
+        try {
+          const moved = await renewLease(this.deps, ref);
+          if (!moved) return;
+          log.info(`${ref}: ${moved}; its run ends once the usage limit resets`);
+          this.held.delete(id);
+        } catch (e) {
+          log.error(`${ref}: lease not renewed: ${(e as Error).message}`);
+        }
+      }),
+      ...[...this.slots.values()].map(async (slot) => {
         const ref = slot.pipeline.current;
         if (!ref) return;
         try {
@@ -172,7 +193,7 @@ export class Runner {
           log.error(`${ref}: lease not renewed: ${(e as Error).message}`);
         }
       }),
-    );
+    ]);
   }
 
   /**
@@ -231,6 +252,10 @@ export class Runner {
       }
       // A usage limit met by this run's agent, or another's, stops the drive before its next step.
       await pipeline.drive(run.id, () => this.stopped || this.pause.active);
+      if (this.pause.active && !this.stopped && run.task.ref) {
+        const fresh = await this.deps.api.getRun(run.id);
+        if (fresh.open && fresh.status === "active") this.held.set(run.id, run.task.ref);
+      }
       return true;
     };
     const done = this.guard(run, drive).finally(() => this.slots.delete(run.id));
@@ -294,7 +319,7 @@ export class Runner {
   private async pollOnce(): Promise<{ worked: boolean; drives: Promise<boolean>[] }> {
     const { api, config, log } = this.deps;
     const drives: Promise<boolean>[] = [];
-    const paused = this.pausedNow();
+    this.pausedNow();
     const all = await api.openRuns(config.name);
     // A run whose task was deleted can't be driven or parked (no task to comment on): end it.
     const open: RunDTO[] = [];
@@ -304,7 +329,7 @@ export class Runner {
     }
     for (const run of open.filter((r) => r.status === "active")) {
       if (this.slots.has(run.id) || this.backedOff(run)) continue;
-      if (this.stopped || paused || !this.free) break;
+      if (this.stopped || this.pause.active || !this.free) break;
       drives.push(this.launch(run));
     }
     for (const run of open.filter((r) => r.status === "waiting")) {
@@ -318,9 +343,10 @@ export class Runner {
         return "unchanged" as const;
       });
       // Its work waits for a free place; the poll itself (merged, closed) goes on while all are taken.
-      if (typeof outcome === "object" && !paused && this.free && !this.backedOff(run)) drives.push(this.launch(run, outcome.work));
+      // The pause is read again: a run driven meanwhile may have met the limit during this poll.
+      if (typeof outcome === "object" && !this.pause.active && this.free && !this.backedOff(run)) drives.push(this.launch(run, outcome.work));
     }
-    if (this.stopped || paused || !this.free) return { worked: drives.length > 0, drives };
+    if (this.stopped || this.pause.active || !this.free) return { worked: drives.length > 0, drives };
     const busy = new Set(open.map((r) => r.task.id));
     // Every run building its task counts, driven now or waiting out a retry after a failed drive.
     const gate = new OverlapGate(this.pausing(), open.filter(isBuilding));
@@ -328,7 +354,8 @@ export class Runner {
     let beside = 0;
     for (const space of work.spaces) {
       for (const task of space.tasks) {
-        if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
+        // A limit met by a run driven meanwhile stops the claims too, as the gate's decisions and claims take a while.
+        if (this.stopped || this.pause.active || !this.free) return { worked: drives.length > 0, drives };
         if (busy.has(task.id) || (task.lease_owner && task.lease_owner !== this.actorId)) continue;
         if (this.taken > 0) {
           if (++beside > MAX_CANDIDATES_BESIDE) return { worked: drives.length > 0, drives };
@@ -343,6 +370,7 @@ export class Runner {
             continue;
           }
         }
+        if (this.pause.active) return { worked: drives.length > 0, drives };
         const claim = await api.claimTask(task.ref, config.leaseMinutes).catch((e) => {
           log.info(`${task.ref} not claimed: ${(e as Error).message}`);
           return null;

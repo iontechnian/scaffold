@@ -100,8 +100,12 @@ export class RunPipeline {
               : step.reason === "check"
                 ? { kind: "check" as const, output: n.checkOutput ?? null }
                 : step.reason === "ci"
-                  ? { kind: "ci" as const, pr, summary: run.stages.at(-1)?.summary ?? "CI red" }
-                  : { kind: "interrupted" as const };
+                  ? // The last check's summary: after a usage limit the last stage is the skipped follow-up.
+                    { kind: "ci" as const, pr, summary: run.stages.findLast((s) => s.stage === "check")?.summary ?? "CI red" }
+                  : step.reason === "changes-requested"
+                    ? // As WaitingRun gave it: the person's feedback since the last hand-off.
+                      { kind: "changes-requested" as const, pr, since: run.stages.findLast((s) => s.stage === "hand-off")?.ended_at ?? run.updated_at }
+                    : { kind: "interrupted" as const };
           await followUpStage(ctx, reason);
           break;
         }

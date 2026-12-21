@@ -114,11 +114,80 @@ describe("a usage limit, end to end", () => {
   });
 });
 
+describe("a usage limit, review of PR #135", () => {
+  it("keeps renewing the lease of a run the pause holds between steps, and only during the pause", async () => {
+    h = await harness();
+    let t = START;
+    const runner = h.restart(() => t);
+    await runner.register();
+    const claims: string[] = [];
+    const api = h.deps.api;
+    const claim = api.claimTask.bind(api);
+    api.claimTask = async (ref, minutes) => (claims.push(ref), claim(ref, minutes));
+    h.agents.reviews.push({ ok: false, structured: null, limit: { message: LINE, resetsAt: RESET } });
+    await runner.tick();
+    expect(runner.driving).toEqual([]);
+    // Two hours and a half into the pause, past the 120-minute lease: each renewal claims WEB-1 again.
+    for (let i = 0; i < 15; i++) {
+      t += 10 * 60_000;
+      claims.length = 0;
+      await runner.renewLeases();
+      expect(claims).toEqual(["WEB-1"]);
+    }
+    const web1 = await h.svc.services.tasks.getTask({ task: "WEB-1" });
+    expect(web1.lease_owner).toBe("sandbox-bot");
+    // Once the pause is over the held run is the pipeline's again; nothing is renewed for it outside a drive.
+    t = Date.parse(RESET) + 1;
+    claims.length = 0;
+    await runner.renewLeases();
+    expect(claims).toEqual([]);
+  });
+
+  it("resumes a follow-up a limit stopped with its own findings, and counts it once against the retry limit", async () => {
+    h = await harness();
+    let t = START;
+    const runner = h.restart(() => t);
+    await runner.register();
+    h.agents.reviews.push({ structured: { findings: [{ title: "Missing hint", severity: "high", file: "src/a.ts", line: 3, detail: "Add a hint." }] } });
+    // The build goes through; the findings follow-up meets the limit before its prompt reaches the session.
+    h.agents.builds.push({}, { ok: false, structured: null, limit: { message: LINE, resetsAt: RESET } });
+    await runner.tick();
+    let [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(stageLines(run!).slice(-1)).toEqual(["follow-up skipped"]);
+    expect(run!.stages.at(-1)!.summary).toBe(`findings: usage limit: ${LINE} (resets ${RESET})`);
+    t = Date.parse(RESET) + 1;
+    await runner.tick();
+    [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review failed", "follow-up skipped", "follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    // The resumed follow-up got the findings again, not "carry on".
+    const resumed = h.agents.buildRequests[2]!;
+    expect(resumed.prompt).toContain("Missing hint");
+    expect(run!.stages[5]!.summary).toMatch(/^findings: /);
+  });
+
+  it("a follow-up agent that stops as blocked parks the task with a question", async () => {
+    h = await harness();
+    h.agents.reviews.push({ structured: { findings: [{ title: "Missing hint", severity: "high", file: "src/a.ts", line: 3, detail: "Add a hint." }] } });
+    h.agents.builds.push({}, { structured: { status: "blocked", summary: "The finding contradicts the spec: which wins?" } });
+    await h.runner.tick();
+    const [run] = await h.svc.services.runs.listForTask({ task: "WEB-1" });
+    expect(run!.status).toBe("parked");
+    const last = (await h.svc.services.tasks.getTask({ task: "WEB-1" })).comments.at(-1)!;
+    expect(last.kind).toBe("question");
+    expect(last.body).toContain("which wins?");
+    expect(last.body).toContain("Answer here");
+  });
+});
+
 describe("usage limit units", () => {
   it("reads the limit line and its reset time", () => {
     expect(isLimitText(LINE)).toBe(true);
     expect(isLimitText("Claude AI usage limit reached|1798000000")).toBe(true);
     expect(isLimitText("I fixed the rate limit handling in the login form.")).toBe(false);
+    // Another service's rate limit isn't the account's limit (review of PR #135).
+    expect(isLimitText("Blocked: GitHub API rate limit exceeded")).toBe(false);
+    expect(isLimitText("usage limit reached on the npm registry")).toBe(false);
+    expect(isLimitText('{"type":"error","error":{"type":"usage_limit_reached"}}')).toBe(true);
     expect(resetFromText(LINE, START)).toBe(RESET);
     // A time already past today is tomorrow's.
     expect(resetFromText(LINE, Date.parse("2026-12-21T03:00:00.000Z"))).toBe("2026-12-22T02:40:00.000Z");

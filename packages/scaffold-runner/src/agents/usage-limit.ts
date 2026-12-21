@@ -15,8 +15,13 @@ export interface UsageLimit {
 /** How long the runner waits when a limit doesn't say when it resets. */
 export const DEFAULT_LIMIT_PAUSE_MS = 15 * 60_000;
 
-/** The limit line Claude answers with in place of a turn ("You've hit your 5-hour limit", "usage limit reached"). */
-const LIMIT_LINE = /\b(?:you'?ve hit your [^\n]*limit|(?:usage|rate) limit (?:reached|exceeded)|usage_limit_reached)\b/i;
+/**
+ * The limit line Claude itself answers with in place of a turn ("You've hit your 5-hour limit",
+ * "Claude AI usage limit reached", the API's `usage_limit_reached`). Only Claude's own wording: an
+ * agent's answer about another service's rate limit ("GitHub API rate limit exceeded") isn't the
+ * account's limit, and taking it for one would pause and resume the same stage forever.
+ */
+const LIMIT_LINE = /(?:\byou'?ve hit your [^\n]*\blimit\b|\bclaude ai usage limit reached\b|\busage_limit_reached\b)/i;
 
 /** Whether an agent's text is the limit line: short, as the synthetic message is, so a reply that only mentions a limit doesn't count. */
 export const isLimitText = (text: string) => text.length < 400 && LIMIT_LINE.test(text);
