@@ -6,18 +6,23 @@ import { currentRound } from "../run/next-step.js";
 import { clip, type DecisionCase } from "./decide.js";
 import { SPLIT_PAYLOAD_SCHEMA, splitPart } from "./oversized-task.js";
 import { replySchema } from "./reply-schema.js";
+import { SUMMARY } from "../run/stage-summaries.js";
 
 const reason = z.string().trim().min(1).max(4000);
 
-/** A stuck run's reply: `park` (a question for the person), `split` (the parts to create) or `hand_back` (one more attempt). */
-export const stuckReply = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("park"), reason, payload: z.unknown().optional() }),
-  z.object({ decision: z.literal("split"), reason, payload: z.object({ tasks: z.array(splitPart).min(2).max(8) }) }),
-  z.object({ decision: z.literal("hand_back"), reason, payload: z.unknown().optional() }),
-]);
-export type StuckReply = z.infer<typeof stuckReply>;
+const parkReply = z.object({ decision: z.literal("park"), reason, payload: z.unknown().optional() });
+const splitReply = z.object({ decision: z.literal("split"), reason, payload: z.object({ tasks: z.array(splitPart).min(2).max(8) }) });
+const handBackReply = z.object({ decision: z.literal("hand_back"), reason, payload: z.unknown().optional() });
 
-export const STUCK_SCHEMA = replySchema(["park", "split", "hand_back"], SPLIT_PAYLOAD_SCHEMA, "Required for split, with tasks (2 to 8 parts); a split without it is rejected. Leave it out for park and hand_back.");
+/** A stuck run's reply: `park` (a question for the person), `split` (the parts to create) or `hand_back` (one more attempt). */
+export const stuckReply = z.discriminatedUnion("decision", [parkReply, splitReply, handBackReply]);
+export type StuckReply = z.infer<typeof stuckReply>;
+/** The reply once the task was handed back before: `hand_back` isn't offered again. */
+export const stuckReplyNoHandBack: z.ZodType<StuckReply> = z.discriminatedUnion("decision", [parkReply, splitReply]);
+
+const PAYLOAD_HELP = "Required for split, with tasks (2 to 8 parts); a split without it is rejected. Leave it out otherwise.";
+export const STUCK_SCHEMA = replySchema(["park", "split", "hand_back"], SPLIT_PAYLOAD_SCHEMA, PAYLOAD_HELP);
+export const STUCK_SCHEMA_NO_HAND_BACK = replySchema(["park", "split"], SPLIT_PAYLOAD_SCHEMA, PAYLOAD_HELP);
 
 /** Why the run is stuck: the retry limit, and the last failing stage's summary. */
 export interface StuckTrigger {
@@ -25,10 +30,27 @@ export interface StuckTrigger {
   summary: string;
 }
 
-/** What the runner kept about the last failure (`run-notes.ts`): the last failed check's output and the last review's findings. */
+/**
+ * What the runner kept about the failures (`run-notes.ts`): the last failed local check's output and
+ * the last review's findings, and whether an earlier run of the task was handed back already (then
+ * `hand_back` isn't offered).
+ */
 export interface StuckNotes {
   checkOutput?: string | null;
   findings?: Finding[] | null;
+  handedBack?: boolean;
+}
+
+/**
+ * The local check output to show as the last failure's: only when the run's last stage is that
+ * failed local check. The notes keep the output of the last failed local check, which is an earlier
+ * try's when CI went red since or a review failed after a passing check.
+ */
+function lastCheckOutput(stages: RunStageDTO[], output: string | null | undefined): string {
+  const last = stages.at(-1);
+  const local = last?.stage === "check" && last.status === "failed" && !!last.summary?.startsWith(SUMMARY.checksFailed);
+  if (!local) return `(the last failure wasn't a local check: ${last ? `${last.stage} failed: ${last.summary ?? "(no summary)"}` : "none recorded"}; the tries above say what failed)`;
+  return output ? ["```", clip(output, 8_000), "```"].join("\n") : "(not kept; the summaries above say what failed)";
 }
 
 /**
@@ -54,13 +76,14 @@ export function failedRounds(stages: RunStageDTO[]): string {
  */
 export function stuckCase(task: Pick<TaskView, "ref" | "title" | "description">, stages: RunStageDTO[], trigger: StuckTrigger, notes: StuckNotes, pr: string | null, reuseSince: string | null): DecisionCase<StuckReply> {
   const history = stages.map((s) => `${s.seq}. ${s.stage} ${s.status}${s.summary ? `: ${s.summary}` : ""}`).join("\n");
+  const handBack = !notes.handedBack;
   const findings = (notes.findings ?? []).map((f) => `- **${f.title}** (${f.severity}${f.file ? `, ${f.file}${f.line ? `:${f.line}` : ""}` : ""}): ${f.detail}`).join("\n");
   return {
     point: "stuck",
     key: "stuck:retry-limit",
     reuseSince,
-    schema: STUCK_SCHEMA,
-    reply: stuckReply,
+    schema: handBack ? STUCK_SCHEMA : STUCK_SCHEMA_NO_HAND_BACK,
+    reply: handBack ? stuckReply : stuckReplyNoHandBack,
     body: [
       "## The case: a build stuck at the retry limit",
       "",
@@ -73,9 +96,9 @@ export function stuckCase(task: Pick<TaskView, "ref" | "title" | "description">,
       "",
       clip(failedRounds(stages), 8_000),
       "",
-      "### The last failed check's output",
+      "### The last failure's local check output",
       "",
-      notes.checkOutput ? ["```", clip(notes.checkOutput, 8_000), "```"].join("\n") : "(not kept; the summaries above say what failed)",
+      lastCheckOutput(stages, notes.checkOutput),
       "",
       "### The last review's findings",
       "",
@@ -92,7 +115,9 @@ export function stuckCase(task: Pick<TaskView, "ref" | "title" | "description">,
     guide: [
       "- **park**: the person has to look: a failure in the task's own code the follow-ups couldn't fix, a missing decision, or an environment problem that won't pass by itself. Your reason becomes the question the person reads, so say what failed and whether it looks like the task's code or the environment.",
       "- **split**: only when the task really is several pieces of work, each buildable and checkable on its own, and its size is why it doesn't get there. payload.tasks: the parts in build order, each with a title, a description with its own \"Done when:\" line, and after_previous when it needs the part before it. They become subtasks of the task, which waits for them. Don't split for failures that aren't the task's.",
-      "- **hand_back**: the code looks sound and the failures are the environment's and likely to pass later (timeouts under load, a flaky test). The task goes back to To Do for one more attempt, with your reason as a comment; a task already handed back once is parked instead.",
+      handBack
+        ? "- **hand_back**: the code looks sound and the failures are the environment's and likely to pass later (timeouts under load, a flaky test). The task goes back to To Do for one more attempt, with your reason as a comment. Only once per task."
+        : "- hand_back isn't available: an earlier run of this task was handed back already and got stuck again. If the failures are the environment's, park and say so, so the person can fix it.",
     ].join("\n"),
   };
 }

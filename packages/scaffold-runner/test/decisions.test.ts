@@ -92,10 +92,19 @@ describe("each decision point's schema and canned replies", () => {
     expect(c.writes).toBeFalsy();
     expect(c.body).toContain("reached the retry limit (2 follow-ups");
     expect(c.body).toContain("- Try 1: check failed: checks failed: tests (Postgres timeout)");
-    expect(c.body).toContain("FAIL  timeout after 30000 ms");
     expect(c.body).toContain("**name** (low, src/a.ts:3): Rename it.");
     expect(c.body).toContain("the environment's");
     expect(c.guide).toContain("**hand_back**");
+    // Once handed back, hand_back is neither offered nor accepted.
+    const again = stuckCase(task, stages, { retryLimit: 2, summary: "CI red: test" }, { handedBack: true }, null, null);
+    expect(enumOf(again.schema)).toEqual(["park", "split"]);
+    expect(again.reply.safeParse({ decision: "hand_back", reason: "x" }).success).toBe(false);
+    expect(again.guide).toContain("hand_back isn't available");
+    // The local check output shows only when the last failure is that local check.
+    expect(c.body).toContain("the last failure wasn't a local check: check failed: CI red: test");
+    expect(c.body).not.toContain("FAIL  timeout after 30000 ms");
+    const local = stuckCase(task, [...stages.slice(0, -1), st(8, "check", "failed", "checks failed: tests")], { retryLimit: 2, summary: "checks failed: tests" }, { checkOutput: "FAIL  timeout after 30000 ms" }, null, null);
+    expect(local.body).toContain("FAIL  timeout after 30000 ms");
   });
 
   it("the JSON schemas carry the zod limits, so the structured output steers clear of a reply the runner refuses", () => {
@@ -355,18 +364,36 @@ describe("stuck: the retry limit (RUN-24)", () => {
     expect(handed!.body).toContain("Postgres timeouts under load");
     expect(h.repo.worktrees.has("WEB-1")).toBe(true);
 
-    // Another attempt: stuck again, and handed back again, which is a park now.
+    // Another attempt, stuck again: hand_back isn't offered this time, and the agent parks.
     h.repo.checks.push(...failing());
-    h.agents.decisions.push({ structured: { decision: "hand_back", reason: "Still the environment." } });
+    h.agents.decisions.push({ structured: { decision: "park", reason: "Postgres times out again; the sandbox needs a look." } });
     await h.runner.tick();
     const runs = await runsOf("WEB-1");
     const second = runs.find((r) => r.id !== first!.id)!;
     expect(second.status).toBe("parked");
-    expect(second.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck hand_back"]);
+    expect(second.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck park"]);
+    const req = h.agents.decisionRequests[1]!;
+    expect(enumOf(req.schema!)).toEqual(["park", "split"]);
+    expect(req.prompt).toContain("hand_back isn't available");
+    expect(req.prompt).not.toContain("**hand_back**");
     const q = await lastComment("WEB-1");
     expect(q.kind).toBe("question");
-    expect(q.body).toContain("an earlier run was handed back already");
+    expect(q.body).toContain("the sandbox needs a look");
     expect((await getTask("WEB-1")).status_category).toBe("review");
+  });
+
+  it("a run that ends on red CI after an earlier local failure doesn't show that local log as the last failure", async () => {
+    h = await harness({ merges: true });
+    h.repo.checks.push({ code: 1, output: "FAIL  tests: timeout after 30000 ms" });
+    h.gh.ci.push({ green: false, failing: ["test"], summary: "CI red: test" }, { green: false, failing: ["test"], summary: "CI red: test" });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck park"]);
+    const prompt = h.agents.decisionRequests[0]!.prompt;
+    expect(prompt).toContain("- Try 1: check failed: checks failed: tests: timeout after 30000 ms");
+    expect(prompt).toContain("- Try 3: check failed: CI red: test");
+    expect(prompt).toContain("the last failure wasn't a local check: check failed: CI red: test");
+    expect(prompt).not.toContain("FAIL  tests: timeout after 30000 ms");
   });
 
   it("split: only the parts the agent names, as the oversized-task point does", async () => {
