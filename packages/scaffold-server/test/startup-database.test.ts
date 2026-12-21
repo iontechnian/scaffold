@@ -15,11 +15,11 @@ function start(entry: string, url: string | undefined) {
 describe("the built entry points", () => {
   // Needs the built dist (npm run build).
   for (const entry of ["index.js", "mcp-stdio.js", "admin.js"]) {
-    it(`${entry} stops on a sqlite: URL, naming scaffold server import-sqlite`, () => {
+    it(`${entry} stops on a sqlite: URL, naming scaffold-server import-sqlite`, () => {
       const r = start(entry, "sqlite:/tmp/old/tasker.db");
       expect(r.status).toBe(1);
       expect(r.stderr).toContain('SCAFFOLD_DATABASE_URL "sqlite:/tmp/old/tasker.db" is a SQLite database');
-      expect(r.stderr).toContain("scaffold server import-sqlite <file>");
+      expect(r.stderr).toContain("scaffold-server import-sqlite <file>");
       expect(r.stderr).not.toMatch(/\n\s+at /); // no stack trace
     });
   }
