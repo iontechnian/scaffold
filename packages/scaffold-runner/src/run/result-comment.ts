@@ -4,9 +4,10 @@ const tokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(
 
 /**
  * The `result` comment of a hand-off (D75 (2)): the PR, what the run did (stages, the findings acted
- * on) and what it cost, from the run's own record.
+ * on), the task's checklist (`checklist.ts`'s `settleChecklist`: done, or the items left open and
+ * why) and what it cost, from the run's own record.
  */
-export function resultComment(run: RunDTO, ref: string, pr: string, merged: boolean): string {
+export function resultComment(run: RunDTO, ref: string, pr: string, merged: boolean, checklist: string[] = []): string {
   const stages = run.stages.filter((s) => s.status !== "skipped");
   const count = (kind: string) => stages.filter((s) => s.stage === kind).length;
   const reviews = stages.filter((s) => s.stage === "review" && s.summary);
@@ -19,6 +20,7 @@ export function resultComment(run: RunDTO, ref: string, pr: string, merged: bool
     "",
     `- Stages: ${count("build")} build, ${count("check")} check, ${count("review")} review, ${count("follow-up")} follow-up`,
     ...reviews.map((s) => `- Review: ${s.summary}`),
+    ...checklist,
     `- Usage: ${tokens(total)} tokens, $${u.cost_usd.toFixed(2)}`,
   ].join("\n");
 }

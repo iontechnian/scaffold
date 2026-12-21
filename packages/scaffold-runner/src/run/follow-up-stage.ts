@@ -1,6 +1,7 @@
 import { priorSessionUsage } from "../agents/session-usage.js";
 import { BUILD_REPLY_SCHEMA, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt, type FollowUpReason } from "../prompts/follow-up-prompt.js";
+import { noteChecklist } from "./checklist.js";
 import type { RunContext } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
 import { settleDisputed, settlementComment, settlementLine } from "./disputed-findings.js";
@@ -40,6 +41,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
     if (!result.ok) return await ctx.fail(stage, `${prefix}: agent error: ${result.error}`, `The follow-up agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${reply.summary}`, `The follow-up agent stopped: ${reply.summary}`, extra);
+    noteChecklist(ctx, reply);
     if (reply.disputed?.length) {
       const s = await settleDisputed(ctx, reply.disputed);
       if (s.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
@@ -59,6 +61,7 @@ export async function followUpStage(ctx: RunContext, reason: FollowUpReason): Pr
         if (!again.ok) return await ctx.fail(stage, `${prefix}: agent error: ${again.error}`, `The follow-up agent stopped with an error: ${again.error}`, more);
         const second = buildReply(again.structured);
         if (second.status === "blocked") return await ctx.fail(stage, `${prefix}: blocked: ${second.summary}`, `The follow-up agent stopped: ${second.summary}`, more);
+        noteChecklist(ctx, second);
         if (second.disputed?.length) {
           const list = second.disputed.map((d) => `- **${d.finding}**: ${d.reason}`).join("\n");
           return await ctx.fail(stage, `${prefix}: upheld finding(s) disputed again`, `A decision agent upheld review findings the build agent disputed, and it disputes them again:\n\n${list}`, more);

@@ -1,3 +1,4 @@
+import { settleChecklist } from "./checklist.js";
 import type { RunContext } from "./run-context.js";
 import { resultComment } from "./result-comment.js";
 import { rethrowTransient } from "../scaffold/transient.js";
@@ -49,8 +50,9 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
       }
       // The writes before the stage ends: one that fails now fails the stage (or, if transient,
       // leaves it running for the next poll, which finds the PR merged and carries on).
+      const checklist = await settleChecklist(ctx);
       const run = await api.getRun(ctx.run.id);
-      await api.updateTask(ctx.ref, { status: "done", comment: resultComment(run, ctx.ref, pr, true), comment_kind: "result", metadata: { pr } });
+      await api.updateTask(ctx.ref, { status: "done", comment: resultComment(run, ctx.ref, pr, true, checklist), comment_kind: "result", metadata: { pr } });
       await api.releaseTask(ctx.ref).catch(() => {});
       await end(`merged ${pr}`);
       await api.updateRun(ctx.run.id, { status: "merged", reason: "merged by the runner (runner_merges_prs on)" });
@@ -63,9 +65,10 @@ export async function handOffStage(ctx: RunContext): Promise<void> {
     const task = await api.getTask(ctx.ref);
     // A task a person closed meanwhile keeps its status; one already in review gets no second result comment.
     if (!["review", "done", "cancelled"].includes(task.status_category)) {
+      const checklist = await settleChecklist(ctx);
       const run = await api.getRun(ctx.run.id);
       try {
-        await api.updateTask(ctx.ref, { status: "review", comment: resultComment(run, ctx.ref, pr, false), comment_kind: "result", metadata: { pr } });
+        await api.updateTask(ctx.ref, { status: "review", comment: resultComment(run, ctx.ref, pr, false, checklist), comment_kind: "result", metadata: { pr } });
       } catch (e) {
         return void (await ctx.fail(stage, `hand-off refused: ${(e as Error).message}`));
       }
@@ -91,7 +94,7 @@ export async function finishHandOff(ctx: RunContext): Promise<void> {
   const pr = ctx.run.pr;
   if (!pr || (await gh.prStatus(pr)).state !== "MERGED") return void (await api.updateRun(ctx.run.id, { status: "waiting", reason: "waiting for the person to merge" }));
   if (ctx.task.status_category !== "done" && ctx.task.status_category !== "cancelled") {
-    await api.updateTask(ctx.ref, { status: "done", comment: resultComment(ctx.run, ctx.ref, pr, true), comment_kind: "result", metadata: { pr } });
+    await api.updateTask(ctx.ref, { status: "done", comment: resultComment(ctx.run, ctx.ref, pr, true, await settleChecklist(ctx)), comment_kind: "result", metadata: { pr } });
     await api.releaseTask(ctx.ref).catch(() => {});
   }
   await api.updateRun(ctx.run.id, { status: "merged", reason: "merged by the runner" });

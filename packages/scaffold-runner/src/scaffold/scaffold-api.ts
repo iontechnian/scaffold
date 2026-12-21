@@ -40,6 +40,8 @@ export interface ScaffoldApi {
   createTasks(input: { parent?: string; space?: string; list?: string; tasks: NewTaskInput[] }): Promise<CreatedTasksView>;
   /** Open tasks of a space whose title or description contains `text`. */
   findTasks(space: string, text: string): Promise<{ ref: string; title: string }[]>;
+  /** Ticks checklist items (`POST /api/tasks/:ref/checklist`), by id, exact text or index. */
+  editChecklist(ref: string, input: { check: (string | number)[] }): Promise<unknown>;
   addComment(ref: string, body: string, kind: "comment" | "progress" | "question" | "decision" | "result"): Promise<unknown>;
   briefing(ref: string, comments?: number): Promise<BriefingDTO>;
   processSettings(space: string): Promise<ProcessSettingsView>;
@@ -113,6 +115,7 @@ export class HttpScaffoldApi implements ScaffoldApi {
   createTasks = (input: Parameters<ScaffoldApi["createTasks"]>[0]) => this.call<CreatedTasksView>("POST", "/api/tasks", { ...input, detail: "compact" });
   findTasks = async (space: string, text: string) =>
     (await this.call<{ tasks: { ref: string; title: string }[] }>("POST", "/api/tasks/query", { space, text, limit: 200 })).tasks;
+  editChecklist = (ref: string, input: { check: (string | number)[] }) => this.call<unknown>("POST", `/api/tasks/${enc(ref)}/checklist`, input);
   addComment = (ref: string, body: string, kind: Parameters<ScaffoldApi["addComment"]>[2]) => this.call<unknown>("POST", `/api/tasks/${enc(ref)}/comments`, { body, kind });
   briefing = (ref: string, comments = 10) => this.call<BriefingDTO>("GET", `/api/briefings/${enc(ref)}?comments=${comments}`);
   processSettings = (space: string) => this.call<ProcessSettingsView>("GET", `/api/spaces/${enc(space)}/process`);
