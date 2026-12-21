@@ -3,7 +3,8 @@
 # name TASKER_DB_PASSWORD is still read as a fallback.
 #   docker compose up -d --build
 #   docker compose exec tasker scaffold-admin token create alice --name "Alice"
-# Coming from SQLite? `scaffold server import-sqlite <file>` copies its data into this database.
+# Coming from SQLite? `scaffold-server import-sqlite <file>` copies its data into an empty Postgres
+# database (README, "Moving a SQLite tracker to Postgres").
 services:
   tasker:
     build:
