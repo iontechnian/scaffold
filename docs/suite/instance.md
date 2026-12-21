@@ -80,5 +80,5 @@ Postgres comes first, so the users and sessions tables are written once, for one
 
 ## 7. Open points
 
-- **The PGlite spike** (step 1) decides the test database; the fallback is in §1.
+- **The PGlite spike** (step 1, PLAT-14) chose the fallback: every suite runs on the Docker Postgres from `compose.test.yaml` (or `SCAFFOLD_TEST_DATABASE_URL`, or the sandbox's), one schema per test. PGlite migrated everything, but a clone of a migrated instance (275 ms) was only about twice as fast as a fresh Postgres schema (540 ms), far from in-memory SQLite (35 ms), and it can't be shared with child processes or serve several connections, which the CLI, migration and race tests need. The numbers are in PLAT-14's decision comment.
 - **`TASKER_*` fallbacks** (D18): this is a breaking release anyway (no SQLite, no stdio). Should the old env names stop being read in the same release? Ask the person in step 8.

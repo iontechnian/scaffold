@@ -14,7 +14,7 @@ Agents reach every tool through one MCP server, `scaffold` (over stdio or the se
 packages/
   platform-core/   shared layer for every tool: errors, ids, clock, Db typing, env, small helpers
   platform-mcp/    MCP layer for every tool: run(), the instructions preamble, createMcpServer(scaffold, modules)
-  tasker-core/     domain model, storage (Kysely: SQLite now, Postgres-ready), service layer, tests
+  tasker-core/     domain model, storage (Kysely on Postgres), service layer, tests
   tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), and a Tasker-only createMcpServer(svc) for tests
   scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp, and over stdio: scaffold-mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
   scaffold-web/    React UI: board, list, task drawer, live activity feed
@@ -30,11 +30,16 @@ Each task in the `TASKER` space is built on its own branch in its own git worktr
 
 Node **22+** (`.nvmrc` pins 26). With nvm-windows: `nvm use 26`.
 
+scaffold runs on **Postgres** only (SQLite support was removed, decisions.md D86). The tests need one too: each test makes its own schema in it and drops it afterwards. With Docker, `compose.test.yaml` starts a disposable one that `npm test` finds by itself; otherwise point `SCAFFOLD_TEST_DATABASE_URL` at a database the tests may create schemas in.
+
 ```sh
 npm install
 npm run build
+docker compose -f compose.test.yaml up -d --wait   # the test database, on 127.0.0.1:55432
 npm test
 ```
+
+To run the server or the MCP server outside Docker, set `SCAFFOLD_DATABASE_URL=postgres://user:pass@host:5432/db` (an empty database; migrations run at startup). Coming from SQLite: `scaffold server import-sqlite <file>`, the next PLAT task (not there yet), copies a SQLite database into an empty Postgres one; until then, keep running the build from before the switch on it.
 
 After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever the change adds or renames a workspace package under `packages/`: only the install creates the new package's `node_modules` link, and without it the build and the servers fail to resolve it. Running it after every pull is the simple habit.
 
@@ -62,7 +67,7 @@ To use it from anywhere else, register it globally:
 claude mcp add scaffold --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/scaffold-server/dist/mcp-stdio.js
 ```
 
-To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working. On Postgres, a stdio server that serves Docs needs `SCAFFOLD_DATA_DIR` (the same directory as the HTTP server's) and stops at startup without it; with `SCAFFOLD_MCP_MODULES=tasker` it starts without one.
+To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working. Both need `SCAFFOLD_DATABASE_URL`, and a stdio server that serves Docs must use the same `SCAFFOLD_DATA_DIR` as the HTTP server (both default to `~/.scaffold/data`).
 
 **Migrating from the old server name.** Until DOCS-11 the server was called `scaffold-tasker` and its stdio entry point was `packages/tasker-mcp/dist/index.js`. Existing clients need three changes: rename the config entry to `scaffold` and point it at `packages/scaffold-server/dist/mcp-stdio.js` (for Claude Code: `claude mcp remove scaffold-tasker`, then the `claude mcp add` above; the repo's `.mcp.json` already has it), reconnect (`/mcp` in Claude Code), and rename tool references and permission allowlists from `mcp__scaffold-tasker__*` to `mcp__scaffold__*`. An HTTP client keeps its URL and only needs the new name.
 
@@ -133,7 +138,7 @@ UI development with hot reload: run `npm run dev -w @scaffold/scaffold-server` a
 One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Streamable HTTP), so people and agents on other machines share one tasker instance.
 
 ```sh
-docker compose up -d --build                     # SQLite in the "tasker-data" volume, port 4317
+docker compose up -d --build                     # the server plus Postgres, port 4317 (set SCAFFOLD_DB_PASSWORD first)
 docker compose exec tasker scaffold-admin token create alice --role admin --name "Alice"
 docker compose exec tasker scaffold-admin token create bob --name "Bob"
 docker compose exec tasker scaffold-admin token create bob-claude --agent --for bob --name "Bob's Claude"
@@ -153,7 +158,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 - **GitHub:** an admin connects the instance to GitHub once with a personal access token (fine-grained, read access to the spaces' repositories: Metadata, Pull requests, Commit statuses, Contents): set `SCAFFOLD_SECRET_KEY` first (see Configuration), then `docker compose exec -T tasker scaffold-admin github connect < token.txt` (or `PUT /api/github/connection`). GitHub checks the token before it is stored, encrypted; it is never shown again, only its last four characters. `scaffold-admin github status` (with each repo's last sync and error) and `github disconnect` do the rest. Once a space has a repo (`github repo set`), the server syncs its pull requests every 2 minutes; `scaffold-admin github sync` syncs at once. Only human admins change the connection; there is no MCP tool for it.
 - **Admin:** `scaffold-admin token list` (with each token's role and, for an agent's, whom it works for), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
-**Postgres instead of SQLite:** set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`), then `docker compose -f compose.yaml -f compose.postgres.yaml up -d --build`. Either way, files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too.
+**Database:** `compose.yaml` runs the server with its own Postgres (data in the `tasker-pg` volume); set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`) before the first start. Files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too. The old `compose.postgres.yaml` overlay is merged into `compose.yaml`; a SQLite instance's data will move across with `scaffold server import-sqlite <file>` (the next PLAT task).
 
 **Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Members can act only as their own and shared agent personas (see Roles; their own identity is still recorded as `via`), and can read and edit everything except the admin-only operations; there are no per-space permissions yet.
 
@@ -161,7 +166,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 
 | Env var | Default | Purpose |
 | --- | --- | --- |
-| `SCAFFOLD_DATABASE_URL` | `sqlite:~/.scaffold/tasker/tasker.db` | `sqlite:<path>`, `sqlite::memory:`, or `postgres://user:pass@host/db` |
+| `SCAFFOLD_DATABASE_URL` | none (required) | `postgres://user:pass@host:5432/db`. A `sqlite:` URL stops the server at startup, naming `scaffold server import-sqlite` |
 | `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
 | `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
 | `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
@@ -170,28 +175,19 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 | `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
 | `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |
 | `SCAFFOLD_ADMIN` | `admin` | Actor that `scaffold-admin` actions are logged as |
-| `SCAFFOLD_DATA_DIR` | the SQLite file's directory (`/data` in Docker) | Where Docs keeps uploaded files (`<dir>/blobs/`). Required with a Postgres database (`compose.postgres.yaml` sets `/data`): the server won't start without it. In Docker, keep it on a volume (a custom SQLite path's directory or `/data`). Back it up with the database |
+| `SCAFFOLD_DATA_DIR` | `~/.scaffold/data` (`/data` in Docker) | Where Docs keeps uploaded files (`<dir>/blobs/`) and the server its content URL key. Every server process on one database must share it; in Docker, keep it on a volume. Back it up with the database |
 | `SCAFFOLD_SECRET_KEY` | none | The key stored secrets are encrypted with (AES-256-GCM): 32 bytes as base64 or 64 hex characters, e.g. `openssl rand -base64 32`. Needed only to connect GitHub (`scaffold-admin github connect`), whose token is stored encrypted under it; set it for the server and for `scaffold-admin` alike (`compose.yaml` passes it from `.env`). Keep it and back it up apart from the database: with it missing or changed the connection shows as `locked` until it is set back or GitHub is reconnected |
 | `SCAFFOLD_GITHUB_TOKEN` | none | Read only by `scaffold-admin github connect`, as an alternative to piping the token on stdin |
 | `SCAFFOLD_GITHUB_SYNC_INTERVAL` | `120` | Seconds between the server's syncs of pull requests from GitHub (each space's repo, changes since the last pass); `0` turns polling off. `scaffold-admin github sync [SPACE]` or `POST /api/github/sync` syncs at once |
 | `SCAFFOLD_WEB_DIST` | `packages/scaffold-web/dist` | Where the server finds the built web UI |
-| `SCAFFOLD_TEST_DATABASE_URL` | none (in-memory SQLite) | Run the unit suite against Postgres |
+| `SCAFFOLD_TEST_DATABASE_URL` | `SANDBOX_POSTGRES_URL`, else `compose.test.yaml`'s (`postgres://tasker:tasker@127.0.0.1:55432/tasker_test`) | The Postgres the test suites make their schemas in |
 
-The variables were called `TASKER_*` before (`TASKER_DATABASE_URL` and so on). The old names still work as a fallback, and the server, the MCP server and `scaffold-admin` print one deprecation line at startup when they read one; rename them when convenient. If both names are set, the `SCAFFOLD_` one wins and the old one is ignored; when they are set to different values, an "Ignored environment variable" line is printed at startup. Watch for this with compose: `compose.yaml` now sets `SCAFFOLD_AUTH` (and `compose.postgres.yaml` sets `SCAFFOLD_DATABASE_URL`), so an override file that still sets `TASKER_AUTH` or `TASKER_DATABASE_URL` no longer takes effect; rename it there. The Docker image keeps its defaults under `SCAFFOLD_DEFAULT_*` (`HOST`, `PORT`, `AUTH`, `DATABASE_URL`), which are read last, so either name you set overrides them, in `docker exec` commands too. The packages were renamed too: `tasker-server` is now `scaffold-server` and `tasker-web` is now `scaffold-web`, so a start command such as `node packages/tasker-server/dist/index.js` becomes `node packages/scaffold-server/dist/index.js`. After pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (their git-ignored `dist` and `node_modules` stay on disk, and the old `dist/index.js` still starts the pre-rename server, which reads only `TASKER_*`), then rerun `npm ci` (or `npm install`) to drop the stale workspace links and rebuild.
+The variables were called `TASKER_*` before (`TASKER_DATABASE_URL` and so on). The old names still work as a fallback, and the server, the MCP server and `scaffold-admin` print one deprecation line at startup when they read one; rename them when convenient. If both names are set, the `SCAFFOLD_` one wins and the old one is ignored; when they are set to different values, an "Ignored environment variable" line is printed at startup. Watch for this with compose: `compose.yaml` now sets `SCAFFOLD_AUTH` and `SCAFFOLD_DATABASE_URL`, so an override file that still sets `TASKER_AUTH` or `TASKER_DATABASE_URL` no longer takes effect; rename it there. The Docker image keeps its defaults under `SCAFFOLD_DEFAULT_*` (`HOST`, `PORT`, `AUTH`, `DATA_DIR`), which are read last, so either name you set overrides them, in `docker exec` commands too. The packages were renamed too: `tasker-server` is now `scaffold-server` and `tasker-web` is now `scaffold-web`, so a start command such as `node packages/tasker-server/dist/index.js` becomes `node packages/scaffold-server/dist/index.js`. After pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (their git-ignored `dist` and `node_modules` stay on disk, and the old `dist/index.js` still starts the pre-rename server, which reads only `TASKER_*`), then rerun `npm ci` (or `npm install`) to drop the stale workspace links and rebuild.
 
-The MCP server(s) and the web UI share one database. SQLite runs in WAL mode, so several agents plus the UI can use it at once.
-
-**Switching to Postgres:** set `SCAFFOLD_DATABASE_URL=postgres://...` (`pg` ships with the server package). Migrations run automatically on startup. The unit suite and the MCP smoke test both pass against Postgres 17. To run the suite on Postgres (each test gets its own schema, dropped afterwards):
-
-```sh
-docker compose -f compose.test.yaml up -d --wait
-SCAFFOLD_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test
-docker compose -f compose.test.yaml down
-```
+The MCP server(s) and the web UI share one Postgres database (17 is what CI runs); migrations run automatically on startup, and several processes may start on one database at once.
 
 ### Roadmap ideas
 
-- CI running the test suite against both SQLite and Postgres
 - Status/space management in the UI, folders, custom fields, checklists
 - Time tracking, recurring tasks, saved views/filters
 - Server-Sent Events instead of polling
