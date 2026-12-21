@@ -3,21 +3,50 @@
 // server does and the SCAFFOLD_MCP_MODULES filter on both.
 // Usage: SCAFFOLD_DATABASE_URL=postgres://... node packages/tasker-mcp/scripts/smoke.mjs
 // on an empty scratch database or schema (scripts/task/check.mjs makes one: a schema it drops after).
-// Docs' files go to SCAFFOLD_DATA_DIR when set, else to a temp dir removed at the end, never to the
-// default ~/.scaffold/data.
+// Without a Postgres URL (unset, or a `sqlite:` one from before decisions.md D86, as an older
+// check.mjs passes), it makes a scratch schema of its own on the test database
+// (SCAFFOLD_TEST_DATABASE_URL, else SANDBOX_POSTGRES_URL, else compose.test.yaml's) and drops it at
+// the end. Docs' files go to SCAFFOLD_DATA_DIR when set, else to a temp dir removed at the end,
+// never to the default ~/.scaffold/data.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { spawnSync as runSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync as makeTempDir, rmSync as removeDir } from "node:fs";
 import { tmpdir as osTmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
 import { readEnv } from "@scaffold/tasker-core";
 
-// Every server this script starts inherits process.env, so they share the one data dir.
+// Every server this script starts inherits process.env, so they share the one data dir and database.
 const tempDataDir = readEnv("DATA_DIR") ? null : makeTempDir(joinPath(osTmpdir(), "smoke-data-"));
 if (tempDataDir) process.env.SCAFFOLD_DATA_DIR = tempDataDir;
+
+const givenUrl = readEnv("DATABASE_URL")?.trim() ?? "";
+let scratchSchema = null;
+let adminUrl = null;
+if (!/^postgres(ql)?:\/\//.test(givenUrl)) {
+  adminUrl = readEnv("TEST_DATABASE_URL")?.trim() || process.env.SANDBOX_POSTGRES_URL?.trim() || "postgres://tasker:tasker@127.0.0.1:55432/tasker_test";
+  scratchSchema = `smoke_${randomBytes(6).toString("hex")}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  await admin.query(`create schema "${scratchSchema}"`);
+  await admin.end();
+  const scoped = new URL(adminUrl);
+  scoped.searchParams.set("options", `-c search_path=${scratchSchema}`);
+  process.env.SCAFFOLD_DATABASE_URL = scoped.toString();
+  console.log(`smoke: ${givenUrl ? `"${givenUrl}" is not a Postgres URL` : "no SCAFFOLD_DATABASE_URL"}; using the scratch schema ${scratchSchema} of the test database`);
+}
+
+// Runs on success and on a failed check alike; "exit" handlers must be synchronous, so the schema
+// is dropped by a short child process.
 process.on("exit", () => {
   if (tempDataDir) removeDir(tempDataDir, { recursive: true, force: true });
+  if (scratchSchema) {
+    const drop = `const pg = (await import("pg")).default; const c = new pg.Client({ connectionString: process.argv[1] }); await c.connect(); await c.query('drop schema if exists "${scratchSchema}" cascade'); await c.end();`;
+    runSync(process.execPath, ["--input-type=module", "-e", drop, adminUrl], { cwd: fileURLToPath(new URL(".", import.meta.url)), stdio: "inherit" });
+  }
 });
 
 const server = fileURLToPath(new URL("../../scaffold-server/dist/mcp-stdio.js", import.meta.url));
