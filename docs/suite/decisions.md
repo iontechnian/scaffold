@@ -96,7 +96,8 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D88](decisions/D88-mcp-over-http-only.md) (2026-12-19, planning; the person's decision; amends D40) MCP over HTTP only: the stdio server and `upload_file` are removed
 - [D89](decisions/D89-one-scaffold-cli-over-http.md) (2026-12-19, planning; the person's decision; amends D69 (1)) One `scaffold` CLI over HTTP: replaces `scaffold-admin` and the separate sandbox launcher
 - [D90](decisions/D90-sandbox-apply-one-declarative-write-for-definitions.md) (2026-12-20, RUN-20; amends D83 (4), (5), (7)) `sandbox apply`: one declarative write for sandbox definitions (`PUT /api/sandboxes/:sandbox`); the file wins over edits made in the web app
-- [D91](decisions/D91-the-runner-owns-the-full-check.md) (2026-12-20, RUN-22; amends D76 (5), D84 (7)) The runner owns the full check: build and follow-up agents run `check.mjs --quick`, the check stage runs the full check once per round, one check at a time
+- [D91](decisions/D91-the-runner-owns-the-full-check.md) (2026-12-20, RUN-22; amends D76 (5), D84 (7)) The runner owns the full check: build and follow-up agents run `check.mjs --quick`, the check stage runs the full check once per round, one check at a time (amended by D92)
+- [D92](decisions/D92-one-test-run-at-a-time-on-the-test-database.md) (2026-12-21, PLAT-14; amends D91 (2)) One test run at a time on the test database: each package's vitest run holds a Postgres advisory lock, so the agents' quick checks and the runner's full check take turns
 
 ## Open questions
 

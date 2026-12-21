@@ -26,7 +26,7 @@ export function followUpPrompt(reason: FollowUpReason, wt: string): string {
       return [
         `The runner's full check (node scripts/task/check.mjs) failed in ${wt}.`,
         reason.output ? "```\n" + reason.output + "\n```" : "Its output wasn't kept: run the failing package's tests (npm test in its folder) to see the failures.",
-        `Fix the cause. Reproduce with npm test in the failing package (each test makes its own schema on the sandbox's Postgres, so another run's check doesn't get in the way), and let the runner's next check confirm the fix. ${finish}`,
+        `Fix the cause. Reproduce with npm test in the failing package; it waits its turn on the sandbox's Postgres while another test run uses it (decisions.md D92), so run it in the background. Let the runner's next check confirm the fix. ${finish}`,
       ].join("\n");
     case "ci":
       return `CI is red on ${reason.pr} (${reason.summary}). See why with gh pr checks ${reason.pr} and gh run view --log-failed, fix it in ${wt}. ${finish}`;

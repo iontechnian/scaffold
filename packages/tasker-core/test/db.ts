@@ -3,13 +3,13 @@
 // The server is SCAFFOLD_TEST_DATABASE_URL (the old TASKER_TEST_DATABASE_URL still works), else the
 // sandbox's SANDBOX_POSTGRES_URL, else compose.test.yaml's (`docker compose -f compose.test.yaml up -d --wait`).
 import { randomBytes } from "node:crypto";
-import { readEnv } from "@scaffold/platform-core";
 import { afterEach } from "vitest";
+// The URL rule, shared with the test-run lock (decisions.md D92).
+import { COMPOSE_TEST_DATABASE_URL, maskedUrl, testDatabaseUrl as testServerUrl } from "../../../scripts/test/test-database.mjs";
 
-/** compose.test.yaml's database. */
-export const COMPOSE_TEST_DATABASE_URL = "postgres://tasker:tasker@127.0.0.1:55432/tasker_test";
+export { COMPOSE_TEST_DATABASE_URL };
 
-const PG_URL = readEnv("TEST_DATABASE_URL")?.trim() || process.env.SANDBOX_POSTGRES_URL?.trim() || COMPOSE_TEST_DATABASE_URL;
+const PG_URL = testServerUrl();
 
 async function admin<T>(fn: (client: any) => Promise<T>): Promise<T> {
   const pg: any = await import("pg");
@@ -19,7 +19,7 @@ async function admin<T>(fn: (client: any) => Promise<T>): Promise<T> {
     await client.connect();
   } catch (err) {
     throw new Error(
-      `Cannot reach the test database at ${PG_URL.replace(/\/\/([^:@/]+):[^@/]+@/, "//$1:***@")}: ${(err as Error).message}. ` +
+      `Cannot reach the test database at ${maskedUrl(PG_URL)}: ${(err as Error).message}. ` +
         "Start it with `docker compose -f compose.test.yaml up -d --wait`, or set SCAFFOLD_TEST_DATABASE_URL to a Postgres database the tests may create schemas in.",
     );
   }

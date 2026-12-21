@@ -151,9 +151,10 @@ describe("follow-ups and parking", () => {
       expect(p).not.toMatch(/run node scripts\/task\/check\.mjs from/);
     }
     expect(prompts[1]).toContain("The runner's full check (node scripts/task/check.mjs) failed");
-    // Tests run on the sandbox's Postgres (D86), each in its own schema, so the agent needs no URL of its own.
+    // Tests run on the sandbox's Postgres (D86), taking turns under the test-run lock (D92), so the agent needs no URL of its own.
     for (const p of prompts) expect(p).not.toMatch(/SCAFFOLD_TEST_DATABASE_URL=/);
-    expect(prompts[1]).toContain("each test makes its own schema on the sandbox's Postgres");
+    expect(prompts[1]).toContain("it waits its turn on the sandbox's Postgres");
+    expect(prompts[0]).toContain("take turns with every other test run on the sandbox's Postgres");
   });
 
   it("failing checks and red CI go to follow-ups; past the retry limit the task is parked with a question", async () => {
