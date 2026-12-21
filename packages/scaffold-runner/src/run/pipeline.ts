@@ -7,6 +7,7 @@ import { closeInterrupted } from "./interrupted-stage.js";
 import { finishHandOff, handOffStage } from "./hand-off-stage.js";
 import { nextStep } from "./next-step.js";
 import { oversizedOrPark } from "./oversized.js";
+import { stuckOrPark } from "./stuck.js";
 import { park } from "./park.js";
 import { prepareStage } from "./prepare-stage.js";
 import { reviewStage } from "./review-stage.js";
@@ -112,9 +113,10 @@ export class RunPipeline {
           return;
         case "park":
           // Past a budget the park's own reason comes first, with the budget's numbers after it, and
-          // no decision agent is asked whether to split the task: there is nothing left to spend on it.
+          // no decision agent is asked (oversized or stuck): there is nothing left to spend on it.
           if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`);
           else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
+          else if (step.stuck) await stuckOrPark(ctx, step.reason, step.stuck);
           else await park(ctx, step.reason);
           return;
       }

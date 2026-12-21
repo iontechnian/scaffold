@@ -8,6 +8,7 @@ import { DECISION_PROMPT_START } from "../src/decisions/decide.js";
 import { MERGE_CONFLICT_SCHEMA, mergeConflictCase, mergeConflictReply } from "../src/decisions/merge-conflict.js";
 import { OVERLAPPING_TASKS_SCHEMA, decideOverlap, overlappingTasksReply } from "../src/decisions/overlapping-tasks.js";
 import { OVERSIZED_TASK_SCHEMA, oversizedTaskCase, oversizedTaskReply } from "../src/decisions/oversized-task.js";
+import { STUCK_SCHEMA, failedRounds, stuckCase, stuckReply } from "../src/decisions/stuck.js";
 import { REVIEW_FINDING_SCHEMA, reviewFindingCase, reviewFindingReply } from "../src/decisions/review-finding.js";
 import { RunContext } from "../src/run/run-context.js";
 import { harness, stageLines, type Harness } from "./harness.js";
@@ -26,6 +27,7 @@ describe("each decision point's schema and canned replies", () => {
     expect(enumOf(MERGE_CONFLICT_SCHEMA)).toEqual([...DECISION_POINTS.merge_conflict]);
     expect(enumOf(REVIEW_FINDING_SCHEMA)).toEqual([...DECISION_POINTS.review_finding]);
     expect(enumOf(OVERSIZED_TASK_SCHEMA)).toEqual([...DECISION_POINTS.oversized_task]);
+    expect(enumOf(STUCK_SCHEMA)).toEqual([...DECISION_POINTS.stuck]);
     expect(enumOf(OVERLAPPING_TASKS_SCHEMA)).toEqual([...DECISION_POINTS.overlapping_tasks]);
   });
 
@@ -58,15 +60,57 @@ describe("each decision point's schema and canned replies", () => {
     expect(oversizedTaskReply.safeParse({ decision: "split", reason: "Two forms.", payload: { tasks: [part(1), { ...part(2), after_previous: true }] } }).success).toBe(true);
     expect(oversizedTaskReply.safeParse({ decision: "split", reason: "One.", payload: { tasks: [part(1)] } }).success).toBe(false);
     expect(oversizedTaskReply.safeParse({ decision: "park", reason: "Needs the person." }).success).toBe(true);
-    const c = oversizedTaskCase(task, [], { kind: "stuck", retryLimit: 2, summary: "CI red: test" }, "https://github.com/acme/web/pull/1", null);
-    expect(c.body).toContain("retry limit (2 follow-ups");
+    const c = oversizedTaskCase(task, [], { kind: "blocked", summary: "Two forms in one." }, "https://github.com/acme/web/pull/1", null);
+    expect(c).toMatchObject({ point: "oversized_task", key: "oversized:blocked" });
+    expect(c.body).toContain("answered blocked: Two forms in one.");
     expect(c.body).toContain("PR stays open");
+  });
+
+  it("stuck: park, split into 2 to 8 parts, or hand_back; the case says what failed in each try", () => {
+    const part = (n: number) => ({ title: `Part ${n}`, description: `Done when: ${n}.` });
+    expect(stuckReply.safeParse({ decision: "park", reason: "Our code." }).success).toBe(true);
+    expect(stuckReply.safeParse({ decision: "hand_back", reason: "Postgres timeouts under load." }).success).toBe(true);
+    expect(stuckReply.safeParse({ decision: "split", reason: "Two forms.", payload: { tasks: [part(1), part(2)] } }).success).toBe(true);
+    expect(stuckReply.safeParse({ decision: "split", reason: "Two forms." }).success).toBe(false);
+    expect(stuckReply.safeParse({ decision: "dismiss", reason: "x" }).success).toBe(false);
+    const st = (seq: number, stage: string, status: string, summary: string) => ({ seq, stage, status, summary }) as never;
+    const stages = [
+      st(1, "prepare", "succeeded", "ok"),
+      st(2, "build", "succeeded", "briefing: yes"),
+      st(3, "check", "failed", "checks failed: tests (Postgres timeout)"),
+      st(4, "follow-up", "succeeded", "checks: nothing of ours failed"),
+      st(5, "check", "succeeded", "CI green"),
+      st(6, "review", "failed", "1 finding (low): name"),
+      st(7, "follow-up", "succeeded", "findings: renamed"),
+      st(8, "check", "failed", "CI red: test"),
+    ];
+    expect(failedRounds(stages)).toBe(
+      ["- Try 1: check failed: checks failed: tests (Postgres timeout)", "  - follow-up: checks: nothing of ours failed", "- Try 2: review failed: 1 finding (low): name", "  - follow-up: findings: renamed", "- Try 3: check failed: CI red: test"].join("\n"),
+    );
+    const c = stuckCase(task, stages, { retryLimit: 2, summary: "CI red: test" }, { checkOutput: "FAIL  timeout after 30000 ms", findings: [{ title: "name", severity: "low", file: "src/a.ts", line: 3, detail: "Rename it." }] }, "https://github.com/acme/web/pull/1", null);
+    expect(c).toMatchObject({ point: "stuck", key: "stuck:retry-limit" });
+    expect(c.writes).toBeFalsy();
+    expect(c.body).toContain("reached the retry limit (2 follow-ups");
+    expect(c.body).toContain("- Try 1: check failed: checks failed: tests (Postgres timeout)");
+    expect(c.body).toContain("**name** (low, src/a.ts:3): Rename it.");
+    expect(c.body).toContain("the environment's");
+    expect(c.guide).toContain("**hand_back**");
+    // Once handed back, hand_back is neither offered nor accepted.
+    const again = stuckCase(task, stages, { retryLimit: 2, summary: "CI red: test" }, { handedBack: true }, null, null);
+    expect(enumOf(again.schema)).toEqual(["park", "split"]);
+    expect(again.reply.safeParse({ decision: "hand_back", reason: "x" }).success).toBe(false);
+    expect(again.guide).toContain("hand_back isn't available");
+    // The local check output shows only when the last failure is that local check.
+    expect(c.body).toContain("the last failure wasn't a local check: check failed: CI red: test");
+    expect(c.body).not.toContain("FAIL  timeout after 30000 ms");
+    const local = stuckCase(task, [...stages.slice(0, -1), st(8, "check", "failed", "checks failed: tests")], { retryLimit: 2, summary: "checks failed: tests" }, { checkOutput: "FAIL  timeout after 30000 ms" }, null, null);
+    expect(local.body).toContain("FAIL  timeout after 30000 ms");
   });
 
   it("the JSON schemas carry the zod limits, so the structured output steers clear of a reply the runner refuses", () => {
     type Props = Record<string, { maxLength?: number; minItems?: number; maxItems?: number; properties?: Props; items?: { properties: Props } }>;
     const props = (schema: Record<string, unknown>) => (schema as { properties: Props }).properties;
-    for (const s of [MERGE_CONFLICT_SCHEMA, REVIEW_FINDING_SCHEMA, OVERSIZED_TASK_SCHEMA, OVERLAPPING_TASKS_SCHEMA]) expect(props(s).reason!.maxLength).toBe(4000);
+    for (const s of [MERGE_CONFLICT_SCHEMA, REVIEW_FINDING_SCHEMA, OVERSIZED_TASK_SCHEMA, STUCK_SCHEMA, OVERLAPPING_TASKS_SCHEMA]) expect(props(s).reason!.maxLength).toBe(4000);
     const tasks = props(OVERSIZED_TASK_SCHEMA).payload!.properties!.tasks!;
     expect(tasks).toMatchObject({ minItems: 2, maxItems: 8 });
     expect(tasks.items!.properties).toMatchObject({ title: { maxLength: 300 }, description: { maxLength: 4000 } });
@@ -234,7 +278,7 @@ describe("review_finding: findings the build agent disputes", () => {
   });
 });
 
-describe("oversized_task: a blocked build, or the retry limit", () => {
+describe("oversized_task: a blocked build", () => {
   const split = {
     structured: {
       decision: "split",
@@ -278,17 +322,93 @@ describe("oversized_task: a blocked build, or the retry limit", () => {
     expect(t.subtasks.map((s) => s.title)).toEqual(["Login form", "Session store"]);
   });
 
-  it("the retry limit asks too, with the run's history", async () => {
+});
+
+describe("stuck: the retry limit (RUN-24)", () => {
+  const failing = () => [{ code: 1, output: "FAIL  tests: timeout after 30000 ms" }, { code: 1, output: "FAIL  tests: timeout after 30000 ms" }, { code: 1, output: "FAIL  tests: timeout after 30000 ms" }];
+
+  it("asks the stuck point, with what failed in each try, and parks with the agent's reason as the question", async () => {
     h = await harness({ merges: true });
-    h.repo.checks.push({ code: 1, output: "FAIL  tests" }, { code: 1, output: "FAIL  tests" }, { code: 1, output: "FAIL  tests" });
+    h.repo.checks.push(...failing());
+    h.agents.decisions.push({ structured: { decision: "park", reason: "The same test fails in our new query each time." } });
     await h.runner.tick();
     const [run] = await runsOf("WEB-1");
     expect(run!.status).toBe("parked");
-    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["oversized_task park"]);
+    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck park"]);
+    expect(run!.decisions[0]!.payload).toMatchObject({ case: "stuck:retry-limit" });
     const prompt = h.agents.decisionRequests[0]!.prompt;
+    expect(prompt).toContain("a build stuck at the retry limit");
     expect(prompt).toContain("reached the retry limit (2 follow-ups");
-    expect(prompt).toContain("3. check failed: checks failed: tests");
-    expect((await lastComment("WEB-1")).body).toContain("retry limit reached");
+    expect(prompt).toContain("- Try 1: check failed: checks failed: tests: timeout after 30000 ms");
+    expect(prompt).toContain("FAIL  tests: timeout after 30000 ms");
+    expect(prompt).not.toContain("too big, or blocked");
+    const q = await lastComment("WEB-1");
+    expect(q.kind).toBe("question");
+    expect(q.body).toContain("retry limit reached");
+    expect(q.body).toContain("The same test fails in our new query each time.");
+  });
+
+  it("hand_back: the task goes back to To Do with a decision comment, the run closes; the next attempt stuck too is parked", async () => {
+    h = await harness({ merges: true });
+    h.repo.checks.push(...failing());
+    h.agents.decisions.push({ structured: { decision: "hand_back", reason: "Postgres timeouts under load; the diff doesn't touch storage." } });
+    // WEB-2 out of the way, so the next claim is WEB-1's.
+    await h.svc.services.taskWrites.updateTask({ task: "WEB-2", status: "backlog" });
+    await h.runner.tick();
+    const [first] = await runsOf("WEB-1");
+    expect(first).toMatchObject({ status: "closed" });
+    expect(first!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck hand_back"]);
+    const comments = (await getTask("WEB-1")).comments;
+    const handed = comments.find((c) => c.body.includes("handed WEB-1 back"));
+    expect(handed).toMatchObject({ kind: "decision" });
+    expect(handed!.body).toContain("Postgres timeouts under load");
+    expect(h.repo.worktrees.has("WEB-1")).toBe(true);
+
+    // Another attempt, stuck again: hand_back isn't offered this time, and the agent parks.
+    h.repo.checks.push(...failing());
+    h.agents.decisions.push({ structured: { decision: "park", reason: "Postgres times out again; the sandbox needs a look." } });
+    await h.runner.tick();
+    const runs = await runsOf("WEB-1");
+    const second = runs.find((r) => r.id !== first!.id)!;
+    expect(second.status).toBe("parked");
+    expect(second.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck park"]);
+    const req = h.agents.decisionRequests[1]!;
+    expect(enumOf(req.schema!)).toEqual(["park", "split"]);
+    expect(req.prompt).toContain("hand_back isn't available");
+    expect(req.prompt).not.toContain("**hand_back**");
+    const q = await lastComment("WEB-1");
+    expect(q.kind).toBe("question");
+    expect(q.body).toContain("the sandbox needs a look");
+    expect((await getTask("WEB-1")).status_category).toBe("review");
+  });
+
+  it("a run that ends on red CI after an earlier local failure doesn't show that local log as the last failure", async () => {
+    h = await harness({ merges: true });
+    h.repo.checks.push({ code: 1, output: "FAIL  tests: timeout after 30000 ms" });
+    h.gh.ci.push({ green: false, failing: ["test"], summary: "CI red: test" }, { green: false, failing: ["test"], summary: "CI red: test" });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck park"]);
+    const prompt = h.agents.decisionRequests[0]!.prompt;
+    expect(prompt).toContain("- Try 1: check failed: checks failed: tests: timeout after 30000 ms");
+    expect(prompt).toContain("- Try 3: check failed: CI red: test");
+    expect(prompt).toContain("the last failure wasn't a local check: check failed: CI red: test");
+    expect(prompt).not.toContain("FAIL  tests: timeout after 30000 ms");
+  });
+
+  it("split: only the parts the agent names, as the oversized-task point does", async () => {
+    h = await harness({ merges: true });
+    h.repo.checks.push(...failing());
+    h.agents.decisions.push({
+      structured: { decision: "split", reason: "The form and the store fail separately.", payload: { tasks: [{ title: "Login form", description: "Done when: it renders." }, { title: "Session store", description: "Done when: sessions persist." }] } },
+    });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run).toMatchObject({ status: "closed" });
+    expect(run!.decisions.map((d) => `${d.point} ${d.decision}`)).toEqual(["stuck split"]);
+    const t = await getTask("WEB-1");
+    expect(t.status_category).toBe("todo");
+    expect(t.subtasks.map((s) => s.title)).toEqual(["Login form", "Session store"]);
   });
 });
 

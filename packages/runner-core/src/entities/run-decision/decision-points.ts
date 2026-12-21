@@ -10,8 +10,14 @@ export const DECISION_POINTS = {
   merge_conflict: ["resolve", "park"],
   /** A review finding marked disputed or out of scope. */
   review_finding: ["follow_up", "defer", "dismiss", "park"],
-  /** A task much bigger than described, or a build stuck after N tries. */
+  /** A task much bigger than described: the build agent answered blocked. */
   oversized_task: ["split", "park"],
+  /**
+   * A run at the retry limit with findings or checks still failing (RUN-24): park with a question,
+   * split (only when the task really is too big), or hand back for one more attempt (failures that
+   * aren't the task's own, such as timeouts under load).
+   */
+  stuck: ["park", "split", "hand_back"],
   /**
    * Two ready tasks likely to touch the same files. Decided before the second task has a run, so it is
    * recorded on the open run of the task already being built; RUN-6 may settle it otherwise.

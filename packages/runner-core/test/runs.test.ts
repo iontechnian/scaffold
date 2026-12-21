@@ -143,6 +143,9 @@ describe("runs", () => {
     await expect(other.services.runStages.start(run.id, { stage: "build" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(other.services.runDecisions.record(run.id, { point: "merge_conflict", decision: "park", reason: "x" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(r.runDecisions.record(run.id, { point: "merge_conflict", decision: "split", reason: "x" })).rejects.toMatchObject({ code: "VALIDATION", hint: expect.stringContaining("resolve, park") });
+    // RUN-24: the retry limit has its own point, which may hand the task back; oversized_task may not.
+    await expect(r.runDecisions.record(run.id, { point: "oversized_task", decision: "hand_back", reason: "x" })).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(r.runDecisions.record(run.id, { point: "stuck", decision: "hand_back", reason: "x" })).resolves.toMatchObject({ point: "stuck", decision: "hand_back" });
     await expect(r.runs.get("WEB-1")).rejects.toMatchObject({ code: "VALIDATION" });
     await expect(r.runs.get("run_0000000000000000000")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(r.runStages.update(run.id, "rst_0000000000000000000", { status: "failed" })).rejects.toMatchObject({ code: "NOT_FOUND" });
