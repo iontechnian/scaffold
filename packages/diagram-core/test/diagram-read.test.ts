@@ -1,5 +1,5 @@
 // DIAG-4: reading a diagram (getDiagram, get_doc's outline), building a new one's content, and the
-// link checks ops go through, on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// link checks ops go through, on Postgres (a fresh schema per test).
 import { DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";

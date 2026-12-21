@@ -8,13 +8,14 @@ import { ERROR_STATUS } from "../src/error-status.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerDiagramRoutes } from "../src/routes/diagram.js";
 import { validationError } from "../src/validation-error.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 let svc: ServerScaffold;
 let app: Hono<Env>;
 let docId: string;
 
 beforeEach(async () => {
-  svc = await openServer({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
+  svc = await openServer({ databaseUrl: await testDatabaseUrl(), actor: { id: "elly", kind: "human" } });
   await svc.services.collections.createCollection({ key: "arch", name: "Architecture" });
   const content = JSON.stringify({ format: "scaffold-diagram", version: 1, nodes: [{ id: "api", label: "HTTP API" }], layout: { nodes: { api: { x: 0, y: 0 } } } });
   docId = (await svc.services.docs.createDoc({ collection: "arch", title: "System", kind: "diagram", content })).id;

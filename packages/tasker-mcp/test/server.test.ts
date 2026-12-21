@@ -5,6 +5,7 @@ import { Scaffold } from "@scaffold/platform-core";
 import { TaskerService, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { INSTRUCTIONS, TASKER_INSTRUCTIONS, createMcpServer, taskerMcp } from "../src/server.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 /**
  * The server instructions exactly as agents read them before PLAT-6 split them into platform-mcp's
@@ -140,7 +141,7 @@ describe("tasker-mcp composed by platform-mcp", () => {
   }
 
   it("createMcpServer(svc) serves the same tools, resources and prompts as before, under the name scaffold", async () => {
-    const svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "tester", kind: "agent" } });
+    const svc = await TaskerService.open({ databaseUrl: await testDatabaseUrl(), actor: { id: "tester", kind: "agent" } });
     closers.push(() => svc.close());
     expect(await surface(await connect(createMcpServer(svc)))).toEqual({
       server: { name: "scaffold", version: "0.3.0" },
@@ -152,7 +153,7 @@ describe("tasker-mcp composed by platform-mcp", () => {
   });
 
   it("platform-mcp's createMcpServer composes taskerMcp on a Scaffold handle, and tools run as the persona", async () => {
-    const scaffold = await Scaffold.open({ databaseUrl: "sqlite::memory:", modules: [taskerModule], actor: { id: "tester", kind: "agent" } });
+    const scaffold = await Scaffold.open({ databaseUrl: await testDatabaseUrl(), modules: [taskerModule], actor: { id: "tester", kind: "agent" } });
     closers.push(() => scaffold.close());
     const client = await connect(composeMcpServer(scaffold, [taskerMcp]));
     const s = await surface(client);

@@ -1,5 +1,5 @@
 // DIAG-8: a markdown page embedding a diagram (`![caption](doc://...)`): get_doc lists it as a diagram,
-// so an agent knows to read it. On in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// so an agent knows to read it. On Postgres (a fresh schema per test).
 import { docsModule } from "@scaffold/docs-core";
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";

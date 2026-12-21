@@ -1,12 +1,12 @@
 // How one pass of the composed migrator behaves (decisions.md D25, D29): what a migration may do
 // inside its pass, that a failing pass (or a failing commit) leaves nothing behind, that a pass with nothing pending
 // takes no lock, and that the concurrency retry rests on a fresh read of the applied names. Runs on
-// SQLite (a file, so a second connection can share it) and on Postgres (one schema per test).
+// Postgres, one schema per test.
 import { sql, type Kysely, type KyselyPlugin } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl, ScaffoldError, type MigrationSource } from "@scaffold/platform-core";
 import { migrations as taskerMigrations } from "../src/db/migrations/index.js";
-import { sharedTestDatabase, testDialect } from "./db.js";
+import { sharedTestDatabase } from "./db.js";
 
 type Migration = MigrationSource["migrations"][string];
 
@@ -89,37 +89,6 @@ describe("a migration inside its pass (D29)", () => {
     expect(await applied(db)).toEqual([...baseNames].sort());
   });
 
-  it.runIf(testDialect === "sqlite")("on SQLite, can't turn foreign keys off, so dropping a referenced table cascades", async () => {
-    const db = await connect(await database());
-    let foreignKeys: unknown;
-    const rebuild: MigrationSource = {
-      name: "fk",
-      migrations: {
-        "fk/0001_tables": {
-          async up(d) {
-            await table("parent").up(d);
-            await d.schema
-              .createTable("child")
-              .addColumn("id", "text", (c) => c.primaryKey())
-              .addColumn("parent_id", "text", (c) => c.references("parent.id").onDelete("cascade"))
-              .execute();
-            await d.insertInto("parent").values({ id: "p1" }).execute();
-            await d.insertInto("child").values({ id: "c1", parent_id: "p1" }).execute();
-          },
-        },
-        "fk/0002_rebuild": {
-          async up(d) {
-            await sql`pragma foreign_keys = off`.execute(d);
-            foreignKeys = (await sql<{ foreign_keys: number }>`pragma foreign_keys`.execute(d)).rows[0]?.foreign_keys;
-            await d.schema.dropTable("parent").execute();
-          },
-        },
-      },
-    };
-    await migrateToLatest(db, [...taskerOnly, rebuild]);
-    expect(foreignKeys).toBe(1); // the pragma was ignored inside the pass's transaction
-    expect(await db.selectFrom("child").selectAll().execute()).toEqual([]); // and the drop cascaded
-  });
 });
 
 describe("a failing pass (D29)", () => {
@@ -181,8 +150,7 @@ describe("a pass whose commit fails (D29)", () => {
     const db = await connect(url);
     await migrateToLatest(db, taskerOnly);
     // A deferred foreign key is only checked at COMMIT, so every migration succeeds and the commit
-    // fails. On SQLite that commit is the lock's release, and the failed COMMIT leaves the
-    // transaction open; the pass's names must not then be read back as applied and the pass skipped.
+    // fails; the pass's names must not then be read back as applied and the pass skipped.
     const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
     expect(err.code).toBe("CONFLICT");
     expect(err.message).toMatch(/foreign key/i);
@@ -194,31 +162,10 @@ describe("a pass whose commit fails (D29)", () => {
     expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 
-  it.runIf(testDialect === "sqlite")("on SQLite, rolls back once more when the rollback after the failed commit fails too", async () => {
-    const url = await database();
-    await migrateToLatest(await connect(url), taskerOnly);
-    // The lock's release rolls back after the failed COMMIT; failing that first rollback leaves the
-    // handle inside the pass's transaction when the pass's error reaches migrateToLatest.
-    let rollbacks = 0;
-    const db = await connect(
-      url,
-      onQuery((node) => {
-        if (node.includes('"rollback"') && rollbacks++ === 0) throw new Error("rollback failed (simulated)");
-      }),
-    );
-    const err = await failure(migrateToLatest(db, [...taskerOnly, dangling]));
-    expect(rollbacks).toBe(2);
-    expect(err.message).toMatch(/foreign key/i);
-    expect(err.details).not.toHaveProperty("handle_open");
-    expect(await applied(db)).toEqual([...baseNames].sort());
-    await db.transaction().execute(async (trx) => {
-      await sql`select 1`.execute(trx); // nothing left open on the connection
-    });
-  });
 });
 
 describe("a pass whose commit fails and whose applied names can't be read back", () => {
-  it("says the outcome is unknown only when it is: on SQLite the lock saw the rollback, on Postgres it can't tell", async () => {
+  it("says the outcome is unknown, since a failed COMMIT can't be told apart from a lost connection", async () => {
     const url = await database();
     await migrateToLatest(await connect(url), taskerOnly);
     // The migration finishes, the COMMIT fails on the deferred foreign key, and every read of the
@@ -237,15 +184,9 @@ describe("a pass whose commit fails and whose applied names can't be read back",
     expect(migrated).toBe(true);
     expect(err.message).toMatch(/foreign key/i);
     expect(err.message).not.toContain("read failed");
-    if (testDialect === "sqlite") {
-      // The lock's release rolled the pass back after the failed COMMIT, and recorded that.
-      expect(err.hint).toContain("Nothing of the failing pass was kept");
-      expect(err.details).not.toHaveProperty("outcome_unknown");
-    } else {
-      // A failed COMMIT on Postgres can't be told apart from a connection lost during it.
-      expect(err.hint).toMatch(/unknown/);
-      expect(err.details).toMatchObject({ outcome_unknown: true });
-    }
+    // A failed COMMIT on Postgres can't be told apart from a connection lost during it.
+    expect(err.hint).toMatch(/unknown/);
+    expect(err.details).toMatchObject({ outcome_unknown: true });
     expect(await applied(await connect(url))).toEqual([...baseNames].sort());
   });
 });
@@ -259,27 +200,6 @@ describe("a pass with nothing pending", () => {
     expect(lockTableQueries).toBe(0);
   });
 
-  it.runIf(testDialect === "sqlite")("on SQLite, starts while another connection holds the write lock", async () => {
-    const url = await database();
-    await migrateToLatest(await connect(url), [...taskerOnly, notes]);
-    const writer = await connect(url);
-    await writer.connection().execute(async (c) => {
-      await sql`begin immediate`.execute(c);
-      try {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("waited for the write lock")), 3000);
-        });
-        try {
-          await Promise.race([migrateToLatest(await connect(url), [...taskerOnly, notes]), timeout]);
-        } finally {
-          clearTimeout(timer);
-        }
-      } finally {
-        await sql`rollback`.execute(c);
-      }
-    });
-  });
 });
 
 describe("the concurrency retry", () => {

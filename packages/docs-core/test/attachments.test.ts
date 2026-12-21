@@ -1,5 +1,5 @@
 // DOCS-7: attachments (docs and assets linked to tasks, and since SCAFF-9 to lists), shown on get_task through Tasker's needs,
-// on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir).
+// on Postgres (a fresh schema per test, with a temporary data dir).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,11 +7,11 @@ import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AttachmentDetail, AttachmentSummary, docsModule } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-attachments-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-attachments-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

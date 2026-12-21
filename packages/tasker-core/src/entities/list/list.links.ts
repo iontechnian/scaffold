@@ -44,7 +44,7 @@ export class ListLinkResolver implements LinkResolver {
         .where((eb) =>
           eb.or([
             ...(ids.length ? [eb("l.id", "in", ids)] : []),
-            // Both sides lowercased in SQL, as folder:// does (SQLite's lower() folds ASCII only).
+            // Both sides lowercased in SQL, as folder:// does.
             ...names.map((n) => eb.and([eb("s.key", "=", n.key), eb(eb.fn("lower", ["l.name"]), "=", eb.fn("lower", [eb.val(n.name)]))])),
           ]),
         )

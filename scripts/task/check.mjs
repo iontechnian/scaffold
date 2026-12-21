@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// scripts/task/check.mjs [--quick | --postgres] [--ui] [--allow-main]   (run it inside the task's worktree)
+// scripts/task/check.mjs [--quick] [--ui] [--allow-main]   (run it inside the task's worktree)
 //
 // The checks docs/task-workflow.md asks for before a push, with short output: build, typecheck,
-// the tests on SQLite, the tests on Postgres (when SCAFFOLD_TEST_DATABASE_URL or
-// SANDBOX_POSTGRES_URL is set, or with --postgres, which starts compose.test.yaml if neither is),
-// the MCP smoke test, and with --ui the Storybook build and story tests. One line per step; a
-// failing step adds only its failing tests' report (or its error output). A failed build stops
-// there; any other failure still runs the remaining steps, so one run shows everything to fix.
-// --quick is a runner build agent's check (decisions.md D91): build, typecheck and the SQLite tests
-// of only the workspaces the branch changes (committed or not, against origin/main), no Postgres,
-// no smoke test; the runner's check stage runs the full check afterwards, one at a time.
+// the tests (on Postgres, decisions.md D86: SCAFFOLD_TEST_DATABASE_URL, else SANDBOX_POSTGRES_URL,
+// else compose.test.yaml, which it starts), the MCP smoke test on a scratch schema of that
+// database, and with --ui the Storybook build and story tests. One line per step; a failing step
+// adds only its failing tests' report (or its error output). A failed build stops there; any other
+// failure still runs the remaining steps, so one run shows everything to fix.
+// --quick is a runner build agent's check (decisions.md D91): build, typecheck and the tests of
+// only the workspaces the branch changes (committed or not, against origin/main), no smoke test;
+// the runner's check stage runs the full check afterwards, one at a time.
 // Exit codes: see lib/report.mjs.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +19,7 @@ import { parseArgs } from "node:util";
 import { errorLine, exec } from "./lib/exec.mjs";
 import { quickWorkspaces } from "./lib/quick-workspaces.mjs";
 import { git, mainRoot } from "./lib/repo.mjs";
+import { scratchSchema } from "./lib/scratch-schema.mjs";
 import { fail, failed, main, ok, out, seconds, tail, usage } from "./lib/report.mjs";
 import { failureReport, testCounts } from "./lib/vitest-summary.mjs";
 
@@ -28,13 +29,13 @@ await main("check", async () => {
   let args;
   try {
     args = parseArgs({
-      options: { quick: { type: "boolean", default: false }, postgres: { type: "boolean", default: false }, ui: { type: "boolean", default: false }, "allow-main": { type: "boolean", default: false } },
+      options: { quick: { type: "boolean", default: false }, ui: { type: "boolean", default: false }, "allow-main": { type: "boolean", default: false } },
     });
   } catch (e) {
-    throw usage(`${e.message}; usage: check [--quick | --postgres] [--ui] [--allow-main]`);
+    throw usage(`${e.message}; usage: check [--quick] [--ui] [--allow-main]`);
   }
   const quick = args.values.quick;
-  if (quick && (args.values.postgres || args.values.ui)) throw usage("--quick runs neither Postgres nor the UI checks; leave --postgres and --ui to the full check");
+  if (quick && args.values.ui) throw usage("--quick doesn't run the UI checks; leave --ui to the full check");
   const root = resolve(git(process.cwd(), ["rev-parse", "--show-toplevel"]));
   if (root === resolve(mainRoot()) && !args.values["allow-main"])
     throw usage("this is the main checkout, not a task's worktree: cd into .worktrees/<REF> first (--allow-main checks the main checkout on purpose)");
@@ -86,19 +87,10 @@ await main("check", async () => {
     } else ok(label, `${passed} tests in ${workspaces.length} packages, ${seconds(t)}`);
   };
 
-  // The SQLite run must not pick up a Postgres URL from the environment.
-  const sqliteEnv = { ...env };
-  for (const prefix of ["SCAFFOLD_", "TASKER_", "SCAFFOLD_DEFAULT_"]) delete sqliteEnv[`${prefix}TEST_DATABASE_URL`];
-  if (workspaces.length) runTests("test sqlite", sqliteEnv);
-  else out("skip  test sqlite (the branch changes no package with tests)");
-  if (quick) {
-    if (problems.length) throw fail(`failed: ${problems.join("; ")}`, details.join("\n\n"));
-    return void ok("quick check passed", "Postgres, the smoke test and the full check are the runner's");
-  }
-
+  // The test database: the one the environment names, else compose.test.yaml's, started here.
   const { readEnv } = await import(pathToFileURL(join(root, "packages/platform-core/dist/index.js")).href);
   let pgUrl = readEnv("TEST_DATABASE_URL")?.trim() || process.env.SANDBOX_POSTGRES_URL?.trim() || null;
-  if (!pgUrl && args.values.postgres) {
+  if (!pgUrl) {
     const t = Date.now();
     const r = exec("docker", ["compose", "-f", "compose.test.yaml", "up", "-d", "--wait"], { cwd: root });
     if (r.ok) {
@@ -106,19 +98,35 @@ await main("check", async () => {
       pgUrl = COMPOSE_TEST_URL;
     } else {
       failed("postgres up");
-      problems.push("test postgres (no database)");
+      problems.push("tests (no database)");
       details.push(`--- postgres up: set SCAFFOLD_TEST_DATABASE_URL, or start Docker for compose.test.yaml\n${tail(r.out, 10)}`);
     }
   }
-  if (pgUrl) runTests("test postgres", { ...env, SCAFFOLD_TEST_DATABASE_URL: pgUrl });
-  else if (!args.values.postgres) out("skip  test postgres (no SCAFFOLD_TEST_DATABASE_URL or SANDBOX_POSTGRES_URL; --postgres starts compose.test.yaml)");
-
-  const dir = mkdtempSync(join(tmpdir(), "scaffold-smoke-"));
-  try {
-    step("smoke test", "node", ["packages/tasker-mcp/scripts/smoke.mjs"], { extraEnv: { SCAFFOLD_DATABASE_URL: `sqlite:${join(dir, "smoke.db")}` } });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const testEnv = { ...env, SCAFFOLD_TEST_DATABASE_URL: pgUrl ?? "" };
+  if (!pgUrl) out("skip  test (no Postgres to run on)");
+  else if (workspaces.length) runTests("test", testEnv);
+  else out("skip  test (the branch changes no package with tests)");
+  if (quick) {
+    if (problems.length) throw fail(`failed: ${problems.join("; ")}`, details.join("\n\n"));
+    return void ok("quick check passed", "the smoke test and the full check are the runner's");
   }
+
+  if (pgUrl) {
+    // An empty schema of the test database, and a data dir, both removed afterwards.
+    const dir = mkdtempSync(join(tmpdir(), "scaffold-smoke-"));
+    let scratch = null;
+    try {
+      scratch = await scratchSchema(root, pgUrl, "smoke");
+      step("smoke test", "node", ["packages/tasker-mcp/scripts/smoke.mjs"], { extraEnv: { SCAFFOLD_DATABASE_URL: scratch.url, SCAFFOLD_DATA_DIR: dir } });
+    } catch (e) {
+      failed("smoke test");
+      problems.push("smoke test");
+      details.push(`--- smoke test: couldn't make a scratch schema: ${e.message}`);
+    } finally {
+      await scratch?.drop().catch(() => {});
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else out("skip  smoke test (no Postgres to run on)");
 
   if (args.values.ui) {
     if (step("storybook build", "npm", ["run", "build-storybook", "-w", "@scaffold/storybook"], { extraEnv: { STORYBOOK_DISABLE_TELEMETRY: "1" } }))

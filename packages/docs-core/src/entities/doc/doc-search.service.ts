@@ -14,8 +14,7 @@ const SCANNED = 1000;
 
 /**
  * `search_docs` (docs/suite/docs.md §5, decisions.md D11): case-insensitive search over titles and
- * markdown content with `lower(...) like`, so it runs the same on SQLite and Postgres without a
- * full-text extension. Every word must be in the title or the content. Titles that hold every word
+ * markdown content with `lower(...) like`, without a full-text extension. Every word must be in the title or the content. Titles that hold every word
  * rank first, then the most recently updated. Each result names the section the match is in and a
  * short snippet, so an agent can read just that section next.
  */

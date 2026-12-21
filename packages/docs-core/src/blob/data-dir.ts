@@ -1,27 +1,20 @@
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { ScaffoldError, envName, readEnv, type DatabaseConfig } from "@scaffold/platform-core";
+import { join, resolve } from "node:path";
+import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
+
+/** Where Docs keeps its files when `SCAFFOLD_DATA_DIR` isn't set (outside Docker; the image sets `/data`). */
+export const DEFAULT_DATA_DIR = join(homedir(), ".scaffold", "data");
 
 /**
- * Where Docs keeps its files (docs/suite/docs.md §3): `SCAFFOLD_DATA_DIR` when set (`~` or a leading
- * `~/` is the home directory; another user's `~name` is refused), otherwise the directory of the SQLite file (`~/.scaffold/tasker/` by
- * default; `/data` in the Docker image). Null for an in-memory SQLite database without
- * `SCAFFOLD_DATA_DIR`: nothing there outlives the process, so neither do its files.
- *
- * A Postgres database has no file to sit next to, so it needs `SCAFFOLD_DATA_DIR`: without it this
- * throws a `VALIDATION` error saying so. The server calls this at startup to fail early; the docs
- * module defers the same error to the first file operation (`docsRoot`), so a process that never
- * stores files (scaffold-admin, the test suite on Postgres) doesn't need the variable.
+ * Where Docs keeps its files (docs/suite/docs.md §3, instance.md §1): `SCAFFOLD_DATA_DIR` when set
+ * (`~` or a leading `~/` is the home directory; another user's `~name` is refused with a
+ * `VALIDATION` error), otherwise `~/.scaffold/data` (the Docker image's default, through
+ * `SCAFFOLD_DEFAULT_DATA_DIR`, is `/data`). Every server process on one database must share it.
  */
-export function resolveDataDir(database: DatabaseConfig, env: NodeJS.ProcessEnv = process.env): string | null {
+export function resolveDataDir(env: NodeJS.ProcessEnv = process.env): string {
   const configured = readEnv("DATA_DIR", env)?.trim();
-  if (configured) return resolve(expandHome(configured, env));
-  if (database.driver === "sqlite") return database.path === ":memory:" ? null : dirname(database.path);
-  throw new ScaffoldError(
-    "VALIDATION",
-    `${envName("DATA_DIR", env)} is not set. With a Postgres database, Docs needs a directory for its files.`,
-    `Set ${envName("DATA_DIR", env)} to a writable directory that every server process shares (in Docker, a volume such as /data), then restart.`,
-  );
+  if (!configured) return DEFAULT_DATA_DIR;
+  return resolve(expandHome(configured, env));
 }
 
 /** Expands `~` and `~/...` (or `~\\...`) to the home directory; refuses `~name/...`, which names another user's home. */

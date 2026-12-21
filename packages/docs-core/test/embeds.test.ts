@@ -1,5 +1,5 @@
 // DIAG-8: the docs a markdown page embeds (`![caption](doc://...)`), found in its text and listed by get_doc,
-// on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// on Postgres (a fresh schema per test).
 import { Scaffold } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";

@@ -18,14 +18,14 @@ import { ERROR_STATUS } from "../src/error-status.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const GOOD = "github_pat_11AAAAAAA0syncsecret9fQ2";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") dataDir = mkdtempSync(join(tmpdir(), "scaffold-github-sync-route-"));
+  dataDir = mkdtempSync(join(tmpdir(), "scaffold-github-sync-route-"));
 });
 afterAll(() => {
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });

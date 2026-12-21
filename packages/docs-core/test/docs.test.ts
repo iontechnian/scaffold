@@ -1,12 +1,12 @@
-// DOCS-2: docs in a collection's tree, the kind registry and doc:// links, on in-memory SQLite (or
-// Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// DOCS-2: docs in a collection's tree, the kind registry and doc:// links, on Postgres (a
+// fresh schema per test).
 import { Scaffold, ScaffoldError, withNeeds, type ActorInput } from "@scaffold/platform-core";
 import { sql } from "kysely";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { docsModule, updateDocShape, createDocShape, type DocKind, type DocNode } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -250,8 +250,8 @@ describe("docs", () => {
     const svc = await open();
     const d = svc.services.docs;
     const page = await d.createDoc({ collection: "arch", title: "Log", content: "start" });
-    // SQLite serializes the two transactions, so both succeed; on Postgres both read version 1, and
-    // the second's guarded UPDATE matches no row once the first commits, so it is a CONFLICT.
+    // When both read version 1, the second's guarded UPDATE matches no row once the first commits,
+    // so it is a CONFLICT; when one reads after the other committed, both succeed.
     const results = await Promise.allSettled([d.updateDoc({ doc: page.uri, append: "one" }), d.updateDoc({ doc: page.uri, append: "two" })]);
     const after = await d.getDoc(page.uri);
     const ok = results.filter((r) => r.status === "fulfilled").length;
@@ -280,7 +280,7 @@ describe("docs", () => {
 
   // Deterministic on Postgres: another transaction holds the row while the edit reads version 1,
   // then bumps the version and commits; the edit's guarded UPDATE then matches nothing.
-  it.skipIf(testDialect !== "postgres")("refuses an edit whose row changed between its read and its write (Postgres)", async () => {
+  it("refuses an edit whose row changed between its read and its write (Postgres)", async () => {
     const svc = await open();
     const page = await svc.services.docs.createDoc({ collection: "arch", title: "Raced", content: "start" });
     let edit!: Promise<unknown>;

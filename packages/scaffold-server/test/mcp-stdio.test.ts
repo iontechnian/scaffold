@@ -1,13 +1,14 @@
-// DOCS-11 review: the stdio entry point checks Docs' data directory only when it serves Docs, so a
-// Tasker-only stdio server on Postgres starts without SCAFFOLD_DATA_DIR, as it did before DOCS-11.
+// DOCS-11 review: the stdio entry point checks Docs' data directory only when it serves Docs.
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ScaffoldError } from "@scaffold/platform-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { stdioStartup } from "../src/mcp-stdio-startup.js";
-// The shared test-database helper (in-memory SQLite, or a fresh Postgres schema with SCAFFOLD_TEST_DATABASE_URL).
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+// The shared test-database helper (a fresh Postgres schema per test).
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const PG = "postgres://scaffold@127.0.0.1:1/never_opened";
 
@@ -17,27 +18,23 @@ afterEach(async () => {
 });
 
 describe("stdioStartup", () => {
-  it("doesn't need a data directory on Postgres when Docs isn't served", () => {
-    const { modules, dataDir } = stdioStartup({ SCAFFOLD_DATABASE_URL: PG, SCAFFOLD_MCP_MODULES: "tasker" });
+  it("doesn't resolve a data directory when Docs isn't served", () => {
+    const { modules, dataDir } = stdioStartup({ SCAFFOLD_DATABASE_URL: PG, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_DATA_DIR: "~alice/x" });
     expect(modules.map((m) => m.name)).toEqual(["tasker"]);
     expect(dataDir).toBeNull();
   });
 
-  it("refuses Docs on Postgres without SCAFFOLD_DATA_DIR, naming the variable", () => {
-    expect(() => stdioStartup({ SCAFFOLD_DATABASE_URL: PG })).toThrow(ScaffoldError);
-    expect(() => stdioStartup({ SCAFFOLD_DATABASE_URL: PG })).toThrow(/SCAFFOLD_DATA_DIR is not set/);
+  it("gives Docs SCAFFOLD_DATA_DIR, else ~/.scaffold/data, and refuses a bad value naming the variable", () => {
     expect(stdioStartup({ SCAFFOLD_DATABASE_URL: PG, SCAFFOLD_DATA_DIR: "/srv/scaffold" }).dataDir).toMatch(/scaffold$/);
-  });
-
-  it("keeps the SQLite file's directory as Docs' data directory", () => {
-    expect(stdioStartup({ SCAFFOLD_DATABASE_URL: "sqlite::memory:" }).dataDir).toBeNull();
-    expect(stdioStartup({ SCAFFOLD_DATABASE_URL: "sqlite:/tmp/x/s.db" }).dataDir).toMatch(/x$/);
+    expect(stdioStartup({ SCAFFOLD_DATABASE_URL: PG }).dataDir).toBe(join(homedir(), ".scaffold", "data"));
+    expect(() => stdioStartup({ SCAFFOLD_DATABASE_URL: PG, SCAFFOLD_DATA_DIR: "~alice/x" })).toThrow(ScaffoldError);
+    expect(() => stdioStartup({ SCAFFOLD_DATABASE_URL: PG, SCAFFOLD_DATA_DIR: "~alice/x" })).toThrow(/SCAFFOLD_DATA_DIR/);
   });
 });
 
 describe("the built stdio entry point", () => {
-  // Needs a real Postgres (SCAFFOLD_TEST_DATABASE_URL) and the built dist (npm run build).
-  it.skipIf(testDialect !== "postgres")("starts on Postgres without SCAFFOLD_DATA_DIR when SCAFFOLD_MCP_MODULES=tasker", async () => {
+  // Needs the built dist (npm run build).
+  it("starts on Postgres without SCAFFOLD_DATA_DIR when SCAFFOLD_MCP_MODULES=tasker", async () => {
     const db = await freshDatabase();
     cleanups.push(db.drop);
     const env: Record<string, string> = {};

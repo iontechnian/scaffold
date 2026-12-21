@@ -1,5 +1,5 @@
 // DIAG-5: create_diagram from Mermaid and get_diagram's mermaid form, through DiagramService on
-// in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// Postgres (a fresh schema per test).
 import { DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";

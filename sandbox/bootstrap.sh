@@ -36,8 +36,8 @@ if [ -x "$REPO_DIR/node_modules/.bin/playwright" ]; then
     || echo "bootstrap: installing Chromium for Playwright failed; story tests won't run until it does" >&2
 fi
 
-# The repo's .mcp.json starts scaffold over stdio on a local SQLite file, which inside the
-# sandbox would be an empty tracker. A local-scope server of the same name takes precedence and
+# The repo's .mcp.json starts scaffold over stdio on the local database (SCAFFOLD_DATABASE_URL),
+# which inside the sandbox would be an empty tracker, or none. A local-scope server of the same name takes precedence and
 # points at the person's real tracker on the host, over HTTP, with a scoped token.
 if [ -d "$REPO_DIR" ] && [ -n "${SANDBOX_TASKER_MCP_URL:-}" ] && [ -n "${SANDBOX_TASKER_TOKEN:-}" ]; then
   cd "$REPO_DIR"

@@ -4,8 +4,6 @@ ARG NODE_VERSION=24
 
 # ---- build: compile all workspaces ------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS build
-# Toolchain in case better-sqlite3 has no prebuilt binary for this Node/arch.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/platform-core/package.json packages/platform-core/
@@ -39,15 +37,16 @@ RUN npm run build \
 FROM node:${NODE_VERSION}-bookworm-slim
 # Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
 # TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
-# Docs' files (the data dir) default to the SQLite file's directory, /data, so they share its volume; a custom
-# SQLite path takes them along. With Postgres, set SCAFFOLD_DATA_DIR (compose.postgres.yaml sets /data).
+# The database is Postgres only (decisions.md D86): set SCAFFOLD_DATABASE_URL=postgres://... at run time
+# (compose.yaml points it at its postgres service); without it the server stops and says so.
+# Docs' files (the data dir) default to /data, the image's volume.
 # SCAFFOLD_SECRET_KEY (the key the GitHub token is encrypted with, `openssl rand -base64 32`) deliberately has
 # no default here: set it at run time (compose.yaml passes it from .env) only when connecting GitHub.
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
     SCAFFOLD_DEFAULT_AUTH=token \
-    SCAFFOLD_DEFAULT_DATABASE_URL=sqlite:/data/tasker.db
+    SCAFFOLD_DEFAULT_DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules

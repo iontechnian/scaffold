@@ -1,8 +1,9 @@
 /**
  * The database type: every Tasker table, one line each, on top of the platform's (actors,
  * api_tokens, activity: `PlatformDB` in platform-core). Table interfaces live with their entity
- * (`entities/<entity>/*.table.ts`). Kept dialect-neutral (text/integer only, timestamps as
- * ISO-8601 strings, JSON as text) so the same queries run on SQLite and Postgres.
+ * (`entities/<entity>/*.table.ts`). Columns are text/integer (timestamps as ISO-8601
+ * strings, JSON as text) from when SQLite was supported; each may move to a native Postgres type
+ * in its own migration (decisions.md D86).
  */
 import type { PlatformDB } from "@scaffold/platform-core";
 import type { ChecklistItemsTable } from "../entities/checklist/checklist.table.js";

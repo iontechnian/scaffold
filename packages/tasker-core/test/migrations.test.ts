@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TaskerService } from "../src/index.js";
-import { adminQuery, freshDatabase, testDialect } from "./db.js";
+import { adminQuery, freshDatabase } from "./db.js";
 
 // TASKER-24: another schema in the same Postgres database that already holds tasker's
 // tables (a leftover test schema, or a second tasker instance) must not stop a fresh
 // schema from migrating.
-describe.runIf(testDialect === "postgres")("postgres migrations with other schemas present", () => {
+describe("postgres migrations with other schemas present", () => {
   const decoy = `decoy_${process.pid}`;
 
   beforeAll(async () => {

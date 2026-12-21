@@ -1,16 +1,15 @@
 import { resolveDataDir } from "@scaffold/docs-core";
-import { ScaffoldError, resolveDatabaseUrl } from "@scaffold/platform-core";
+import { ScaffoldError } from "@scaffold/platform-core";
 
 /**
- * The directory Docs keeps its files in, checked at startup before the database is opened, so a
- * Postgres deployment without `SCAFFOLD_DATA_DIR` stops here with a message naming the variable
- * instead of failing on its first upload (docs/suite/docs.md §3). Resolved from the same database
- * URL and variables as the docs module's own store (`docsRoot`), so the two agree. Null for an
- * in-memory database, whose files are kept in memory.
+ * The directory Docs keeps its files in (`SCAFFOLD_DATA_DIR`, else `~/.scaffold/data`; `/data` in
+ * Docker), checked at startup before the database is opened, so a refused value stops here with a
+ * message naming the variable instead of failing on the first upload (docs/suite/docs.md §3). The
+ * same rule as the docs module's own store (`docsRoot`), so the two agree.
  */
-export function startupDataDir(): string | null {
+export function startupDataDir(): string {
   try {
-    return resolveDataDir(resolveDatabaseUrl());
+    return resolveDataDir();
   } catch (err) {
     if (!(err instanceof ScaffoldError)) throw err;
     console.error(`${err.message}\n  ${err.hint}`);

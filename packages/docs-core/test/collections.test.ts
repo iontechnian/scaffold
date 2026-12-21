@@ -1,9 +1,9 @@
-// DOCS-1: collections, on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// DOCS-1: collections, on Postgres (a fresh schema per test).
 import { Scaffold, ScaffoldError, type ActorInput } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { docsModule } from "../src/index.js";
-// The shared test-database helper (in-memory SQLite, or a fresh Postgres schema).
+// The shared test-database helper (a fresh Postgres schema per test).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -128,7 +128,6 @@ describe("collections", () => {
     cleanups.push(db.drop);
     const both = await Scaffold.open({ modules: [taskerModule, docsModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
     cleanups.push(() => both.close());
-    if (db.url === "sqlite::memory:") return; // a second connection to :memory: is another database
     const taskerOnly = await Scaffold.open({ modules: [taskerModule] as const, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
     cleanups.push(() => taskerOnly.close());
     expect(Object.keys(taskerOnly.services)).not.toContain("collections");

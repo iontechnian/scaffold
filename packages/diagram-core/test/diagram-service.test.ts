@@ -1,5 +1,5 @@
-// DIAG-2: DiagramService.applyOps through Docs, on in-memory SQLite (or Postgres with
-// SCAFFOLD_TEST_DATABASE_URL): one transaction, the version bumped, one activity entry by label,
+// DIAG-2: DiagramService.applyOps through Docs, on Postgres (a fresh schema per test):
+// one transaction, the version bumped, one activity entry by label,
 // CONFLICT for a stale version, and new nodes placed by placeNew (DIAG-3) before saving.
 import { DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";

@@ -14,11 +14,11 @@ import type { Env } from "../src/env.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { signContentUrls } from "../src/sign-content-urls.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 let dataDir: string | null = null;
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-content-url-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-content-url-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

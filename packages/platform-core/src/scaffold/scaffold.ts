@@ -16,7 +16,6 @@ import { ScaffoldError } from "../shared/errors.js";
 import { defaultIdGenerator } from "../shared/ids.js";
 import { LinkRegistry } from "../links/link-registry.js";
 import { mergeServices } from "./merge-services.js";
-import { refuseNewDatabaseWithoutPlatformTables } from "./new-database-check.js";
 import { OfflineDialect } from "./offline-dialect.js";
 import { createPlatformServices, type PlatformServices } from "./platform-services.js";
 import type { Root } from "./root.js";
@@ -32,7 +31,7 @@ export interface ActorInput {
 export interface ScaffoldOpenOptions<M extends readonly ComposableModule[]> {
   /** Every module to load, needs already supplied (`withNeeds`). Tasker must be one of them for now (decisions.md D23). */
   modules: M;
-  /** e.g. "sqlite:~/.scaffold/tasker/tasker.db" or "postgres://..."; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
+  /** "postgres://user:pass@host/db"; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
   databaseUrl?: string;
   actor: ActorInput;
   /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */
@@ -85,17 +84,16 @@ export class Scaffold<S extends object = PlatformServices> {
     if (repeated === "platform") throw new ScaffoldError("CONFLICT", 'The module name "platform" is reserved.', "Give the module another name; platform-core's own migrations and services use this one.");
     if (repeated) throw new ScaffoldError("CONFLICT", `Module "${repeated}" is loaded twice.`, "Pass each module once in Scaffold.open({ modules }).");
     const sources = [{ name: "platform", migrations: platformMigrations }, ...opts.modules];
-    const passes = migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
+    migrationPasses(sources); // throws on a misnamed or repeated migration before connecting
     // Building one scope against a database that never connects checks the service keys, the
-    // activity subjects and the link schemes before anything is opened, so a bad module set leaves no new SQLite file
-    // behind. Services do no I/O in their constructors, so this is cheap.
+    // activity subjects and the link schemes before anything is opened, so a bad module set never
+    // connects. Services do no I/O in their constructors, so this is cheap.
     const config = resolveDatabaseUrl(opts.databaseUrl);
     const offline = new Kysely<any>({ dialect: new OfflineDialect() });
     const probe: Root<any> = { db: offline, location: "(not opened)", database: config, clock: systemClock, ids: defaultIdGenerator };
     const offlineOpened: Opened = { root: probe, modules: opts.modules, subjects: activitySubjects(probe, opts.modules), links: new LinkRegistry(offline, opts.modules), sharedPersonas: sharedPersonasOf(opts.modules) };
     new Scaffold(offlineOpened, new ActorScope(toActor(opts.actor), null, "admin"));
 
-    refuseNewDatabaseWithoutPlatformTables(config, passes);
     const db = await createDatabase<any>(config);
     try {
       const root: Root<any> = { db, location: describeDatabase(config), database: config, clock: systemClock, ids: defaultIdGenerator };

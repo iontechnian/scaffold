@@ -1,4 +1,4 @@
-# Build, test on SQLite and Postgres, build and test the Storybook stories, run the MCP smoke test, and build the Docker image on every PR and push to main.
+# Build, test (on Postgres, decisions.md D86), build and test the Storybook stories, run the MCP smoke test, and build the Docker image on every PR and push to main.
 # These are the checks the branch rule on main requires (`test` and `docker`), and the build loop waits for them before merging.
 name: CI
 
@@ -43,16 +43,16 @@ jobs:
       # Also typechecks what the build doesn't (scaffold-server's tests).
       - name: Typecheck
         run: npm run typecheck
-      - name: Test (SQLite)
-        run: npm test
-      - name: Test (Postgres)
+      - name: Test
         run: npm test
         env:
           SCAFFOLD_TEST_DATABASE_URL: postgres://tasker:tasker@127.0.0.1:5432/tasker_test
+      # The tests drop the schemas they make, so the smoke test gets the database's empty public schema.
       - name: MCP smoke test
         run: node packages/tasker-mcp/scripts/smoke.mjs
         env:
-          SCAFFOLD_DATABASE_URL: sqlite:${{ runner.temp }}/smoke.db
+          SCAFFOLD_DATABASE_URL: postgres://tasker:tasker@127.0.0.1:5432/tasker_test
+          SCAFFOLD_DATA_DIR: ${{ runner.temp }}/smoke-data
       - name: Task scripts' tests
         run: node --test scripts/task/test/
 

@@ -1,77 +1,54 @@
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import type { DatabaseIntrospector, SchemaMetadata, TableMetadata } from "kysely";
+import pg from "pg";
 import { envName, readEnv } from "../shared/env.js";
+import { ScaffoldError } from "../shared/errors.js";
 import type { PlatformDB } from "./schema.js";
-import { retryWhileBusy } from "./sqlite-busy.js";
-import { LockingSqliteDialect } from "./sqlite-migration-lock.js";
 
 /**
- * Storage is selected by a single URL so swapping backends is a config change only:
- *   sqlite:/abs/path/tasker.db   sqlite:./relative.db   sqlite:~/x.db   sqlite::memory:
- *   postgres://user:pass@host:5432/dbname
+ * Storage is Postgres only (decisions.md D86), selected by a single URL:
+ *   postgres://user:pass@host:5432/dbname   (or postgresql://...)
+ * A `sqlite:` URL from before D86 is refused with a hint naming the importer.
  */
-export type DatabaseConfig =
-  | { driver: "sqlite"; path: string }
-  | { driver: "postgres"; connectionString: string };
-
-export const DEFAULT_SQLITE_PATH = join(homedir(), ".scaffold", "tasker", "tasker.db");
+export interface DatabaseConfig {
+  driver: "postgres";
+  connectionString: string;
+}
 
 export function resolveDatabaseUrl(url?: string): DatabaseConfig {
   const value = (url ?? readEnv("DATABASE_URL") ?? "").trim();
-  if (!value) return { driver: "sqlite", path: DEFAULT_SQLITE_PATH };
+  const source = url !== undefined ? "The database URL" : envName("DATABASE_URL");
   if (value.startsWith("postgres://") || value.startsWith("postgresql://")) {
     return { driver: "postgres", connectionString: value };
   }
-  if (value.startsWith("sqlite:")) {
-    const raw = value.slice("sqlite:".length);
-    if (raw === ":memory:") return { driver: "sqlite", path: ":memory:" };
-    const expanded = raw.startsWith("~") ? join(homedir(), raw.slice(1)) : raw;
-    return { driver: "sqlite", path: resolve(expanded) };
+  if (!value) {
+    throw new ScaffoldError(
+      "VALIDATION",
+      `${source} is not set. scaffold needs a Postgres database.`,
+      `Set ${envName("DATABASE_URL")} to postgres://user:pass@host:5432/db (compose.yaml starts one beside the server), then start again.`,
+    );
   }
-  const source = url !== undefined ? "database URL" : envName("DATABASE_URL");
-  throw new Error(`Unsupported ${source} "${value}". Use "sqlite:<path>" or "postgres://user:pass@host/db".`);
+  if (value.startsWith("sqlite:")) {
+    throw new ScaffoldError(
+      "VALIDATION",
+      `${source} "${value}" is a SQLite database; scaffold supports only Postgres now (decisions.md D86).`,
+      `Point ${envName("DATABASE_URL")} at a Postgres database (postgres://user:pass@host:5432/db). To keep this SQLite database's data, copy it into an empty Postgres one with \`scaffold server import-sqlite <file>\`.`,
+    );
+  }
+  throw new ScaffoldError(
+    "VALIDATION",
+    `${source} "${value}" is not a Postgres URL.`,
+    `Use postgres://user:pass@host:5432/db (or postgresql://...) in ${envName("DATABASE_URL")}.`,
+  );
 }
 
 /**
- * Opens a connection. `D` is the database type the caller sees: the composed set of modules
+ * Opens a connection pool. `D` is the database type the caller sees: the composed set of modules
  * (`Scaffold.open`) or one module's `DB`; it doesn't change what is opened.
  */
 export async function createDatabase<D extends PlatformDB = PlatformDB>(config: DatabaseConfig): Promise<Kysely<D>> {
-  if (config.driver === "sqlite") {
-    const { default: Database } = await import("better-sqlite3");
-    if (config.path !== ":memory:") mkdirSync(dirname(config.path), { recursive: true });
-    const sqlite = new Database(config.path);
-    try {
-      // WAL + busy timeout let several MCP servers and the web server share one file safely.
-      sqlite.pragma("busy_timeout = 5000");
-      // Switching a new file to WAL needs an exclusive lock. When two processes open the same new file
-      // at once (D25), SQLite answers one of them SQLITE_BUSY straight away, without the busy timeout,
-      // since both waiting could deadlock; so retry for as long as that timeout would have waited.
-      await retryWhileBusy(() => sqlite.pragma("journal_mode = WAL"), 5000);
-      sqlite.pragma("foreign_keys = ON");
-    } catch (err) {
-      // The caller never gets the handle, so nothing else would close it. A failing close mustn't
-      // hide the error that got us here.
-      try {
-        sqlite.close();
-      } catch {}
-      throw err;
-    }
-    return new Kysely<D>({ dialect: new LockingSqliteDialect({ database: sqlite }) });
-  }
-
-  let pg: any;
-  try {
-    pg = await import("pg");
-  } catch {
-    throw new Error('Postgres support requires the "pg" package. Install it with: npm install pg');
-  }
-  const Pool = pg.default?.Pool ?? pg.Pool;
   return new Kysely<D>({
-    dialect: new CurrentSchemaPostgresDialect({ pool: new Pool({ connectionString: config.connectionString }) }),
+    dialect: new CurrentSchemaPostgresDialect({ pool: new pg.Pool({ connectionString: config.connectionString }) }),
   });
 }
 
@@ -140,6 +117,5 @@ class CurrentSchemaIntrospector implements DatabaseIntrospector {
 
 /** Human-readable location, with any password masked. */
 export function describeDatabase(config: DatabaseConfig): string {
-  if (config.driver === "sqlite") return `sqlite:${config.path}`;
   return config.connectionString.replace(/\/\/([^:@/]+):[^@/]+@/, "//$1:***@");
 }

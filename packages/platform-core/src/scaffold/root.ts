@@ -14,9 +14,8 @@ export interface Root<D extends PlatformDB = PlatformDB> {
   /** Human-readable database location (password masked), shown in get_overview. */
   location: string;
   /**
-   * The database it was opened from (the resolved URL). A module that keeps files next to a SQLite
-   * database reads it here (Docs' data dir, docs/suite/docs.md §3); it holds the password of a
-   * Postgres URL, so never show it: `location` is the displayable form.
+   * The database it was opened from (the resolved URL). It holds the password, so never show it:
+   * `location` is the displayable form.
    */
   database: DatabaseConfig;
   clock: Clock;

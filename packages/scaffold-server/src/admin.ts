@@ -10,6 +10,7 @@ import { RUN_OPTIONS, RUN_USAGE, runRunCommand } from "./admin-run.js";
 import { RUNNER_USAGE, runRunnerCommand } from "./admin-runner.js";
 import { SANDBOX_USAGE, runSandboxCommand } from "./admin-sandbox.js";
 import { openServer } from "./modules.js";
+import { checkStartupDatabaseUrl } from "./startup-database.js";
 
 const USAGE = `scaffold-admin: manage access to a scaffold server
 
@@ -72,6 +73,7 @@ if (values.help || !group) {
   process.exit(0);
 }
 
+checkStartupDatabaseUrl();
 const svc = await openServer({ actor: { id: readEnv("ADMIN")?.trim() || "admin", kind: "human", display_name: "Admin" } });
 const deprecated = legacyEnvNotice();
 // stderr, so piped output (e.g. a token) stays clean.

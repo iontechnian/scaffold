@@ -3,12 +3,13 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { TaskerService } from "@scaffold/tasker-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMcpServer } from "../src/server.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 let svc: TaskerService;
 let client: Client;
 
 beforeEach(async () => {
-  svc = await TaskerService.open({ databaseUrl: "sqlite::memory:", actor: { id: "tester", kind: "agent" } });
+  svc = await TaskerService.open({ databaseUrl: await testDatabaseUrl(), actor: { id: "tester", kind: "agent" } });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await (await createMcpServer(svc)).connect(serverSide);
   client = new Client({ name: "test", version: "0.0.0" });

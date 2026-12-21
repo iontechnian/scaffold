@@ -7,12 +7,13 @@ import type { Env } from "../src/env.js";
 import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerLinkRoutes } from "../src/routes/links.js";
 import { validationError } from "../src/validation-error.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 let svc: ServerScaffold;
 let app: Hono<Env>;
 
 beforeEach(async () => {
-  svc = await openServer({ databaseUrl: "sqlite::memory:", actor: { id: "elly", kind: "human" } });
+  svc = await openServer({ databaseUrl: await testDatabaseUrl(), actor: { id: "elly", kind: "human" } });
   await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
   await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Build the API" }] });
   await svc.services.collections.createCollection({ key: "arch", name: "Architecture" });

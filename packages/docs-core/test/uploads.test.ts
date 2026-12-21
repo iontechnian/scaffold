@@ -1,5 +1,5 @@
 // DOCS-6: one-time upload URLs (request, PUT, single use, expiry) and local files by path, on
-// in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir for the files).
+// Postgres (a fresh schema per test, with a temporary data dir for the files).
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,13 +8,13 @@ import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocsAssetPort, docsModule, publicBaseUrl, uploadCommand } from "../src/index.js";
-import { freshDatabase, testDialect } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 import { chunks, png, readAll, text } from "./fixtures/files.js";
 
 let dataDir: string | null = null;
 const scratch = mkdtempSync(join(tmpdir(), "scaffold-uploads-files-"));
 beforeAll(() => {
-  if (testDialect === "postgres") vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-uploads-"))));
+  vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-uploads-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();

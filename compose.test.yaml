@@ -1,6 +1,6 @@
-# Disposable Postgres for running the unit suite against Postgres:
+# Disposable Postgres for the test suites (every suite runs on Postgres, decisions.md D86):
 #   docker compose -f compose.test.yaml up -d --wait
-#   SCAFFOLD_TEST_DATABASE_URL=postgres://tasker:tasker@127.0.0.1:55432/tasker_test npm test
+#   npm test        (tasker-core/test/db.ts uses this database when SCAFFOLD_TEST_DATABASE_URL is unset)
 #   docker compose -f compose.test.yaml down
 # Each test creates and drops its own schema, so the database can be reused between runs.
 name: tasker-test

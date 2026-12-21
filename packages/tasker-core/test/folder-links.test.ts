@@ -69,8 +69,7 @@ describe("folder:// links", () => {
   });
 
   it("finds a non-ASCII name by its exact spelling on every dialect", async () => {
-    // SQLite's lower() folds ASCII only; the lookup lowercases both sides in SQL, so the exact name
-    // (and any ASCII case change) matches on SQLite as on Postgres.
+    // The lookup lowercases both sides in SQL, so the exact name and any case change match.
     const id = (await scaffold.services.folders.createFolder({ space: "WEB", name: "Équipe Ops" })).id;
     const out = await links.describe(["folder://WEB/Équipe Ops", "folder://web/Équipe OPS"]);
     for (const uri of out.keys()) {

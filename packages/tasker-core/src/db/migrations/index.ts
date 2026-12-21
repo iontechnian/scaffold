@@ -25,9 +25,8 @@ import { m0013_list_milestones } from "./0013_list_milestones.js";
  * as `"tasker/NNNN_name"` (e.g. `"tasker/0009_evidence"`), with one import and one entry here.
  *
  * Each migration runs inside its pass's transaction (decisions.md D29): it can't call
- * `db.transaction()`, and on SQLite `PRAGMA foreign_keys = OFF` is ignored. So never rebuild (drop
- * and re-create) a table other tables reference; on SQLite the drop cascades through their
- * `ON DELETE CASCADE` keys. Use `ALTER TABLE ... ADD / RENAME / DROP COLUMN` or a new table.
+ * `db.transaction()`. Don't rebuild (drop and re-create) a table other tables reference; use
+ * `ALTER TABLE ... ADD / RENAME / DROP COLUMN` or a new table.
  */
 export const migrations: Record<string, Migration> = {
   "0001_initial": m0001_initial,

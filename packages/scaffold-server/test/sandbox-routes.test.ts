@@ -21,6 +21,7 @@ import { openServer, type ServerScaffold } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
 import { sharedTestDatabase } from "../../tasker-core/test/db.js";
+import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -96,10 +97,12 @@ describe("/api/sandboxes", () => {
 
 describe("scaffold-admin sandbox", () => {
   it("applies, lists and shows definitions from JSON files, in process and from the built CLI", async () => {
-    // A SQLite file, so the CLI's process shares the database (and Docs gets a data dir beside it).
+    // A fresh Postgres schema the CLI's process shares; the temp dir holds the files it writes.
     const dir = mkdtempSync(join(tmpdir(), "scaffold-admin-sandbox-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    const url = `sqlite:${join(dir, "s.db")}`;
+    const db = await freshDatabase();
+    cleanups.push(db.drop);
+    const url = db.url;
     const svc = await openServer({ databaseUrl: url, actor: { id: "admin", kind: "human" } });
 
     const lines: string[] = [];
@@ -127,7 +130,7 @@ describe("scaffold-admin sandbox", () => {
     // Needs the built dist (npm run build).
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
-    Object.assign(env, { SCAFFOLD_DATABASE_URL: url });
+    Object.assign(env, { SCAFFOLD_DATABASE_URL: url, SCAFFOLD_DATA_DIR: dir });
     const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
     expect((await admin("sandbox", "apply", "--file", definitionFile)).stdout).toBe("Created sandbox definition scaffold version 1: clones iontechnian/scaffold.\n");
     expect((await admin("sandbox", "apply", "--file", definitionFile)).stdout).toBe("scaffold v1: unchanged\n");

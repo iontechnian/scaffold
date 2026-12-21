@@ -212,7 +212,7 @@ describe("PullRequestSync: one process per repo", () => {
     const other = await svc.as({ id: "bob", kind: "human" });
     // Both passes are on one repo, and the walk of whichever takes the lease waits until the other
     // pass has answered: the lease is then certainly held while the other asks for it, on Postgres's
-    // pool as on SQLite's one connection (no deadlock: only one pass can be walking).
+    // pool (no deadlock: only one pass can be walking).
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     wrap = (api) => ({

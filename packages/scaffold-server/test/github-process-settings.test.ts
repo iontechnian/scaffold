@@ -14,6 +14,7 @@ import type { Env } from "../src/env.js";
 import { ERROR_STATUS } from "../src/error-status.js";
 import { openServer } from "../src/modules.js";
 import { registerApiRoutes } from "../src/routes/index.js";
+import { testDatabaseUrl } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -21,10 +22,10 @@ afterEach(async () => {
 });
 
 it("lists and sets them over HTTP and shows them in process; the built CLI sets them too", async () => {
-  // SQLite file, so the CLI's process shares the database (and Docs gets a data dir beside it).
+  // A fresh Postgres schema the CLI's process shares; the temp dir holds the files it writes.
   const dir = mkdtempSync(join(tmpdir(), "scaffold-gh-process-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const url = `sqlite:${join(dir, "s.db")}`;
+  const url = await testDatabaseUrl();
   const svc = await openServer({ databaseUrl: url, actor: { id: "elly", kind: "human" } });
   await svc.services.spaces.createSpace({ name: "Website", key: "WEB" });
   await svc.services.taskWrites.createTasks({ space: "WEB", tasks: [{ title: "Login page" }] });
@@ -54,7 +55,7 @@ it("lists and sets them over HTTP and shows them in process; the built CLI sets 
   // Needs the built dist (npm run build).
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
-  Object.assign(env, { SCAFFOLD_DATABASE_URL: url });
+  Object.assign(env, { SCAFFOLD_DATABASE_URL: url, SCAFFOLD_DATA_DIR: dir });
   const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
   expect((await admin("process", "set", "pr_merged_moves_to_done", "on", "--space", "WEB")).stdout).toContain("pr_merged_moves_to_done is now on for WEB (from the space).");
   const shown = (await admin("process", "show", "--space", "WEB")).stdout;
