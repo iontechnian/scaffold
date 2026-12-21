@@ -1,7 +1,9 @@
-# scaffold on SQLite (single file in a named volume).
+# scaffold: the server plus its Postgres database (decisions.md D86; scaffold supports only Postgres).
+# Set SCAFFOLD_DB_PASSWORD (e.g. in a .env file next to this file) before the first start; the old
+# name TASKER_DB_PASSWORD is still read as a fallback.
 #   docker compose up -d --build
 #   docker compose exec tasker scaffold-admin token create alice --name "Alice"
-# For Postgres instead: docker compose -f compose.yaml -f compose.postgres.yaml up -d --build
+# Coming from SQLite? `scaffold server import-sqlite <file>` copies its data into this database.
 services:
   tasker:
     build:
@@ -13,13 +15,34 @@ services:
       - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"
     environment:
       SCAFFOLD_AUTH: token
+      SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:?set SCAFFOLD_DB_PASSWORD}}@postgres:5432/tasker
       # The key stored secrets (the GitHub token) are encrypted with: 32 random bytes, e.g. from
       # `openssl rand -base64 32`, set in a .env file next to this one. No default: unset, GitHub
       # can't be connected (everything else works). Keep it; changing it means reconnecting GitHub.
       SCAFFOLD_SECRET_KEY: ${SCAFFOLD_SECRET_KEY:-}
     volumes:
-      # The SQLite file and Docs' files (the data dir, /data/blobs): back up the whole volume.
+      # Docs' files (the data dir, /data/blobs, the image's default) and the content URL key: back
+      # this volume up together with the database.
       - tasker-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tasker
+      POSTGRES_PASSWORD: ${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:?set SCAFFOLD_DB_PASSWORD}}
+      POSTGRES_DB: tasker
+    volumes:
+      - tasker-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasker -d tasker"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
   tasker-data:
+  tasker-pg:

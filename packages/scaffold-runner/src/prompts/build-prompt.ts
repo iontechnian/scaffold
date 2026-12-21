@@ -66,11 +66,12 @@ export const RUNNER_OWNS =
   "Commit your work but don't push, open or merge a PR, run /code-review, or change the task's status: the runner checks, pushes, reviews and hands off.";
 
 /**
- * Who checks what (decisions.md D91): the agent runs the quick check, which never touches the
- * sandbox's Postgres; the runner's check stage runs the full one, once per round.
+ * Who checks what (decisions.md D91): the agent runs the quick check, the tests of the packages it
+ * changed (on the sandbox's Postgres, one schema per test, since D86); the runner's check stage runs
+ * the full one, once per round.
  */
 export const AGENT_CHECK =
-  "Run node scripts/task/check.mjs --quick from the worktree (build, typecheck and the SQLite tests of the packages you changed), not the full check: the runner runs the full check (Postgres, the smoke test, every package) after you.";
+  "Run node scripts/task/check.mjs --quick from the worktree (build, typecheck and the tests of the packages you changed), not the full check: the runner runs the full check (the smoke test, every package) after you.";
 
 /**
  * The task's checklist (RUN-25): the agent ticks each item as it finishes it, as the scaffold MCP

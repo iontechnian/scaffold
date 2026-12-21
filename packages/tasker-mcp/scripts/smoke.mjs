@@ -1,11 +1,24 @@
 // End-to-end smoke test: spawns the built `scaffold` MCP server over stdio (scaffold-server's
 // mcp-stdio.js, every module) and drives it like an agent would, then checks what only the HTTP
 // server does and the SCAFFOLD_MCP_MODULES filter on both.
-// Usage: SCAFFOLD_DATABASE_URL=sqlite:/tmp/x.db node packages/tasker-mcp/scripts/smoke.mjs
+// Usage: SCAFFOLD_DATABASE_URL=postgres://... node packages/tasker-mcp/scripts/smoke.mjs
+// on an empty scratch database or schema (scripts/task/check.mjs makes one: a schema it drops after).
+// Docs' files go to SCAFFOLD_DATA_DIR when set, else to a temp dir removed at the end, never to the
+// default ~/.scaffold/data.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { mkdtempSync as makeTempDir, rmSync as removeDir } from "node:fs";
+import { tmpdir as osTmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readEnv } from "@scaffold/tasker-core";
+
+// Every server this script starts inherits process.env, so they share the one data dir.
+const tempDataDir = readEnv("DATA_DIR") ? null : makeTempDir(joinPath(osTmpdir(), "smoke-data-"));
+if (tempDataDir) process.env.SCAFFOLD_DATA_DIR = tempDataDir;
+process.on("exit", () => {
+  if (tempDataDir) removeDir(tempDataDir, { recursive: true, force: true });
+});
 
 const server = fileURLToPath(new URL("../../scaffold-server/dist/mcp-stdio.js", import.meta.url));
 const transport = new StdioClientTransport({
