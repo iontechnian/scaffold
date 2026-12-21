@@ -11,9 +11,8 @@ import { m0003_unlink_token_agents } from "./0003_unlink_token_agents.js";
  * to this file, and get one import and one entry here.
  *
  * Each migration runs inside its pass's transaction (decisions.md D29): it can't call
- * `db.transaction()`, and on SQLite `PRAGMA foreign_keys = OFF` is ignored. So never rebuild (drop
- * and re-create) a table other tables reference; on SQLite the drop cascades through their
- * `ON DELETE CASCADE` keys. Use `ALTER TABLE ... ADD / RENAME / DROP COLUMN` or a new table.
+ * `db.transaction()`. Don't rebuild (drop and re-create) a table other tables reference; use
+ * `ALTER TABLE ... ADD / RENAME / DROP COLUMN` or a new table.
  */
 export const platformMigrations: Record<string, Migration> = {
   "platform/0001_activity_subject": m0001_activity_subject,

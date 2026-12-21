@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { DOCS_INSTRUCTIONS, docsMcp, docsMcpStdio } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
-// Postgres has no SQLite file to keep files next to, so give the assets test a data dir (docs.md §3).
+// A data dir of the test's own, so its files don't mix with other tests' (docs.md §3).
 let dataDir: string | null = null;
 beforeAll(() => {
   vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-docs-mcp-"))));

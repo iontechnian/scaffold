@@ -1,5 +1,5 @@
-// DOCS-5: reading docs by outline and section, editing one section, and search_docs, on in-memory
-// SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// DOCS-5: reading docs by outline and section, editing one section, and search_docs, on Postgres
+// (a fresh schema per test).
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { sql } from "kysely";

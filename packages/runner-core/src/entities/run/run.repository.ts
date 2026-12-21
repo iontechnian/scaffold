@@ -50,7 +50,7 @@ export class RunRepository {
   /**
    * Locks the row for the rest of the caller's transaction with a no-op UPDATE (dialect-neutral, no
    * FOR UPDATE, as github-core's space repo lock): on Postgres a concurrent writer of the same row waits
-   * for the caller to commit; SQLite already runs one writer at a time. False when no row matched.
+   * for the caller to commit. False when no row matched.
    */
   async lock(db: Db, id: string): Promise<boolean> {
     const res = await db.updateTable("runs").set((eb) => ({ status: eb.ref("status") })).where("id", "=", id).executeTakeFirst();

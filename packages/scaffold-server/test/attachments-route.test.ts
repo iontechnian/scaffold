@@ -13,7 +13,7 @@ import { registerApiRoutes } from "../src/routes/index.js";
 import { validationError } from "../src/validation-error.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
-// Postgres has no SQLite file to keep files next to, so give it a data dir (docs.md §3).
+// A data dir of the test's own, so its files don't mix with other tests' (docs.md §3).
 let dataDir: string | null = null;
 beforeAll(() => {
   vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-attachments-route-"))));

@@ -1,5 +1,5 @@
 // DIAG-1: diagram docs created and read through Docs, with their content validated, and #node= /
-// #edge= links resolved, on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL).
+// #edge= links resolved, on Postgres (a fresh schema per test).
 import { DocLinkResolver, docsModule } from "@scaffold/docs-core";
 import { Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";

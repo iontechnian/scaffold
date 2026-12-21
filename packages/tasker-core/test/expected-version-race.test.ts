@@ -1,7 +1,7 @@
 // GH-8: update_task's expected_version is checked by the UPDATE itself, so two updates of the same
 // version on two connections can't both win. On Postgres (READ COMMITTED) the second waits for the
 // first's row lock and then matched nothing; before, it overwrote the first (a lost update, and both
-// writes logged). SQLite serializes writers, so the race is Postgres's; it runs there only.
+// writes logged).
 import { Scaffold } from "@scaffold/platform-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { taskerModule } from "../src/index.js";

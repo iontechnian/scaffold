@@ -282,7 +282,7 @@ await client.close();
 
 // The HTTP server on the same database, for what only it does: /mcp for agents on other machines,
 // request_upload's one-time URLs and the REST API the web UI reads. Started after the stdio server
-// has exited, and stopped before the next one starts, so one process at a time opens the SQLite file.
+// has exited, and stopped before the next one starts.
 const { spawn, execSync } = await import("node:child_process");
 const { createServer } = await import("node:net");
 const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");

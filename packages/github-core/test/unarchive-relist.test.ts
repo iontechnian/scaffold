@@ -1,7 +1,7 @@
 // GH-19: unarchiving a space with a repo makes the repo's next sync pass list its open PRs again,
 // so an older open PR naming one of the space's tasks (not linked while the space was archived, and
 // older than the cursor) links. Tasker reaches GitHub through `TaskerNeeds.spaceUnarchiveHooks`
-// (RelistOnUnarchive), never by import. Runs on SQLite and, with SCAFFOLD_TEST_DATABASE_URL, Postgres.
+// (RelistOnUnarchive), never by import. Runs on Postgres.
 import { randomBytes } from "node:crypto";
 import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";

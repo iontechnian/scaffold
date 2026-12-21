@@ -44,8 +44,7 @@ export class FolderLinkResolver implements LinkResolver {
         .where((eb) =>
           eb.or([
             ...(ids.length ? [eb("f.id", "in", ids)] : []),
-            // Both sides lowercased in SQL: SQLite's lower() folds ASCII only, so a JS-lowercased
-            // "équipe" would never meet SQLite's lower("Équipe"); the exact name matches on every dialect.
+            // Both sides lowercased in SQL, so the database's own case folding decides on both.
             ...names.map((n) => eb.and([eb("s.key", "=", n.key), eb(eb.fn("lower", ["f.name"]), "=", eb.fn("lower", [eb.val(n.name)]))])),
           ]),
         )

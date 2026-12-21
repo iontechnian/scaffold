@@ -32,7 +32,7 @@ export class SpaceRepoRepository {
    * Locks a space's repo row for the rest of the caller's transaction, if the space still has this
    * repo (GitHub's id): a no-op UPDATE, so it is dialect-neutral (no FOR UPDATE). True when a row
    * matched. On Postgres a concurrent clear or set waits for the caller to commit, and one that
-   * committed first makes the WHERE match nothing; SQLite already runs one writer at a time (GH-16).
+   * committed first makes the WHERE match nothing (GH-16).
    * Manual links in one space therefore run one after another on Postgres, which is fine for a rare,
    * hand-made action.
    */

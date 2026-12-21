@@ -1,5 +1,5 @@
 // DOCS-6: one-time upload URLs (request, PUT, single use, expiry) and local files by path, on
-// in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir for the files).
+// Postgres (a fresh schema per test, with a temporary data dir for the files).
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

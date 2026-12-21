@@ -5,7 +5,7 @@ import { Scaffold, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RUNNER_PROCESS_SETTINGS, runnerModule, runnerStatus } from "../src/index.js";
-// The shared test-database helper (in-memory SQLite, or a fresh Postgres schema).
+// The shared test-database helper (a fresh Postgres schema per test).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];

@@ -17,8 +17,7 @@ export function searchTerms(query: string): string[] {
 }
 
 /**
- * `lower(column) like '%term%'` with the term's wildcards escaped: case-insensitive on both
- * dialects (for ASCII letters on SQLite, whose `lower` leaves other letters as they are).
+ * `lower(column) like '%term%'` with the term's wildcards escaped: case-insensitive.
  */
 export function containsLower(column: string, term: string): RawBuilder<SqlBool> {
   const pattern = `%${term.toLowerCase().replace(SPECIAL, (c) => ESCAPE + c)}%`;

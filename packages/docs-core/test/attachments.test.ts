@@ -1,5 +1,5 @@
 // DOCS-7: attachments (docs and assets linked to tasks, and since SCAFF-9 to lists), shown on get_task through Tasker's needs,
-// on in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir).
+// on Postgres (a fresh schema per test, with a temporary data dir).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

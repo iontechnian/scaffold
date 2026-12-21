@@ -6,7 +6,7 @@ import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGitHubModule, githubModule, githubRoots, GitHubApiError, type GitHubApi } from "../src/index.js";
 import { FakeGitHub } from "./fake-github.js";
-// The shared test-database helper (in-memory SQLite, or a fresh Postgres schema).
+// The shared test-database helper (a fresh Postgres schema per test).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];

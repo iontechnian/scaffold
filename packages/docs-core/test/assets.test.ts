@@ -1,5 +1,5 @@
 // DOCS-4: assets (text and streams), their content, asset:// links, the AssetPort and file docs, on
-// in-memory SQLite (or Postgres with SCAFFOLD_TEST_DATABASE_URL, with a temporary data dir for the files).
+// Postgres (a fresh schema per test, with a temporary data dir for the files).
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { DocsAssetPort, docsModule, MAX_INLINE_TEXT_BYTES } from "../src/index.j
 import { freshDatabase } from "../../tasker-core/test/db.js";
 import { chunks, jpeg, png, readAll, text } from "./fixtures/files.js";
 
-// Postgres has no SQLite file to keep files next to, so give it a data dir (docs.md §3).
+// A data dir of the test's own, so its files don't mix with other tests' (docs.md §3).
 let dataDir: string | null = null;
 beforeAll(() => {
   vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-assets-"))));

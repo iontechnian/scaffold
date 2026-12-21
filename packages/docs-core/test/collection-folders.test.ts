@@ -1,5 +1,5 @@
 // SCAFF-5: collections in a Tasker folder of their space, through folder:// links (decisions.md D59).
-// In-memory SQLite, or Postgres with SCAFFOLD_TEST_DATABASE_URL.
+// On Postgres, a fresh schema per test.
 import { Scaffold, ScaffoldError } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";

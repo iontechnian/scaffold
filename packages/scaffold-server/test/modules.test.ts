@@ -18,7 +18,7 @@ import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
 import { afterEach, describe, expect, it } from "vitest";
 import { coreModules, mcpModules, mcpServerInfo, openServer, servedMcpModules, serverModules, stdioMcpModules } from "../src/modules.js";
-// The shared test-database helper (in-memory SQLite, or a fresh Postgres schema with SCAFFOLD_TEST_DATABASE_URL).
+// The shared test-database helper (a fresh Postgres schema per test).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];

@@ -304,7 +304,6 @@ describe("PullRequestService.link and unlink", () => {
     const activity = new PausableSubjectActivity();
     const svc = await open(activity);
     fake.addPullRequest("acme/web", { title: "Login" });
-    // Checks the lock on Postgres only: SQLite's one connection already makes the clear wait.
     // Pause the link inside its transaction, after the lock, at its first activity entry.
     let release!: () => void;
     const paused = new Promise<number | undefined>((reached) => {
@@ -361,8 +360,7 @@ describe("PullRequestService.link and unlink", () => {
     const row = await repoRow(svc, "WEB");
     // A clear on another connection that has deleted the row but not committed yet.
     const clear = await holdWrite(svc, (trx) => trx.deleteFrom("github_space_repos").where("space_id", "=", row.space_id).execute());
-    // Postgres: the link reads the old row, fetches, then waits on the lock until the clear commits.
-    // SQLite: one connection at a time, so the link waits for the clear before it reads.
+    // The link reads the old row, fetches, then waits on the lock until the clear commits.
     const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" }).catch((err: unknown) => err);
     try {
       await lockWaitOn(svc.db, clear.pid);
@@ -392,7 +390,7 @@ describe("PullRequestService.link and unlink", () => {
     }
     expect(await linking).toMatchObject({ task: "WEB-1", pull_request: { number: 1 } });
     expect((await prsOf(svc, "WEB-1"))?.map((p) => p.number)).toEqual([1]);
-    // On Postgres the first lock of WEB's row missed the deleted row and the second took the new one; SQLite ran the replace first.
+    // On Postgres the first lock of WEB's row missed the deleted row and the second took the new one.
     expect(locks.mock.calls.filter(([, spaceId]) => spaceId === row.space_id)).toHaveLength(2);
     // The second was in a new transaction: no transaction locked a row after a higher space id's, or
     // locked one twice, which could deadlock with a sync upsert taking the new row first.
@@ -440,8 +438,8 @@ describe("PullRequestService.link and unlink", () => {
   it("writes no auto link into a space sharing the repo whose repo is cleared while the link waits on its row (GH-17)", async () => {
     const svc = await open();
     fake.addPullRequest("acme/web", { title: "APP-1: x" });
-    // Postgres: the link reads APP among the spaces of acme/web, then waits on APP's row until the
-    // clear commits, and its lock misses. SQLite: the link waits for the clear before it reads.
+    // The link reads APP among the spaces of acme/web, then waits on APP's row until the clear
+    // commits, and its lock misses.
     const clear = await holdClear(svc, "APP");
     const linking = svc.services.pullRequests.link({ task: "WEB-1", pull_request: "1" });
     try {
