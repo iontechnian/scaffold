@@ -2,7 +2,7 @@ import { decide } from "../decisions/decide.js";
 import { mergeConflictCase } from "../decisions/merge-conflict.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 import type { RunContext } from "./run-context.js";
-import { SUMMARY } from "./stage-summaries.js";
+import { SUMMARY, stoppedSummary } from "./stage-summaries.js";
 
 /**
  * A conflict with main while catching up a waiting PR (runner.md §6, D75 (3), D82 (1)): a follow-up
@@ -22,7 +22,7 @@ export async function conflictStage(ctx: RunContext, files: string[]): Promise<v
   try {
     const diffs = await repo.conflictCase(ctx.ref, files);
     const d = await decide(ctx, mergeConflictCase(ctx.task, ctx.worktree, files, diffs));
-    if (d.kind === "aborted") return void (await stage.end("skipped", SUMMARY.restart));
+    if (d.kind === "aborted") return void (await stage.end("skipped", stoppedSummary(d)));
     if (d.kind === "park") {
       await abort();
       return void (await ctx.fail(stage, `${prefix}: decision park: ${d.reason}`, `A decision agent looked at the conflict with main in ${files.join(", ")} and parked it: ${d.reason}\n\nThe merge was aborted in the worktree; it comes back the next time main is merged in.`));

@@ -30,6 +30,18 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
         yield { type: "result", subtype: "error_during_execution", session_id: "ses-1", usage: {}, total_cost_usd: 0 };
         return;
       }
+      if (q.prompt === "limit" || q.prompt === "limit-line") {
+        // RUN-26, as run 1 of RUN-25 saw it: the API refuses the turn with the account's five-hour
+        // limit; the SDK reports a synthetic assistant message, then still ends the query `success`
+        // with the limit line as its result and no structured output.
+        const line = "You've hit your 5-hour limit · resets 2:40am (UTC)";
+        if (q.prompt === "limit") {
+          yield { type: "rate_limit_event", session_id: "ses-1", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1798000000 } };
+          yield { type: "assistant", session_id: "ses-1", parent_tool_use_id: null, error: "rate_limit", message: { id: "m9", model: "<synthetic>", content: [{ type: "text", text: line }], usage: { input_tokens: 0, output_tokens: 0 } } };
+        }
+        yield { type: "result", subtype: "success", session_id: "ses-1", result: line, usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0.02 };
+        return;
+      }
       yield { type: "result", subtype: "success", session_id: "ses-1", result: "done", structured_output: { status: "done", summary: "ok" }, usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0.1 };
     })(),
 }));
@@ -109,5 +121,19 @@ describe("SdkAgents", () => {
     const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
     await agents.run({ prompt: "build", model: "opus" });
     expect(seen.at(-1)!.options.includePartialMessages).toBe(true);
+  });
+
+  it("returns the account's usage limit as `limit`, with its reset time, not as an answer (RUN-26)", async () => {
+    const agents = new SdkAgents({ cwd: "/repo", claudeToken: "t", scaffoldMcpUrl: "http://x/mcp", scaffoldToken: "s", version: "0", log: { info: () => {}, error: () => {} } });
+    const r = await agents.run({ prompt: "limit", model: "opus", schema: { type: "object" } });
+    expect(r).toMatchObject({ ok: false, aborted: false, sessionId: "ses-1", structured: null, limit: { message: "You've hit your 5-hour limit · resets 2:40am (UTC)", resetsAt: new Date(1798000000 * 1000).toISOString() } });
+    expect(r.error).toContain("usage limit");
+    expect(r.usage.total_cost_usd).toBe(0.02);
+    // Only the limit line, no synthetic message or event: the reset time is read from the line.
+    const line = await agents.run({ prompt: "limit-line", model: "opus", schema: { type: "object" } });
+    expect(line.ok).toBe(false);
+    expect(line.limit!.resetsAt).toMatch(/T02:40:00\.000Z$/);
+    // An answer is still an answer.
+    expect((await agents.run({ prompt: "build", model: "opus" })).limit).toBeUndefined();
   });
 });

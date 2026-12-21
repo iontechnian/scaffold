@@ -10,6 +10,7 @@ import { park } from "./run/park.js";
 import { budgetLine } from "./run/budget.js";
 import { renewLease } from "./run/task-signal.js";
 import { ScopedAgents } from "./agents/scoped-agents.js";
+import { PausingAgents, UsagePause } from "./agents/usage-limit.js";
 import { OverlapGate, isBuilding } from "./run/overlap-gate.js";
 import { WaitingRun, type WaitingWork } from "./run/waiting-run.js";
 
@@ -67,12 +68,21 @@ export class Runner {
   private wakeUp: (() => void) | null = null;
   /** Shared by the registration, the heartbeat and the poll loop, so an outage is logged once and its end once (RUN-21). */
   readonly reachability: Reachability;
+  /**
+   * The account's usage limit (RUN-26), met by any run's agent: until it resets the runner claims
+   * nothing, drives no run and starts no agent, and the stage the limit stopped (left `skipped`) is
+   * resumed afterwards. Kept in memory: after a restart the next agent meets the limit again.
+   */
+  readonly pause: UsagePause;
+  /** The `until` of the pause last logged, so a pause is logged once as it starts and once as it ends. */
+  private pauseLogged: string | null = null;
 
   constructor(
     private readonly deps: RunnerDeps,
     private readonly version: string,
     now: () => number = Date.now,
   ) {
+    this.pause = new UsagePause(now);
     this.waiting = new WaitingRun(deps);
     this.reachability = new Reachability(deps.log, deps.config.scaffoldUrl, now);
   }
@@ -196,7 +206,7 @@ export class Runner {
    * active, its errors count.
    */
   private launch(run: RunDTO, work?: WaitingWork): Promise<boolean> {
-    const agents = new ScopedAgents(this.deps.agents);
+    const agents = new ScopedAgents(this.pausing().agents);
     const deps = { ...this.deps, agents };
     const pipeline = new RunPipeline(deps);
     const label = `run ${run.attempt} of ${run.task.ref ?? run.task.id}`;
@@ -219,7 +229,8 @@ export class Runner {
         }
         if (outcome === "ended") return true;
       }
-      await pipeline.drive(run.id, () => this.stopped);
+      // A usage limit met by this run's agent, or another's, stops the drive before its next step.
+      await pipeline.drive(run.id, () => this.stopped || this.pause.active);
       return true;
     };
     const done = this.guard(run, drive).finally(() => this.slots.delete(run.id));
@@ -283,6 +294,7 @@ export class Runner {
   private async pollOnce(): Promise<{ worked: boolean; drives: Promise<boolean>[] }> {
     const { api, config, log } = this.deps;
     const drives: Promise<boolean>[] = [];
+    const paused = this.pausedNow();
     const all = await api.openRuns(config.name);
     // A run whose task was deleted can't be driven or parked (no task to comment on): end it.
     const open: RunDTO[] = [];
@@ -292,7 +304,7 @@ export class Runner {
     }
     for (const run of open.filter((r) => r.status === "active")) {
       if (this.slots.has(run.id) || this.backedOff(run)) continue;
-      if (this.stopped || !this.free) break;
+      if (this.stopped || paused || !this.free) break;
       drives.push(this.launch(run));
     }
     for (const run of open.filter((r) => r.status === "waiting")) {
@@ -306,12 +318,12 @@ export class Runner {
         return "unchanged" as const;
       });
       // Its work waits for a free place; the poll itself (merged, closed) goes on while all are taken.
-      if (typeof outcome === "object" && this.free && !this.backedOff(run)) drives.push(this.launch(run, outcome.work));
+      if (typeof outcome === "object" && !paused && this.free && !this.backedOff(run)) drives.push(this.launch(run, outcome.work));
     }
-    if (this.stopped || !this.free) return { worked: drives.length > 0, drives };
+    if (this.stopped || paused || !this.free) return { worked: drives.length > 0, drives };
     const busy = new Set(open.map((r) => r.task.id));
     // Every run building its task counts, driven now or waiting out a retry after a failed drive.
-    const gate = new OverlapGate(this.deps, open.filter(isBuilding));
+    const gate = new OverlapGate(this.pausing(), open.filter(isBuilding));
     const work = await api.work(config.name);
     let beside = 0;
     for (const space of work.spaces) {
@@ -352,6 +364,20 @@ export class Runner {
       }
     }
     return { worked: drives.length > 0, drives };
+  }
+
+  /** The deps with agents that go through the pause: every agent the runner starts (stages, decisions, the overlap gate's) does. */
+  private pausing(): RunnerDeps {
+    return { ...this.deps, agents: new PausingAgents(this.deps.agents, this.pause) };
+  }
+
+  /** Whether the runner is paused for a usage limit, logging the pause once as it starts and once as it ends. */
+  private pausedNow(): boolean {
+    const until = this.pause.until;
+    if (until && until !== this.pauseLogged) this.deps.log.info(`usage limit: ${this.pause.current?.message ?? "reached"}; claiming and driving nothing until ${until}`);
+    else if (!until && this.pauseLogged) this.deps.log.info("usage limit reset; resuming");
+    this.pauseLogged = until;
+    return !!until;
   }
 
   /**

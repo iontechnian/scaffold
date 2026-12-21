@@ -1,6 +1,7 @@
 import type { UsageInput } from "@scaffold/runner-core";
 import type { Effort } from "../config/runner-config.js";
 import type { TallyTotals } from "./usage-tally.js";
+import type { UsageLimit } from "./usage-limit.js";
 
 /** One agent query: a new session, or a resumed one (a follow-up resumes the build's, runner.md §5). */
 export interface AgentRequest {
@@ -40,6 +41,11 @@ export interface AgentResult {
   text: string;
   /** The answer matching `schema`, when one was asked for and given. */
   structured: unknown;
+  /**
+   * Set when the account's usage or rate limit stopped the agent (RUN-26): `ok` is then false and
+   * the stage is left to resume once it resets (`limitSummary`), never failed or parked.
+   */
+  limit?: UsageLimit | null;
   /** The session's totals, for the stage's record; for a query cut short, what its streamed messages add up to (RUN-23). */
   usage: UsageInput;
 }

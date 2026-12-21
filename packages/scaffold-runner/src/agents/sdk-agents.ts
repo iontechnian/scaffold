@@ -6,6 +6,16 @@ import type { Log } from "../log.js";
 import { queryTotals } from "./session-usage.js";
 import { addTranscript, transcriptUsage } from "./transcript-usage.js";
 import { UsageTally, type TallyTotals } from "./usage-tally.js";
+import { isLimitText, resetFromText, resetFromUnix, type UsageLimit } from "./usage-limit.js";
+
+/** The text of an assistant message's text blocks. */
+const textOf = (content: unknown) =>
+  Array.isArray(content)
+    ? content
+        .filter((b): b is { type: "text"; text: string } => !!b && typeof b === "object" && (b as { type?: unknown }).type === "text" && typeof (b as { text?: unknown }).text === "string")
+        .map((b) => b.text)
+        .join("\n")
+    : "";
 
 /**
  * The tools a read-only agent loses (`AgentRequest.readOnly`): every edit, the shell, which could
@@ -90,10 +100,25 @@ export class SdkAgents implements Agents {
       return streamed.totals();
     };
     const unfinished = async () => queryTotals(req.priorUsage ?? null, null, await cutShort());
+    // The account's usage limit (RUN-26): the API refuses the turn, and the SDK reports it as a
+    // synthetic assistant message (`error: "rate_limit"`) while the query can still end `success`,
+    // with the limit line as its result and no structured output. Seen here, it is returned as
+    // `limit`, not as an answer; the reset time comes from a rejected `rate_limit_event`, a retry's
+    // `usage_limit`, or the line itself.
+    let limited: string | null = null;
+    let resetsAt: string | null = null;
+    const limit = (text: string): UsageLimit => ({ message: (limited || text || "the account's usage limit was reached").trim(), resetsAt: resetsAt ?? resetFromText(limited || text, Date.now()) });
     try {
       for await (const m of query({ prompt: req.prompt, options })) {
-        if (m.type === "assistant") streamed.add(m.message);
-        else if (m.type === "stream_event") streamed.addStreamEvent(m.event, m.parent_tool_use_id);
+        if (m.type === "assistant") {
+          streamed.add(m.message);
+          // A later turn going through means the SDK waited the limit out.
+          if (!m.parent_tool_use_id) limited = m.error === "rate_limit" ? textOf(m.message.content) || "the account's rate limit was reached" : null;
+        } else if (m.type === "rate_limit_event") {
+          if (m.rate_limit_info.status === "rejected") resetsAt = resetFromUnix(m.rate_limit_info.resetsAt) ?? resetsAt;
+        } else if (m.type === "system" && m.subtype === "api_retry") {
+          if (m.usage_limit) resetsAt = resetFromUnix(m.usage_limit.resets_at) ?? resetsAt;
+        } else if (m.type === "stream_event") streamed.addStreamEvent(m.event, m.parent_tool_use_id);
         else if (m.type === "system" && m.subtype === "init") {
           sessionId = m.session_id;
           model = m.model;
@@ -106,12 +131,28 @@ export class SdkAgents implements Agents {
           }
         } else if (m.type === "result") {
           const usage = queryTotals(req.priorUsage ?? null, { usage: m.usage ?? {}, totalCostUsd: m.total_cost_usd }, abortController.signal.aborted ? await cutShort() : streamed.totals());
-          if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text: m.result, structured: m.structured_output ?? null, usage };
-          return { sessionId: m.session_id, model, ok: false, aborted: abortController.signal.aborted, error: m.subtype, text: "", structured: null, usage };
+          const aborted = abortController.signal.aborted;
+          const structured = m.subtype === "success" ? (m.structured_output ?? null) : null;
+          const text = m.subtype === "success" ? m.result : "";
+          // A limit that ended the query: no answer came (an answer that came after a limit the SDK waited out stands).
+          if (!aborted && structured === null && (limited || (m.subtype === "success" && isLimitText(text)))) {
+            const l = limit(text);
+            return { sessionId: m.session_id, model, ok: false, aborted: false, error: `usage limit: ${l.message}`, text, structured: null, limit: l, usage };
+          }
+          if (m.subtype === "success") return { sessionId: m.session_id, model, ok: true, aborted: false, error: null, text, structured, usage };
+          return { sessionId: m.session_id, model, ok: false, aborted, error: m.subtype, text: "", structured: null, usage };
         }
+      }
+      if (limited && !abortController.signal.aborted) {
+        const l = limit("");
+        return { sessionId, model, ok: false, aborted: false, error: `usage limit: ${l.message}`, text: "", structured: null, limit: l, usage: await unfinished() };
       }
       return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: "the agent ended without a result", text: "", structured: null, usage: await unfinished() };
     } catch (e) {
+      if (limited && !abortController.signal.aborted) {
+        const l = limit("");
+        return { sessionId, model, ok: false, aborted: false, error: `usage limit: ${l.message}`, text: "", structured: null, limit: l, usage: await unfinished() };
+      }
       return { sessionId, model, ok: false, aborted: abortController.signal.aborted, error: e instanceof Error ? e.message : String(e), text: "", structured: null, usage: await unfinished() };
     } finally {
       this.running.delete(abortController);

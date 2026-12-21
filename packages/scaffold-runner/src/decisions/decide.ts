@@ -1,6 +1,7 @@
 import { STOPPED_DECISION, type DecisionPoint, type RunDecisionDTO } from "@scaffold/runner-core";
 import type { z } from "zod";
 import type { UsageInput } from "@scaffold/runner-core";
+import type { UsageLimit } from "../agents/usage-limit.js";
 import type { RunContext } from "../run/run-context.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 
@@ -58,7 +59,8 @@ export interface DecisionCase<R extends DecisionReply> {
 export type Decision<R extends DecisionReply> =
   | { kind: "decided"; reply: R; record: RunDecisionDTO; reused: boolean }
   | { kind: "park"; reason: string; invalid: boolean; record: RunDecisionDTO; reused: boolean }
-  | { kind: "aborted" };
+  /** The runner stopped the agent, or the account's usage limit did (`limit`, RUN-26): nothing to act on yet. */
+  | { kind: "aborted"; limit?: UsageLimit | null };
 
 const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "reply"}: ${i.message}`).join("; ");
 
@@ -119,15 +121,15 @@ export async function decide<R extends DecisionReply>(ctx: RunContext, c: Decisi
     tracker: false,
   });
   const meta = { session_id: result.sessionId, model: result.model, usage: result.usage };
-  if (result.aborted) {
+  if (result.aborted || result.limit) {
     // What a stopped agent spent still counts for the run and its budgets (RUN-23): recorded as
     // `stopped`, which every point accepts and which is never reused as a reply.
     if (spent(result.usage))
-      await api.recordDecision(ctx.run.id, { point: c.point, decision: STOPPED_DECISION, reason: "The runner stopped the decision agent before it answered.", payload: { case: c.key }, ...meta }).catch((e) => {
+      await api.recordDecision(ctx.run.id, { point: c.point, decision: STOPPED_DECISION, reason: result.limit ? `A usage limit stopped the decision agent before it answered: ${result.limit.message}` : "The runner stopped the decision agent before it answered.", payload: { case: c.key }, ...meta }).catch((e) => {
         rethrowTransient(e);
         log.error(`${ctx.label}: ${c.point} (${c.key}): stopped agent's spend not recorded: ${(e as Error).message}`);
       });
-    return { kind: "aborted" };
+    return { kind: "aborted", limit: result.limit ?? null };
   }
   const record = (decision: string, reason: string, payload: unknown) =>
     api.recordDecision(ctx.run.id, { point: c.point, decision, reason: reason.slice(0, 4000), payload: { ...(payload && typeof payload === "object" ? payload : {}), case: c.key }, ...meta });

@@ -114,10 +114,10 @@ export class RunPipeline {
         case "park":
           // Past a budget the park's own reason comes first, with the budget's numbers after it, and
           // no decision agent is asked (oversized or stuck): there is nothing left to spend on it.
-          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`);
+          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`, { question: step.question });
           else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
           else if (step.stuck) await stuckOrPark(ctx, step.reason, step.stuck);
-          else await park(ctx, step.reason);
+          else await park(ctx, step.reason, { question: step.question });
           return;
       }
     }

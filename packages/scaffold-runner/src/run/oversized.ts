@@ -86,7 +86,7 @@ export async function oversizedOrPark(ctx: RunContext, why: string, trigger: Ove
   const since = ctx.run.stages.at(-1)?.ended_at ?? null;
   const d = await decide(ctx, oversizedTaskCase(ctx.task, ctx.run.stages, trigger, ctx.run.pr, since));
   if (d.kind === "aborted") return;
-  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
-  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`);
+  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`, { question: true });
+  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`, { question: true });
   await splitTask(ctx, why, d.reply.payload.tasks, d.reply.reason);
 }
