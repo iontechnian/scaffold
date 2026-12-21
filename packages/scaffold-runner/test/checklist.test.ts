@@ -6,27 +6,30 @@ import { buildReply, CHECKLIST_FOLLOW_UP, CHECKLIST_NOTE } from "../src/prompts/
 import { findItem } from "../src/run/checklist.js";
 import { harness, type Harness } from "./harness.js";
 
-let h: Harness;
+let h: Harness | null = null;
+// Closed once: the unit tests below make no harness, so the last one must not be closed again.
 afterEach(async () => {
   await h?.close();
+  h = null;
 });
+const open = async (opts?: { merges?: boolean }) => (h = await harness(opts));
 
-const task = (ref: string) => h.svc.services.tasks.getTask({ task: ref });
+const task = (ref: string) => h!.svc.services.tasks.getTask({ task: ref });
 const resultOf = async (ref: string) => (await task(ref)).comments.filter((c) => c.kind === "result").at(-1)!.body;
 const ITEMS = ["Add the form", "Validate the email", "Write the docs"];
 
 /** WEB-1 with a three-item checklist; its item ids. */
 async function withChecklist(): Promise<string[]> {
-  const r = await h.svc.services.checklists.editChecklist({ task: "WEB-1", add: ITEMS });
+  const r = await h!.svc.services.checklists.editChecklist({ task: "WEB-1", add: ITEMS });
   return r.checklist.map((c) => c.id);
 }
 
 describe("the task's checklist through a run", () => {
   it("items the agent finished end ticked (the ones it forgot by the runner), and an open item is named with why", async () => {
-    h = await harness({ merges: true });
+    const h = await open({ merges: true });
     const [a, b, c] = await withChecklist();
     // The agent ticked the first itself (as edit_checklist would), reports the second done without ticking it, and leaves the third.
-    await h.svc.services.checklists.editChecklist({ task: "WEB-1", check: [a!] });
+    await h!.svc.services.checklists.editChecklist({ task: "WEB-1", check: [a!] });
     h.agents.builds.push({ structured: { status: "done", summary: "Built it.", checklist_done: [a, b], checklist_left: [{ item: "Write the docs", reason: "the docs site isn't in this repo" }] } });
     await h.runner.tick();
 
@@ -41,7 +44,7 @@ describe("the task's checklist through a run", () => {
   });
 
   it("a follow-up that finishes the rest leaves the checklist done, and the comment says so", async () => {
-    h = await harness({ merges: true });
+    const h = await open({ merges: true });
     const [a, b, c] = await withChecklist();
     h.agents.builds.push({ structured: { status: "done", summary: "Built it.", checklist_done: [a], checklist_left: [{ item: b, reason: "needs the review" }, { item: c, reason: "later" }] } });
     h.agents.reviews.push({ structured: { findings: [{ title: "Missing hint", severity: "high", file: "src/a.ts", line: 3, detail: "Add a hint." }] } });
@@ -55,7 +58,7 @@ describe("the task's checklist through a run", () => {
   });
 
   it("with the PR left for the person, an item nobody reported is named as open without a reason", async () => {
-    h = await harness();
+    const h = await open();
     await withChecklist();
     await h.runner.tick();
     const t = await task("WEB-1");
@@ -67,7 +70,7 @@ describe("the task's checklist through a run", () => {
   });
 
   it("a task without a checklist gets neither the prompt's line nor the comment's", async () => {
-    h = await harness({ merges: true });
+    const h = await open({ merges: true });
     await h.runner.tick();
     expect(h.agents.buildRequests[0]!.prompt).not.toContain(CHECKLIST_NOTE);
     expect(await resultOf("WEB-1")).not.toContain("Checklist");
