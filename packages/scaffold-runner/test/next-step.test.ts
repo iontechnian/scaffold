@@ -79,4 +79,39 @@ describe("nextStep", () => {
     expect(crashed).toMatchObject({ kind: "park" });
     expect("oversized" in crashed).toBe(false);
   });
+
+  it("resumes a stage a usage limit stopped, like one a restart did (RUN-26)", () => {
+    const lim = "usage limit: You've hit your 5-hour limit · resets 2:40am (UTC)";
+    expect(next([st("prepare succeeded"), st("build skipped", lim)])).toEqual({ kind: "build", resume: true });
+    expect(next([st("build succeeded"), st("check succeeded"), st("review skipped", lim)])).toEqual({ kind: "review", reReview: false });
+    expect(next([st("check succeeded"), st("review failed", "1 finding (medium): x"), st("follow-up skipped", lim)])).toEqual({ kind: "follow-up", reason: "interrupted" });
+  });
+
+  it("names the failed stage once in a park reason, and asks a question only for a decision left to the person (RUN-26)", () => {
+    expect(next([st("check succeeded"), st("review failed", "the answer had no findings list")])).toEqual({ kind: "park", reason: "review failed: the answer had no findings list" });
+    // A summary an older runner wrote with the prefix already in it.
+    expect(next([st("check succeeded"), st("review failed", "review failed: agent error")])).toEqual({ kind: "park", reason: "review failed: agent error" });
+    expect(next([st("check succeeded"), st("review failed")])).toEqual({ kind: "park", reason: "review failed: the review agent didn't finish" });
+    expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: disputed finding parked: \"x\": needs the person")])).toMatchObject({ kind: "park", question: true });
+    expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: upheld finding(s) disputed again")])).toMatchObject({ kind: "park", question: true });
+    expect(next([st("hand-off succeeded"), st("follow-up failed", "catch-up: decision park: main removed it")])).toMatchObject({ kind: "park", question: true });
+    expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: agent error: error_max_turns")]).question).toBeUndefined();
+  });
+
+  it("resumes a follow-up a usage limit stopped with its own reason, counted once (review of PR #135)", () => {
+    const lim = "usage limit: You've hit your 5-hour limit";
+    const found = [st("check succeeded"), st("review failed", "1 finding (medium): x")];
+    expect(next([...found, st("follow-up skipped", `findings: ${lim}`)])).toEqual({ kind: "follow-up", reason: "findings" });
+    expect(next([st("check failed", "checks failed: tests"), st("follow-up skipped", `checks: ${lim}`)])).toEqual({ kind: "follow-up", reason: "check" });
+    expect(next([st("check failed", "CI red: test"), st("follow-up skipped", `CI: ${lim}`)])).toEqual({ kind: "follow-up", reason: "ci" });
+    expect(next([st("hand-off succeeded"), st("follow-up skipped", `changes requested: ${lim}`)])).toEqual({ kind: "follow-up", reason: "changes-requested" });
+    expect(next([st("hand-off succeeded"), st("follow-up skipped", `catch-up: ${lim}`)])).toEqual({ kind: "follow-up", reason: "interrupted" });
+    expect(retriesUsed([...found, st("follow-up skipped", `findings: ${lim}`), st("follow-up succeeded", "findings: fixed")])).toBe(1);
+  });
+
+  it("a build or follow-up agent's blocker asks the person (review of PR #135)", () => {
+    expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: blocked: which wins?")])).toMatchObject({ kind: "park", question: true });
+    // A blocked build asks the oversized point first; a park past the budget keeps the question.
+    expect(next([st("prepare succeeded"), st("build failed", "briefing: no; blocked: which form?")])).toMatchObject({ kind: "park", question: true, oversized: { kind: "blocked" } });
+  });
 });

@@ -4,7 +4,7 @@ import { priorSessionUsage } from "../agents/session-usage.js";
 import { BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../prompts/build-prompt.js";
 import { followUpPrompt } from "../prompts/follow-up-prompt.js";
 import type { RunContext } from "./run-context.js";
-import { SUMMARY } from "./stage-summaries.js";
+import { stoppedSummary } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 
 /** Where the build agent writes the PR body: under the state dir, outside the worktree. */
@@ -58,7 +58,7 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     // When recording it as the agent started failed, the follow-ups still need the session.
     if (result.sessionId && result.sessionId !== session && result.sessionId !== recorded) await api.updateRun(ctx.run.id, { build_session_id: result.sessionId });
     const extra = { usage: result.usage, ...(result.sessionId ? { session_id: result.sessionId } : {}), ...(result.model ? { model: result.model } : {}) };
-    if (result.aborted) return void (await stage.end("skipped", SUMMARY.restart, extra));
+    if (result.aborted || result.limit) return void (await stage.end("skipped", stoppedSummary(result), extra));
     const tag = session ? "resumed" : `briefing: ${brief ? "yes" : "no"}`;
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);

@@ -31,8 +31,10 @@ describe("budgets, end to end", () => {
     expect(h.agents.reviewRequests[0]!.maxBudgetUsd).toBeCloseTo(0.4);
     const t = await h.svc.services.tasks.getTask({ task: "WEB-1" });
     expect(t.status_category).toBe("review");
+    // A budget is raised, not answered (RUN-26).
     const q = t.comments.at(-1)!;
-    expect(q.kind).toBe("question");
+    expect(q.kind).toBe("progress");
+    expect(q.body).not.toContain("Answer here");
     expect(q.body).toContain("budget per run reached");
     expect(q.body).toContain("has cost $1.00");
     expect(q.body).toContain("of its $0.90 budget per run");
