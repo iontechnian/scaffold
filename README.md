@@ -171,11 +171,11 @@ For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaff
 1. **Stop everything using the file**: the server (`node packages/scaffold-server/dist/index.js`, `npm run dev -w @scaffold/scaffold-server`), every Claude Code session with the `scaffold` MCP server (it opens the database too), and any runner. The import reads a consistent copy, but anything written after it is lost.
 2. **Back up** the folder: copy `~/.scaffold/tasker/` somewhere safe, `tasker.db-wal` and `tasker.db-shm` included if they exist (leave them beside `tasker.db`: they may hold its latest writes).
 3. **Install and build**: `npm install && npm run build`. Check that `node -e "require('better-sqlite3')"` prints nothing; if it fails, `npm install better-sqlite3 -w @scaffold/scaffold-server` shows why (without a prebuilt binary it needs a C++ toolchain).
-4. **Get an empty Postgres database** the checkout can reach, for example `docker run -d --name scaffold-pg --restart unless-stopped -e POSTGRES_USER=scaffold -e POSTGRES_PASSWORD=<password> -e POSTGRES_DB=scaffold -p 127.0.0.1:5432:5432 -v scaffold-pg:/var/lib/postgresql/data postgres:17-alpine`. Don't start the server on it first: the import migrates it.
+4. **Get an empty Postgres database** the checkout can reach. The simplest is the instance's own: put `SCAFFOLD_DB_PASSWORD=<password>` in a `.env` beside `compose.yaml` and run `docker compose up -d --wait postgres`, which starts only the database, on `127.0.0.1:5432` (`SCAFFOLD_PG_PUBLISH` picks another port), in the `scaffold_tasker-pg` volume that `docker compose up -d` later serves the instance from. Don't start the server on it first: the import migrates it.
 5. **Import** (Git Bash or another POSIX shell; in PowerShell set the two variables with `$env:SCAFFOLD_DATABASE_URL = "..."` first):
 
    ```sh
-   SCAFFOLD_DATABASE_URL=postgres://scaffold:<password>@127.0.0.1:5432/scaffold \
+   SCAFFOLD_DATABASE_URL=postgres://tasker:<password>@127.0.0.1:5432/tasker \
    SCAFFOLD_DATA_DIR=~/.scaffold/data \
      node packages/scaffold-server/dist/index.js import-sqlite ~/.scaffold/tasker/tasker.db --data-dir ~/.scaffold/tasker
    ```
