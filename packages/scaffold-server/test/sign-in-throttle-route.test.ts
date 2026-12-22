@@ -97,6 +97,8 @@ describe("the sign-in throttle", () => {
   it("answers a locked unknown username exactly like a locked user", async () => {
     await fail("alice", 5, "198.51.100.1");
     await fail("nobody", 5, "198.51.100.2");
+    // Both locks end at the same moment, so the answers can be compared whole.
+    await svc.db.updateTable("sign_in_failures").set({ locked_until: new Date(Date.now() + 60_000) }).where("locked_until", "is not", null).execute();
     const user = await attempt("alice", "alice-password", "198.51.100.3");
     const nobody = await attempt("nobody", "anything", "198.51.100.4");
     expect(nobody.status).toBe(429);
