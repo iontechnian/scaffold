@@ -12,6 +12,7 @@ import { folderActions } from "./components/sidebar/folder-actions";
 import { TasksNav } from "./components/sidebar/TasksNav";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { TokensPage } from "./components/tokens/TokensPage";
+import { UsersPage } from "./components/users/UsersPage";
 import { TaskContent } from "./components/workspace/TaskContent";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
@@ -28,8 +29,8 @@ import { useSidebarDocs } from "./hooks/useSidebarDocs";
 import { useTasks } from "./hooks/useTasks";
 import { allLists } from "./space-lists";
 
-/** The signed-in app: sidebar (spaces with their lists and collections), then Access tokens, Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
-export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => void }) {
+/** The signed-in app: sidebar (spaces with their lists and collections), then Access tokens, Users, Docs or the tasks' top bar, filter bar and board/list/activity/settings, the drawer and dialogs. */
+export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () => void; onSignOut?: () => Promise<void> }) {
   const { route, navigate, replaceRoute, setFilters, navigateClean } = useRoute();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +78,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
 
   return (
     <div className="app">
-      <Sidebar overview={overview} route={route} navigate={navigateClean} onSignOut={onSignOut}>
+      <Sidebar overview={overview} route={route} navigate={navigateClean} onSignOut={onSignOut} onAuthRequired={onAuthRequired}>
         <TasksNav
           overview={overview}
           route={route}
@@ -100,6 +101,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
           <>
             {banner}
             <TokensPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
+        ) : route.view === "users" ? (
+          <>
+            {banner}
+            <UsersPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
           </>
         ) : route.view === "github" ? (
           <>
