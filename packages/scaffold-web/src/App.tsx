@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, AuthRequired, type SessionDTO } from "./api";
 import { SignIn } from "./components/SignIn";
+import { sessionRetryDelay } from "./session-retry";
 import { Workspace } from "./Workspace";
 
 export type { Route, ViewKind } from "./route";
@@ -10,19 +11,42 @@ type Auth = { state: "checking" } | { state: "signed-out" } | { state: "signed-i
 
 /**
  * Asks who is signed in (`GET /api/session`), then shows the sign-in page or the app (PLAT-17, decisions.md
- * D87 (2)). Any 401 later (an expired session) brings the sign-in page back. Signed in with the cookie, the
+ * D87 (2)), asking again while the answer is unknown. Any 401 later (an expired session) brings the sign-in page back. Signed in with the cookie, the
  * sidebar offers Sign out and Change password.
  */
 export function App() {
   const [auth, setAuth] = useState<Auth>({ state: "checking" });
   const [generation, setGeneration] = useState(0);
   const signedOut = () => setAuth({ state: "signed-out" });
+  // Who is signed in: asked at start and, while the answer is unknown (`method: null`, the server was
+  // unreachable or failed), asked again with a growing wait (`sessionRetryDelay`), so Sign out and
+  // Change password appear once the server answers. A 401 shows the sign-in page.
+  const [attempt, setAttempt] = useState(0);
+  const unknown = auth.state === "checking" || (auth.state === "signed-in" && auth.method === null);
   useEffect(() => {
-    api.session().then(
-      (s) => setAuth({ state: "signed-in", method: s.method }),
-      // Another failure (the server unreachable) is the app's to show; it shows its own errors.
-      (e) => setAuth(e instanceof AuthRequired ? { state: "signed-out" } : { state: "signed-in", method: null }),
-    );
+    if (!unknown) return;
+    let cancelled = false;
+    const check = () =>
+      api.session().then(
+        (s) => !cancelled && setAuth({ state: "signed-in", method: s.method }),
+        // Another failure is the app's to show (it shows its own errors); try again later.
+        (e) => {
+          if (cancelled) return;
+          if (e instanceof AuthRequired) setAuth({ state: "signed-out" });
+          else {
+            setAuth({ state: "signed-in", method: null });
+            setAttempt((n) => n + 1);
+          }
+        },
+      );
+    if (attempt === 0) void check();
+    const timer = attempt === 0 ? undefined : setTimeout(check, sessionRetryDelay(attempt));
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [attempt, unknown]);
+  useEffect(() => {
     // Catch 401s from any action (comments, drag & drop, ...) that isn't handled locally.
     const onAuth = (e: PromiseRejectionEvent) => {
       if (e.reason instanceof AuthRequired) {
@@ -39,6 +63,7 @@ export function App() {
     return (
       <SignIn
         onSignedIn={(s) => {
+          setAttempt(0);
           setAuth({ state: "signed-in", method: s.method });
           setGeneration((g) => g + 1);
         }}
