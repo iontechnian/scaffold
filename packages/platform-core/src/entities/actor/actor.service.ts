@@ -1,5 +1,6 @@
 import type { Clock } from "../../shared/clock.js";
 import { ScaffoldError } from "../../shared/errors.js";
+import { conflictOnDuplicate } from "../../shared/unique-violation.js";
 import type { Db } from "../../shared/db.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "./actor-id.js";
@@ -66,10 +67,15 @@ export class ActorService {
         .where("id", "=", id)
         .execute();
     } else {
-      await this.db
-        .insertInto("actors")
-        .values({ id, kind: "agent", display_name, description: input.description ?? null, created_at: ts, last_seen_at: null, owner_id: owner })
-        .execute();
+      // A concurrent registration (or first request) of the same id can insert it first (PLAT-13).
+      await conflictOnDuplicate(
+        this.db
+          .insertInto("actors")
+          .values({ id, kind: "agent", display_name, description: input.description ?? null, created_at: ts, last_seen_at: null, owner_id: owner })
+          .execute(),
+        () => new ScaffoldError("CONFLICT", `"${id}" was just created by another call.`, "Call register_agent again: it updates the persona if it is yours, or says whose it is."),
+        "actors_pkey",
+      );
     }
     const verb = existing ? "updated" : "registered";
     await this.activity.log(this.db, {
