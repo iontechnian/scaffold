@@ -156,7 +156,7 @@ docker compose exec tasker scaffold-admin token create bob-claude --agent --for 
 
 Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
 
-- **Humans** open `http://<host>:4317` and paste their token on the sign-in screen.
+- **Humans** open `http://<host>:4317` and sign in with a username and password (decisions.md D87); the web app keeps no token. An admin adds people on the Users screen (the people icon next to their name in the sidebar), where they also reset passwords and disable or enable users; everyone changes their own password with the key icon there, and signs out beside it. Until the `scaffold user` commands exist (PLAT-19), the first user is made with an admin token: `curl -X POST http://<host>:4317/api/users -H "Authorization: Bearer scf_..." -H "content-type: application/json" -d '{"id":"alice","password":"...","role":"admin"}'`.
 - **Agents** connect over HTTP. With Claude Code:
   ```sh
   claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."

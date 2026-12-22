@@ -20,15 +20,17 @@ import { processSettingApi } from "./process-settings";
 import { pullRequestApi } from "./pull-requests";
 import { runApi } from "./runs";
 import { runnerApi } from "./runners";
+import { sessionApi } from "./session";
 import { spaceApi } from "./spaces";
 import { spaceRepoApi } from "./space-repos";
 import { statusApi } from "./statuses";
 import { taskApi } from "./tasks";
 import { tokenApi } from "./tokens";
 import { uploadApi } from "./uploads";
+import { userApi } from "./users";
 import { viewApi } from "./views";
 
-export { ApiError, AuthRequired, session } from "./client";
+export { ApiError, AuthRequired, forgetStoredToken, RateLimited } from "./client";
 export type { CollectionChanges } from "./collections";
 export { putUpload } from "./uploads";
 export type * from "./types";
@@ -57,6 +59,8 @@ export const api = {
   ...processSettingApi,
   ...playbookApi,
   ...tokenApi,
+  ...sessionApi,
+  ...userApi,
   ...linkApi,
   ...diagramApi,
   ...githubApi,

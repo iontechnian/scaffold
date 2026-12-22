@@ -25,6 +25,7 @@
 .signin .brand { padding: 0; }
 .signin-text { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
 .signin-text code { font-family: var(--mono); font-size: 12px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+.signin-text.small { font-size: 12px; }
 .whoami b { color: var(--text-2); font-weight: 550; }
 /* folders (TASKER-15): collapsible groups of lists, and the list row's move menu */
 .nav-item.folder { padding-left: 37px; padding-right: 2px; font-size: 13px; min-height: 28px; gap: 2px; }
