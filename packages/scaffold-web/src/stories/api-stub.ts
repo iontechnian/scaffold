@@ -8,7 +8,7 @@ import type { api as realApi, putUpload as realPutUpload } from "../api/index";
 import { ApiError } from "../api/client";
 import { apiDefaults } from "./api-defaults";
 
-export { ApiError, AuthRequired, session } from "../api/client";
+export { ApiError, AuthRequired, forgetStoredToken, RateLimited } from "../api/client";
 export type { CollectionChanges } from "../api/collections";
 export type * from "../api/types";
 
