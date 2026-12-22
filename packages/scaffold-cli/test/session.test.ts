@@ -61,11 +61,29 @@ describe("scaffold login", () => {
 });
 
 describe("SCAFFOLD_URL and SCAFFOLD_TOKEN", () => {
-  it("need no profile when both are set, and override a stored one", async () => {
+  it("need no profile when both are set, and SCAFFOLD_TOKEN overrides a stored token for the stored URL", async () => {
     const env = { SCAFFOLD_URL: BASE, SCAFFOLD_TOKEN: h.memberToken };
     expect((await h.run(["whoami"], { env })).out).toBe(`mia, human, member at ${BASE} (URL from SCAFFOLD_URL, token from SCAFFOLD_TOKEN)`);
     await h.run(["login", BASE], { secrets: [h.rootToken] });
     expect((await h.run(["whoami"], { env: { SCAFFOLD_TOKEN: h.memberToken } })).out).toBe(`mia, human, member at ${BASE} (URL from profile default, token from SCAFFOLD_TOKEN)`);
+  });
+
+  it("never send a stored token to another server named by SCAFFOLD_URL alone", async () => {
+    await h.run(["login", BASE], { secrets: [h.rootToken] });
+    const sent: string[] = [];
+    const watch = async (url: string, init: Parameters<typeof h.fetch>[1]) => {
+      sent.push(`${url} ${init.headers.Authorization ?? ""}`);
+      return h.fetch(url, init);
+    };
+    const other = await h.run(["whoami"], { env: { SCAFFOLD_URL: "https://other.example" }, fetch: watch });
+    expect(other.code).toBe(1);
+    expect(other.err).toContain("VALIDATION: SCAFFOLD_URL (https://other.example) isn't profile default's server (http://scaffold.test), so its token isn't sent there.");
+    expect(other.err).toContain("Set SCAFFOLD_TOKEN too");
+    expect(sent).toEqual([]);
+    // The profile's own URL (as typed, with a trailing slash) still uses its token.
+    expect((await h.run(["whoami"], { env: { SCAFFOLD_URL: `${BASE}/` } })).out).toBe(`root (Root), human, admin at ${BASE} (URL from SCAFFOLD_URL, token from profile default)`);
+    expect((await h.run(["whoami"], { env: { SCAFFOLD_URL: "https://other.example", SCAFFOLD_TOKEN: h.memberToken }, fetch: watch })).code).toBe(0);
+    expect(sent).toEqual([`https://other.example/api/session Bearer ${h.memberToken}`]);
   });
 
   it("say how to sign in when there is neither", async () => {
