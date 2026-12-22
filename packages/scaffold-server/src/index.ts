@@ -23,6 +23,13 @@ import { registerApiRoutes } from "./routes/index.js";
 import { signContentUrls } from "./sign-content-urls.js";
 import { validationError } from "./validation-error.js";
 
+// `scaffold-server import-sqlite <file>`: the one-time SQLite importer (decisions.md D86 (5)), the
+// only code that loads better-sqlite3; it runs and exits instead of starting the server.
+if (process.argv[2] === "import-sqlite") {
+  const { runImportSqliteCommand } = await import("./import-sqlite/command.js");
+  process.exit(await runImportSqliteCommand(process.argv.slice(3)));
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = resolve(readEnv("WEB_DIST") ?? join(here, "..", "..", "scaffold-web", "dist"));
 const PORT = Number(readEnv("PORT") ?? 4317);

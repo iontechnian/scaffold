@@ -32,7 +32,7 @@ export function resolveDatabaseUrl(url?: string): DatabaseConfig {
     throw new ScaffoldError(
       "VALIDATION",
       `${source} "${value}" is a SQLite database; scaffold supports only Postgres now (decisions.md D86).`,
-      `Point ${envName("DATABASE_URL")} at a Postgres database (postgres://user:pass@host:5432/db). To keep this SQLite database's data, copy it into an empty Postgres one with \`scaffold server import-sqlite <file>\`.`,
+      `Point ${envName("DATABASE_URL")} at a Postgres database (postgres://user:pass@host:5432/db). To keep this SQLite database's data, copy it into an empty Postgres one with \`scaffold-server import-sqlite <file>\` (the README has the steps).`,
     );
   }
   throw new ScaffoldError(

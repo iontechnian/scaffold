@@ -50,7 +50,7 @@ describe("resolveDatabaseUrl", () => {
     const err = refusal(() => resolveDatabaseUrl("sqlite:/data/tasker.db"));
     expect(err.code).toBe("VALIDATION");
     expect(err.message).toContain("supports only Postgres");
-    expect(err.hint).toContain("scaffold server import-sqlite");
+    expect(err.hint).toContain("scaffold-server import-sqlite <file>");
     withEnv({ SCAFFOLD_DATABASE_URL: "sqlite::memory:" }, () => {
       expect(refusal(() => resolveDatabaseUrl()).message).toContain('SCAFFOLD_DATABASE_URL "sqlite::memory:"');
     });

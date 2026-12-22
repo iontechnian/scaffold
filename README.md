@@ -39,7 +39,7 @@ docker compose -f compose.test.yaml up -d --wait   # the test database, on 127.0
 npm test
 ```
 
-To run the server or the MCP server outside Docker, set `SCAFFOLD_DATABASE_URL=postgres://user:pass@host:5432/db` (an empty database; migrations run at startup). Coming from SQLite: `scaffold server import-sqlite <file>`, the next PLAT task (not there yet), copies a SQLite database into an empty Postgres one; until then, keep running the build from before the switch on it.
+To run the server or the MCP server outside Docker, set `SCAFFOLD_DATABASE_URL=postgres://user:pass@host:5432/db` (an empty database; migrations run at startup). Coming from SQLite: `scaffold-server import-sqlite <file>` copies a SQLite database into an empty Postgres one; see [Moving a SQLite tracker to Postgres](#moving-a-sqlite-tracker-to-postgres).
 
 After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever the change adds or renames a workspace package under `packages/`: only the install creates the new package's `node_modules` link, and without it the build and the servers fail to resolve it. Running it after every pull is the simple habit.
 
@@ -158,15 +158,37 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 - **GitHub:** an admin connects the instance to GitHub once with a personal access token (fine-grained, read access to the spaces' repositories: Metadata, Pull requests, Commit statuses, Contents): set `SCAFFOLD_SECRET_KEY` first (see Configuration), then `docker compose exec -T tasker scaffold-admin github connect < token.txt` (or `PUT /api/github/connection`). GitHub checks the token before it is stored, encrypted; it is never shown again, only its last four characters. `scaffold-admin github status` (with each repo's last sync and error) and `github disconnect` do the rest. Once a space has a repo (`github repo set`), the server syncs its pull requests every 2 minutes; `scaffold-admin github sync` syncs at once. Only human admins change the connection; there is no MCP tool for it.
 - **Admin:** `scaffold-admin token list` (with each token's role and, for an agent's, whom it works for), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
 
-**Database:** `compose.yaml` runs the server with its own Postgres (data in the `tasker-pg` volume); set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`) before the first start. Files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too. The old `compose.postgres.yaml` overlay is merged into `compose.yaml`; a SQLite instance's data will move across with `scaffold server import-sqlite <file>` (the next PLAT task).
+**Database:** `compose.yaml` runs the server with its own Postgres (data in the `tasker-pg` volume); set `SCAFFOLD_DB_PASSWORD` (e.g. in `.env`) before the first start. Files (Docs' uploads, under `/data/blobs`) are kept in the `tasker-data` volume, not in the database, so back up that volume too. The old `compose.postgres.yaml` overlay is merged into `compose.yaml`; a SQLite instance's data moves across with `scaffold-server import-sqlite <file>` (see [Moving a SQLite tracker to Postgres](#moving-a-sqlite-tracker-to-postgres)).
 
 **Security:** the container speaks plain HTTP. Off a trusted LAN, put it behind a TLS reverse proxy (Caddy, Traefik, nginx) or a private network such as Tailscale; bearer tokens must not cross the internet unencrypted. Members can act only as their own and shared agent personas (see Roles; their own identity is still recorded as `via`), and can read and edit everything except the admin-only operations; there are no per-space permissions yet.
+
+### Moving a SQLite tracker to Postgres
+
+scaffold no longer opens SQLite databases (decisions.md D86). `scaffold-server import-sqlite <file>` copies one written by the last SQLite build into an empty Postgres database, once (it becomes `scaffold server import-sqlite` when the `scaffold` CLI exists, and is removed once the trackers have moved). It opens the SQLite file read-only and changes nothing in it. Into a database with no tables it first runs the migrations the SQLite file records; it refuses a database that has rows, or whose migrations differ from the file's; it copies every table in one transaction and prints the row counts of both sides per table, rolling everything back if any differ. `--data-dir <old dir>` also copies Docs' files into `SCAFFOLD_DATA_DIR` (default `~/.scaffold/data`). It needs the optional dependency `better-sqlite3`, which `npm install` adds where it can (prebuilt for Windows, macOS and Linux on x64 and arm64).
+
+For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaffold/tasker/blobs`), from an up-to-date checkout:
+
+1. **Stop everything using the file**: the server (`node packages/scaffold-server/dist/index.js`, `npm run dev -w @scaffold/scaffold-server`), every Claude Code session with the `scaffold` MCP server (it opens the database too), and any runner. The import reads a consistent copy, but anything written after it is lost.
+2. **Back up** the folder: copy `~/.scaffold/tasker/` somewhere safe, `tasker.db-wal` and `tasker.db-shm` included if they exist (leave them beside `tasker.db`: they may hold its latest writes).
+3. **Install and build**: `npm install && npm run build`. Check that `node -e "require('better-sqlite3')"` prints nothing; if it fails, `npm install better-sqlite3 -w @scaffold/scaffold-server` shows why (without a prebuilt binary it needs a C++ toolchain).
+4. **Get an empty Postgres database** the checkout can reach, for example `docker run -d --name scaffold-pg --restart unless-stopped -e POSTGRES_USER=scaffold -e POSTGRES_PASSWORD=<password> -e POSTGRES_DB=scaffold -p 127.0.0.1:5432:5432 -v scaffold-pg:/var/lib/postgresql/data postgres:17-alpine`. Don't start the server on it first: the import migrates it.
+5. **Import** (Git Bash or another POSIX shell; in PowerShell set the two variables with `$env:SCAFFOLD_DATABASE_URL = "..."` first):
+
+   ```sh
+   SCAFFOLD_DATABASE_URL=postgres://scaffold:<password>@127.0.0.1:5432/scaffold \
+   SCAFFOLD_DATA_DIR=~/.scaffold/data \
+     node packages/scaffold-server/dist/index.js import-sqlite ~/.scaffold/tasker/tasker.db --data-dir ~/.scaffold/tasker
+   ```
+
+   It ends with a table of row counts and `every count matches`. On a refusal or an error no rows were written (copied files may stay: the next run keeps the complete ones and copies the rest again): read its hint, fix the cause, and run it again (an import that failed partway left no rows, so the same database can be reused).
+6. **Point everything at Postgres**: set `SCAFFOLD_DATABASE_URL` (and `SCAFFOLD_DATA_DIR` if you chose another folder) wherever the server and the MCP server get their environment (your shell profile, or `env` in `.mcp.json`). Start the server: it runs the migrations newer than the SQLite file's. Check the web app (spaces, tasks, docs and their images), then restart the Claude Code sessions.
+7. Keep the backup until you are satisfied; the old file is no longer read by anything.
 
 ### Configuration
 
 | Env var | Default | Purpose |
 | --- | --- | --- |
-| `SCAFFOLD_DATABASE_URL` | none (required) | `postgres://user:pass@host:5432/db`. A `sqlite:` URL stops the server at startup, naming `scaffold server import-sqlite` |
+| `SCAFFOLD_DATABASE_URL` | none (required) | `postgres://user:pass@host:5432/db`. A `sqlite:` URL stops the server at startup, naming `scaffold-server import-sqlite` |
 | `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
 | `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
 | `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
