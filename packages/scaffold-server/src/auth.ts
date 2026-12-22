@@ -1,8 +1,10 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { CONTENT_PATH, type ContentSignature, type ContentUrlSigner } from "./content-url-signer.js";
+import { csrfRefusal } from "./csrf.js";
 import type { Env } from "./env.js";
 import type { ServerScaffold } from "./modules.js";
+import { clearSessionCookie, sessionCookie, setSessionCookie } from "./session-cookie.js";
 
 /**
  * The one /api request that skips authentication: the PUT to a one-time upload URL
@@ -26,11 +28,21 @@ export function signedContentRead(c: Context<Env>, signer: ContentUrlSigner): Co
 }
 
 /**
- * The auth middleware for /api and /mcp. `token`: every request needs `Authorization: Bearer
- * <token>` and runs as the token's actor. `none`: everyone acts as the base handle's actor, and MCP
- * agents as the X-Tasker-Actor they name. In both modes the upload PUT (`isUploadPut`) runs on the
- * base handle without a token, and in token mode so does a content read with a valid signature
- * (`signedContentRead`); an expired or wrong one falls back to the bearer token.
+ * Signing in (`POST /api/session`, decisions.md D87 (2)) comes before any credential, so it runs on
+ * the base handle; the session service checks the password. It still needs the CSRF check, so a
+ * cross-site form can't sign a browser in as someone else.
+ */
+export const isSignIn = (c: Context<Env>) => c.req.method === "POST" && c.req.path === "/api/session";
+
+/**
+ * The auth middleware for /api and /mcp. `token` (decisions.md D87): a bearer token first, and an
+ * `Authorization` header that isn't a valid one is a 401 even when a session cookie is present, so a
+ * mistake never falls through to another identity; then the session cookie (`/api` only: MCP and
+ * scripts use tokens), whose changes must pass the CSRF check (`csrfRefusal`); then a 401. `none`:
+ * everyone acts as the base handle's actor, and MCP agents as the X-Tasker-Actor they name. In both
+ * modes the upload PUT (`isUploadPut`) runs on the base handle without a token, and in token mode so
+ * do signing in (`isSignIn`) and a content read with a valid signature (`signedContentRead`); an
+ * expired or wrong signature falls back to the other credentials.
  */
 export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", signer: ContentUrlSigner) {
   /** Unauthenticated MCP agents in `none` mode identify themselves with an X-Tasker-Actor header. */
@@ -38,6 +50,7 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
   return createMiddleware<Env>(async (c, next) => {
     if (isUploadPut(c)) {
       c.set("svc", svc); // the base handle; the upload is attributed to whoever requested it
+      c.set("auth", { method: "none" });
       return next();
     }
     if (mode === "none") {
@@ -47,32 +60,62 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
         if (!agent) anonymousAgents.set(id, (agent = await svc.as({ id, kind: "agent" })));
         c.set("svc", agent);
       } else c.set("svc", svc);
+      c.set("auth", { method: "none" });
+      return next();
+    }
+    if (isSignIn(c)) {
+      const refused = csrfRefusal(c);
+      if (refused) return refused;
+      c.set("svc", svc); // the base handle: signing in acts as nobody until the password is checked
+      c.set("auth", { method: "none" });
       return next();
     }
     const signed = signedContentRead(c, signer);
     if (signed === "valid") {
       c.set("svc", svc); // the base handle: reading content logs nothing as the caller
+      c.set("auth", { method: "none" });
       return next();
     }
-    const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
-    const caller = match ? await svc.authenticate(match[1]!) : null;
-    if (!caller) {
-      const badLink = signed !== null && !match;
-      return c.json(
-        {
-          error: "UNAUTHORIZED",
-          message: badLink ? `This content link is ${signed === "expired" ? "expired" : "not valid for this file"}.` : match ? "Invalid or revoked access token." : "Missing access token.",
-          hint: badLink
-            ? "Content links last about an hour. Read the doc or asset again (reload the page) for a fresh link, or send `Authorization: Bearer <token>`."
-            : "Send `Authorization: Bearer <token>`. An admin issues tokens with: scaffold-admin token create <user>",
-        },
-        401,
-        // no-store: the request may have carried a secret (a token PUT to /api/github/connection), and
-        // a refusal is never worth caching.
-        { "WWW-Authenticate": 'Bearer realm="scaffold"', "Cache-Control": "no-store" },
+    const header = c.req.header("authorization");
+    if (header !== undefined) {
+      const match = /^Bearer\s+(\S+)$/i.exec(header);
+      const caller = match ? await svc.authenticate(match[1]!) : null;
+      if (!caller) {
+        return unauthorized(c, match ? "Invalid or revoked access token." : "The Authorization header isn't a bearer token.", "Send `Authorization: Bearer <token>` with an active token (an admin issues them with: scaffold-admin token create <user>), or leave the header out to use your signed-in session.");
+      }
+      c.set("svc", caller);
+      c.set("auth", { method: "token" });
+      return next();
+    }
+    const cookie = c.req.path.startsWith("/api/") ? sessionCookie(c) : undefined;
+    if (cookie !== undefined) {
+      const found = await svc.authenticateSession(cookie);
+      if (!found) {
+        clearSessionCookie(c);
+        return unauthorized(c, "Your session has expired or was ended.", "Sign in again (POST /api/session with your username and password).");
+      }
+      const refused = csrfRefusal(c);
+      if (refused) return refused;
+      if (found.session.renewed) setSessionCookie(c, cookie, found.session.expires_at);
+      c.set("svc", found.scaffold);
+      c.set("auth", { method: "session", session: cookie, expires_at: found.session.expires_at });
+      return next();
+    }
+    if (signed !== null) {
+      return unauthorized(
+        c,
+        `This content link is ${signed === "expired" ? "expired" : "not valid for this file"}.`,
+        "Content links last about an hour. Read the doc or asset again (reload the page) for a fresh link, or send `Authorization: Bearer <token>`.",
       );
     }
-    c.set("svc", caller);
-    return next();
+    return unauthorized(c, "Missing access token.", "Send `Authorization: Bearer <token>` (an admin issues tokens with: scaffold-admin token create <user>), or sign in to the web app (POST /api/session).");
   });
+}
+
+/**
+ * A 401. no-store: the request may have carried a secret (a token PUT to /api/github/connection),
+ * and a refusal is never worth caching.
+ */
+function unauthorized(c: Context<Env>, message: string, hint: string) {
+  return c.json({ error: "UNAUTHORIZED", message, hint }, 401, { "WWW-Authenticate": 'Bearer realm="scaffold"', "Cache-Control": "no-store" });
 }

@@ -3,7 +3,7 @@ import type { PlatformDB } from "../../db/schema.js";
 import { asPlatformDb, type Db } from "../../shared/db.js";
 import type { ActorKind } from "./actor-kind.js";
 import type { Actor, ActorDTO } from "./actor.dto.js";
-import { principal } from "./actor-principal.js";
+import { MAX_OWNER_DEPTH, principal } from "./actor-principal.js";
 
 export class ActorRepository {
   /** `sharedPersonas`: every module's shared personas, which never have an owner (decisions.md D48). */
@@ -63,6 +63,22 @@ export class ActorRepository {
    */
   principalOf(db: Db, id: string): Promise<string> {
     return principal(id, (x) => db.selectFrom("actors").select(["kind", "owner_id"]).where("id", "=", x).executeTakeFirst(), this.sharedPersonas);
+  }
+
+  /**
+   * The agents whose owner chains lead to `human` (not `human` itself): a superset of those whose
+   * principal is `human`, found in SQL one chain link at a time. Shared personas are never included.
+   */
+  async agentsWorkingFor(db: Db, human: string): Promise<string[]> {
+    const found = new Set([human]);
+    let frontier = [human];
+    for (let depth = 0; depth < MAX_OWNER_DEPTH && frontier.length > 0; depth++) {
+      const rows = await db.selectFrom("actors").select("id").where("kind", "=", "agent").where("owner_id", "in", frontier).execute();
+      frontier = rows.map((r) => r.id).filter((x) => !found.has(x) && !this.isShared(x));
+      for (const x of frontier) found.add(x);
+    }
+    found.delete(human);
+    return [...found];
   }
 
   /** The human `id` works for when that is someone else and really a human, else null (`works_for`). */

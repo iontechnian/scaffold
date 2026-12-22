@@ -4,7 +4,6 @@ import type { Db } from "../../shared/db.js";
 import { requireAdmin, requireOwnHuman } from "../../shared/permissions.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import type { ActorScope } from "../actor/actor-scope.js";
-import { MAX_OWNER_DEPTH } from "../actor/actor-principal.js";
 import type { ActorRepository } from "../actor/actor.repository.js";
 import type { AccessTokenDTO } from "./token.dto.js";
 import type { TokenRepository } from "./token.repository.js";
@@ -72,19 +71,11 @@ export class TokenAccessService {
   }
 
   /**
-   * The caller and the agents that may work for them: their owner chains lead to the caller. A
-   * superset of `mine`, found in SQL one chain link at a time, so a member's list reads only these
-   * actors' tokens.
+   * The caller and the agents that may work for them (`ActorRepository.agentsWorkingFor`), so a
+   * member's list reads only these actors' tokens; `mine` then keeps those whose principal is the caller.
    */
   private async myActors(): Promise<string[]> {
-    const found = new Set([this.scope.actor.id]);
-    let frontier = [...found];
-    for (let depth = 0; depth < MAX_OWNER_DEPTH && frontier.length > 0; depth++) {
-      const rows = await this.db.selectFrom("actors").select("id").where("kind", "=", "agent").where("owner_id", "in", frontier).execute();
-      frontier = rows.map((r) => r.id).filter((x) => !found.has(x) && !this.actors.isShared(x));
-      for (const x of frontier) found.add(x);
-    }
-    return [...found];
+    return [this.scope.actor.id, ...(await this.actors.agentsWorkingFor(this.db, this.scope.actor.id))];
   }
 
   /** The tokens of the caller and of agents whose human (principal) is the caller. */

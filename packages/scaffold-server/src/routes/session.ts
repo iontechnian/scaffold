@@ -1,0 +1,62 @@
+import { normalizeActorId, signInShape, type SessionDTO } from "@scaffold/platform-core";
+import type { Context } from "hono";
+import type { App, Env } from "../env.js";
+import { clearSessionCookie, setSessionCookie } from "../session-cookie.js";
+import { body } from "./body.js";
+
+/** Sign-in answers are never cached. */
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/** Who the request acts as, and how it was authenticated. */
+function whoAmI(c: Context<Env>): SessionDTO {
+  const svc = c.get("svc");
+  const auth = c.get("auth");
+  return {
+    actor: { id: svc.actor.id, kind: svc.actor.kind, display_name: svc.actor.display_name ?? null },
+    role: svc.role,
+    via: svc.via,
+    method: auth.method,
+    expires_at: auth.method === "session" ? auth.expires_at : null,
+  };
+}
+
+/**
+ * Web sign-in (PLAT-16, decisions.md D87 (2)). `POST /api/session` runs before any credential (the
+ * auth middleware's `isSignIn`, with the CSRF check) and sets the session cookie; `DELETE` signs
+ * out; `GET` says who is signed in, by cookie or token. Over HTTP only, never MCP.
+ */
+export function registerSessionRoutes(app: App) {
+  app.get("/api/session", (c) => c.json(whoAmI(c)));
+
+  app.post("/api/session", async (c) => {
+    const input = await body(c, signInShape);
+    const session = await c.get("svc").services.sessions.signIn(input, c.req.header("user-agent"));
+    if (!session) {
+      return c.json(
+        { error: "UNAUTHORIZED", message: "Wrong username or password.", hint: "Check both and try again. If you forgot your password, ask an admin to reset it (`scaffold user reset-password`)." },
+        401,
+        NO_STORE,
+      );
+    }
+    setSessionCookie(c, session.id, session.expires_at);
+    const dto: SessionDTO = { actor: { id: session.actor.id, kind: session.actor.kind, display_name: session.actor.display_name ?? null }, role: session.role, via: null, method: "session", expires_at: session.expires_at };
+    return c.json(dto, 200, NO_STORE);
+  });
+
+  app.delete("/api/session", async (c) => {
+    const auth = c.get("auth");
+    const signedOut = auth.method === "session" ? await c.get("svc").services.sessions.signOut(auth.session) : false;
+    clearSessionCookie(c);
+    return c.json({ signed_out: signedOut }, 200, NO_STORE);
+  });
+}
+
+/** Whether a `:id` path parameter names the caller ("me" or their own id). */
+export function isCaller(c: Context<Env>, id: string): boolean {
+  if (id.trim().toLowerCase() === "me") return true;
+  try {
+    return normalizeActorId(id) === c.get("svc").actor.id;
+  } catch {
+    return false;
+  }
+}

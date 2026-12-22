@@ -4,9 +4,13 @@ import { ActivityService } from "../entities/activity/activity.service.js";
 import type { ActorScope } from "../entities/actor/actor-scope.js";
 import { ActorRepository } from "../entities/actor/actor.repository.js";
 import { ActorService } from "../entities/actor/actor.service.js";
+import { SessionRepository } from "../entities/session/session.repository.js";
+import { SessionService } from "../entities/session/session.service.js";
 import { TokenAccessService } from "../entities/token/token-access.service.js";
 import { TokenRepository } from "../entities/token/token.repository.js";
 import { TokenService } from "../entities/token/token.service.js";
+import { UserRepository } from "../entities/user/user.repository.js";
+import { UserService } from "../entities/user/user.service.js";
 import type { LinkRegistry } from "../links/link-registry.js";
 import { asPlatformDb } from "../shared/db.js";
 import type { Root } from "./root.js";
@@ -26,10 +30,15 @@ export function createPlatformServices(root: Root<any>, scope: ActorScope, subje
   const actorRepo = new ActorRepository(clock, sharedPersonas);
   const tokenRepo = new TokenRepository();
   const tokens = new TokenService(db, scope, actorRepo, tokenRepo, activity, clock, ids);
+  const userRepo = new UserRepository();
+  const sessionRepo = new SessionRepository();
+  const loggerFor = (other: ActorScope) => new ActivityLogger(other, clock, ids, links);
   return {
     actors: new ActorService(db, scope, actorRepo, activity, clock),
     tokens,
     tokenAccess: new TokenAccessService(db, scope, actorRepo, tokenRepo, tokens, activity, clock),
+    users: new UserService(db, scope, userRepo, sessionRepo, actorRepo, activity, clock),
+    sessions: new SessionService(db, scope, sessionRepo, userRepo, activity, loggerFor, clock),
     activity: new ActivityService(db, scope, subjects, links),
     links,
   };
