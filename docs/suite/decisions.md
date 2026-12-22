@@ -99,6 +99,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D91](decisions/D91-the-runner-owns-the-full-check.md) (2026-12-20, RUN-22; amends D76 (5), D84 (7)) The runner owns the full check: build and follow-up agents run `check.mjs --quick`, the check stage runs the full check once per round, one check at a time (amended by D92)
 - [D92](decisions/D92-one-test-run-at-a-time-on-the-test-database.md) (2026-12-21, PLAT-14; amends D91 (2)) One test run at a time on the test database: each package's vitest run holds a Postgres advisory lock, so the agents' quick checks and the runner's full check take turns
 - [D93](decisions/D93-code-review-medium-runs-high-s-recipe.md) (2026-12-22, SCAFF-34; clarifies D76 (3)) `/code-review medium` runs high's recipe at medium reasoning effort; medium stays the first-review level, and each task gets one independent review, without the developer's self-review
+- [D94](decisions/D94-write-tools-answer-compactly-by-default.md) (2026-12-22, SCAFF-22) Tasker's write tools answer compactly by default, over MCP only: `detail` stays the option's name, claim_task's compact answer adds the description and open checklist items, compact answers show the lease, and add_comment gets the option
 
 ## Open questions
 

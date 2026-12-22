@@ -14,6 +14,7 @@ import type { TaskCreateHook, TaskUpdateHook } from "./task-extensions.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf, type TaskRow } from "./task-row.js";
+import { activeLease } from "./lease.js";
 import { toTaskCompact, type Shaped } from "./task-compact.js";
 import type { TaskDetail, TaskSummary } from "./task.dto.js";
 import type { TaskRepository } from "./task.repository.js";
@@ -120,8 +121,13 @@ export class TaskWriteService {
     const rows = (await this.tasks.query(this.db).where("t.id", "in", ids).orderBy("t.number").execute()) as TaskRow[];
     const created = await this.hydrator.hydrate(this.db, rows);
     if (input.detail === "compact") {
-      const versions = new Map(rows.map((r) => [r.id, r.version]));
-      return { created: created.map((s) => toTaskCompact(s, versions.get(s.id)!)) as Shaped<D, TaskSummary>[] };
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const at = this.clock.now();
+      const compact = (s: TaskSummary) => {
+        const row = byId.get(s.id)!;
+        return toTaskCompact(s, row.version, activeLease(row, at));
+      };
+      return { created: created.map(compact) as Shaped<D, TaskSummary>[] };
     }
     return { created: created as Shaped<D, TaskSummary>[] };
   }

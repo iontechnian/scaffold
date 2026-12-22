@@ -37,7 +37,7 @@ export class TaskQueryService {
   async getCompact(id: string): Promise<TaskCompact> {
     const row = await this.tasks.resolveRow(this.db, id);
     const [summary] = await this.hydrator.hydrate(this.db, [row]);
-    return toTaskCompact(summary!, row.version);
+    return toTaskCompact(summary!, row.version, activeLease(row, this.clock.now()));
   }
 
   async queryTasks(input: QueryTasksInput): Promise<{ tasks: TaskSummary[]; total: number; has_more: boolean }> {

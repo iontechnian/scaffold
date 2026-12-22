@@ -12,3 +12,6 @@ export interface CommentDTO {
   body: string;
   created_at: string;
 }
+
+/** What add_comment returns to agents by default (detail: "compact", decisions.md D94): the comment without its body, which the caller just sent. */
+export type CommentCompact = Pick<CommentDTO, "id" | "task_ref" | "kind" | "created_at">;

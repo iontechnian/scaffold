@@ -1,9 +1,11 @@
 import type { Clock, IdGenerator, ActivityLogger, ActorScope } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { refOf, type TaskRow } from "../task/task-row.js";
+import type { Shaped } from "../task/task-compact.js";
 import type { TaskRepository } from "../task/task.repository.js";
+import type { TaskResponseDetail } from "../task/task.shapes.js";
 import type { CommentKind } from "./comment-kind.js";
-import type { CommentDTO } from "./comment.dto.js";
+import type { CommentCompact, CommentDTO } from "./comment.dto.js";
 import type { AddCommentInput } from "./comment.shapes.js";
 
 export class CommentService {
@@ -16,11 +18,16 @@ export class CommentService {
     private readonly ids: IdGenerator,
   ) {}
 
-  async addComment(input: AddCommentInput): Promise<CommentDTO> {
-    return this.db.transaction().execute(async (trx) => {
+  async addComment<D extends TaskResponseDetail = "full">(input: AddCommentInput & { detail?: D }): Promise<Shaped<D, CommentDTO, CommentCompact>> {
+    const comment = await this.db.transaction().execute(async (trx) => {
       const row = await this.tasks.resolveRow(trx, input.task);
       return this.insert(trx, row, input.body, input.kind ?? "comment");
     });
+    if (input.detail === "compact") {
+      const { id, task_ref, kind, created_at } = comment;
+      return { id, task_ref, kind, created_at } as Shaped<D, CommentDTO, CommentCompact>;
+    }
+    return comment as Shaped<D, CommentDTO, CommentCompact>;
   }
 
   /** Post a comment (also used by update_task's `comment`): bumps the task's updated_at and logs it. */

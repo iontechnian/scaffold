@@ -68,6 +68,7 @@ describe("compact responses over MCP", () => {
     expect(claimed).toEqual({
       ref: "WEB-1", id: expect.any(String), title: "A", status: "In Progress", status_category: "in_progress",
       assignees: ["tester"], updated_at: expect.any(String), version: 2, description: "Do A.",
+      lease: { owner: "tester", expires_at: expect.any(String) },
     });
     const released = await call("release_task", { task: "WEB-1", status: "review" });
     expect(Object.keys(released).sort()).toEqual(["assignees", "id", "ref", "status", "status_category", "title", "updated_at", "version"]);
@@ -75,6 +76,26 @@ describe("compact responses over MCP", () => {
     const dep = await call("set_dependency", { task: "WEB-2", depends_on: "WEB-1" });
     expect(Object.keys(dep).sort()).toEqual(["assignees", "id", "ref", "status", "status_category", "title", "updated_at", "version"]);
     expect(dep.ref).toBe("WEB-2");
+  });
+
+  it("the compact form shows the active lease, and claim_task the checklist's open items", async () => {
+    await call("create_tasks", { space: "WEB", tasks: [{ title: "A", checklist: ["Write it", "Test it", "Ship it"] }, { title: "B" }] });
+    await call("edit_checklist", { task: "WEB-1", check: [1] });
+    const { claimed } = await call("claim_task", { task: "WEB-1" });
+    expect(claimed.checklist).toEqual({ done: 1, total: 3, open: [{ index: 2, text: "Test it" }, { index: 3, text: "Ship it" }] });
+    const updated = await call("update_task", { task: "WEB-1", priority: "high" });
+    expect(updated.lease).toEqual(claimed.lease);
+    expect(updated).not.toHaveProperty("checklist");
+    expect((await call("claim_task", { task: "WEB-2" })).claimed).not.toHaveProperty("checklist");
+    expect(await call("release_task", { task: "WEB-1" })).not.toHaveProperty("lease");
+  });
+
+  it("add_comment answers with the comment's id, task_ref, kind and created_at by default", async () => {
+    await call("create_tasks", { space: "WEB", tasks: [{ title: "A" }] });
+    const brief = await call("add_comment", { task: "WEB-1", body: "A long progress note", kind: "progress" });
+    expect(brief).toEqual({ id: expect.any(String), task_ref: "WEB-1", kind: "progress", created_at: expect.any(String) });
+    const full = await call("add_comment", { task: "WEB-1", body: "Another", detail: "full" });
+    expect(full).toMatchObject({ task_ref: "WEB-1", body: "Another", author: "tester", kind: "comment" });
   });
 
   it('claim_task, release_task and set_dependency with detail: "full" return the whole task', async () => {
@@ -89,8 +110,8 @@ describe("compact responses over MCP", () => {
   });
 
   it("rejects an unknown detail value", async () => {
-    for (const name of ["update_task", "claim_task", "release_task"]) {
-      const bad = await client.callTool({ name, arguments: { task: "WEB-1", detail: "tiny" } });
+    for (const name of ["update_task", "claim_task", "release_task", "add_comment"]) {
+      const bad = await client.callTool({ name, arguments: { task: "WEB-1", ...(name === "add_comment" ? { body: "x" } : {}), detail: "tiny" } });
       expect(bad.isError).toBe(true);
     }
   });
