@@ -11,6 +11,12 @@ export interface SessionIdentity {
   renewed: boolean;
 }
 
+/** Where a sign-in attempt comes from: its user agent (logged) and client address (throttled, PLAT-25). */
+export interface SignInClient {
+  user_agent?: string | null;
+  ip?: string | null;
+}
+
 /** A new session (`SessionService.signIn`): `id` goes in the cookie and is never shown again. */
 export interface NewSession {
   id: string;

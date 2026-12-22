@@ -1,5 +1,6 @@
-import { normalizeActorId, signInShape, type SessionDTO } from "@scaffold/platform-core";
+import { normalizeActorId, ScaffoldError, signInShape, type SessionDTO } from "@scaffold/platform-core";
 import type { Context } from "hono";
+import { clientAddress } from "../client-address.js";
 import type { App, Env } from "../env.js";
 import { clearSessionCookie, sessionCookie, setSessionCookie } from "../session-cookie.js";
 import { body } from "./body.js";
@@ -22,7 +23,8 @@ function whoAmI(c: Context<Env>): SessionDTO {
 
 /**
  * Web sign-in (PLAT-16, decisions.md D87 (2)). `POST /api/session` runs before any credential (the
- * auth middleware's `isSignIn`, with the CSRF check) and sets the session cookie; `DELETE` signs
+ * auth middleware's `isSignIn`, with the CSRF check) and sets the session cookie, or answers 429 with Retry-After while the username or the client address
+ * is throttled after failed attempts (PLAT-25); `DELETE` signs
  * out (the cookie's session, whatever authenticated the request); `GET` says who is signed in, by cookie or token. Over HTTP only, never MCP.
  */
 export function registerSessionRoutes(app: App) {
@@ -30,7 +32,15 @@ export function registerSessionRoutes(app: App) {
 
   app.post("/api/session", async (c) => {
     const input = await body(c, signInShape);
-    const session = await c.get("svc").services.sessions.signIn(input, c.req.header("user-agent"));
+    let session;
+    try {
+      session = await c.get("svc").services.sessions.signIn(input, { user_agent: c.req.header("user-agent"), ip: clientAddress(c) });
+    } catch (err) {
+      // A throttled attempt (PLAT-25): 429 with Retry-After, the same for any username.
+      if (!(err instanceof ScaffoldError) || err.code !== "RATE_LIMITED") throw err;
+      const { retry_after } = err.details as { retry_after: number };
+      return c.json(err.toJSON(), 429, { ...NO_STORE, "Retry-After": String(retry_after) });
+    }
     if (!session) {
       return c.json(
         { error: "UNAUTHORIZED", message: "Wrong username or password.", hint: "Check both and try again. If you forgot your password, ask an admin to reset it (`scaffold user reset-password`)." },
