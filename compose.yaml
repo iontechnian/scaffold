@@ -4,11 +4,12 @@
 # with "superuser password is not specified". (Not `${...:?}`: Compose v5 evaluates a nested `:?`
 # even when the outer variable is set, so it refused SCAFFOLD_DB_PASSWORD alone.)
 #   docker compose up -d --build
-#   docker compose exec tasker scaffold-admin token create alice --name "Alice"
+#   docker compose exec tasker scaffold server init --admin alice --name "Alice"
+# (asks for alice's password and prints an admin token for `scaffold login http://<host>:4317`)
 # The database alone, for a server or importer run on the host (it listens on 127.0.0.1:5432, or
 # SCAFFOLD_PG_PUBLISH, as postgres://tasker:<password>@127.0.0.1:5432/tasker):
 #   docker compose up -d --wait postgres
-# Coming from SQLite? `scaffold-server import-sqlite <file>` copies its data into an empty Postgres
+# Coming from SQLite? `scaffold server import-sqlite <file>` copies its data into an empty Postgres
 # database (README, "Moving a SQLite tracker to Postgres").
 # The project name is fixed so every checkout and worktree uses the same volumes.
 name: scaffold

@@ -23,6 +23,7 @@
     "packages/scaffold-server",
     "packages/scaffold-web",
     "packages/scaffold-runner",
+    "packages/scaffold-cli",
     "packages/storybook"
   ],
   "scripts": {
