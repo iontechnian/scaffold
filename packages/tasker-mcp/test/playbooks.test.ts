@@ -74,4 +74,30 @@ describe("playbook tools", () => {
     expect(unknown).toMatchObject({ isError: true, body: { error: "VALIDATION" } });
     expect(unknown.body.hint).toContain("plan, review");
   });
+
+  // SCAFF-35: without `space` both tools act on the instance-wide override, so a misspelt `space`
+  // must be refused rather than dropped.
+  it("refuses an unknown argument from set_playbook and reset_playbook with a hint naming `space`, and changes nothing", async () => {
+    await root.services.playbooks.setPlaybook({ name: "review", body: "Instance rules." });
+    await root.services.playbooks.setPlaybook({ name: "review", space: "WEB", body: "Space rules." });
+    const admin = await as("carol", "admin");
+
+    for (const [tool, args] of [
+      ["set_playbook", { name: "review", key: "WEB", body: "Overwritten." }],
+      ["reset_playbook", { name: "review", key: "WEB" }],
+    ] as const) {
+      const res = await callTool(admin, tool, args);
+      expect(res.isError).toBe(true);
+      expect(res.body).toMatchObject({ error: "VALIDATION", message: expect.stringContaining('"key"') });
+      expect(res.body.hint).toMatch(/\bspace\b/);
+    }
+    expect(await root.services.playbooks.getPlaybook("review")).toMatchObject({ source: "instance", body: "Instance rules." });
+    expect(await root.services.playbooks.getPlaybook("review", "WEB")).toMatchObject({ source: "space", body: "Space rules." });
+  });
+
+  it("still sets and resets the instance-wide playbook when `space` is left out", async () => {
+    const admin = await as("carol", "admin");
+    expect(await callTool(admin, "set_playbook", { name: "plan", body: "Plan small." })).toMatchObject({ isError: false, body: { source: "instance" } });
+    expect(await callTool(admin, "reset_playbook", { name: "plan" })).toMatchObject({ isError: false, body: { source: "builtin" } });
+  });
 });
