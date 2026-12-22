@@ -1,7 +1,7 @@
 import { normalizeActorId, signInShape, type SessionDTO } from "@scaffold/platform-core";
 import type { Context } from "hono";
 import type { App, Env } from "../env.js";
-import { clearSessionCookie, setSessionCookie } from "../session-cookie.js";
+import { clearSessionCookie, sessionCookie, setSessionCookie } from "../session-cookie.js";
 import { body } from "./body.js";
 
 /** Sign-in answers are never cached. */
@@ -23,7 +23,7 @@ function whoAmI(c: Context<Env>): SessionDTO {
 /**
  * Web sign-in (PLAT-16, decisions.md D87 (2)). `POST /api/session` runs before any credential (the
  * auth middleware's `isSignIn`, with the CSRF check) and sets the session cookie; `DELETE` signs
- * out; `GET` says who is signed in, by cookie or token. Over HTTP only, never MCP.
+ * out (the cookie's session, whatever authenticated the request); `GET` says who is signed in, by cookie or token. Over HTTP only, never MCP.
  */
 export function registerSessionRoutes(app: App) {
   app.get("/api/session", (c) => c.json(whoAmI(c)));
@@ -44,8 +44,11 @@ export function registerSessionRoutes(app: App) {
   });
 
   app.delete("/api/session", async (c) => {
+    // The cookie's session ends even when a bearer token authenticated the request (a browser may
+    // send both), so signing out never leaves it usable.
     const auth = c.get("auth");
-    const signedOut = auth.method === "session" ? await c.get("svc").services.sessions.signOut(auth.session) : false;
+    const session = auth.method === "session" ? auth.session : sessionCookie(c);
+    const signedOut = session !== undefined ? await c.get("svc").services.sessions.signOut(session) : false;
     clearSessionCookie(c);
     return c.json({ signed_out: signedOut }, 200, NO_STORE);
   });

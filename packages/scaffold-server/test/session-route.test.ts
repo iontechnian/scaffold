@@ -108,6 +108,25 @@ describe("signing in", () => {
   });
 });
 
+describe("a user's id", () => {
+  it("can't be taken as an agent persona before the user first signs in", async () => {
+    await svc.services.users.createUser({ id: "bob", password: "bob-password" });
+    const mallory = await svc.authenticate((await svc.services.tokens.createToken({ actor: "mallory" })).token);
+    await expect(mallory!.services.actors.registerAgent({ id: "bob", display_name: "Bob" })).rejects.toMatchObject({ code: "CONFLICT" });
+    // Not by an admin issuing an agent token for it either.
+    await expect(svc.services.tokens.createToken({ actor: "bob", kind: "agent" })).rejects.toMatchObject({ code: "CONFLICT" });
+    const session = await signIn(app, "bob", "bob-password");
+    expect((await call(app, "/api/session", { cookie: session })).body).toMatchObject({ actor: { id: "bob", kind: "human" } });
+  });
+
+  it("doesn't sign in, or keep a session, once its actor is no longer a human", async () => {
+    const session = await signIn(app, "alice", "alice-password");
+    await svc.db.updateTable("actors").set({ kind: "agent" }).where("id", "=", "alice").execute();
+    expect((await call(app, "/api/session", { cookie: session })).status).toBe(401);
+    expect((await call(app, "/api/session", { method: "POST", body: { username: "alice", password: "alice-password" } })).status).toBe(401);
+  });
+});
+
 describe("the session's role", () => {
   it("comes from the user's credential, not from their tokens", async () => {
     const memberToken = await svc.services.tokens.createToken({ actor: "root", role: "member" });
@@ -158,6 +177,21 @@ describe("the middleware", () => {
     // Reads need neither; a change with both goes through.
     expect((await call(app, "/api/spaces", { cookie: session, csrf: false })).status).toBe(200);
     expect((await create({ headers: { Origin: "http://scaffold.test" } })).status).toBe(201);
+  });
+
+  it("names SCAFFOLD_PUBLIC_URL when the Origin is a proxy's public address, and accepts it once set", async () => {
+    // nginx's default proxy_pass: Host is the upstream, no X-Forwarded-Host.
+    const body = { username: "alice", password: "alice-password" };
+    const proxied = { url: "http://127.0.0.1:4317", headers: { Origin: "https://tracker.example", "X-Forwarded-Proto": "https" } };
+    const refused = await call(app, "/api/session", { method: "POST", body, ...proxied });
+    expect(refused.status).toBe(403);
+    expect(refused.body.hint).toMatch(/SCAFFOLD_PUBLIC_URL=https:\/\/tracker\.example/);
+    vi.stubEnv("SCAFFOLD_PUBLIC_URL", "https://tracker.example");
+    try {
+      expect((await call(app, "/api/session", { method: "POST", body, ...proxied })).status).toBe(200);
+    } finally {
+      vi.stubEnv("SCAFFOLD_PUBLIC_URL", undefined);
+    }
   });
 
   it("doesn't ask bearer requests for the CSRF header", async () => {
@@ -212,6 +246,17 @@ describe("signing out", () => {
     // Only that browser is signed out.
     expect((await call(app, "/api/session", { cookie: other })).status).toBe(200);
     expect(await svc.db.selectFrom("activity").select("summary").where("action", "=", "signed_out").execute()).toEqual([{ summary: "Alice signed out" }]);
+  });
+
+  it("ends the cookie's session even when the request also carries a bearer token", async () => {
+    const session = await signIn(app, "alice", "alice-password");
+    const tok = await svc.services.tokens.createToken({ actor: "alice" });
+    const res = await call(app, "/api/session", { method: "DELETE", cookie: session, token: tok.token, csrf: false });
+    expect(res.body).toEqual({ signed_out: true });
+    expect(cookieValue(res.setCookie)).toBe("");
+    expect(await sessionRow(session)).toBeUndefined();
+    expect((await call(app, "/api/session", { cookie: session })).status).toBe(401);
+    expect((await call(app, "/api/session", { token: tok.token })).status).toBe(200);
   });
 
   it("needs the CSRF header like any other cookie-authenticated change", async () => {

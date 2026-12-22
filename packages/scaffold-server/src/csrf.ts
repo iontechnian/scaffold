@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { readEnv } from "@scaffold/platform-core";
+import { envName, readEnv } from "@scaffold/platform-core";
 
 /** The header the web client sends on every call; a cross-site form or `<img>` can't (decisions.md D87 (2)). */
 export const CSRF_HEADER = "x-scaffold-request";
@@ -32,10 +32,17 @@ function serverOrigins(c: Context): Set<string> {
  */
 export function csrfRefusal(c: Context): Response | null {
   if (SAFE_METHODS.has(c.req.method)) return null;
-  const refuse = (message: string) =>
-    c.json({ error: "FORBIDDEN", message, hint: "Requests signed in with the session cookie must come from the scaffold web app, which sends `X-Scaffold-Request: 1`. Scripts should use `Authorization: Bearer <token>` instead." }, 403);
-  if (c.req.header(CSRF_HEADER) !== "1") return refuse("Missing the X-Scaffold-Request header.");
+  const refuse = (message: string, hint: string) => c.json({ error: "FORBIDDEN", message, hint }, 403);
+  if (c.req.header(CSRF_HEADER) !== "1") {
+    return refuse("Missing the X-Scaffold-Request header.", "Requests signed in with the session cookie must come from the scaffold web app, which sends `X-Scaffold-Request: 1`. Scripts should use `Authorization: Bearer <token>` instead.");
+  }
   const origin = c.req.header("origin");
-  if (origin !== undefined && !serverOrigins(c).has(origin.toLowerCase())) return refuse(`Cross-origin request from ${origin} refused.`);
+  if (origin !== undefined && !serverOrigins(c).has(origin.toLowerCase())) {
+    const expected = [...serverOrigins(c)].join(", ");
+    return refuse(
+      `Cross-origin request from ${origin} refused; this server expects ${expected}.`,
+      `If ${origin} is this server's public address (behind a reverse proxy that rewrites Host, such as nginx's default proxy_pass), set ${envName("PUBLIC_URL")}=${origin} on the server, or have the proxy send X-Forwarded-Host and X-Forwarded-Proto. Otherwise use the web app at its own address, or a bearer token.`,
+    );
+  }
   return null;
 }

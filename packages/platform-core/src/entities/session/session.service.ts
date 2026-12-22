@@ -4,7 +4,6 @@ import { ScaffoldError } from "../../shared/errors.js";
 import { requireAdmin, requireOwnHuman } from "../../shared/permissions.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "../actor/actor-id.js";
-import type { ActorKind } from "../actor/actor-kind.js";
 import { ActorScope } from "../actor/actor-scope.js";
 import type { Actor } from "../actor/actor.dto.js";
 import { toRole } from "../actor/role.js";
@@ -46,7 +45,10 @@ export class SessionService {
     } catch {
       id = null;
     }
-    const cred = id ? await this.users.credential(this.db, id) : null;
+    const found = id ? await this.users.credential(this.db, id) : null;
+    // A credential only ever signs in as a human (`ActorService.registerAgent` refuses to convert a
+    // user); an actor that is somehow no longer one counts as no user at all.
+    const cred = found?.kind === "human" ? found : null;
     if (!cred) {
       await verifyPassword(input.password, await dummyPasswordHash());
       return null;
@@ -58,7 +60,7 @@ export class SessionService {
     const sessionId = newSessionId();
     const now = this.clock.now();
     const expires_at = new Date(Date.parse(now) + SESSION_TTL_MS).toISOString();
-    const actor: Actor = { id: cred.actor_id, kind: cred.kind as ActorKind, display_name: cred.display_name };
+    const actor: Actor = { id: cred.actor_id, kind: "human", display_name: cred.display_name };
     const role = toRole(cred.role);
     const log = this.loggerFor(new ActorScope(actor, null, role));
     await this.db.transaction().execute(async (trx) => {
@@ -72,7 +74,7 @@ export class SessionService {
 
   /**
    * Who a session cookie's id authenticates as, or null when it is unknown, expired or its user is
-   * disabled. Using a session renews it (30 days from now), written at most once a minute; renewal
+   * disabled (or no longer a human). Using a session renews it (30 days from now), written at most once a minute; renewal
    * and the actor's `last_seen_at` are bookkeeping, like a token's `last_used_at`, and log nothing.
    * An expired session found here is deleted.
    */
@@ -80,7 +82,7 @@ export class SessionService {
     if (!sessionId.startsWith("scs_")) return null;
     const idHash = hashSessionId(sessionId);
     const row = await this.sessions.find(this.db, idHash);
-    if (!row || row.disabled) return null;
+    if (!row || row.disabled || row.kind !== "human") return null;
     const now = this.clock.now();
     const nowMs = Date.parse(now);
     if (row.expires_at.getTime() <= nowMs) {
@@ -96,15 +98,24 @@ export class SessionService {
         await this.db.updateTable("actors").set({ last_seen_at: now }).where("id", "=", row.actor_id).execute();
       }
     }
-    return { actor: { id: row.actor_id, kind: row.kind as ActorKind, display_name: row.display_name }, role: toRole(row.role), expires_at, renewed };
+    return { actor: { id: row.actor_id, kind: "human", display_name: row.display_name }, role: toRole(row.role), expires_at, renewed };
   }
 
-  /** End the caller's session with this cookie id (sign out); whether there was one. */
+  /**
+   * End the session with this cookie id (sign out); whether there was one. Holding the id is what
+   * signs in, so it ends whoever's session it is, even when the request itself came with a bearer
+   * token (a browser may send both); the entry is logged as the session's user.
+   */
   async signOut(sessionId: string): Promise<boolean> {
+    if (!sessionId.startsWith("scs_")) return false;
+    const idHash = hashSessionId(sessionId);
     return this.db.transaction().execute(async (trx) => {
-      const ended = await this.sessions.delete(trx, hashSessionId(sessionId), this.scope.actor.id);
-      if (ended) await this.activity.log(trx, { action: "signed_out", summary: `${this.scope.who} signed out` });
-      return ended;
+      const row = await this.sessions.find(trx, idHash);
+      if (!row || !(await this.sessions.delete(trx, idHash))) return false;
+      const actor: Actor = { id: row.actor_id, kind: "human", display_name: row.display_name };
+      const log = actor.id === this.scope.actor.id ? this.activity : this.loggerFor(new ActorScope(actor, null, toRole(row.role)));
+      await log.log(trx, { action: "signed_out", summary: `${actor.display_name || actor.id} signed out` });
+      return true;
     });
   }
 
