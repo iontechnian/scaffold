@@ -37,7 +37,7 @@ export interface TaskSummaryBase {
  */
 export interface TaskSummary extends TaskSummaryBase, ChecklistSummaryPart, FieldsSummaryPart, AttachmentsSummaryPart, EvidenceSummaryPart, PullRequestsSummaryPart {}
 
-/** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact"). */
+/** What update_task, create_tasks, release_task and set_dependency return to agents by default (detail: "compact", decisions.md D94). */
 export interface TaskCompact {
   ref: string;
   id: string;
@@ -48,11 +48,17 @@ export interface TaskCompact {
   parent_ref: string | null;
   updated_at: string;
   version: number;
+  /** The active lease, if anyone holds one (an expired lease reads as none). */
+  lease: { owner: string; expires_at: string } | null;
 }
 
-/** What claim_task returns to agents by default: the compact form plus the description, which an agent starting the task needs. */
+/**
+ * What claim_task returns to agents by default: the compact form plus what an agent starting the
+ * task needs, the description and the checklist's open items (present only when the task has a checklist).
+ */
 export interface TaskClaimCompact extends TaskCompact {
   description: string | null;
+  checklist?: { done: number; total: number; open: { index: number; text: string }[] };
 }
 
 export interface TaskLink {

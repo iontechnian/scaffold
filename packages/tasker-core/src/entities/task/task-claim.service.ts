@@ -4,7 +4,7 @@ import { isClosed } from "../status/is-closed.js";
 import type { StatusRepository } from "../status/status.repository.js";
 import { activeLease } from "./lease.js";
 import type { ClaimTaskInput, ReleaseTaskInput } from "./task-claim.shapes.js";
-import type { Shaped } from "./task-compact.js";
+import { toTaskCompact, type Shaped } from "./task-compact.js";
 import type { TaskHydrator } from "./task-hydrator.js";
 import type { TaskQueryService } from "./task-query.service.js";
 import { refOf } from "./task-row.js";
@@ -116,11 +116,17 @@ export class TaskClaimService {
     return (await this.query.getTask(row.id)) as Shaped<D, TaskDetail>;
   }
 
-  /** The claimed task as claim_task returns it: compact with its description, or the full task. */
+  /** The claimed task as claim_task returns it: compact with its description and open checklist items, or the full task. */
   private async claimed<D extends TaskResponseDetail>(id: string, detail: D | undefined): Promise<Shaped<D, TaskDetail, TaskClaimCompact>> {
     if (detail === "compact") {
-      const { description } = await this.db.selectFrom("tasks").select("description").where("id", "=", id).executeTakeFirstOrThrow();
-      const compact: TaskClaimCompact = { ...(await this.query.getCompact(id)), description };
+      // getTask without comments or activity, for the description and the checklist its enricher adds.
+      const task = await this.query.getTask({ task: id, comment_limit: 0, activity_limit: 0 });
+      const { description, checklist } = task;
+      const compact: TaskClaimCompact = { ...toTaskCompact(task, task.version, task.lease), description };
+      if (checklist?.length) {
+        const open = checklist.filter((i) => !i.checked).map((i) => ({ index: i.index, text: i.text }));
+        compact.checklist = { done: checklist.length - open.length, total: checklist.length, open };
+      }
       return compact as Shaped<D, TaskDetail, TaskClaimCompact>;
     }
     return (await this.query.getTask(id)) as Shaped<D, TaskDetail, TaskClaimCompact>;

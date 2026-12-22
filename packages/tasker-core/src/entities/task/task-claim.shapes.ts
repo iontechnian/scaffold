@@ -27,7 +27,7 @@ export const claimResponseShape = {
   detail: z
     .enum(taskResponseDetails)
     .default("compact")
-    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at, version and the description (null fields are omitted). "full": the whole task as get_task returns it, with comments and recent activity. Call get_task when you need the comments (e.g. review feedback) without claiming again.'),
+    .describe('"compact" (default): ref, id, title, status, assignees, parent_ref, updated_at, version, lease, the description and, when the task has a checklist, checklist: { done, total, open: [{ index, text }] } (index is what edit_checklist takes; null fields are omitted). "full": the whole task as get_task returns it, with comments and recent activity. Call get_task when you need the comments (e.g. review feedback) without claiming again.'),
 };
 
 export type ClaimTaskInput = z.infer<z.ZodObject<typeof claimTaskShape>>;

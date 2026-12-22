@@ -37,7 +37,7 @@ Phase 1 changes only docs and configuration; phase 2 adds scripts and a small tr
 | SCAFF-19 | Coordinator: background CI waits, review at medium by default, short templated developer prompts, per-task model (`model:sonnet` tag), restart with a handover on long runs | 4, 6 |
 | SCAFF-20 | The developer runs `/code-review medium` on its own diff before the PR and fixes findings while its context is warm (dropped in the loop and the runner by SCAFF-34: §4) | 2 |
 | RUN-2 (was SCAFF-21; phase 2) | `scripts/task/start`, `check`, `ship`: the routine steps as scripts with short output | 3 |
-| SCAFF-22 (phase 2) | A `brief` response for Tasker's write tools | 5 |
+| SCAFF-22 (phase 2) | A compact response for Tasker's write tools: mostly there since TASKER-42/43 (`detail`); adds the lease, claim_task's open checklist items and add_comment's option (decisions.md D94) | 5 |
 | SCAFF-23 (phase 2) | `claim_task` refuses unknown arguments | 7 |
 
 Model choice is the largest single lever (a smaller model costs a fraction per token) but trades against quality, so SCAFF-19 makes it a per-task opt-in to compare with the report, not a default.

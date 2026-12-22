@@ -23,7 +23,7 @@ afterEach(async () => {
   }
 });
 
-const COMPACT_KEYS = ["assignees", "id", "parent_ref", "ref", "status", "status_category", "title", "updated_at", "version"];
+const COMPACT_KEYS = ["assignees", "id", "lease", "parent_ref", "ref", "status", "status_category", "title", "updated_at", "version"];
 
 describe("update_task / create_tasks response detail", () => {
   it("returns the full DTOs when no detail is given (HTTP and existing callers)", async () => {
@@ -125,7 +125,7 @@ describe("claim_task / release_task / set_dependency response detail", () => {
   it("claim_task with detail compact returns the compact task plus its description", async () => {
     const { claimed, message } = await human.claimTask({ task: "WEB-1", detail: "compact" });
     expect(Object.keys(claimed!).sort()).toEqual([...COMPACT_KEYS, "description"].sort());
-    expect(claimed).toMatchObject({ ref: "WEB-1", description: "Build the thing.", status: "In Progress", assignees: ["elly"], version: 2 });
+    expect(claimed).toMatchObject({ ref: "WEB-1", description: "Build the thing.", status: "In Progress", assignees: ["elly"], version: 2, lease: { owner: "elly" } });
     expect(message).toBe("Claimed WEB-1 for 60 minutes.");
   });
 
@@ -140,6 +140,7 @@ describe("claim_task / release_task / set_dependency response detail", () => {
     await human.claimTask({ task: "WEB-1" });
     const plain = await human.releaseTask({ task: "WEB-1", detail: "compact" });
     expect(Object.keys(plain).sort()).toEqual(COMPACT_KEYS);
+    expect(plain.lease).toBeNull();
     await human.claimTask({ task: "WEB-1" });
     const handed = await human.releaseTask({ task: "WEB-1", status: "review", unassign: true, comment: "Over to you", detail: "compact" });
     expect(Object.keys(handed).sort()).toEqual(COMPACT_KEYS);
