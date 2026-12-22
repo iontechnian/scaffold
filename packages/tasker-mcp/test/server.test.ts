@@ -68,7 +68,8 @@ const ADDED_AFTER_SPLIT: { after: string; text: string }[] = [
   },
   {
     after: "Recommended workflow:",
-    text: `Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version; null fields such as a top-level task's parent_ref are omitted), and claim_task's compact result adds the description (read the comments with get_task); pass detail: "full" to get the whole task instead. get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
+    // TASKER-42/43; SCAFF-22 added the lease, claim_task's open checklist items and add_comment.
+    text: `Response size: update_task, create_tasks, release_task and set_dependency return a compact result by default (ref, id, title, status, assignees, parent_ref, updated_at, version and the active lease; null fields such as a top-level task's parent_ref or a missing lease are omitted), and claim_task's compact result adds the description and, when the task has a checklist, its open items (read the comments with get_task); pass detail: "full" to get the whole task instead. add_comment returns the comment's id, task_ref, kind and created_at (detail: "full" adds the body and author). get_task includes comments and recent activity; when you only need the task's fields, trim them with comments: "none" (or "last:N") and activity: false.`,
   },
   {
     after: "Team conventions:",
