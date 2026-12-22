@@ -13,8 +13,8 @@ import { hashSessionId, newSessionId, SESSION_RENEW_AFTER_MS, SESSION_TTL_MS } f
 import type { NewSession, SessionIdentity, SignInClient } from "./session.dto.js";
 import type { SessionRepository } from "./session.repository.js";
 import type { SignInInput } from "./session.shapes.js";
-import type { SignInFailureRepository } from "./sign-in-failure.repository.js";
-import { SIGN_IN_FORGET_AFTER_MS, SIGN_IN_FREE_FAILURES, signInLockMs, signInThrottleKey, type SignInThrottleKind } from "./sign-in-throttle.js";
+import type { SignInAttemptRepository } from "./sign-in-attempt.repository.js";
+import { SIGN_IN_FORGET_AFTER_MS, SIGN_IN_FREE_ATTEMPTS, signInLockMs, signInThrottleKey, type SignInThrottleKind } from "./sign-in-throttle.js";
 
 /** A key the sign-in throttle counts an attempt under, with what the lockout's entry names. */
 interface ThrottleKey {
@@ -36,7 +36,7 @@ export class SessionService {
     private readonly scope: ActorScope,
     private readonly sessions: SessionRepository,
     private readonly users: UserRepository,
-    private readonly failures: SignInFailureRepository,
+    private readonly attempts: SignInAttemptRepository,
     private readonly activity: ActivityLogger,
     /** An activity logger attributing entries to another scope: sign-in logs as the user, not the caller. */
     private readonly loggerFor: (scope: ActorScope) => ActivityLogger,
@@ -49,11 +49,13 @@ export class SessionService {
    * for the right password of a disabled user. The returned `id` is the cookie's value and is never
    * stored or shown again.
    *
-   * Failures are throttled per username and per client address (PLAT-25, `sign-in-throttle.ts`):
-   * while either is locked, RATE_LIMITED (429) with `details.retry_after` in seconds, checked before
-   * the username is looked up, so a locked username that doesn't exist answers the same as one that
-   * does. A key's first lock in a streak is logged, naming the user (only if the username exists) or
-   * the address, never what was typed.
+   * Attempts are throttled per username and per client address (PLAT-25, `sign-in-throttle.ts`):
+   * each is claimed under both keys before the username is looked up or the password checked, so
+   * parallel guesses can't get past the threshold and a locked username that doesn't exist answers
+   * the same as one that does; while either key is locked, RATE_LIMITED (429) with
+   * `details.retry_after` in seconds. A success clears the username's streak and the address's while
+   * it is under its threshold. A key's first lock in a streak is logged, naming the user (only if
+   * the username exists) or the address, never what was typed.
    */
   async signIn(input: SignInInput, client: SignInClient = {}): Promise<NewSession | null> {
     const userAgent = client.user_agent;
@@ -67,29 +69,19 @@ export class SessionService {
     const userKey = signInThrottleKey("user", username);
     const keys: ThrottleKey[] = [{ kind: "user", key: userKey, label: "an unknown username" }];
     if (client.ip) keys.push({ kind: "ip", key: signInThrottleKey("ip", client.ip), label: client.ip });
-    const started = this.clock.now();
-    const lockedUntil = await this.failures.lockedUntil(this.db, keys.map((k) => k.key), started);
-    if (lockedUntil) {
-      const retryAfter = Math.max(1, Math.ceil((lockedUntil.getTime() - Date.parse(started)) / 1000));
-      throw new ScaffoldError(
-        "RATE_LIMITED",
-        `Too many failed sign-in attempts. Try again in ${retryAfter} s.`,
-        `Wait ${retryAfter} seconds (the Retry-After header) before signing in again; each further failure doubles the wait, up to 15 minutes. If you forgot your password, ask an admin to reset it (\`scaffold user reset-password\`).`,
-        { retry_after: retryAfter },
-      );
-    }
+    const claimed = await this.claimAttempt(keys);
     const found = id ? await this.users.credential(this.db, id) : null;
     // A credential only ever signs in as a human (`ActorService.registerAgent` refuses to convert a
     // user); an actor that is somehow no longer one counts as no user at all.
     const cred = found?.kind === "human" ? found : null;
     if (!cred) {
       await verifyPassword(input.password, await dummyPasswordHash());
-      await this.recordFailure(keys);
+      await this.logLocks(keys, claimed);
       return null;
     }
     keys[0]!.label = `"${cred.display_name || cred.actor_id}"`;
     if (!(await verifyPassword(input.password, cred.password))) {
-      await this.recordFailure(keys);
+      await this.logLocks(keys, claimed);
       return null;
     }
     if (cred.disabled) {
@@ -103,7 +95,8 @@ export class SessionService {
     const log = this.loggerFor(new ActorScope(actor, null, role));
     await this.db.transaction().execute(async (trx) => {
       await this.sessions.purgeExpired(trx, now);
-      await this.failures.clear(trx, userKey);
+      await this.attempts.clear(trx, userKey);
+      for (const k of keys) if (k.kind === "ip") await this.attempts.clearUpTo(trx, k.key, SIGN_IN_FREE_ATTEMPTS.ip);
       await this.sessions.create(trx, { id_hash: hashSessionId(sessionId), actor_id: actor.id, now, expires_at, user_agent: userAgent?.slice(0, 512) ?? null });
       await trx.updateTable("actors").set({ last_seen_at: now }).where("id", "=", actor.id).execute();
       await log.log(trx, { action: "signed_in", summary: `${actor.display_name || actor.id} signed in${userAgent ? ` (${describeAgent(userAgent)})` : ""}` });
@@ -112,26 +105,56 @@ export class SessionService {
   }
 
   /**
-   * Count a failed sign-in under each key, lock the keys whose streak reached their threshold, and
-   * log each key's first lock in its streak (later ones only extend it). Logged as the caller (the
-   * server's base handle): nobody is signed in, and the user named didn't do it.
+   * Claim one attempt under each key before its password is checked: in one transaction holding
+   * each key's row lock, refuse (RATE_LIMITED, nothing counted) when any key is locked, else count
+   * the attempt and, once a key's streak reaches its threshold, lock it for the attempts after this
+   * one. So of a burst of parallel guesses only the threshold's worth get checked. Returns each
+   * key's streak including this attempt.
    */
-  private async recordFailure(keys: ThrottleKey[]) {
+  private async claimAttempt(keys: ThrottleKey[]): Promise<number[]> {
     const now = this.clock.now();
     const nowMs = Date.parse(now);
     const forgetBefore = new Date(nowMs - SIGN_IN_FORGET_AFTER_MS).toISOString();
-    await this.db.transaction().execute(async (trx) => {
-      await this.failures.purge(trx, now, forgetBefore);
+    return this.db.transaction().execute(async (trx) => {
+      await this.attempts.purge(trx, now, forgetBefore);
+      const streaks: number[] = [];
+      let lockedUntil = 0;
+      // Always user, then ip: one order, so concurrent claims can't deadlock.
       for (const k of keys) {
-        const failures = await this.failures.recordFailure(trx, k.key, now, forgetBefore);
-        const ms = signInLockMs(k.kind, failures);
-        if (ms === 0) continue;
-        await this.failures.lock(trx, k.key, new Date(nowMs + ms).toISOString());
-        if (failures !== SIGN_IN_FREE_FAILURES[k.kind]) continue;
-        const what = k.kind === "user" ? `Sign-in as ${k.label}` : `Sign-in from ${k.label}`;
-        await this.activity.log(trx, { action: "sign_in_locked", summary: `${what} locked for ${ms / 1000} s after ${failures} failed attempts in a row` });
+        const row = await this.attempts.lockRow(trx, k.key, now);
+        if (row.locked_until && row.locked_until.getTime() > nowMs) lockedUntil = Math.max(lockedUntil, row.locked_until.getTime());
+        streaks.push(row.last_attempt_at.getTime() < nowMs - SIGN_IN_FORGET_AFTER_MS ? 1 : row.attempts + 1);
       }
+      if (lockedUntil > 0) {
+        const retryAfter = Math.max(1, Math.ceil((lockedUntil - nowMs) / 1000));
+        // Rolls the transaction back: nothing is counted for a refused attempt.
+        throw new ScaffoldError(
+          "RATE_LIMITED",
+          `Too many failed sign-in attempts. Try again in ${retryAfter} s.`,
+          `Wait ${retryAfter} seconds (the Retry-After header) before signing in again; each further failure doubles the wait, up to 15 minutes. If you forgot your password, ask an admin to reset it (\`scaffold user reset-password\`).`,
+          { retry_after: retryAfter },
+        );
+      }
+      for (const [i, k] of keys.entries()) {
+        const ms = signInLockMs(k.kind, streaks[i]!);
+        await this.attempts.update(trx, k.key, { attempts: streaks[i]!, last_attempt_at: now, locked_until: ms > 0 ? new Date(nowMs + ms).toISOString() : null });
+      }
+      return streaks;
     });
+  }
+
+  /**
+   * After a failed attempt, log each key that this attempt locked for the first time in its streak
+   * (later locks only extend it). Logged as the caller (the server's base handle): nobody is signed
+   * in, and the user named didn't do it.
+   */
+  private async logLocks(keys: ThrottleKey[], streaks: number[]) {
+    for (const [i, k] of keys.entries()) {
+      if (streaks[i] !== SIGN_IN_FREE_ATTEMPTS[k.kind]) continue;
+      const ms = signInLockMs(k.kind, streaks[i]!);
+      const what = k.kind === "user" ? `Sign-in as ${k.label}` : `Sign-in from ${k.label}`;
+      await this.activity.log(this.db, { action: "sign_in_locked", summary: `${what} locked for ${ms / 1000} s after ${streaks[i]} failed attempts in a row` });
+    }
   }
 
   /**

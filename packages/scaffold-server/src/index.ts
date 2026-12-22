@@ -14,6 +14,7 @@ import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
 import { startupDataDir } from "./data-dir.js";
 import { checkStartupDatabaseUrl } from "./startup-database.js";
+import { trustedProxies } from "./client-address.js";
 import { ERROR_STATUS } from "./error-status.js";
 import { githubSyncInterval, startGitHubPoller } from "./github-poller.js";
 import { syncPasses } from "./github-sync-passes.js";
@@ -41,6 +42,8 @@ const LOOPBACK = ["127.0.0.1", "localhost", "::1"].includes(HOST);
  * none:  single-user mode; everyone acts as SCAFFOLD_USER. Default only when bound to loopback.
  */
 const AUTH = (readEnv("AUTH") ?? (LOOPBACK ? "none" : "token")).toLowerCase();
+// The sign-in throttle's trusted proxies (PLAT-25), parsed now so an invalid entry stops startup.
+trustedProxies();
 if (AUTH !== "none" && AUTH !== "token") {
   console.error(`Invalid ${envName("AUTH")} "${AUTH}". Use "token" or "none".`);
   process.exit(1);
@@ -152,6 +155,7 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
   // Signing in checks the browser's Origin (csrf.ts); behind a proxy that rewrites Host it only matches the configured public URL.
+  if (AUTH === "token" && !readEnv("TRUSTED_PROXIES")?.trim()) console.log(`  Behind a reverse proxy or Docker's port forwarding, set ${envName("TRUSTED_PROXIES")} to the proxy's address, or failed sign-ins are throttled per username only, not per client address.`);
   if (AUTH === "token" && !readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
   const deprecated = legacyEnvNotice();
   if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);

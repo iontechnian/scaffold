@@ -3,7 +3,7 @@ import { m0001_activity_subject } from "./0001_activity_subject.js";
 import { m0002_roles } from "./0002_roles.js";
 import { m0003_unlink_token_agents } from "./0003_unlink_token_agents.js";
 import { m0004_users } from "./0004_users.js";
-import { m0005_sign_in_failures } from "./0005_sign_in_failures.js";
+import { m0005_sign_in_attempts } from "./0005_sign_in_attempts.js";
 
 /**
  * The platform's own migrations, run after Tasker's historical ones and before every module's
@@ -21,5 +21,5 @@ export const platformMigrations: Record<string, Migration> = {
   "platform/0002_roles": m0002_roles,
   "platform/0003_unlink_token_agents": m0003_unlink_token_agents,
   "platform/0004_users": m0004_users,
-  "platform/0005_sign_in_failures": m0005_sign_in_failures,
+  "platform/0005_sign_in_attempts": m0005_sign_in_attempts,
 };

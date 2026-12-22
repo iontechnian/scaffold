@@ -6,7 +6,7 @@ import { ActorRepository } from "../entities/actor/actor.repository.js";
 import { ActorService } from "../entities/actor/actor.service.js";
 import { SessionRepository } from "../entities/session/session.repository.js";
 import { SessionService } from "../entities/session/session.service.js";
-import { SignInFailureRepository } from "../entities/session/sign-in-failure.repository.js";
+import { SignInAttemptRepository } from "../entities/session/sign-in-attempt.repository.js";
 import { TokenAccessService } from "../entities/token/token-access.service.js";
 import { TokenRepository } from "../entities/token/token.repository.js";
 import { TokenService } from "../entities/token/token.service.js";
@@ -39,7 +39,7 @@ export function createPlatformServices(root: Root<any>, scope: ActorScope, subje
     tokens,
     tokenAccess: new TokenAccessService(db, scope, actorRepo, tokenRepo, tokens, activity, clock),
     users: new UserService(db, scope, userRepo, sessionRepo, actorRepo, activity, clock),
-    sessions: new SessionService(db, scope, sessionRepo, userRepo, new SignInFailureRepository(), activity, loggerFor, clock),
+    sessions: new SessionService(db, scope, sessionRepo, userRepo, new SignInAttemptRepository(), activity, loggerFor, clock),
     activity: new ActivityService(db, scope, subjects, links),
     links,
   };

@@ -37,6 +37,8 @@ export interface CallOptions {
   csrf?: boolean;
   headers?: Record<string, string>;
   url?: string;
+  /** The socket's peer address, as the Node server would give it (default: no socket). */
+  peer?: string;
 }
 
 export async function call(app: Hono<Env>, path: string, opts: CallOptions = {}) {
@@ -44,7 +46,7 @@ export async function call(app: Hono<Env>, path: string, opts: CallOptions = {})
   if (opts.csrf !== false) headers["X-Scaffold-Request"] = "1";
   if (opts.cookie) headers.Cookie = `scaffold_session=${opts.cookie}`;
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
-  const res = await app.request(`${opts.url ?? ORIGIN}${path}`, { method: opts.method ?? "GET", headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+  const res = await app.request(`${opts.url ?? ORIGIN}${path}`, { method: opts.method ?? "GET", headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) }, opts.peer === undefined ? undefined : { incoming: { socket: { remoteAddress: opts.peer, remotePort: 50000, remoteFamily: opts.peer.includes(":") ? "IPv6" : "IPv4" } } });
   const setCookie = res.headers.getSetCookie().find((h) => h.startsWith("scaffold_session=")) ?? null;
   return { status: res.status, headers: res.headers, setCookie, body: (await res.json()) as any };
 }
