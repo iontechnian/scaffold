@@ -10,3 +10,4 @@ export * from "./runners";
 export * from "./task-detail";
 export * from "./process";
 export * from "./views";
+export * from "./docs";
