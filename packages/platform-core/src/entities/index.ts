@@ -5,3 +5,5 @@
 export * from "./activity/index.js";
 export * from "./actor/index.js";
 export * from "./token/index.js";
+export * from "./user/index.js";
+export * from "./session/index.js";

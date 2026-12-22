@@ -10,6 +10,7 @@ import { normalizeActorId } from "../entities/actor/actor-id.js";
 import type { ActorKind } from "../entities/actor/actor-kind.js";
 import { ActorScope } from "../entities/actor/actor-scope.js";
 import type { Role } from "../entities/actor/role.js";
+import type { SessionIdentity } from "../entities/session/session.dto.js";
 import { systemClock } from "../shared/clock.js";
 import type { Db } from "../shared/db.js";
 import { ScaffoldError } from "../shared/errors.js";
@@ -60,8 +61,8 @@ function toActor(a: ActorInput): Actor {
 /**
  * The suite's entry point (docs/suite/platform.md §3): opens the database, runs the platform's and
  * every module's migrations, and binds a scope to the actor making the calls. `services` holds the
- * platform's services (`actors`, `tokens`, `tokenAccess`, `activity`, `links`) and each module's, merged under their own
- * keys. `as`, `actingAs` and `authenticate` return a handle for another actor on the same database.
+ * platform's services (`actors`, `tokens`, `tokenAccess`, `users`, `sessions`, `activity`, `links`) and each module's, merged under their own
+ * keys. `as`, `actingAs`, `authenticate` and `authenticateSession` return a handle for another actor on the same database.
  */
 export class Scaffold<S extends object = PlatformServices> {
   /** This scope's services, from the platform and every module. Adapters call these directly. */
@@ -165,6 +166,15 @@ export class Scaffold<S extends object = PlatformServices> {
   async authenticate(secret: string): Promise<Scaffold<S> | null> {
     const caller = await this.platform(this).tokens.authenticate(secret);
     return caller ? new Scaffold<S>(this.opened, new ActorScope(caller.actor, null, caller.role)) : null;
+  }
+
+  /**
+   * Resolve a session cookie's id to a handle acting as its user with the user's role (decisions.md
+   * D87 (6)), plus the session's expiry, or null if it is unknown, expired or its user is disabled.
+   */
+  async authenticateSession(sessionId: string): Promise<{ scaffold: Scaffold<S>; session: SessionIdentity } | null> {
+    const session = await this.platform(this).sessions.authenticate(sessionId);
+    return session ? { scaffold: new Scaffold<S>(this.opened, new ActorScope(session.actor, null, session.role)), session } : null;
   }
 
   async close(): Promise<void> {

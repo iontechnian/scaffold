@@ -98,6 +98,9 @@ export class TokenService {
       if (ownAgentOnly && existing && !(existing.kind === "agent" && currentHuman === forHuman)) {
         throw new ScaffoldError("FORBIDDEN", `"${actorId}" already exists and isn't one of your agents.`, `Choose another id for your agent, e.g. ${forHuman}-claude, or ask an admin.`);
       }
+      if (existing && existing.kind !== kind && (await trx.selectFrom("user_credentials").select("actor_id").where("actor_id", "=", actorId).executeTakeFirst())) {
+        throw new ScaffoldError("CONFLICT", `"${actorId}" is a user who signs in with a password, so it stays a ${existing.kind}.`, `Pass kind "${existing.kind}" to issue a token for them, or choose another id for the agent.`);
+      }
       if (existing && existing.kind !== kind && existing.last_seen_at !== null) {
         throw new ScaffoldError(
           "CONFLICT",

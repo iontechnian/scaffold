@@ -151,6 +151,8 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
   if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
+  // Signing in checks the browser's Origin (csrf.ts); behind a proxy that rewrites Host it only matches the configured public URL.
+  if (AUTH === "token" && !readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
   const deprecated = legacyEnvNotice();
   if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
 });

@@ -27,8 +27,8 @@ export class ActorService {
   }
 
   /**
-   * Create or update an agent persona; refuses to turn a human who has been seen into an agent, and
-   * lets only admins convert a human that an access token belongs to. A persona belongs to the human
+   * Create or update an agent persona; refuses to turn a human who has been seen, or a user (one with
+   * a password), into an agent, and lets only admins convert a human that an access token belongs to. A persona belongs to the human
    * the registering connection works for (the real caller, or the human its agent token was created
    * for), unless it is shared: one of the modules' `sharedPersonas` (the built-in prompts' `planner`
    * and `reviewer`), or registered with `shared`. Members may update only shared personas and their
@@ -40,6 +40,11 @@ export class ActorService {
     const converting = existing !== undefined && existing.kind !== "agent";
     if (converting && existing.last_seen_at !== null) {
       throw new ScaffoldError("CONFLICT", `"${id}" is already a ${existing.kind}.`, "Choose a different id for the agent.");
+    }
+    // A user (a human with a password, decisions.md D87) stays human even before their first sign-in,
+    // so nobody can take their id as a persona between `user create` and that sign-in.
+    if (converting && (await this.db.selectFrom("user_credentials").select("actor_id").where("actor_id", "=", id).executeTakeFirst())) {
+      throw new ScaffoldError("CONFLICT", `"${id}" is a user who signs in with a password; a user can't become an agent persona.`, "Choose a different id for the agent.");
     }
     const withToken = converting && (await this.actors.holdsToken(this.db, id));
     if (withToken && this.scope.role !== "admin") {
