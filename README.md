@@ -180,7 +180,7 @@ For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaff
      node packages/scaffold-server/dist/index.js import-sqlite ~/.scaffold/tasker/tasker.db --data-dir ~/.scaffold/tasker
    ```
 
-   It ends with a table of row counts and `every count matches`. On a refusal or an error no rows were written (copied files may stay; they are harmless and reused): read its hint, fix the cause, and run it again (an import that failed partway left no rows, so the same database can be reused).
+   It ends with a table of row counts and `every count matches`. On a refusal or an error no rows were written (copied files may stay: the next run keeps the complete ones and copies the rest again): read its hint, fix the cause, and run it again (an import that failed partway left no rows, so the same database can be reused).
 6. **Point everything at Postgres**: set `SCAFFOLD_DATABASE_URL` (and `SCAFFOLD_DATA_DIR` if you chose another folder) wherever the server and the MCP server get their environment (your shell profile, or `env` in `.mcp.json`). Start the server: it runs the migrations newer than the SQLite file's. Check the web app (spaces, tasks, docs and their images), then restart the Claude Code sessions.
 7. Keep the backup until you are satisfied; the old file is no longer read by anything.
 

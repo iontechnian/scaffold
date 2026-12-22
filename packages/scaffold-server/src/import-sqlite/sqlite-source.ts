@@ -9,6 +9,7 @@ interface SqliteStatement {
 }
 interface SqliteDatabase {
   prepare(sql: string): SqliteStatement;
+  exec(sql: string): void;
   close(): void;
 }
 type SqliteConstructor = new (file: string, options: { readonly: boolean; fileMustExist: boolean }) => SqliteDatabase;
@@ -20,6 +21,10 @@ export const MIGRATION_TABLES: ReadonlySet<string> = new Set(["tasker_migrations
  * A SQLite database written by scaffold before it became Postgres only (decisions.md D86 (5)),
  * opened read-only. `better-sqlite3` is an optional dependency of scaffold-server, loaded here and
  * nowhere else, only when `scaffold-server import-sqlite` runs.
+ *
+ * Every read happens in one read transaction, opened by `open` and ended by `close`, so the tables,
+ * their columns, rows and counts all come from the same snapshot even if another process writes
+ * to the file meanwhile (its writes after the snapshot are simply not seen).
  */
 export class SqliteSource {
   private constructor(
@@ -35,6 +40,8 @@ export class SqliteSource {
     let db: SqliteDatabase;
     try {
       db = new Database(file, { readonly: true, fileMustExist: true });
+      // The snapshot starts at the first read after BEGIN.
+      db.exec("begin");
       db.prepare("select count(*) from sqlite_master").get();
     } catch (err) {
       throw new ScaffoldError("VALIDATION", `${file} is not a readable SQLite database: ${(err as Error).message}`, "Pass the old scaffold database file (tasker.db), not its -wal or -shm file.");
@@ -86,6 +93,7 @@ export class SqliteSource {
   }
 
   close(): void {
+    this.db.exec("commit");
     this.db.close();
   }
 }

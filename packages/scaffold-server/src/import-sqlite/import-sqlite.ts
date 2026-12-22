@@ -85,7 +85,7 @@ export async function importSqlite(opts: ImportSqliteOptions): Promise<ImportRep
   if (opts.blobs) {
     blobs = await copyBlobs(opts.blobs.from, opts.blobs.to, source.readyBlobHashes());
     log(`Blob store: copied ${blobs.copied} file${blobs.copied === 1 ? "" : "s"} into ${opts.blobs.to}${blobs.present ? `, ${blobs.present} already there` : ""}.`);
-    if (blobs.missing.length) log(`  ${blobs.missing.length} ready asset file${blobs.missing.length === 1 ? " is" : "s are"} in neither store: ${blobs.missing.join(", ")}`);
+    if (blobs.missing.length) log(`  ${blobs.missing.length} ready asset file${blobs.missing.length === 1 ? " is" : "s are"} missing or damaged in both stores: ${blobs.missing.join(", ")}`);
   }
 
   const counts = await target.transaction().execute(async (trx) => {

@@ -1,24 +1,28 @@
-import { existsSync } from "node:fs";
-import { copyFile, mkdir, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
+import { copyFile, mkdir, readdir, rename, rm } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { ScaffoldError } from "@scaffold/platform-core";
 
 export interface BlobCopyReport {
   /** Files copied into the target's `blobs/`. */
   copied: number;
-  /** Files the target already had under the same hash (the same content), left as they were. */
+  /** Files the target already had, complete (their content hashes to their name), left as they were. */
   present: number;
-  /** Hashes of ready assets that neither store has, so their content is gone. */
+  /** Hashes of ready assets whose file the target doesn't hold intact afterwards (missing or damaged in the old store too). */
   missing: string[];
 }
 
 /**
  * Copies Docs' blob store (`<from>/blobs/ab/cd/<sha256>`, docs/suite/docs.md §3) into `<to>/blobs`.
  * A SQLite instance kept it in the directory of its database file unless `SCAFFOLD_DATA_DIR` was set.
- * Blobs are named by their content's hash, so a file the target already has is the same file and is
- * left alone; running it again after a failed import copies only what is missing. The store's own
- * `tmp/` (unfinished uploads) is skipped. `expected` are the hashes the database's ready assets
- * name; those found in neither store are reported, not fatal, since the rows still import.
+ * Each file is copied to a temporary name beside its target and renamed into place, so a file under
+ * its final name is always complete. Blobs are named by their content's hash, so a file the target
+ * already has is left alone when its content still hashes to its name, and copied over when it
+ * doesn't (a damaged file, or one cut short by an interrupted run before the rename); running it
+ * again after a failed import copies only what is missing or damaged. The store's own `tmp/`
+ * (unfinished uploads) is skipped. `expected` are the hashes the database's ready assets name;
+ * those the target doesn't hold intact afterwards are reported, not fatal, since the rows still import.
  */
 export async function copyBlobs(from: string, to: string, expected: readonly string[]): Promise<BlobCopyReport> {
   const source = join(resolve(from), "blobs");
@@ -31,22 +35,43 @@ export async function copyBlobs(from: string, to: string, expected: readonly str
     );
   }
   const report: BlobCopyReport = { copied: 0, present: 0, missing: [] };
+  const intact = new Set<string>();
   if (source !== target) {
     for (const file of await blobFiles(source)) {
       const dest = join(target, file);
-      if (existsSync(dest)) {
+      if (existsSync(dest) && (await isIntact(dest))) {
         report.present++;
-        continue;
+        intact.add(dest);
+      } else {
+        await copyInto(join(source, file), dest);
+        report.copied++;
       }
-      await mkdir(join(dest, ".."), { recursive: true });
-      await copyFile(join(source, file), dest);
-      report.copied++;
     }
   }
   for (const sha of expected) {
-    if (!existsSync(join(target, sha.slice(0, 2), sha.slice(2, 4), sha))) report.missing.push(sha);
+    const file = join(target, sha.slice(0, 2), sha.slice(2, 4), sha);
+    if (!intact.has(file) && !(existsSync(file) && (await isIntact(file)))) report.missing.push(sha);
   }
   return report;
+}
+
+/** Copies to a temporary name in the target's directory, then renames it into place. */
+async function copyInto(from: string, to: string): Promise<void> {
+  await mkdir(dirname(to), { recursive: true });
+  const tmp = join(dirname(to), `.${basename(to).slice(0, 8)}-import-${randomBytes(6).toString("hex")}`);
+  try {
+    await copyFile(from, tmp);
+    await rename(tmp, to);
+  } finally {
+    await rm(tmp, { force: true });
+  }
+}
+
+/** Whether a blob's content hashes to its name (a store file's name is its sha256). */
+async function isIntact(file: string): Promise<boolean> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
+  return hash.digest("hex") === basename(file);
 }
 
 /** The store's files, relative to its root (`ab/cd/<sha256>`), without `tmp/`. */

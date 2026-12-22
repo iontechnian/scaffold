@@ -3,7 +3,7 @@
 // fixtures/make-sqlite-fixture.mjs) was written by the last build that had SQLite.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 import { sql, type Kysely } from "kysely";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl } from "@scaffold/platform-core";
+import { copyBlobs } from "../src/import-sqlite/copy-blobs.js";
 import { runImportSqliteCommand } from "../src/import-sqlite/command.js";
+import { SqliteSource } from "../src/import-sqlite/sqlite-source.js";
 import { coreModules, openServer } from "../src/modules.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
@@ -169,5 +171,40 @@ describe("scaffold-server import-sqlite", () => {
     const r = await importInto(url, FIXTURE, "--data-dir", tempDir("scaffold-import-nodata-"));
     expect(r.code).toBe(1);
     expect(r.err).toContain("has no blobs/ folder, so it isn't the old data dir");
+  });
+
+  it("repairs a blob an interrupted run left cut short, and keeps intact ones", async () => {
+    const good = "acd5cc1233b02ba6828bc1e887854599fa2fdc0fd4a4daa2c0d9a1fcbb433ad0";
+    const cut = "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77";
+    const blob = (root: string, sha: string) => join(root, "blobs", sha.slice(0, 2), sha.slice(2, 4), sha);
+    const to = tempDir("scaffold-import-blobs-");
+    for (const sha of [good, cut]) mkdirSync(join(blob(to, sha), ".."), { recursive: true });
+    copyFileSync(blob(FIXTURE_DIR, good), blob(to, good));
+    writeFileSync(blob(to, cut), readFileSync(blob(FIXTURE_DIR, cut)).subarray(0, 10));
+    const report = await copyBlobs(FIXTURE_DIR, to, [good, cut]);
+    expect(report).toEqual({ copied: 1, present: 1, missing: [] });
+    expect(readFileSync(blob(to, cut))).toEqual(readFileSync(blob(FIXTURE_DIR, cut)));
+
+    // A file damaged in the old store too is copied but reported.
+    const from = tempDir("scaffold-import-oldblobs-");
+    mkdirSync(join(blob(from, cut), ".."), { recursive: true });
+    writeFileSync(blob(from, cut), "damaged");
+    expect(await copyBlobs(from, tempDir("scaffold-import-blobs2-"), [cut])).toEqual({ copied: 1, present: 0, missing: [cut] });
+  });
+
+  it("reads the SQLite file from one snapshot, so writes during the import aren't mixed in", async () => {
+    const file = fixtureCopy((db) => db.pragma("journal_mode = wal"));
+    const source = await SqliteSource.open(file);
+    try {
+      const before = source.count("statuses");
+      const writer = new Sqlite(file);
+      writer.prepare("delete from task_tags").run();
+      writer.prepare("insert into statuses select 'sts_extra', space_id, 'Extra', category, color, position + 100, description from statuses limit 1").run();
+      writer.close();
+      expect(source.count("statuses")).toBe(before);
+      expect(source.rows("task_tags", source.columns("task_tags"))).toHaveLength(1);
+    } finally {
+      source.close();
+    }
   });
 });
