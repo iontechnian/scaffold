@@ -8,12 +8,12 @@ import type { ActorRepository } from "../actor/actor.repository.js";
 import type { AccessTokenDTO } from "./token.dto.js";
 import type { TokenRepository } from "./token.repository.js";
 import type { TokenService } from "./token.service.js";
-import type { CreateAgentTokenInput, IssueTokenInput, ListAccessTokensInput } from "./token.shapes.js";
+import type { CreateAgentTokenInput, CreateCliTokenInput, IssueTokenInput, ListAccessTokensInput } from "./token.shapes.js";
 
 /**
  * Token management for the signed-in human (TASKER-7, decisions.md D50), behind the web app's
  * Access tokens screen. Any human lists and revokes their own tokens and those of agents working
- * for them, and creates an agent token for themselves; an admin also sees and revokes every token
+ * for them, and creates an agent token or a CLI (human) token for themselves; an admin also sees and revokes every token
  * and issues tokens for others. Agents, and humans acting through a persona, are refused, so an
  * agent token can't mint more tokens.
  */
@@ -42,6 +42,12 @@ export class TokenAccessService {
   async createAgentToken(input: CreateAgentTokenInput): Promise<AccessTokenDTO & { token: string }> {
     requireOwnHuman(this.scope, "Creating an access token", TOKENS_HINT);
     return this.tokens.createAgentToken(input);
+  }
+
+  /** A human token for the caller, for the CLI (`TokenService.createCliToken`, PLAT-26); the secret is returned once. */
+  async createCliToken(input: CreateCliTokenInput): Promise<AccessTokenDTO & { token: string }> {
+    requireOwnHuman(this.scope, "Creating a CLI token", TOKENS_HINT);
+    return this.tokens.createCliToken(input);
   }
 
   /** A token for anyone (admins only), as `scaffold-admin token create` issues it. */

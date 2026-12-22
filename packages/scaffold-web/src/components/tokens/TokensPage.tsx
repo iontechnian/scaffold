@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, AuthRequired, type AccessTokenDTO, type Overview } from "../../api";
 import type { CreatedToken } from "../../api/tokens";
 import { AgentTokenForm } from "./AgentTokenForm";
+import { CliTokenForm } from "./CliTokenForm";
 import { IssueTokenForm } from "./IssueTokenForm";
 import { SecretDialog } from "./SecretDialog";
 import { TokenRow } from "./TokenRow";
@@ -16,7 +17,7 @@ interface Props {
 
 /**
  * Access tokens (TASKER-7, decisions.md D50): your tokens and your agents', a token for your own
- * Claude Code, and for an admin everyone's tokens and a token for anyone. A new secret is shown once.
+ * Claude Code, a token for the scaffold CLI (PLAT-26), and for an admin everyone's tokens and a token for anyone. A new secret is shown once.
  */
 export function TokensPage({ you, tick, onAuthRequired }: Props) {
   const [tokens, setTokens] = useState<AccessTokenDTO[] | null>(null);
@@ -80,6 +81,13 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
               </p>
               <AgentTokenForm me={you.id} isAdmin={isAdmin} busy={busy} onCreate={(input) => create(() => api.createAgentToken(input))} />
             </section>
+            <section className="settings-section">
+              <h2>Use the scaffold CLI</h2>
+              <p className="settings-help">
+                Creates a token that signs in as you, {you.id}, to paste into <code>scaffold login</code>. It acts with the role you choose: yours or a lower one. The secret is shown once.
+              </p>
+              <CliTokenForm role={you.role} busy={busy} onCreate={(input) => create(() => api.createCliToken(input))} />
+            </section>
             {isAdmin && (
               <section className="settings-section">
                 <h2>Issue a token</h2>
@@ -116,7 +124,7 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
           </>
         )}
       </div>
-      {created && <SecretDialog created={created} onClose={() => setCreated(null)} />}
+      {created && <SecretDialog created={created} me={you?.id} onClose={() => setCreated(null)} />}
     </>
   );
 }

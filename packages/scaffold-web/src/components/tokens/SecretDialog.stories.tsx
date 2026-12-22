@@ -42,3 +42,12 @@ export const HumanToken: Story = {
     await expect(args.onClose).toHaveBeenCalled();
   },
 };
+
+/** Your own CLI token (PLAT-26): the `scaffold login` to paste it into. */
+export const CliToken: Story = {
+  args: { created: created({ actor: "sam", actor_kind: "human", owner: null }), me: "sam" },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^scaffold login http/)).toBeVisible();
+    await expect(canvas.queryByText(/sign in to the web app with a username and password/)).toBeNull();
+  },
+};

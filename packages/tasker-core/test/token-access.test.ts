@@ -46,6 +46,7 @@ describe("TokenAccessService", () => {
     for (const caller of [asPersona, agent]) {
       expect(await codeOf(caller.services.tokenAccess.listAccessTokens())).toBe("FORBIDDEN");
       expect(await codeOf(caller.services.tokenAccess.createAgentToken({ agent: "x-claude" }))).toBe("FORBIDDEN");
+      expect(await codeOf(caller.services.tokenAccess.createCliToken({}))).toBe("FORBIDDEN");
       expect(await codeOf(caller.services.tokenAccess.issueToken({ actor: "x" }))).toBe("FORBIDDEN");
       expect(await codeOf(caller.services.tokenAccess.revokeAccessToken(id))).toBe("FORBIDDEN");
     }
@@ -68,6 +69,23 @@ describe("TokenAccessService", () => {
     expect(await codeOf(bob.services.tokenAccess.revokeAccessToken(second))).toBe("ok");
     expect(await codeOf(bob.services.tokenAccess.revokeAccessToken(second))).toBe("CONFLICT");
     expect(await revokes()).toBe(2);
+  });
+
+  it("creates a CLI token for the caller themselves, with their role or a lower one (PLAT-26)", async () => {
+    const created = await bob.services.tokenAccess.createCliToken({ label: "laptop" });
+    expect(created).toMatchObject({ actor: "bob", actor_kind: "human", role: "member", owner: null, label: "laptop" });
+    const signedIn = (await root.authenticate(created.token))!;
+    expect([signedIn.actor.id, signedIn.actor.kind, signedIn.role]).toEqual(["bob", "human", "member"]);
+    // A member can't raise their own role this way; nothing is written.
+    expect(await codeOf(bob.services.tokenAccess.createCliToken({ role: "admin" }))).toBe("FORBIDDEN");
+    expect((await bob.services.tokenAccess.listAccessTokens()).map((t) => t.label)).toEqual(["laptop", null]);
+    const entries = await root.db.selectFrom("activity").select(["summary"]).where("action", "=", "token_created").where("actor_id", "=", "bob").execute();
+    expect(entries.map((e) => e.summary)).toEqual(["bob issued a member access token for bob (laptop)"]);
+
+    // An admin picks admin or member.
+    const carol = (await root.authenticate((await root.services.tokens.createToken({ actor: "carol", role: "admin" })).token))!;
+    expect((await carol.services.tokenAccess.createCliToken({ role: "admin" })).role).toBe("admin");
+    expect((await carol.services.tokenAccess.createCliToken({})).role).toBe("member");
   });
 
   it("answers an unknown id with NOT_FOUND", async () => {

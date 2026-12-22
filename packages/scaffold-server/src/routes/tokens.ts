@@ -1,4 +1,4 @@
-import { createAgentTokenShape, issueTokenShape, listAccessTokensShape } from "@scaffold/platform-core";
+import { createAgentTokenShape, createCliTokenShape, issueTokenShape, listAccessTokensShape } from "@scaffold/platform-core";
 import type { App } from "../env.js";
 import { body } from "./body.js";
 import { query } from "./query.js";
@@ -14,6 +14,8 @@ export function registerTokenRoutes(app: App) {
   app.get("/api/tokens", async (c) => c.json(await c.get("svc").services.tokenAccess.listAccessTokens(query(c, listAccessTokensShape))));
   // An agent token that works for the caller, e.g. for their own Claude Code.
   app.post("/api/tokens", async (c) => c.json(await c.get("svc").services.tokenAccess.createAgentToken(await body(c, createAgentTokenShape)), 201, NO_STORE));
+  // A human token for the caller themselves, for `scaffold login` (PLAT-26): their role or a lower one.
+  app.post("/api/tokens/cli", async (c) => c.json(await c.get("svc").services.tokenAccess.createCliToken(await body(c, createCliTokenShape)), 201, NO_STORE));
   // A token for anyone, admins only (`scaffold-admin token create`).
   app.post("/api/tokens/issue", async (c) => c.json(await c.get("svc").services.tokenAccess.issueToken(await body(c, issueTokenShape)), 201, NO_STORE));
   app.delete("/api/tokens/:id", async (c) => c.json(await c.get("svc").services.tokenAccess.revokeAccessToken(c.req.param("id"))));
