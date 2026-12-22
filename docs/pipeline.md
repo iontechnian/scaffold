@@ -35,7 +35,7 @@ Phase 1 changes only docs and configuration; phase 2 adds scripts and a small tr
 | SCAFF-29 | `claudeMdExcludes` skips a worktree's copy of the root `CLAUDE.md` (measured: one read in a worktree added ~21k tokens of context without it, ~0.7k with it) | 1 |
 | SCAFF-18 | `decisions.md` becomes an index; one file per decision and question | 2 (conflicts), 4 |
 | SCAFF-19 | Coordinator: background CI waits, review at medium by default, short templated developer prompts, per-task model (`model:sonnet` tag), restart with a handover on long runs | 4, 6 |
-| SCAFF-20 | The developer runs `/code-review medium` on its own diff before the PR and fixes findings while its context is warm | 2 |
+| SCAFF-20 | The developer runs `/code-review medium` on its own diff before the PR and fixes findings while its context is warm (dropped in the loop and the runner by SCAFF-34: §4) | 2 |
 | RUN-2 (was SCAFF-21; phase 2) | `scripts/task/start`, `check`, `ship`: the routine steps as scripts with short output | 3 |
 | SCAFF-22 (phase 2) | A `brief` response for Tasker's write tools | 5 |
 | SCAFF-23 (phase 2) | `claim_task` refuses unknown arguments | 7 |
@@ -45,3 +45,15 @@ Model choice is the largest single lever (a smaller model costs a fraction per t
 ## 3. Phase 3: the pipeline as part of scaffold
 
 Moved to its own space and design note: [suite/runner.md](suite/runner.md) (the `RUN` space, decisions D69 to D76). A runner program in each sandbox replaces the LLM coordinator; sandboxes are made by a host launcher from definitions stored in scaffold; spaces are assigned to sandboxes, and scaffold shows runners and runs. SCAFF-21 and SCAFF-24 to SCAFF-28 became RUN-2, RUN-1, RUN-4, RUN-5, RUN-8 and RUN-7/RUN-12.
+
+## 4. Review levels: what `medium` runs (SCAFF-34)
+
+In the GH run (2026-12-09), 31 of 34 review agents had a prompt that said "high effort" although every call asked for `medium`. The cause is in `/code-review` itself (decisions.md D93): it has recipes for `low`, `high`, `xhigh` and `max`, and `medium` gets high's (4 inline angles for bugs and CLAUDE.md conventions, dedup, no verify step, up to 10 findings), with its agent at medium reasoning effort. The level argument was read correctly; the "high" in the prompt is the recipe's name. This was the same on Opus and Sonnet, on Claude Code 2.1.333 and 2.1.353, and with the level typed out in a fresh session.
+
+| Level asked | Recipe | Reasoning | Turns per review (sandbox, to 2026-12-09) |
+| --- | --- | --- | --- |
+| `low` | 1 diff pass, bugs only, ≤4 findings | low | 7 (mostly re-reviews) |
+| `medium` | high's | medium | 24 |
+| `high` | high's | high | 36 |
+
+`medium` stays the first-review level: it is high's coverage at about two thirds of high's cost, while `low` would drop the conventions angle and cap findings at 4. What changed is the number of reviews. In the GH run every task got two `medium` reviews: the developer's own (8.3% of the run) and the coordinator's on the PR (10.5%). The coordinator's still found real problems after the developer's, so the independent review stays and the developer's goes in the loop, as the runner already does (D81 (3)). `sandbox/token-report.mjs` now has a table of `/code-review` runs by the level asked for, the recipe run and the reasoning effort, so the next run can confirm it.

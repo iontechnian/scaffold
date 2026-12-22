@@ -71,12 +71,29 @@ function transcripts(dir) {
   return out;
 }
 
-function readMeta(file) {
+function readSidecar(file, suffix) {
   try {
-    return JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8"));
+    return JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, suffix), "utf8"));
   } catch {
     return {};
   }
+}
+
+const readMeta = (file) => readSidecar(file, ".meta.json");
+
+// A /code-review run is a subagent whose first prompt carries the recipe it runs, e.g.
+// "`high effort → 4 inline angles ...`"; its assistant entries say the reasoning effort it ran at.
+// The two differ: `medium` has no recipe of its own and runs high's at medium reasoning effort
+// (decisions.md D93), so the report shows both. A background run also has a `.forked-skill.json`
+// beside it naming the level it was asked for.
+function recipeOf(prompt) {
+  const m = prompt.match(/`(\w+) effort →[^`]*`/) ?? prompt.match(/`(minimal) prompt →[^`]*`/);
+  return m && /reviewing for|review target/i.test(prompt) ? m[1] : null;
+}
+
+function reviewLabel(r) {
+  const asked = r.asked ?? r.effort ?? "?";
+  return `${asked}: ${r.recipe} recipe, ${r.effort ?? "?"} reasoning`;
 }
 
 const TASK_REF = /\b[A-Z][A-Z]{1,9}-\d+\b/;
@@ -141,6 +158,7 @@ function readSession(file, opts) {
     kind: meta.agentType ?? (file.includes(`${path.sep}subagents${path.sep}`) ? "subagent" : "main session"),
     task: null,
     model: meta.model ?? null,
+    review: null,
     turns: 0,
     input: 0,
     cacheWrite: 0,
@@ -174,6 +192,8 @@ function readSession(file, opts) {
       const text = textOf(m.content).trim();
       if (text && !text.startsWith("<")) {
         firstPrompt = false;
+        const recipe = s.kind === "main session" ? null : recipeOf(text);
+        if (recipe) s.review = { recipe, asked: readSidecar(file, ".forked-skill.json").effort ?? null, effort: null };
         if (s.kind !== "main session") s.task = text.match(TASK_REF)?.[0] ?? prLabel(meta.description, text) ?? null;
       }
     }
@@ -190,6 +210,7 @@ function readSession(file, opts) {
       s.lastContext = context;
       s.maxContext = Math.max(s.maxContext, context);
       if (m.model && m.model !== "<synthetic>") s.model ??= m.model;
+      if (s.review && typeof j.effort === "string") s.review.effort ??= j.effort;
       s.first ??= j.timestamp;
       s.last = j.timestamp ?? s.last;
       for (const c of m.content ?? []) {
@@ -283,9 +304,10 @@ function main() {
   const byTask = groupBy(sessions.filter((s) => s.kind !== "main session"), (s) => s.task ?? "(no task ref)");
   const byModel = groupBy(sessions, (s) => s.model ?? "(unknown)");
   const byTool = tools(sessions);
+  const byReview = groupBy(sessions.filter((s) => s.review), (s) => reviewLabel(s.review));
 
   if (opts.json) {
-    console.log(JSON.stringify({ dir, since: opts.since, until: opts.until, weights: WEIGHT, total, byKind, byModel, byTask, byTool }, null, 2));
+    console.log(JSON.stringify({ dir, since: opts.since, until: opts.until, weights: WEIGHT, total, byKind, byModel, byTask, byReview, byTool }, null, 2));
     return;
   }
 
@@ -306,6 +328,10 @@ function main() {
   console.log(table(GROUP_HEADERS, groupRows(byKind, total)) + "\n");
   console.log("By model");
   console.log(table(GROUP_HEADERS, groupRows(byModel, total)) + "\n");
+  if (byReview.length) {
+    console.log("/code-review runs: level asked for, then the recipe its prompt ran and the reasoning effort");
+    console.log(table(GROUP_HEADERS, groupRows(byReview, total)) + "\n");
+  }
   console.log(`By task (subagent sessions, by the first task ref in their prompt, or the PR a review ran on; top ${opts.top})`);
   console.log(table(GROUP_HEADERS, groupRows(byTask.slice(0, opts.top), total)) + "\n");
   console.log("Tool calls by category (result size is text only; images are counted apart)");

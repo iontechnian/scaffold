@@ -81,7 +81,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D73](decisions/D73-a-task-is-released-by-its-status.md) (2026-12-16, RUN-1; settles Q13) A task is released by its status: `todo` in a space assigned to the runner
 - [D74](decisions/D74-runners-and-runs-are-their-own-module.md) (2026-12-16, RUN-1; settles Q14) Runners and runs are their own module, `runner`
 - [D75](decisions/D75-merge-mode-the-runner-leaves-the-merge-to-the-person-by-default.md) (2026-12-16, RUN-1) Merge mode: by default the runner reviews but leaves the merge to the person
-- [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code (amended by D91)
+- [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code (amended by D91; D93 says what its `medium` runs)
 - [D77](decisions/D77-runners-registration-heartbeats-and-released-work.md) (2026-12-16, RUN-3) Runners: owned by the actor that registered them, heartbeats without activity, online for 90 s, released work through Tasker's services
 - [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
@@ -98,6 +98,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D90](decisions/D90-sandbox-apply-one-declarative-write-for-definitions.md) (2026-12-20, RUN-20; amends D83 (4), (5), (7)) `sandbox apply`: one declarative write for sandbox definitions (`PUT /api/sandboxes/:sandbox`); the file wins over edits made in the web app
 - [D91](decisions/D91-the-runner-owns-the-full-check.md) (2026-12-20, RUN-22; amends D76 (5), D84 (7)) The runner owns the full check: build and follow-up agents run `check.mjs --quick`, the check stage runs the full check once per round, one check at a time (amended by D92)
 - [D92](decisions/D92-one-test-run-at-a-time-on-the-test-database.md) (2026-12-21, PLAT-14; amends D91 (2)) One test run at a time on the test database: each package's vitest run holds a Postgres advisory lock, so the agents' quick checks and the runner's full check take turns
+- [D93](decisions/D93-code-review-medium-runs-high-s-recipe.md) (2026-12-22, SCAFF-34; clarifies D76 (3)) `/code-review medium` runs high's recipe at medium reasoning effort; medium stays the first-review level, and each task gets one independent review, without the developer's self-review
 
 ## Open questions
 
