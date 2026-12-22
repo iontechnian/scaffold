@@ -1,7 +1,7 @@
-// DOCS-6: one-time upload URLs (request, PUT, single use, expiry) and local files by path, on
+// DOCS-6: one-time upload URLs (request, PUT, single use, expiry), on
 // Postgres (a fresh schema per test, with a temporary data dir for the files).
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Scaffold, ScaffoldError, systemClock } from "@scaffold/platform-core";
@@ -12,14 +12,12 @@ import { freshDatabase } from "../../tasker-core/test/db.js";
 import { chunks, png, readAll, text } from "./fixtures/files.js";
 
 let dataDir: string | null = null;
-const scratch = mkdtempSync(join(tmpdir(), "scaffold-uploads-files-"));
 beforeAll(() => {
   vi.stubEnv("SCAFFOLD_DATA_DIR", (dataDir = mkdtempSync(join(tmpdir(), "scaffold-uploads-"))));
 });
 afterAll(() => {
   vi.unstubAllEnvs();
   if (dataDir) rmSync(dataDir, { recursive: true, force: true });
-  rmSync(scratch, { recursive: true, force: true });
 });
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -188,7 +186,7 @@ describe("upload URLs", () => {
     expect((await svc.services.activity.getActivity({ subject: uri })).entries.map((e) => e.action)).toEqual(["asset_created"]);
   });
 
-  it("uses SCAFFOLD_PUBLIC_URL when set, and needs an address over stdio", async () => {
+  it("uses SCAFFOLD_PUBLIC_URL when set, and needs an address without one", async () => {
     const svc = await open();
     await rejects(svc.services.uploads.requestUploads({ files: [{ filename: "a.png" }] }, null), "VALIDATION");
     vi.stubEnv("SCAFFOLD_PUBLIC_URL", "https://scaffold.example.com/");
@@ -219,30 +217,5 @@ describe("upload URLs", () => {
     expect(uploadCommand("-rf.txt", "text/plain", "http://h/u")).toContain("--data-binary @./-rf.txt ");
     // The URL is single-quoted, so nothing in it reaches the shell.
     expect(uploadCommand("a.png", "image/png", "http://h/u?t=x$(id)`id`")).toMatch(/ 'http:\/\/h\/u\?t=x\$\(id\)`id`'$/);
-  });
-});
-
-describe("local files (upload_file)", () => {
-  it("stores a file by path, with its type from the extension", async () => {
-    const svc = await open();
-    const path = join(scratch, "local.png");
-    writeFileSync(path, png(3, 4));
-    const asset = await svc.services.assets.createFromFile({ path, title: "Local" });
-    expect(asset).toMatchObject({ filename: "local.png", media_type: "image/png", status: "ready", width: 3, height: 4, title: "Local" });
-    expect(await readAll((await svc.services.assets.openContent(asset.uri)).body)).toEqual(png(3, 4));
-  });
-
-  it("refuses missing paths, directories, oversized files and mismatched content", async () => {
-    const svc = await open();
-    await rejects(svc.services.assets.createFromFile({ path: join(scratch, "missing.png") }), "NOT_FOUND");
-    mkdirSync(join(scratch, "dir.png"), { recursive: true });
-    await rejects(svc.services.assets.createFromFile({ path: join(scratch, "dir.png") }), "VALIDATION");
-    const fake = join(scratch, "fake.png");
-    writeFileSync(fake, "hello");
-    await rejects(svc.services.assets.createFromFile({ path: fake }), "VALIDATION");
-    vi.stubEnv("SCAFFOLD_MAX_UPLOAD_MB", "0.001");
-    const big = join(scratch, "big.txt");
-    writeFileSync(big, "x".repeat(5000));
-    await rejects(svc.services.assets.createFromFile({ path: big }), "VALIDATION");
   });
 });

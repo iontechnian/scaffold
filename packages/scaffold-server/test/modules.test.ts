@@ -1,8 +1,8 @@
 // PLAT-7: the server composes modules (src/modules.ts). Opening it must give every module's
 // services, links across modules, and an /mcp server that still serves, unchanged, everything the
 // server served before (tasker-mcp's `createMcpServer`, Tasker alone), with Docs' tools and
-// instructions section after Tasker's (DOCS-1). DOCS-11: one server named `scaffold` on stdio and
-// /mcp, with stdio's variants (Docs' upload_file) and the SCAFFOLD_MCP_MODULES filter. DIAG-4:
+// instructions section after Tasker's (DOCS-1). DOCS-11: one server named `scaffold` at
+// /mcp (over HTTP only since PLAT-18, D88) and the SCAFFOLD_MCP_MODULES filter. DIAG-4:
 // Diagram's tools and section after Docs'. GH-2: GitHub loaded after Diagram. RUN-3: the runner module last. RUN-4: its list_runs tool and section after GitHub's.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -17,7 +17,7 @@ import { DOCS_INSTRUCTIONS } from "@scaffold/docs-mcp";
 import { TaskerService } from "@scaffold/tasker-core";
 import { createMcpServer as taskerOnlyMcpServer } from "@scaffold/tasker-mcp";
 import { afterEach, describe, expect, it } from "vitest";
-import { coreModules, mcpModules, mcpServerInfo, openServer, servedMcpModules, serverModules, stdioMcpModules } from "../src/modules.js";
+import { coreModules, mcpModules, mcpServerInfo, openServer, servedMcpModules, serverModules } from "../src/modules.js";
 // The shared test-database helper (a fresh Postgres schema per test).
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
@@ -124,30 +124,21 @@ describe("the server's composition", () => {
     expect(entries[0]).toMatchObject({ actor: "planner", via: "tester" });
   });
 
-  it("serves stdio every module too, with Docs' stdio-only upload_file, under the same name", async () => {
+  it("serves no upload_file: MCP is over HTTP only (decisions.md D88)", async () => {
     const { svc } = await open({ id: "tester", kind: "agent" });
-    expect(stdioMcpModules.map((m) => m.name)).toEqual(mcpModules.map((m) => m.name));
-    const http = await surface(await connect(createMcpServer(svc, servedMcpModules("http", {}), mcpServerInfo)));
-    const stdio = await surface(await connect(createMcpServer(svc, servedMcpModules("stdio", {}), mcpServerInfo)));
-    // Docs' upload_file comes right after Docs' own tools, before Diagram's.
-    const httpNames = http.tools.map((t) => t.name);
-    const afterDocs = httpNames.indexOf("list_attachments") + 1;
-    expect(stdio.tools.map((t) => t.name)).toEqual([...httpNames.slice(0, afterDocs), "upload_file", ...httpNames.slice(afterDocs)]);
-    expect(stdio.server).toEqual({ name: "scaffold", version: "0.3.0" });
-    expect(stdio.instructions).toBe(http.instructions);
+    const http = await surface(await connect(createMcpServer(svc, servedMcpModules({}), mcpServerInfo)));
+    expect(http.tools.map((t) => t.name)).not.toContain("upload_file");
   });
 
-  it("SCAFFOLD_MCP_MODULES=tasker hides Docs' tools, resource and section on /mcp and stdio, with every module still loaded", async () => {
+  it("SCAFFOLD_MCP_MODULES=tasker hides Docs' tools, resource and section on /mcp, with every module still loaded", async () => {
     const { svc, url } = await open({ id: "tester", kind: "agent" });
     const before = await TaskerService.open({ databaseUrl: url, actor: { id: "tester", kind: "agent" } });
     cleanups.push(() => before.close());
     const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
-    for (const transport of ["http", "stdio"] as const) {
-      const modules = servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker" });
-      expect(modules.map((m) => m.name)).toEqual(["tasker"]);
-      const filtered = await surface(await connect(createMcpServer(svc, modules, mcpServerInfo)));
-      expect(filtered).toEqual(taskerOnly);
-    }
+    const modules = servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker" });
+    expect(modules.map((m) => m.name)).toEqual(["tasker"]);
+    const filtered = await surface(await connect(createMcpServer(svc, modules, mcpServerInfo)));
+    expect(filtered).toEqual(taskerOnly);
     // Only the MCP surface is filtered: the server's services still include Docs'.
     expect(Object.keys(svc.services)).toEqual(expect.arrayContaining(["collections", "docs", "attachments"]));
   });
@@ -155,7 +146,7 @@ describe("the server's composition", () => {
   it("refuses an unknown module or a filter without tasker, naming the variable and the valid modules", () => {
     const fails = (value: string) => {
       try {
-        servedMcpModules("http", { SCAFFOLD_MCP_MODULES: value });
+        servedMcpModules({ SCAFFOLD_MCP_MODULES: value });
       } catch (e) {
         if (e instanceof ScaffoldError) return e;
       }
@@ -164,18 +155,16 @@ describe("the server's composition", () => {
     expect(fails("tasker,doc")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES names an unknown module: "doc".' });
     expect(fails("tasker,doc").hint).toContain("Valid modules: tasker, docs, diagram, github, runner.");
     expect(fails("docs")).toMatchObject({ code: "VALIDATION", message: 'SCAFFOLD_MCP_MODULES leaves out "tasker".' });
-    expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "docs, tasker" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "docs, tasker" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
     // DIAG-4: Diagram serves its tools when named, with or without Docs' (its services stay loaded either way).
-    for (const transport of ["http", "stdio"] as const) {
-      expect(servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker,docs,diagram" }).map((m) => m.name)).toEqual(["tasker", "docs", "diagram"]);
-      expect(servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker,diagram" }).map((m) => m.name)).toEqual(["tasker", "diagram"]);
-      expect(servedMcpModules(transport, { SCAFFOLD_MCP_MODULES: "tasker,docs" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
-    }
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker,docs,diagram" }).map((m) => m.name)).toEqual(["tasker", "docs", "diagram"]);
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker,diagram" }).map((m) => m.name)).toEqual(["tasker", "diagram"]);
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker,docs" }).map((m) => m.name)).toEqual(["tasker", "docs"]);
     expect(fails("diagram").message).toBe('SCAFFOLD_MCP_MODULES leaves out "tasker".');
     // GH-2: GitHub may be named or left out like any module.
-    expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,github" }).map((m) => m.name)).toEqual(["tasker", "github"]);
-    expect(servedMcpModules("http", {}).map((m) => m.name)).toEqual(["tasker", "docs", "diagram", "github", "runner"]);
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker,github" }).map((m) => m.name)).toEqual(["tasker", "github"]);
+    expect(servedMcpModules({}).map((m) => m.name)).toEqual(["tasker", "docs", "diagram", "github", "runner"]);
     // RUN-3: the runner module may be named too.
-    expect(servedMcpModules("http", { SCAFFOLD_MCP_MODULES: "tasker,runner" }).map((m) => m.name)).toEqual(["tasker", "runner"]);
+    expect(servedMcpModules({ SCAFFOLD_MCP_MODULES: "tasker,runner" }).map((m) => m.name)).toEqual(["tasker", "runner"]);
   });
 });

@@ -6,11 +6,11 @@ import { Scaffold } from "@scaffold/platform-core";
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { DOCS_INSTRUCTIONS, docsMcp, docsMcpStdio } from "../src/index.js";
+import { DOCS_INSTRUCTIONS, docsMcp } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
 
 // A data dir of the test's own, so its files don't mix with other tests' (docs.md §3).
@@ -28,13 +28,13 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function connect(docs = docsMcp) {
+async function connect() {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const svc = await Scaffold.open({ modules: [taskerModule, docsModule] as const, databaseUrl: db.url, actor: { id: "tester", kind: "agent" } });
   cleanups.push(() => svc.close());
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
-  await (await createMcpServer(svc, [taskerMcp, docs])).connect(serverSide);
+  await (await createMcpServer(svc, [taskerMcp, docsMcp])).connect(serverSide);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientSide);
   cleanups.push(() => client.close());
@@ -178,12 +178,12 @@ describe("docs over MCP", () => {
     expect((await call("get_doc", { doc: file.data.uri })).data).toEqual(file.data);
   });
 
-  it("requests uploads for several files in one call; over stdio without a public URL it points to upload_file", async () => {
+  it("requests uploads for several files in one call; without a request address or public URL it says to set one", async () => {
     const { call, svc, client } = await connect();
     const res = await call("request_upload", { files: [{ filename: "a.png" }, { filename: "b.png", media_type: "image/png" }] });
-    // The in-memory transport has no HTTP request, as over stdio: no address for the URLs.
+    // The in-memory transport has no HTTP request: no address for the URLs.
     expect(res).toMatchObject({ isError: true, data: { error: "VALIDATION" } });
-    expect(res.data.hint).toContain("upload_file");
+    expect(res.data.hint).toContain("SCAFFOLD_PUBLIC_URL");
     vi.stubEnv("SCAFFOLD_PUBLIC_URL", "http://127.0.0.1:9");
     try {
       const ok = await call("request_upload", { files: [{ filename: "a.png" }, { filename: "b.png", media_type: "image/png" }] });
@@ -198,17 +198,8 @@ describe("docs over MCP", () => {
     }
   });
 
-  it("registers upload_file only in the stdio variant, which stores a file by path", async () => {
+  it("has no upload_file: agents upload with request_upload and the PUT (decisions.md D88)", async () => {
     const { client } = await connect();
     expect((await client.listTools()).tools.map((t) => t.name)).not.toContain("upload_file");
-    const stdio = await connect(docsMcpStdio);
-    expect((await stdio.client.listTools()).tools.map((t) => t.name).slice(-5)).toEqual(["request_upload", "attach", "detach", "list_attachments", "upload_file"]);
-    const dir = mkdtempSync(join(tmpdir(), "scaffold-upload-file-"));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    writeFileSync(join(dir, "notes.md"), "# Notes\n");
-    await stdio.call("register_agent", { id: "writer", display_name: "Writer" });
-    const stored = await stdio.call("upload_file", { actor: "writer", path: join(dir, "notes.md") });
-    expect(stored).toMatchObject({ isError: false, data: { filename: "notes.md", media_type: "text/markdown", status: "ready", size_bytes: 8, created_by: "writer" } });
-    expect((await stdio.call("upload_file", { path: join(dir, "missing.png") })).data.error).toBe("NOT_FOUND");
   });
 });

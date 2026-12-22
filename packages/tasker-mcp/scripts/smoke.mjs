@@ -1,6 +1,7 @@
-// End-to-end smoke test: spawns the built `scaffold` MCP server over stdio (scaffold-server's
-// mcp-stdio.js, every module) and drives it like an agent would, then checks what only the HTTP
-// server does and the SCAFFOLD_MCP_MODULES filter on both.
+// End-to-end smoke test: starts the built HTTP server (scaffold-server's index.js, every module) with
+// token auth and drives its `scaffold` MCP server at /mcp like an agent would, with an agent token as
+// `.mcp.json` sends it (MCP is over HTTP only, decisions.md D88), then checks the REST API, uploads
+// and the SCAFFOLD_MCP_MODULES filter.
 // Usage: SCAFFOLD_DATABASE_URL=postgres://... node packages/tasker-mcp/scripts/smoke.mjs
 // on an empty scratch database or schema (scripts/task/check.mjs makes one: a schema it drops after).
 // Without a Postgres URL (unset, or a `sqlite:` one from before decisions.md D86, as an older
@@ -9,10 +10,11 @@
 // the end. Docs' files go to SCAFFOLD_DATA_DIR when set, else to a temp dir removed at the end,
 // never to the default ~/.scaffold/data.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { spawnSync as runSync } from "node:child_process";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { execFileSync, execSync, spawn, spawnSync, spawnSync as runSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync as makeTempDir, rmSync as removeDir } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir as osTmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,9 +41,12 @@ if (!/^postgres(ql)?:\/\//.test(givenUrl)) {
   console.log(`smoke: ${givenUrl ? `"${givenUrl}" is not a Postgres URL` : "no SCAFFOLD_DATABASE_URL"}; using the scratch schema ${scratchSchema} of the test database`);
 }
 
-// Runs on success and on a failed check alike; "exit" handlers must be synchronous, so the schema
-// is dropped by a short child process.
+// The HTTP servers this script started and hasn't stopped yet.
+const running = new Set();
+// Runs on success and on a failed check alike, stopping any server still running; "exit" handlers
+// must be synchronous, so the schema is dropped by a short child process.
 process.on("exit", () => {
+  for (const child of running) child.kill();
   if (tempDataDir) removeDir(tempDataDir, { recursive: true, force: true });
   if (scratchSchema) {
     const drop = `const pg = (await import("pg")).default; const c = new pg.Client({ connectionString: process.argv[1] }); await c.connect(); await c.query('drop schema if exists "${scratchSchema}" cascade'); await c.end();`;
@@ -49,15 +54,60 @@ process.on("exit", () => {
   }
 });
 
-const server = fileURLToPath(new URL("../../scaffold-server/dist/mcp-stdio.js", import.meta.url));
-const transport = new StdioClientTransport({
-  command: process.execPath,
-  args: [server],
-  env: { ...process.env, SCAFFOLD_ACTOR: readEnv("ACTOR") ?? "smoke-agent" },
-  stderr: "inherit",
-});
-const client = new Client({ name: "smoke", version: "0.0.0" });
-await client.connect(transport);
+const httpEntry = fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url));
+const admin = fileURLToPath(new URL("../../scaffold-server/dist/admin.js", import.meta.url));
+
+// An admin agent token, created with the CLI as a person would for `.mcp.json`; the admin role
+// lets the steps below use admin-only tools.
+const issued = execFileSync(process.execPath, [admin, "token", "create", "smoke-agent", "--agent", "--role", "admin"], { encoding: "utf8" });
+const token = /store it now:\s+(\S+)/.exec(issued)?.[1];
+if (!token) throw new Error(`scaffold-admin token create printed no token:\n${issued}`);
+const authHeaders = { Authorization: `Bearer ${token}` };
+
+/** Starts the HTTP server on a free port with token auth and `env` added; `stop()` ends it. */
+async function startHttpServer(env = {}) {
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const http = spawn(process.execPath, [httpEntry], {
+    env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "token", ...env },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  running.add(http);
+  const stop = async () => {
+    const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));
+    http.kill();
+    await exited;
+    running.delete(http);
+  };
+  try {
+    for (let i = 0; ; i++) {
+      const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
+      if (ok) break;
+      if (i > 100) throw new Error("the HTTP server didn't become healthy");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+  return { base, stop };
+}
+
+/** An MCP client on `base`/mcp, sending the agent token as `.mcp.json`'s headers do. */
+async function connectHttp(base, name = "smoke") {
+  const mcp = new Client({ name, version: "0.0.0" });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: authHeaders } }));
+  return mcp;
+}
+
+const main = await startHttpServer();
+const base = main.base;
+const client = await connectHttp(base);
 
 const call = async (name, args = {}) => {
   const res = await client.callTool({ name, arguments: args });
@@ -126,8 +176,6 @@ console.log("review_task uses built-in process:", before.includes('Judge the wor
 console.log("prompt registered reviewer persona:", (await call("get_overview")).actors.some((a) => a.id === "reviewer"));
 
 // Override the SMK review playbook out-of-band (as an admin would) and re-fetch on the same connection.
-const { execFileSync } = await import("node:child_process");
-const admin = fileURLToPath(new URL("../../scaffold-server/dist/admin.js", import.meta.url));
 execFileSync(process.execPath, [admin, "playbook", "set", "review", "--space", "SMK", "--file", "-"], { input: "- Smoke rule: two approvals required." });
 const after = await promptText("review_task", { task: "SMK-1" });
 console.log("override applied without reconnect:", after.includes("Smoke rule: two approvals required.") && !after.includes("Judge the work"));
@@ -142,7 +190,7 @@ try {
 }
 execFileSync(process.execPath, [admin, "playbook", "reset", "review", "--space", "SMK"]);
 
-// Docs on the same stdio connection (DOCS-11: one server serves every module). Unlike the Tasker
+// Docs on the same connection (DOCS-11: one server serves every module). Unlike the Tasker
 // steps above, which print what they see, every check from here on fails the script.
 const check = (ok, what) => {
   console.log(`${what}: ${ok}`);
@@ -175,8 +223,8 @@ const callOn = (mcp, label) => async (name, args = {}, expectError) => {
 
 const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
 const toolNames = tools.tools.map((t) => t.name);
-check(client.getServerVersion()?.name === "scaffold", "\nthe stdio server is named scaffold");
-check([...DOCS_TOOLS, "upload_file", "get_overview"].every((n) => toolNames.includes(n)), "stdio lists Tasker's and Docs' tools, with upload_file");
+check(client.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold");
+check([...DOCS_TOOLS, "get_overview"].every((n) => toolNames.includes(n)) && !toolNames.includes("upload_file"), "/mcp lists Tasker's and Docs' tools, without upload_file (D88)");
 const callDocs = callOn(client, "");
 
 const created = await callDocs("create_collection", { key: "smk", name: "Smoke docs", description: "Pages written by the smoke test.", space: "SMK" });
@@ -232,10 +280,6 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const scratch = mkdtempSync(join(tmpdir(), "smoke-upload-"));
 writeFileSync(join(scratch, "smoke shot.png"), PNG);
 
-// upload_file (DOCS-6), stdio only: the server reads the file from this machine by its path.
-const stored = await callDocs("upload_file", { path: join(scratch, "smoke shot.png") });
-check(stored.status === "ready" && stored.width === 1 && stored.size_bytes === PNG.length, "upload_file stores a local file");
-
 // Attachments (DOCS-7): a page and a file on a task, shown on get_task through the composition.
 await callDocs("attach", { subject: "SMK-1", target: page.uri, note: "schema notes" });
 await callDocs("attach", { subject: "task://SMK-1", target: asset.uri });
@@ -256,12 +300,12 @@ check((await callDocs("list_attachments", { subject: "list://SMK/Smoke milestone
 
 // GitHub (GH-6): the PR tools are listed; SMK has no repo, so linking one is refused with how to set it.
 const GITHUB_TOOLS = ["link_pull_request", "unlink_pull_request"];
-check(GITHUB_TOOLS.every((n) => toolNames.includes(n)), "stdio lists GitHub's tools");
+check(GITHUB_TOOLS.every((n) => toolNames.includes(n)), "/mcp lists GitHub's tools");
 await callDocs("link_pull_request", { task: "SMK-1", pull_request: "acme/web#1" }, "VALIDATION");
 
 // Diagrams (DIAG-4): create one with nodes and an edge, add to it with ops, read it back as an outline.
 const DIAGRAM_TOOLS = ["get_diagram", "create_diagram", "edit_diagram"];
-check(DIAGRAM_TOOLS.every((n) => toolNames.includes(n)), "stdio lists Diagram's tools");
+check(DIAGRAM_TOOLS.every((n) => toolNames.includes(n)), "/mcp lists Diagram's tools");
 const diagram = await callDocs("create_diagram", {
   collection: "smk",
   title: "Smoke system",
@@ -307,56 +351,11 @@ check(
 );
 await callDocs("create_diagram", { collection: "smk", title: "Bad flowchart", mermaid: "flowchart TD\n  a --> b\n  style a fill:#f00" }, "VALIDATION");
 
-await client.close();
-
-// The HTTP server on the same database, for what only it does: /mcp for agents on other machines,
-// request_upload's one-time URLs and the REST API the web UI reads. Started after the stdio server
-// has exited, and stopped before the next one starts.
-const { spawn, execSync } = await import("node:child_process");
-const { createServer } = await import("node:net");
-const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
-const httpEntry = fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url));
-
-/** Starts the HTTP server on a free port with `env` added, runs `body(base)`, and stops it. */
-async function withHttpServer(env, body) {
-  const port = await new Promise((done) => {
-    const probe = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => done(port));
-    });
-  });
-  const base = `http://127.0.0.1:${port}`;
-  const http = spawn(process.execPath, [httpEntry], {
-    env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "none", SCAFFOLD_USER: "smoke-human", ...env },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  try {
-    for (let i = 0; ; i++) {
-      const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
-      if (ok) break;
-      if (i > 100) throw new Error("the HTTP server didn't become healthy");
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    await body(base);
-  } finally {
-    const exited = new Promise((done) => (http.exitCode !== null || http.signalCode !== null ? done() : http.once("exit", done)));
-    http.kill();
-    await exited;
-  }
-}
-
-async function connectHttp(base) {
-  const mcp = new Client({ name: "smoke-http", version: "0.0.0" });
-  await mcp.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
-  return mcp;
-}
-
+// What else the HTTP server does on the same database: custom prompts, request_upload's one-time
+// URLs, evidence and the REST API the web UI reads.
 try {
-  await withHttpServer({}, async (base) => {
-    const remote = await connectHttp(base);
-    const remoteTools = (await remote.listTools()).tools.map((t) => t.name);
-    check(remote.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold too");
-    check([...DOCS_TOOLS, ...DIAGRAM_TOOLS, ...GITHUB_TOOLS, "get_overview"].every((n) => remoteTools.includes(n)) && !remoteTools.includes("upload_file"), "/mcp has docs, diagram, github and tasker tools, without stdio's upload_file");
+  {
+    const remote = client;
     const callHttp = callOn(remote, "/mcp ");
     // Custom prompts (TASKER-21): defined with scaffold-admin, listed by /mcp on the next request
     // (a server per request) and rendered with the given arguments.
@@ -379,7 +378,7 @@ try {
       out = JSON.parse(execSync(uploads[0].command, { cwd: scratch, encoding: "utf8", shell: "/bin/sh" }));
     }
     check(out.status === "ready" && out.width === 1 && out.uri === uploads[0].uri, "the upload command stores the file");
-    const shot = await fetch(`${base}${out.content_url}`);
+    const shot = await fetch(`${base}${out.content_url}`, { headers: authHeaders });
     check(shot.ok && (await shot.arrayBuffer()).byteLength === out.size_bytes, "the uploaded file is served");
     const again = await fetch(uploads[0].upload_url, { method: "PUT", body: "x" });
     check(again.status === 409, "an upload URL works once");
@@ -412,42 +411,40 @@ try {
     check(withEvidence.recent_activity.some((e) => e.action === "evidence_added" && e.summary.includes("1 before/after, 1 test run (passed), 1 note, 1 link")), "add_evidence is in the task's history");
     await remote.close();
 
-    const localFile = await fetch(`${base}${stored.content_url}`);
-    check(localFile.ok && (await localFile.arrayBuffer()).byteLength === PNG.length, "the file upload_file stored over stdio is served over HTTP");
-    const content = await fetch(`${base}${asset.content_url}`, { headers: { Range: "bytes=3-" } });
+    // A request without the token is refused (SCAFFOLD_AUTH=token).
+    check((await fetch(`${base}/api/collections`)).status === 401, "a request without a token is a 401");
+    const content = await fetch(`${base}${asset.content_url}`, { headers: { ...authHeaders, Range: "bytes=3-" } });
     check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);
-    const res = await fetch(`${base}/api/collections`);
+    const res = await fetch(`${base}/api/collections`, { headers: authHeaders });
     const rest = await res.json();
     check(res.ok && rest.map((c) => c.key).join(",") === "smk", "GET /api/collections lists it");
-    const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`);
+    const docsRes = await fetch(`${base}/api/collections/smk/docs/smoke-overview`, { headers: authHeaders });
     check(docsRes.ok && (await docsRes.json()).version === 2, "GET /api/collections/smk/docs/smoke-overview reads the page");
-    const searchRes = await fetch(`${base}/api/docs/search?q=once+more`);
+    const searchRes = await fetch(`${base}/api/docs/search?q=once+more`, { headers: authHeaders });
     check(searchRes.ok && (await searchRes.json()).results[0]?.uri === "doc://smk/runbook", "GET /api/docs/search finds the page");
-    const sectionRes = await fetch(`${base}/api/collections/smk/docs/runbook?section=rollback-2`);
+    const sectionRes = await fetch(`${base}/api/collections/smk/docs/runbook?section=rollback-2`, { headers: authHeaders });
     check(sectionRes.ok && (await sectionRes.json()).section?.slug === "rollback-2", "GET ...?section= reads one section");
-  });
+  }
+  await main.stop();
 
-  // The module filter (DOCS-11): SCAFFOLD_MCP_MODULES=tasker hides Docs' tools on /mcp ...
-  await withHttpServer({ SCAFFOLD_MCP_MODULES: "tasker" }, async (base) => {
-    const remote = await connectHttp(base);
-    const names = (await remote.listTools()).tools.map((t) => t.name);
+  // The module filter (DOCS-11): SCAFFOLD_MCP_MODULES=tasker hides Docs' tools on /mcp, with every
+  // module still loaded: get_task still shows the task's attachment.
+  const narrow = await startHttpServer({ SCAFFOLD_MCP_MODULES: "tasker" });
+  try {
+    const filtered = await connectHttp(narrow.base, "smoke-filtered");
+    const names = (await filtered.listTools()).tools.map((t) => t.name);
     check(names.includes("get_overview") && !names.some((n) => [...DOCS_TOOLS, ...DIAGRAM_TOOLS].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' and Diagram's tools on /mcp");
-    await remote.close();
-  });
+    const filteredTask = JSON.parse((await filtered.callTool({ name: "get_task", arguments: { task: "SMK-1" } })).content[0].text);
+    check(filteredTask.attachments?.length === 1, "with Docs still loaded, get_task shows the task's attachment");
+    await filtered.close();
+  } finally {
+    await narrow.stop();
+  }
 } finally {
+  await main.stop();
   rmSync(scratch, { recursive: true, force: true });
 }
 
-// ... and on stdio, where every module stays loaded: get_task still shows the task's attachment.
-const filtered = new Client({ name: "smoke-filtered", version: "0.0.0" });
-await filtered.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker" }, stderr: "inherit" }));
-const filteredNames = (await filtered.listTools()).tools.map((t) => t.name);
-check(filteredNames.includes("get_overview") && !filteredNames.some((n) => [...DOCS_TOOLS, "upload_file", ...DIAGRAM_TOOLS].includes(n)), "\nSCAFFOLD_MCP_MODULES=tasker hides Docs' and Diagram's tools on stdio");
-const filteredTask = JSON.parse((await filtered.callTool({ name: "get_task", arguments: { task: "SMK-1" } })).content[0].text);
-check(filteredTask.attachments?.length === 1, "with Docs still loaded, get_task shows the task's attachment");
-await filtered.close();
-
-// An unknown module name stops the stdio server at startup, naming the valid modules.
-const { spawnSync } = await import("node:child_process");
-const bad = spawnSync(process.execPath, [server], { env: { ...process.env, SCAFFOLD_MCP_MODULES: "tasker,dcos" }, encoding: "utf8", input: "" });
+// An unknown module name stops the server at startup, naming the valid modules.
+const bad = spawnSync(process.execPath, [httpEntry], { env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: "0", SCAFFOLD_MCP_MODULES: "tasker,dcos" }, encoding: "utf8", input: "", timeout: 20_000 });
 check(bad.status === 1 && bad.stderr.includes('"dcos"') && bad.stderr.includes("Valid modules: tasker, docs, diagram, github, runner."), "an unknown SCAFFOLD_MCP_MODULES name fails at startup");

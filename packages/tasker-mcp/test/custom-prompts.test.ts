@@ -18,7 +18,7 @@ afterEach(async () => {
   await svc.close();
 });
 
-/** A new server and client, as /mcp builds one per request (or a stdio client reconnects). */
+/** A new server and client, as /mcp builds one per request. */
 async function connect(build: () => ReturnType<typeof createMcpServer> = () => createMcpServer(svc)) {
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   await (await build()).connect(serverSide);
@@ -45,7 +45,7 @@ describe("custom prompts over MCP", () => {
     expect((await before.listPrompts()).prompts.map((p) => p.name)).toEqual(["plan_goal", "review_task"]);
 
     await svc.services.customPrompts.setPrompt(triage);
-    // The server that was already built keeps its list; a new one (next HTTP request, stdio reconnect) shows the prompt.
+    // The server that was already built keeps its list; a new one (the next HTTP request) shows the prompt.
     expect((await before.listPrompts()).prompts.map((p) => p.name)).toEqual(["plan_goal", "review_task"]);
     const client = await connect();
     const listed = (await client.listPrompts()).prompts;

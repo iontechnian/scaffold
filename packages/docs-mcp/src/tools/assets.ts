@@ -9,7 +9,7 @@ export function registerAssetTools({ server, run }: McpContext) {
     {
       title: "Store a text file",
       description:
-        "Store a small text file (a log, test output, notes; up to 256 KB) as an asset and get its link, asset://ast_.... Use the link in a page (![name](asset://...) or [name](asset://...)), or place it in a collection's tree with create_doc and `asset`. Text only: binary files (screenshots, video, PDF) aren't sent inline; use request_upload (or upload_file when listed) for them.",
+        "Store a small text file (a log, test output, notes; up to 256 KB) as an asset and get its link, asset://ast_.... Use the link in a page (![name](asset://...) or [name](asset://...)), or place it in a collection's tree with create_doc and `asset`. Text only: binary files (screenshots, video, PDF) aren't sent inline; use request_upload for them.",
       inputSchema: { ...createAssetShape, ...actingAsShape },
       annotations: write,
     },

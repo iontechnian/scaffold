@@ -7,7 +7,6 @@ import { registerAttachmentTools } from "./tools/attachments.js";
 import { registerCollectionTools } from "./tools/collections.js";
 import { registerDocSearchTools } from "./tools/doc-search.js";
 import { registerDocTools } from "./tools/docs.js";
-import { registerUploadFileTool } from "./tools/upload-file.js";
 import { registerUploadTools } from "./tools/uploads.js";
 
 /**
@@ -21,10 +20,3 @@ export const docsMcp: McpModule<Services> = {
   tools: [registerDocTools, registerDocSearchTools, registerCollectionTools, registerAssetTools, registerUploadTools, registerAttachmentTools],
   resources: [registerDocResource],
 };
-
-/**
- * Docs for a stdio MCP server, which runs on the agent's machine: `docsMcp` plus `upload_file`,
- * which reads files by path (docs.md §4). The HTTP server's /mcp uses `docsMcp`; scaffold-server's
- * stdio entry point (`mcp-stdio.ts`) serves this one in its place (`mcpStdio` in its `modules.ts`).
- */
-export const docsMcpStdio: McpModule<Services> = { ...docsMcp, tools: [...docsMcp.tools, registerUploadFileTool] };

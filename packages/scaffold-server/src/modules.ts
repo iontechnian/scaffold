@@ -1,7 +1,7 @@
 import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
 import { diagramMcp } from "@scaffold/diagram-mcp";
 import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, docsModule } from "@scaffold/docs-core";
-import { docsMcp, docsMcpStdio } from "@scaffold/docs-mcp";
+import { docsMcp } from "@scaffold/docs-mcp";
 import { GITHUB_PROCESS_SETTINGS, PullRequestDetail, PullRequestSummary, RelistOnUnarchive, SpaceRepoPart, githubModule } from "@scaffold/github-core";
 import { githubMcp } from "@scaffold/github-mcp";
 import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServices, type ScaffoldOpenOptions } from "@scaffold/platform-core";
@@ -14,8 +14,7 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
 /**
  * The server's composition (docs/suite/platform.md §3 and §8): every module the server loads, one
  * line each, as its core module (with its needs supplied by `withNeeds(module, needs)` when it has
- * any), its MCP module, and, when it has stdio-only tools, the MCP module the stdio entry point
- * serves instead (`mcpStdio`: Docs' adds `upload_file`, which reads the agent's own disk). This is
+ * any) and its MCP module, which `/mcp` serves (MCP is over HTTP only, decisions.md D88). This is
  * the only place that knows every module, so cross-module ports are wired here. Adding a module is
  * one line here plus one line in `routes/index.ts`. A module without agent tools may leave out its
  * `mcp` part (every module has one today).
@@ -51,7 +50,7 @@ export const serverModules = [
     }),
     mcp: taskerMcp,
   },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp, mcpStdio: docsMcpStdio },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
   { core: withNeeds(githubModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: githubMcp },
   { core: withNeeds(runnerModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: runnerMcp },
@@ -70,26 +69,24 @@ const hasMcp = (m: ServerModule): m is Extract<ServerModule, { mcp: unknown }> =
 export const coreModules = serverModules.map((m) => m.core) as unknown as CoreModules;
 /** Every loaded module's MCP part, in client order: what `/mcp`'s `createMcpServer` takes, unfiltered. */
 export const mcpModules = serverModules.filter(hasMcp).map((m) => m.mcp);
-/** The same for the stdio entry point: each module's stdio variant where it has one. */
-export const stdioMcpModules = serverModules.filter(hasMcp).map((m) => ("mcpStdio" in m ? m.mcpStdio : m.mcp));
 /** Loaded modules with no MCP part: `SCAFFOLD_MCP_MODULES` may name them, and they serve nothing. */
 // Widened, so the filter still types when every module has an MCP part (as now).
 const toollessModules = (serverModules as readonly { core: { name: string }; mcp?: unknown }[]).filter((m) => !("mcp" in m)).map((m) => m.core.name);
 
 /**
- * The MCP modules one transport serves, after the optional `SCAFFOLD_MCP_MODULES` filter
+ * The MCP modules `/mcp` serves, after the optional `SCAFFOLD_MCP_MODULES` filter
  * (comma-separated module names; unset serves every module). Every module stays loaded in
  * `Scaffold` either way (links, activity and attachments need them); only the MCP surface is
  * filtered. A loaded module without an MCP part (none today) may be named and serves
  * nothing, so a list of every module the server reports still starts. Throws a `ScaffoldError` for
- * an unknown name or a filter without `tasker`, so the entry points call it once at startup
- * (decisions.md D40).
+ * an unknown name or a filter without `tasker`, so the server calls it once at startup
+ * (decisions.md D40, D88).
  */
-export function servedMcpModules(transport: "http" | "stdio", env: NodeJS.ProcessEnv = process.env) {
-  return selectMcpModules(transport === "stdio" ? stdioMcpModules : mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env), toollessModules);
+export function servedMcpModules(env: NodeJS.ProcessEnv = process.env) {
+  return selectMcpModules(mcpModules, readEnv("MCP_MODULES", env), envName("MCP_MODULES", env), toollessModules);
 }
 
-/** The name and version MCP clients see, on stdio and /mcp alike: `scaffold` (decisions.md D40). */
+/** The name and version MCP clients see at /mcp: `scaffold` (decisions.md D40). */
 export const mcpServerInfo = SCAFFOLD_SERVER_INFO;
 
 /** `svc.services` on the server: the platform's services plus every loaded module's. */

@@ -162,7 +162,7 @@ The rule that every mutation writes an activity entry with a human-readable summ
 
 Tool names stay unprefixed and specific: `create_doc`, `get_doc`, `request_upload`, `add_evidence`, `edit_diagram`. The tool count grows to around 35, which is fine for one server. Every tool keeps going through `run()` so `actor` personas keep working.
 
-Planned (D88, [instance.md §3](instance.md#3-mcp-over-http-only-d88)): MCP over HTTP only, the stdio server removed. Until then, stdio (scaffold-server's `mcp-stdio.ts`) and HTTP (`/mcp`) both use `createMcpServer` with every module, under one name, `scaffold` (DOCS-11, D40).
+MCP is over HTTP only (PLAT-18, D88, [instance.md §3](instance.md#3-mcp-over-http-only-d88)): the server's `/mcp` uses `createMcpServer` with every module, under one name, `scaffold` (DOCS-11, D40), one server per request, bound to the caller's token. The stdio server that DOCS-11 built (below) is gone, and with it `upload_file` and `SCAFFOLD_ACTOR`.
 
 Built in PLAT-6 (decisions.md D26):
 
@@ -173,8 +173,8 @@ Built in PLAT-6 (decisions.md D26):
 
 Built in DOCS-11 (decisions.md D40):
 
-- **One server, `scaffold`, on both transports.** scaffold-server's `mcp-stdio.ts` (bin `scaffold-mcp`, `npm run mcp`; `.mcp.json` points at it) opens `openServer` with every module and serves `createMcpServer(svc, modules, mcpServerInfo)` over stdio; tasker-mcp's Tasker-only stdio entry point is gone. A module with stdio-only tools gives its stdio variant as `mcpStdio` in `serverModules` (Docs: `docsMcpStdio`, which adds `upload_file`).
-- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections stdio and `/mcp` expose, through `servedMcpModules(transport)` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the entry point at startup with the valid modules. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves nothing (D51).
+- **One server, `scaffold`, on both transports** (until PLAT-18 removed stdio, D88). scaffold-server's `mcp-stdio.ts` (bin `scaffold-mcp`, `npm run mcp`; `.mcp.json` points at it) opens `openServer` with every module and serves `createMcpServer(svc, modules, mcpServerInfo)` over stdio; tasker-mcp's Tasker-only stdio entry point is gone. A module with stdio-only tools gives its stdio variant as `mcpStdio` in `serverModules` (Docs: `docsMcpStdio`, which adds `upload_file`).
+- **Module filter.** `SCAFFOLD_MCP_MODULES` (comma-separated module names; unset serves every module) picks the modules whose tools, resources, prompts and instruction sections `/mcp` exposes (stdio too, until PLAT-18), through `servedMcpModules()` in `modules.ts` and platform-mcp's `selectMcpModules`. The preamble is always sent and `tasker` must be listed (D23). Every module stays loaded in `Scaffold`; only the MCP surface is filtered. An unknown name, or a list without `tasker`, stops the server at startup with the valid modules. A loaded module without an MCP part (Diagram, until diagram-mcp) may be named and serves nothing (D51).
 
 ## 8. Server and web app
 

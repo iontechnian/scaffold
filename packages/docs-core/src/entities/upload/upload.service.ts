@@ -49,7 +49,7 @@ export class UploadService {
 
   /**
    * Upload URLs for up to 20 files. `requestOrigin` is the origin the caller reached the server at
-   * (`http://host:port`), used unless `SCAFFOLD_PUBLIC_URL` is set; null over stdio.
+   * (`http://host:port`), used unless `SCAFFOLD_PUBLIC_URL` is set; null when the request didn't carry it.
    */
   async requestUploads(input: RequestUploadInput, requestOrigin: string | null): Promise<RequestUploadsDTO> {
     const base = publicBaseUrl(requestOrigin);

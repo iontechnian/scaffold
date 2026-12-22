@@ -105,7 +105,7 @@ export function migrationPasses(sources: readonly MigrationSource[]): MigrationS
  * `platform/...`; instead each pass from `migrationPasses` gets a Migrator of its own.
  *
  * Kysely also refuses a run when the table records a migration its provider doesn't list, which is
- * what a process loading fewer modules than the database has seen (the stdio MCP server next to the
+ * what a process loading fewer modules than the database has seen (an older or narrower build next to the
  * full HTTP server) would hit. So every pass also lists each already-applied name it doesn't own as
  * a no-op: applied names are never run again, and only the pass's own migrations can be pending.
  * That is only for names this build knows (another pass's) or names of a source that isn't loaded

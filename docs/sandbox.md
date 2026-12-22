@@ -50,7 +50,7 @@ What the sandbox can still reach, and the limit on each:
    docker compose exec -u node -w /workspace/scaffold dev claude
    ```
 
-   The first start clones the repository, installs and builds. Log in to Claude Code when it asks; the login is kept in a volume. Inside, `/mcp` should show `scaffold` connected over HTTP. It warns that the repository's `.mcp.json` defines the same name over stdio; the sandbox's own definition takes precedence, which is intended.
+   The first start clones the repository, installs and builds. Log in to Claude Code when it asks; the login is kept in a volume. Inside, `/mcp` should show `scaffold` connected over HTTP. It may warn that the repository's `.mcp.json` defines the same name (a server on the sandbox's own 127.0.0.1:4317); the sandbox's own definition takes precedence, which is intended.
 
 ## Everyday use
 

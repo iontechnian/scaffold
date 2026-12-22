@@ -9,8 +9,8 @@ import { SCAFFOLD_SERVER_INFO, type McpServerInfo } from "./server-info.js";
 
 /**
  * Builds one MCP server from every module, bound to one connection identity (`scaffold`).
- * Transport-agnostic: stdio entry points and the HTTP server's /mcp (one server per request) both
- * use it. Tools come first (each module's in its own order, modules in the order given), then
+ * Transport-agnostic: the HTTP server's /mcp (one server per request) and tests' in-memory
+ * transports use it. Tools come first (each module's in its own order, modules in the order given), then
  * resources, then prompts, then every module's `latePrompts` (prompts named by data, which yield to
  * any name already taken); the instructions are the platform preamble followed by each module's
  * section. Throws a `ScaffoldError` when a module name is given twice or no `tasker` module is given

@@ -1,5 +1,5 @@
 // Run by concurrent-migrations.test.ts in a child process (through tsx), so two migrations of one
-// database run in separate processes, as the HTTP server and a stdio MCP server do (decisions.md D25).
+// database run in separate processes, as the HTTP server and the admin CLI do (decisions.md D25).
 //   migrate-child.ts <database url> migrate <source>...   tasker's sources plus "notes"/"pins"
 //   migrate-child.ts <database url> open <actor id>       Scaffold.open with taskerModule
 import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl, Scaffold, type MigrationSource } from "@scaffold/platform-core";

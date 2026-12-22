@@ -30,7 +30,7 @@ packages/docs-core/src/
   needs.ts        DocsNeeds: what other modules supply (doc kinds, the SubjectActivityPort)
   container.ts    createDocsServices(root, scope, platform, needs)
   module.ts       docsModule: ScaffoldModule
-packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, upload-file.ts (stdio only), attachments.ts; instructions.ts
+packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts; instructions.ts
 scaffold-server/src/routes/   collections.ts, doc.ts, assets.ts, uploads.ts, attachments.ts (docs.ts is the module's route group)
 scaffold-web/src/
   api/            collections.ts, docs.ts, assets.ts, attachments.ts
@@ -79,7 +79,7 @@ interface BlobStore {
 
 ## 4. Agent uploads
 
-The hard part. An agent's screenshot is a file on its machine. Sending it as base64 inside an MCP tool call costs tokens proportional to the file size and hits message limits, so Docs never asks for that. Three paths, in the order agents should prefer them:
+The hard part. An agent's screenshot is a file on its machine. Sending it as base64 inside an MCP tool call costs tokens proportional to the file size and hits message limits, so Docs never asks for that. Two paths, in the order agents should prefer them (a third, `upload_file`, which read a path on the agent's machine through a stdio server, went with stdio in PLAT-18, D88):
 
 1. **Upload URL** (works for every agent that can run a shell command). `request_upload` takes `filename`, `media_type` and optionally `size_bytes`, `title` and up to 20 files in one call. It creates a `pending` asset per file and returns, for each, the `asset://` URI, a one-time upload URL that expires in 15 minutes, and a ready-to-run command:
 
@@ -87,9 +87,8 @@ The hard part. An agent's screenshot is a file on its machine. Sending it as bas
    curl -sS --fail-with-body -X PUT --data-binary @shot-before.png -H 'Content-Type: image/png' 'https://host/api/uploads/upl_...?t=<secret>'
    ```
 
-   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading". The URL's host is `SCAFFOLD_PUBLIC_URL` when set (behind a proxy, or for a stdio server next to an HTTP one), else the origin the agent reached `/mcp` at; over stdio without the variable, `request_upload` refuses and points to `upload_file`. A PUT that fails (wrong type, too large, cut off) uses nothing up, so the same command can be rerun until the URL expires; once a PUT succeeds the URL is used up (CONFLICT, naming the asset). The Content-Type header is not trusted: the type given to `request_upload` is what the bytes are checked against. A pending asset whose URL expires unused becomes `failed` when it is next read (no background job), logged as `asset_upload_expired` for the requester. The command is for a POSIX shell (bash or sh; on Windows, Git Bash or WSL), with the filename and URL single-quoted. Requesting logs `asset_created` per file, the PUT `asset_uploaded`, both as the requester (decisions.md D39).
-2. **Local path** (stdio MCP only, when the server runs on the agent's machine). `upload_file` takes `path` (absolute, or relative to the server's working directory) and reads the file directly. It is only registered when the MCP server runs over stdio, since over HTTP the server can't see the agent's files: docs-mcp exports `docsMcpStdio` (`docsMcp` plus `upload_file`) for a stdio server, and `/mcp` uses `docsMcp`. scaffold-server's stdio entry point (`mcp-stdio.ts`) serves `docsMcpStdio` in its place (DOCS-11, D40).
-3. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
+   The PUT needs no bearer token (the URL's secret is the credential, valid once), streams into the blob store, fills in size, hash and image dimensions, and marks the asset `ready`. The agent can use the `asset://` URI in evidence or a page immediately; anything shown before the upload completes shows "uploading". The URL's host is `SCAFFOLD_PUBLIC_URL` when set (behind a proxy), else the origin the agent reached `/mcp` at. A PUT that fails (wrong type, too large, cut off) uses nothing up, so the same command can be rerun until the URL expires; once a PUT succeeds the URL is used up (CONFLICT, naming the asset). The Content-Type header is not trusted: the type given to `request_upload` is what the bytes are checked against. A pending asset whose URL expires unused becomes `failed` when it is next read (no background job), logged as `asset_upload_expired` for the requester. The command is for a POSIX shell (bash or sh; on Windows, Git Bash or WSL), with the filename and URL single-quoted. Requesting logs `asset_created` per file, the PUT `asset_uploaded`, both as the requester (decisions.md D39).
+2. **Inline text** for small text files (logs, test output up to 256 KB): `create_asset` with `text` content. Binary content is never accepted inline.
 
 Limits: `SCAFFOLD_MAX_UPLOAD_MB` (default 100). Allowed media types: images (png, jpeg, gif, webp, svg), video (mp4, webm), pdf, plain text, json, markdown. SVG is served with a restrictive `Content-Security-Policy` and as an attachment download unless shown in an `<img>`, to avoid script injection. The server sniffs the first bytes and rejects a mismatch with the declared type, with a hint naming the detected type.
 
@@ -107,7 +106,7 @@ Agents read docs much more than they write them, and pages can be long, so readi
 | `create_doc` | A markdown page (or a file doc around an existing asset) in a collection, optionally under a parent. |
 | `update_doc` | Title, slug, parent, position, archive; content by `content` (replace), `append`, or `section` + `section_content` (replace one section, heading included, as `get_doc` returned it). Takes `expected_version`. |
 | `create_collection` | Key, name, description. |
-| `request_upload`, `upload_file`, `create_asset` | See §4. |
+| `request_upload`, `create_asset` | See §4. |
 | `attach` / `detach` | See §7. |
 
 Docs are also MCP resources (`doc://collection/slug`), like `task://REF`, so clients can attach them as context.
