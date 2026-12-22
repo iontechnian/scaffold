@@ -7,3 +7,4 @@ export * from "./github";
 export * from "./space-repos";
 export * from "./pull-requests";
 export * from "./runners";
+export * from "./task-detail";
