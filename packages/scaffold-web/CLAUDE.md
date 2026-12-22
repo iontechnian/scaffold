@@ -20,3 +20,5 @@ For every change to how the UI looks (you create, change or delete a component, 
 4. Show the result: a screenshot of the changed stories as task evidence. When the person is in the conversation, offer `/ui-review` (a Storybook page of the affected stories).
 
 Story files are excluded from this package's `tsconfig.json`; the storybook package typechecks them.
+
+A component that calls `api` gets its answers in the story from `parameters.api` (`src/stories/api-stub.ts`, with defaults in `src/stories/api-defaults.ts`; how it works is in `packages/storybook/CLAUDE.md`), so it needs no `client` prop just for its story.

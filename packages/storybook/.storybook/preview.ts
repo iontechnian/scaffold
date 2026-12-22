@@ -1,8 +1,11 @@
 import type { Preview } from "@storybook/react-vite";
 // The app's own stylesheet (which imports diagram-web's), so components look as they do in the app.
 import "../../scaffold-web/src/styles.css";
+import { withApi } from "./api-decorator";
 
 const preview: Preview = {
+  // Components that call `api` get fixture answers instead of a server (SCAFF-31): `parameters.api`.
+  decorators: [withApi],
   parameters: {
     layout: "padded",
     controls: { matchers: { date: /_at$/ } },
