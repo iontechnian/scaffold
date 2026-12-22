@@ -144,6 +144,53 @@ export class UserService {
   }
 
   /**
+   * Break the glass (`scaffold server reset-admin <user>` on the database's host, decisions.md D89 (3)):
+   * make `user` an enabled admin with a new password, ending their sessions. A human without a
+   * password (token only) becomes a user; a missing one is created. Admins only, like every user
+   * operation; the host commands act as an admin.
+   */
+  async restoreAdmin(user: string, input: ResetPasswordInput): Promise<UserDTO> {
+    requireAdmin(this.scope, "Restoring an admin", "scaffold server reset-admin");
+    requireOwnHuman(this.scope, "Restoring an admin", USERS_HINT);
+    const id = normalizeActorId(user);
+    checkPassword(input.password, "The new password");
+    const hash = await hashPassword(input.password);
+    const ts = this.clock.now();
+    return this.db.transaction().execute(async (trx) => {
+      const actor = await trx.selectFrom("actors").select(["kind", "display_name"]).where("id", "=", id).executeTakeFirst();
+      if (actor && actor.kind !== "human") {
+        throw new ScaffoldError("CONFLICT", `"${id}" is an ${actor.kind}; only a human can be an admin user.`, "Name a person's username, or a new one to create.");
+      }
+      if (!actor) {
+        await conflictOnDuplicate(trx.insertInto("actors").values({ id, kind: "human", display_name: null, description: null, created_at: ts, last_seen_at: null }).execute(), () => new ScaffoldError("CONFLICT", `"${id}" was just created by another call.`, "Run the command again."), "actors_pkey");
+      }
+      const found = await this.users.get(trx, id);
+      let ended = 0;
+      if (found) {
+        await trx
+          .updateTable("user_credentials")
+          .set({ ...this.users.passwordColumns(hash), role: "admin", disabled: false, disabled_at: null, password_changed_at: ts, updated_at: ts })
+          .where("actor_id", "=", id)
+          .execute();
+        ended = await this.sessions.deleteForActor(trx, id);
+      } else {
+        await conflictOnDuplicate(
+          trx.insertInto("user_credentials").values({ actor_id: id, ...this.users.passwordColumns(hash), role: "admin", created_at: ts, updated_at: ts, password_changed_at: ts }).execute(),
+          () => new ScaffoldError("CONFLICT", `User "${id}" was just created by another call.`, "Run the command again."),
+          "user_credentials_pkey",
+        );
+      }
+      const changes: Record<string, [unknown, unknown]> = {};
+      if (found && found.role !== "admin") changes.role = [found.role, "admin"];
+      if (found?.disabled) changes.disabled = [true, false];
+      const name = actor?.display_name || id;
+      const what = found ? `reset the password of ${name}${changes.role ? ", made them an admin" : ""}${changes.disabled ? ", enabled them" : ""} and ended ${ended} session${ended === 1 ? "" : "s"}` : `created an admin user ${name}${actor ? " for an existing actor" : ""}`;
+      await this.activity.log(trx, { action: "admin_restored", summary: `${this.scope.who} ${what} on the server host (reset-admin)`, changes: Object.keys(changes).length ? changes : undefined });
+      return (await this.users.get(trx, id))!;
+    });
+  }
+
+  /**
    * Change the caller's own password, given the current one. Their other sessions end; the one the
    * request came with (`keepSession`, the cookie's id) stays signed in.
    */

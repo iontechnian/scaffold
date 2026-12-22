@@ -6,7 +6,7 @@ import { coreModules } from "../modules.js";
 import { importSqlite, type ImportReport } from "./import-sqlite.js";
 import { SqliteSource } from "./sqlite-source.js";
 
-export const IMPORT_SQLITE_USAGE = `scaffold-server import-sqlite <file> [--data-dir <dir>]
+export const IMPORT_SQLITE_USAGE = `scaffold server import-sqlite <file> [--data-dir <dir>]
 
   Copies a scaffold SQLite database (from before scaffold became Postgres only) into the empty
   Postgres database SCAFFOLD_DATABASE_URL names, in one transaction, and prints the row counts of
@@ -19,9 +19,9 @@ export const IMPORT_SQLITE_USAGE = `scaffold-server import-sqlite <file> [--data
                     (default ~/.scaffold/data).
 
   Stop every process using the SQLite file first. It is opened read-only and left as it is.
-  (This becomes \`scaffold server import-sqlite\` once the scaffold CLI exists.)`;
+  (\`scaffold-server import-sqlite\` where the scaffold CLI isn't installed.)`;
 
-/** `scaffold-server import-sqlite ...` (decisions.md D86 (5)): returns the exit code. */
+/** `scaffold server import-sqlite ...` (scaffold-server's host command) (decisions.md D86 (5)): returns the exit code. */
 export async function runImportSqliteCommand(argv: string[], out: (line: string) => void = console.log, err: (line: string) => void = console.error): Promise<number> {
   let parsed;
   try {

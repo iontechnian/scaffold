@@ -24,11 +24,13 @@ import { registerApiRoutes } from "./routes/index.js";
 import { signContentUrls } from "./sign-content-urls.js";
 import { validationError } from "./validation-error.js";
 
-// `scaffold-server import-sqlite <file>`: the one-time SQLite importer (decisions.md D86 (5)), the
-// only code that loads better-sqlite3; it runs and exits instead of starting the server.
-if (process.argv[2] === "import-sqlite") {
-  const { runImportSqliteCommand } = await import("./import-sqlite/command.js");
-  process.exit(await runImportSqliteCommand(process.argv.slice(3)));
+// Host commands (`scaffold server init | migrate | reset-admin | import-sqlite`, decisions.md D89 (3)) run
+// and exit instead of starting the server; `start`, or no command, starts it.
+const command = process.argv[2];
+if (command !== undefined && command !== "start") {
+  const { runHostCommand } = await import("./host/host-command.js");
+  const { processHostIo } = await import("./host/host-io.js");
+  process.exit(await runHostCommand(process.argv.slice(2), processHostIo()));
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -153,7 +155,7 @@ const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) =>
   console.log(`scaffold web UI: ${base}   MCP endpoint: ${base}/mcp (${MCP_MODULES.map((m) => m.name).join(", ")})`);
   console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR}`);
   if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
-  if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Create one with: scaffold-admin token create <user>");
+  if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Set up the first admin with: scaffold server init --admin <username>");
   // Signing in checks the browser's Origin (csrf.ts); behind a proxy that rewrites Host it only matches the configured public URL.
   if (AUTH === "token" && !readEnv("TRUSTED_PROXIES")?.trim()) console.log(`  Behind a reverse proxy or Docker's port forwarding, set ${envName("TRUSTED_PROXIES")} to the proxy's address, or failed sign-ins are throttled per username only, not per client address.`);
   if (AUTH === "token" && !readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
