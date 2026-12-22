@@ -74,7 +74,7 @@ try {
 // Which modules /mcp exposes (SCAFFOLD_MCP_MODULES; every module when unset), checked once here.
 let MCP_MODULES: ReturnType<typeof servedMcpModules>;
 try {
-  MCP_MODULES = servedMcpModules("http");
+  MCP_MODULES = servedMcpModules();
 } catch (err) {
   if (!(err instanceof ScaffoldError)) throw err;
   console.error(`${err.message}\n  ${err.hint}`);
@@ -104,9 +104,9 @@ app.use("/api/*", authenticate);
 app.use("/api/*", signContentUrls(contentUrls));
 app.use("/mcp", authenticate);
 
-// MCP over Streamable HTTP for agents on other machines. Stateless: one server per request, carrying
-// every served module's tools (modules.ts) and bound to the caller's identity, so personas (`actor`)
-// and `via` work exactly as over stdio. Custom prompts are read when the server is built, so a new
+// MCP over Streamable HTTP, the one way agents reach scaffold (decisions.md D88). Stateless: one server
+// per request, carrying every served module's tools (modules.ts) and bound to the caller's identity
+// (the token says who the agent is; `actor` picks a persona, `via` records the token). Custom prompts are read when the server is built, so a new
 // one shows on the next request.
 app.all("/mcp", async (c) => {
   const server = await createMcpServer(c.get("svc"), MCP_MODULES, mcpServerInfo);

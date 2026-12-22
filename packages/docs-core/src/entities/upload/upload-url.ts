@@ -8,7 +8,7 @@ export const uploadPath = (id: string, secret: string) => `/api/uploads/${id}?t=
 
 /**
  * The base URL agents reach the server at, for upload URLs: `SCAFFOLD_PUBLIC_URL` when set (behind
- * a proxy, or for a stdio server next to an HTTP one), otherwise the origin of the request that asked
+ * a proxy), otherwise the origin of the request that asked
  * (`http://host:port` as the client called it). Either is rebuilt from its parsed parts (origin plus
  * path), so nothing but a URL ends up in the command. VALIDATION when neither is known, or the
  * variable isn't an http(s) URL or carries a query, fragment or credentials.
@@ -29,8 +29,8 @@ export function publicBaseUrl(requestOrigin: string | null, env: NodeJS.ProcessE
     return url.origin;
   }
   throw invalid(
-    `The server doesn't know the address to put in upload URLs: ${name} isn't set and this connection isn't over HTTP.`,
-    `Use upload_file to store a file on this machine by its path, or set ${name} to the HTTP server's address (e.g. "http://127.0.0.1:4317").`,
+    `The server doesn't know the address to put in upload URLs: ${name} isn't set and the request didn't say which address it reached.`,
+    fix,
   );
 }
 

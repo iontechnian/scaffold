@@ -18,8 +18,8 @@ const reported = new Set<string>();
 /**
  * The prompts an admin defined (`scaffold-admin prompt set`), read from the database when the server
  * is built. Registered in `taskerMcp.latePrompts`, after every module's own prompts (D47), so they
- * are listed after the built-in ones and a stored name that a module's prompt uses is skipped. The list is fixed per server: over HTTP (a server per
- * request) a new or deleted prompt shows on the next request, over stdio after a reconnect. The
+ * are listed after the built-in ones and a stored name that a module's prompt uses is skipped. The list is fixed per server: /mcp builds a server per
+ * request, so a new or deleted prompt shows on the next request. The
  * body is read again on every call, so an edit applies at once. A writer sharing the process would
  * call `server.sendPromptListChanged()` after registering; none does yet (writes are CLI-only).
  */

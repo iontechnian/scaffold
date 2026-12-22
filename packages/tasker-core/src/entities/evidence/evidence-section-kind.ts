@@ -19,7 +19,7 @@ const assetLink = z
   .string()
   .min(1)
   .max(200)
-  .describe('An asset link "asset://ast_..." (from request_upload, upload_file or create_asset); a bare "ast_..." id works too. Pending uploads are fine.');
+  .describe('An asset link "asset://ast_..." (from request_upload or create_asset); a bare "ast_..." id works too. Pending uploads are fine.');
 
 export const assetRefShape = z.object({
   asset: assetLink,

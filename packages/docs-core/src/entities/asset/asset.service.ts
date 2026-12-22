@@ -1,6 +1,3 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
 import type { ReadableStream } from "node:stream/web";
 import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { BlobStore, ByteRange } from "../../blob/blob-store.js";
@@ -12,7 +9,6 @@ import { toAssetDto } from "./asset-view.js";
 import type { AssetDTO } from "./asset.dto.js";
 import type { AssetRepository, StoredContent } from "./asset.repository.js";
 import type { CreateAssetFromStreamInput, CreateAssetInput, GetAssetsInput } from "./asset.shapes.js";
-import type { UploadFileInput } from "../upload/upload.shapes.js";
 import type { AssetsTable } from "./asset.table.js";
 import { imageSize } from "./image-size.js";
 import { checkMediaType, isTextMediaType, type MediaType, mediaTypeFor, TEXT_MEDIA_TYPES } from "./media-type.js";
@@ -169,24 +165,5 @@ export class AssetService {
     } finally {
       await content.dispose();
     }
-  }
-
-  /**
-   * A file on the machine the server runs on (`upload_file`, stdio only, docs.md §4): `path` is
-   * absolute or relative to the server's working directory. Stored like any stream; the filename is
-   * the path's last part and gives the media type unless `media_type` is passed.
-   */
-  async createFromFile(input: UploadFileInput): Promise<AssetDTO> {
-    const path = resolve(input.path.trim());
-    const info = await stat(path).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT" || err.code === "ENOTDIR") throw notFound(`File "${path}"`, "Pass the path of an existing file, absolute or relative to the directory the MCP server was started in.");
-      throw invalid(`Can't read "${path}": ${err.message}`, "Check the file's permissions, or pass another path.");
-    });
-    if (!info.isFile()) throw invalid(`"${path}" isn't a regular file.`, "Pass the path of a file, not a directory or device.");
-    const max = maxUploadBytes();
-    if (info.size > max) {
-      throw invalid(`The file is ${formatBytes(info.size)}, larger than ${formatBytes(max)}, the most the server stores.`, "Send a smaller file (compress or trim it), or ask the server's admin to raise SCAFFOLD_MAX_UPLOAD_MB.");
-    }
-    return this.createFromStream({ filename: basename(path), media_type: input.media_type, title: input.title }, createReadStream(path));
   }
 }

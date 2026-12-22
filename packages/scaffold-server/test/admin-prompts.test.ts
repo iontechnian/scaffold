@@ -1,12 +1,13 @@
 // TASKER-21: `scaffold-admin prompt ...`, and the prompt it creates as MCP clients see it.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { TaskerService } from "@scaffold/tasker-core";
 import { afterEach, describe, expect, it } from "vitest";
 import { mergePromptArgs, parsePromptArg, runPromptCommand } from "../src/admin-prompts.js";
@@ -76,25 +77,39 @@ describe("runPromptCommand", () => {
   });
 });
 
-describe("the built CLI and stdio server", () => {
+/** A free loopback port. */
+const freePort = () =>
+  new Promise<number>((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => done(port));
+    });
+  });
+
+describe("the built CLI and HTTP server", () => {
   // Needs the built dist (npm run build). Both processes share one Postgres schema.
-  it("scaffold-admin prompt set creates a prompt the stdio server lists and renders after a reconnect", async () => {
+  it("scaffold-admin prompt set creates a prompt /mcp lists and renders on the next request", async () => {
     const dir = mkdtempSync(join(tmpdir(), "scaffold-prompts-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const db = await freshDatabase();
     cleanups.push(db.drop);
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
-    Object.assign(env, { SCAFFOLD_DATABASE_URL: db.url, SCAFFOLD_DATA_DIR: dir, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_ACTOR: "prompt-test" });
+    const port = await freePort();
+    Object.assign(env, { SCAFFOLD_DATABASE_URL: db.url, SCAFFOLD_DATA_DIR: dir, SCAFFOLD_MCP_MODULES: "tasker", SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "none" });
     const admin = (...args: string[]) => promisify(execFile)(process.execPath, [fileURLToPath(new URL("../dist/admin.js", import.meta.url)), ...args], { env });
-    const connect = async () => {
-      const client = new Client({ name: "test", version: "0.0.0" });
-      await client.connect(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(new URL("../dist/mcp-stdio.js", import.meta.url))], env, stderr: "pipe" }));
-      cleanups.push(() => client.close());
-      return client;
-    };
+    const server = spawn(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url))], { env, stdio: "ignore" });
+    cleanups.push(() => new Promise<void>((done) => (server.exitCode !== null || server.signalCode !== null ? done() : (server.once("exit", () => done()), server.kill()))));
+    const base = `http://127.0.0.1:${port}`;
+    for (let i = 0; !(await fetch(`${base}/healthz`).then((r) => r.ok, () => false)); i++) {
+      if (i > 200) throw new Error("the server didn't become healthy");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+    cleanups.push(() => client.close());
 
-    const before = await connect();
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(["plan_goal", "review_task"]);
     writeFileSync(join(dir, "triage.md"), "Triage {{task}}: reproduce it, label it, set a priority.\n");
     const { stdout } = await admin("prompt", "set", "triage_bug", "--file", join(dir, "triage.md"), "--arg", "task:Task ref:required");
     expect(stdout).toMatch(/Created the prompt triage_bug\(task\)/);
@@ -102,8 +117,7 @@ describe("the built CLI and stdio server", () => {
     writeFileSync(join(dir, "bad.md"), "Triage {{task}} for {{owner}}.");
     await expect(admin("prompt", "set", "bad_one", "--file", join(dir, "bad.md"), "--arg", "task")).rejects.toMatchObject({ stderr: expect.stringContaining("--arg owner") });
 
-    expect((await before.listPrompts()).prompts.map((p) => p.name)).toEqual(["plan_goal", "review_task"]);
-    const client = await connect();
+    // /mcp builds a server per request, so the same client sees the new prompt without reconnecting.
     const listed = (await client.listPrompts()).prompts;
     expect(listed.map((p) => p.name)).toEqual(["plan_goal", "review_task", "triage_bug"]);
     expect(listed[2]!.arguments).toEqual([{ name: "task", description: "Task ref", required: true }]);

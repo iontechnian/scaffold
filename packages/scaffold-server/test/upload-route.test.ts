@@ -75,7 +75,7 @@ describe("uploads over HTTP", () => {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
     const tools = (await client.listTools()).tools.map((t) => t.name);
     expect(tools).toContain("request_upload");
-    expect(tools).not.toContain("upload_file"); // stdio only
+    expect(tools).not.toContain("upload_file"); // removed (decisions.md D88)
     const res = await client.callTool({ name: "request_upload", arguments: { files: [{ filename: "before.png" }, { filename: "after.png", media_type: "image/png" }] } });
     await client.close();
     expect(res.isError).toBeFalsy();

@@ -6,7 +6,7 @@ A collection of tools that connect with agentic systems. Each tool is designed A
 | --- | --- | --- |
 | **Tasker** | v0.1 | ClickUp-style task manager shared by humans and agents (MCP + web UI) |
 
-Agents reach every tool through one MCP server, `scaffold` (over stdio or the server's `/mcp`).
+Agents reach every tool through one MCP server, `scaffold`, at the server's `/mcp` over HTTP.
 
 ## Layout
 
@@ -16,7 +16,7 @@ packages/
   platform-mcp/    MCP layer for every tool: run(), the instructions preamble, createMcpServer(scaffold, modules)
   tasker-core/     domain model, storage (Kysely on Postgres), service layer, tests
   tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), and a Tasker-only createMcpServer(svc) for tests
-  scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp, and over stdio: scaffold-mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
+  scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
   scaffold-web/    React UI: board, list, task drawer, live activity feed
 ```
 
@@ -59,17 +59,25 @@ After pulling, rerun `npm install` (or `npm ci`) before `npm run build` whenever
 
 ### Use it from an agent (MCP)
 
-The MCP server is called `scaffold` and serves every tool's MCP tools (Tasker's and Docs') from one process (`npm run mcp`, or `node packages/scaffold-server/dist/mcp-stdio.js`). This repo ships a `.mcp.json`, so Claude Code opened here picks up the server automatically (after `npm run build`). It runs with whatever `node` is on PATH, which must be 22+.
+The MCP server is called `scaffold` and serves every tool's MCP tools (Tasker's, Docs', Diagram's, GitHub's and the runners') at the running server's `/mcp`, over HTTP only (decisions.md D88): start the server (`npm run scaffold:server`, or `docker compose up -d`) and point the client at `http://<host>:4317/mcp` with an agent token. The token says who the agent is.
 
-To use it from anywhere else, register it globally:
+This repo ships a `.mcp.json` for a server on this machine:
 
-```sh
-claude mcp add scaffold --scope user -e SCAFFOLD_ACTOR=claude-code -- node C:/path/to/scaffold/packages/scaffold-server/dist/mcp-stdio.js
+```json
+{ "mcpServers": { "scaffold": { "type": "http", "url": "http://127.0.0.1:4317/mcp", "headers": { "Authorization": "Bearer ${SCAFFOLD_TOKEN}" } } } }
 ```
 
-To expose only some tools (a smaller context for a client that needs only Tasker, say), set `SCAFFOLD_MCP_MODULES` to a comma-separated list of modules, e.g. `-e SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. It works the same on the HTTP server's `/mcp`; every module stays loaded either way, so links and attachments keep working. Both need `SCAFFOLD_DATABASE_URL`, and a stdio server that serves Docs must use the same `SCAFFOLD_DATA_DIR` as the HTTP server (both default to `~/.scaffold/data`).
+Claude Code expands `${SCAFFOLD_TOKEN}` from the environment it was started in, so set `SCAFFOLD_TOKEN` to an agent token (`scaffold-admin token create my-claude --agent --for <you>`, or the web app's Access tokens screen) before starting `claude`. If it isn't set, the header goes out as the literal `Bearer ${SCAFFOLD_TOKEN}` and a server with token auth answers 401. To keep the token out of the environment, add a local-scope server of the same name instead, which takes precedence over `.mcp.json` (the alternative to the variable):
 
-**Migrating from the old server name.** Until DOCS-11 the server was called `scaffold-tasker` and its stdio entry point was `packages/tasker-mcp/dist/index.js`. Existing clients need three changes: rename the config entry to `scaffold` and point it at `packages/scaffold-server/dist/mcp-stdio.js` (for Claude Code: `claude mcp remove scaffold-tasker`, then the `claude mcp add` above; the repo's `.mcp.json` already has it), reconnect (`/mcp` in Claude Code), and rename tool references and permission allowlists from `mcp__scaffold-tasker__*` to `mcp__scaffold__*`. An HTTP client keeps its URL and only needs the new name.
+```sh
+claude mcp add --scope local --transport http scaffold http://127.0.0.1:4317/mcp --header "Authorization: Bearer scf_..."
+```
+
+Because the URL doesn't depend on the directory Claude Code starts in, a session started in a subfolder connects too. For another machine or every project, use `--scope user` and the server's address. A server on a loopback address defaults to `SCAFFOLD_AUTH=none`, where the token is ignored and agents act as `agent`.
+
+To expose only some tools (a smaller context for a client that needs only Tasker, say), start the server with `SCAFFOLD_MCP_MODULES` set to a comma-separated list of modules, e.g. `SCAFFOLD_MCP_MODULES=tasker`. `tasker` must be in the list. Every module stays loaded either way, so links and attachments keep working.
+
+**Migrating from the stdio server.** Until PLAT-18 the server also ran over stdio (`scaffold-mcp`, `npm run mcp`, `packages/scaffold-server/dist/mcp-stdio.js`), configured with `SCAFFOLD_ACTOR`, and served `upload_file`. All three are gone: replace a stdio entry with the HTTP one above (the repo's `.mcp.json` already has it; a user-scope entry in Claude Code: `claude mcp remove --scope user scaffold`, then `claude mcp add --scope user` as above), drop `SCAFFOLD_ACTOR` (create an agent token for that identity instead), and upload files with `request_upload`. Tool names (`mcp__scaffold__*`) don't change. Clients still on the pre-DOCS-11 name `scaffold-tasker` also rename the entry to `scaffold` and their allowlists from `mcp__scaffold-tasker__*` to `mcp__scaffold__*`.
 
 Tools: `get_overview`, `query_tasks`, `get_task`, `create_tasks`, `update_task`, `claim_task`, `release_task`, `add_comment`, `set_dependency`, `get_activity`, `create_space`, `create_list`, `register_agent`. The server also sends workflow instructions to the client on connect.
 
@@ -104,11 +112,11 @@ scaffold-admin prompt show triage_bug
 scaffold-admin prompt delete triage_bug
 ```
 
-Each `--arg` is `name[:description][:required|:optional]` (the flag only when the last segment is exactly that, in lowercase); every `{{name}}` in the body must be declared and every declared argument used. On an existing prompt the `--arg` list replaces the arguments, but an `--arg` that leaves out the description or the flag keeps that argument's current one, and leaving out `--title`/`--description` keeps them. Names can't be `plan_goal` or `review_task` (customise those through playbooks). MCP clients see a new or deleted prompt on their next request over HTTP, or after reconnecting over stdio; an edited body applies on the next call. Writes are logged in the activity log and are CLI-only for now.
+Each `--arg` is `name[:description][:required|:optional]` (the flag only when the last segment is exactly that, in lowercase); every `{{name}}` in the body must be declared and every declared argument used. On an existing prompt the `--arg` list replaces the arguments, but an `--arg` that leaves out the description or the flag keeps that argument's current one, and leaving out `--title`/`--description` keeps them. Names can't be `plan_goal` or `review_task` (customise those through playbooks). MCP clients see a new or deleted prompt on their next request; an edited body applies on the next call. Writes are logged in the activity log and are CLI-only for now.
 
 #### Agent identities (personas)
 
-`SCAFFOLD_ACTOR` sets a connection's *default* identity. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
+A connection's *default* identity is its token's actor. Specialised agents that share one connection (e.g. Claude Code subagents) each act as their own **persona**:
 
 1. Register each persona once (idempotent):
    `register_agent({ id: "reviewer", display_name: "Reviewer", description: "Reviews finished work" })`
@@ -153,7 +161,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
   ```sh
   claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
   ```
-  Personas (`actor`) work the same as over stdio; `via` records which token's connection acted.
+  Personas (`actor`) pick who acts; `via` records which token's connection acted.
 - **In the web app**, "Tokens" next to your name in the sidebar opens Access tokens: everyone signed in sees and revokes their own tokens and their agents', and creates an agent token for their own Claude Code (it works for them, like `--for`), shown once with a ready-to-paste `.mcp.json` / `claude mcp add` for `/mcp`. Admins also see and revoke every token and issue tokens for others. Agents can't manage tokens (403), and there are no MCP tools for it, so secrets stay out of agents' transcripts.
 - **GitHub:** an admin connects the instance to GitHub once with a personal access token (fine-grained, read access to the spaces' repositories: Metadata, Pull requests, Commit statuses, Contents): set `SCAFFOLD_SECRET_KEY` first (see Configuration), then `docker compose exec -T tasker scaffold-admin github connect < token.txt` (or `PUT /api/github/connection`). GitHub checks the token before it is stored, encrypted; it is never shown again, only its last four characters. `scaffold-admin github status` (with each repo's last sync and error) and `github disconnect` do the rest. Once a space has a repo (`github repo set`), the server syncs its pull requests every 2 minutes; `scaffold-admin github sync` syncs at once. Only human admins change the connection; there is no MCP tool for it.
 - **Admin:** `scaffold-admin token list` (with each token's role and, for an agent's, whom it works for), `scaffold-admin token revoke <tok_id>` (or `--user alice` to revoke all of that user's tokens), `scaffold-admin actors`. `tasker-admin` is kept as an alias.
@@ -189,10 +197,7 @@ For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaff
 | Env var | Default | Purpose |
 | --- | --- | --- |
 | `SCAFFOLD_DATABASE_URL` | none (required) | `postgres://user:pass@host:5432/db`. A `sqlite:` URL stops the server at startup, naming `scaffold-server import-sqlite` |
-| `SCAFFOLD_ACTOR` | `agent` (MCP) | Identity of the agent using the MCP server |
-| `SCAFFOLD_ACTOR_KIND` | `agent` | `agent` or `human` |
-| `SCAFFOLD_ACTOR_NAME` | none | Display name of that agent |
-| `SCAFFOLD_MCP_MODULES` | every module | Comma-separated modules (`tasker`, `docs`, `diagram`, `github`) whose tools, resources, prompts and instructions the MCP server exposes, on stdio and `/mcp`. Must include `tasker`; an unknown name stops the server at startup |
+| `SCAFFOLD_MCP_MODULES` | every module | Comma-separated modules (`tasker`, `docs`, `diagram`, `github`, `runner`) whose tools, resources, prompts and instructions the MCP server exposes at `/mcp`. Must include `tasker`; an unknown name stops the server at startup |
 | `SCAFFOLD_USER` | OS username | Identity used by the web UI |
 | `SCAFFOLD_PORT` / `SCAFFOLD_HOST` | `4317` / `127.0.0.1` (`0.0.0.0` in Docker) | Web server bind address |
 | `SCAFFOLD_AUTH` | `none` on loopback, otherwise `token` | `token`: bearer tokens required. `none`: single-user, everyone acts as `SCAFFOLD_USER` (MCP-over-HTTP clients may send `X-Tasker-Actor`) |

@@ -1,5 +1,5 @@
 // The GitHub sync loop (GH-7, docs/suite/github.md §6, decisions.md D66): started by the HTTP server
-// (index.ts) and stopped on shutdown. The stdio MCP server, the admin CLI and tests never start it.
+// (index.ts) and stopped on shutdown. The admin CLI and tests never start it.
 import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
 import { settlePrAutomation, type AutomationHandle, type AutomationHostServices, type Services, type SyncReportDTO } from "@scaffold/github-core";
 

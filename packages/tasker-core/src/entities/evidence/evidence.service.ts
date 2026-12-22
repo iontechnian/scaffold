@@ -211,7 +211,7 @@ export class EvidenceService {
       }
       const found = await this.assets.describe(asPlatformDb(trx), assetLinks);
       const missing = assetLinks.filter((l) => !found.get(l) && !kept.has(l));
-      if (missing.length) throw notFound(`Asset${missing.length > 1 ? "s" : ""} ${missing.join(", ")}`, "Use the uri request_upload, upload_file or create_asset returned (asset://ast_...).");
+      if (missing.length) throw notFound(`Asset${missing.length > 1 ? "s" : ""} ${missing.join(", ")}`, "Use the uri request_upload or create_asset returned (asset://ast_...).");
       const failed = assetLinks.filter((l) => found.get(l)?.status === "failed" && !kept.has(l));
       if (failed.length) {
         throw invalid(`The upload of ${failed.join(", ")} expired unused, so the asset has no content.`, "Call request_upload again for that file, run its command, and use the new asset link.");

@@ -8,7 +8,7 @@ export function registerEvidenceTools({ server, run }: McpContext) {
     {
       title: "Add evidence to a task",
       description:
-        "Record proof that a change works, in one call: a title, an optional summary and sections in reading order: before_after (screenshots or videos of before and after), images, test_run (command, passed, summary, output; only the last 64 KB of output is kept), note (markdown) and link (a PR, task, doc or file). Upload screenshots first with request_upload (or upload_file) and pass the returned asset://ast_... links; pending uploads are fine, so the upload commands can run before or after this call. Add one record per thing being proven. After review feedback, add a new record with supersedes: <old id>, which keeps the old one as history. get_task shows current records under `evidence`.",
+        "Record proof that a change works, in one call: a title, an optional summary and sections in reading order: before_after (screenshots or videos of before and after), images, test_run (command, passed, summary, output; only the last 64 KB of output is kept), note (markdown) and link (a PR, task, doc or file). Upload screenshots first with request_upload and pass the returned asset://ast_... links; pending uploads are fine, so the upload commands can run before or after this call. Add one record per thing being proven. After review feedback, add a new record with supersedes: <old id>, which keeps the old one as history. get_task shows current records under `evidence`.",
       inputSchema: { ...addEvidenceShape, ...actingAsShape },
       annotations: write,
     },

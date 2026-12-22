@@ -1,4 +1,4 @@
-// decisions.md D25: several processes (the HTTP server, stdio MCP servers, the admin CLI) may start
+// decisions.md D25: several processes (the HTTP server, the admin CLI) may start
 // together on one database and all migrate it. Each test migrates one database (one Postgres
 // schema) twice at once: in two child processes where both sides run
 // freely, or in this process with one side held at a chosen point while the other migrates.

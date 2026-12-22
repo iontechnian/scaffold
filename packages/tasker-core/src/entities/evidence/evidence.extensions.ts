@@ -125,7 +125,7 @@ export class EvidenceReviewGate implements TaskUpdateHook, TaskCreateHook {
     }
     return {
       reason: `its evidence is still waiting on uploads (${waiting.join("; ")})`,
-      hint: `Finish the uploads: run the curl commands request_upload returned (or use upload_file). A failed upload expired unused: request a new one and replace the asset with update_evidence. Then move it again.`,
+      hint: `Finish the uploads: run the curl commands request_upload returned. A failed upload expired unused: request a new one and replace the asset with update_evidence. Then move it again.`,
     };
   }
 }

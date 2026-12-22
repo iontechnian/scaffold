@@ -42,8 +42,8 @@ export interface SdkAgentsOptions {
  * `Agents` with the TypeScript Agent SDK (decisions.md D72; confirmed by RUN-5's spike): every agent
  * loads the project's settings and `CLAUDE.md` (`settingSources: ["project"]`), runs with
  * permission prompts off (the sandbox contains it, D20), and reaches scaffold only through the
- * runner's MCP connection (`strictMcpConfig`, so the repo's `.mcp.json`, a local stdio tracker, is
- * left out).
+ * runner's MCP connection (`strictMcpConfig`, so the repo's `.mcp.json`, a local tracker at
+ * 127.0.0.1:4317, is left out).
  */
 export class SdkAgents implements Agents {
   /** The agents running now: the runner drives several runs at once (RUN-19). */

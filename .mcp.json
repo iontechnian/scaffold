@@ -1,11 +1,10 @@
 {
   "mcpServers": {
     "scaffold": {
-      "command": "node",
-      "args": ["packages/scaffold-server/dist/mcp-stdio.js"],
-      "env": {
-        "SCAFFOLD_ACTOR": "claude-code",
-        "TASKER_ACTOR": "claude-code"
+      "type": "http",
+      "url": "http://127.0.0.1:4317/mcp",
+      "headers": {
+        "Authorization": "Bearer ${SCAFFOLD_TOKEN}"
       }
     }
   }

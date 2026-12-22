@@ -15,8 +15,8 @@ export const PROMPT_USAGE = `  scaffold-admin prompt list                       
       current one (--arg task keeps "Task ref" and required). --title and --description left
       out keep the current ones.
   scaffold-admin prompt delete <name>                  Remove a prompt
-  Custom prompts are listed by MCP clients next to plan_goal and review_task: over HTTP from the
-  next request, over stdio after a reconnect. An edited body applies on the next call.`;
+  Custom prompts are listed by MCP clients next to plan_goal and review_task from their next
+  request. An edited body applies on the next call.`;
 
 /** The options `prompt set` adds to the CLI's parser. */
 export const PROMPT_OPTIONS = {
@@ -97,7 +97,7 @@ export async function runPromptCommand(svc: { services: Pick<Services, "customPr
       arguments: mergePromptArgs((opts.arg ?? []).map(parsePromptArg), existing?.arguments),
       body,
     });
-    out(`${existing ? "Updated" : "Created"} the prompt ${p.name}(${p.arguments.map((a) => a.name).join(", ")}), ${p.body.length} chars. MCP clients list it on their next HTTP request, or after reconnecting over stdio.`);
+    out(`${existing ? "Updated" : "Created"} the prompt ${p.name}(${p.arguments.map((a) => a.name).join(", ")}), ${p.body.length} chars. MCP clients list it on their next request.`);
   } else if (cmd === "delete" && name) {
     const p = await prompts.deletePrompt(name);
     out(`Deleted the prompt ${p.name}. Its last text is in the activity log.`);

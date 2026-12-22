@@ -205,7 +205,7 @@ describe("composed migrations", () => {
 
 // decisions.md D25: a process skips applied migrations of modules it doesn't load, but refuses to
 // start when the database records a migration of a module it does load that this build doesn't
-// know: a newer build has migrated the database (e.g. the HTTP server upgraded, a stdio MCP server
+// know: a newer build has migrated the database (e.g. the HTTP server upgraded, the admin CLI
 // still on the old dist).
 describe("older build, newer database", () => {
   const noop = { up: async () => {} };
