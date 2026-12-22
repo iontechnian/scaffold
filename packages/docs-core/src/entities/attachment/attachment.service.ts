@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, type Clock, type IdGenerator, invalid, type LinkRegistry, notFound, ScaffoldError, splitLink } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, type Clock, conflictOnDuplicate, type IdGenerator, invalid, type LinkRegistry, notFound, ScaffoldError, splitLink } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
 import type { DocRepository } from "../doc/doc.repository.js";
@@ -54,13 +54,13 @@ export class AttachmentService {
     return this.db.transaction().execute(async (trx) => {
       const subject = await this.subject(trx, input.subject);
       const target = await stableTarget(trx, input.target, this.docs, this.assets);
-      if (await this.attachments.find(trx, subject.stable, target)) {
-        throw new ScaffoldError(
+      const attached = () =>
+        new ScaffoldError(
           "CONFLICT",
           `"${input.target.trim()}" is already attached to ${refOf(subject)}.`,
           `Nothing to do: ${subject.kind.listedBy}. To change its note, detach it and attach it again.`,
         );
-      }
+      if (await this.attachments.find(trx, subject.stable, target)) throw attached();
       if (((await this.attachments.counts(trx, [subject.stable])).get(subject.stable) ?? 0) >= MAX_ATTACHMENTS_PER_SUBJECT) {
         throw invalid(
           `${refOf(subject)} already has ${MAX_ATTACHMENTS_PER_SUBJECT} attachments, the most a ${subject.kind.noun} can have.`,
@@ -76,7 +76,10 @@ export class AttachmentService {
         created_by: this.scope.actor.id,
         created_at: this.clock.now(),
       };
-      await trx.insertInto("attachments").values(row).execute();
+      // A concurrent attach of the same target can pass the check above too; its insert then hits
+      // the unique index (PLAT-13). Two concurrent attaches may share a position; the list breaks
+      // that tie by id.
+      await conflictOnDuplicate(trx.insertInto("attachments").values(row).execute(), attached, "attachments_subject_target_idx");
       const [dto] = await this.toDtos(trx, subject, [row]);
       await this.log(trx, subject, target, "attached", `${this.scope.who} attached ${shown(dto!)} to ${refOf(subject)}`);
       return dto!;

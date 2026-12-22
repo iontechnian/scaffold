@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, type LinkRegistry, notFound, ScaffoldError } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, isUniqueViolation, type LinkRegistry, notFound, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { toAssetDto } from "../asset/asset-view.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
@@ -15,6 +15,9 @@ import type { DocRepository, DocWithCollection } from "./doc.repository.js";
 import type { CreateDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
 import type { DocsTable } from "./doc.table.js";
 import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
+
+/** The unique index on a doc's slug in its collection (`docs/0002_docs`). */
+const DOC_SLUG_INDEX = "docs_collection_slug_idx";
 
 /**
  * Docs in a collection's tree (docs/suite/docs.md §2, §5): create, read, edit, move, reorder and
@@ -77,6 +80,32 @@ export class DocService {
     if (kind.creatable !== true) throw invalid(`Docs of kind "${kind.name}" can't be created with create_doc.`, kind.creatable.hint);
     const title = this.title(input.title);
     const content = kind.content(input.content);
+    // The slug is checked free, then inserted; a concurrent create can pick the same one and hit
+    // the unique index (PLAT-13). A slug derived from the title is chosen again once (giving
+    // `overview-2`); a slug given explicitly, or a second clash, is a CONFLICT.
+    const create = () => this.insertDoc(input, kind, title, content);
+    if (input.slug === undefined) {
+      try {
+        return await create();
+      } catch (error) {
+        if (!isUniqueViolation(error, DOC_SLUG_INDEX)) throw error;
+      }
+    }
+    try {
+      return await create();
+    } catch (error) {
+      if (!isUniqueViolation(error, DOC_SLUG_INDEX)) throw error;
+      const slug = input.slug?.trim().toLowerCase();
+      throw new ScaffoldError(
+        "CONFLICT",
+        slug !== undefined ? `Slug "${slug}" was just taken in ${input.collection} by another create.` : `Another create in ${input.collection} took the slug for "${title}" at the same time, twice.`,
+        slug !== undefined ? "Pick another slug, or omit `slug` to have one made from the title." : "Call create_doc again; it picks the next free slug.",
+      );
+    }
+  }
+
+  /** One attempt at `createDoc`, in its own transaction. */
+  private insertDoc(input: CreateDocInput, kind: DocKind, title: string, content: string | null): Promise<DocDTO> {
     return this.db.transaction().execute(async (trx) => {
       const col = await this.collections.resolve(trx, input.collection);
       if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or create the page in another collection.");

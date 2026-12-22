@@ -1,6 +1,7 @@
 import type { Clock } from "../../shared/clock.js";
 import type { Db } from "../../shared/db.js";
 import { invalid, notFound, ScaffoldError } from "../../shared/errors.js";
+import { conflictOnDuplicate } from "../../shared/unique-violation.js";
 import { requireAdmin, requireOwnHuman } from "../../shared/permissions.js";
 import type { ActivityLogger } from "../activity/activity-logger.js";
 import { normalizeActorId } from "../actor/actor-id.js";
@@ -54,18 +55,22 @@ export class UserService {
       if (actor && actor.kind !== "human") {
         throw new ScaffoldError("CONFLICT", `"${id}" is an ${actor.kind}; only a human can be a user.`, "Choose another username for the person.");
       }
-      if (await this.users.get(trx, id)) {
-        throw new ScaffoldError("CONFLICT", `User "${id}" already exists.`, "Reset their password instead (PUT /api/users/:id/password, `scaffold user reset-password`).");
-      }
+      const exists = () => new ScaffoldError("CONFLICT", `User "${id}" already exists.`, "Reset their password instead (PUT /api/users/:id/password, `scaffold user reset-password`).");
+      if (await this.users.get(trx, id)) throw exists();
+      // A concurrent create can pass both checks too; its inserts then hit the primary keys (PLAT-13).
       if (!actor) {
-        await trx.insertInto("actors").values({ id, kind: "human", display_name: input.display_name ?? null, description: null, created_at: ts, last_seen_at: null }).execute();
+        await conflictOnDuplicate(trx.insertInto("actors").values({ id, kind: "human", display_name: input.display_name ?? null, description: null, created_at: ts, last_seen_at: null }).execute(), () => new ScaffoldError("CONFLICT", `"${id}" was just created by another call.`, "Try again: an existing human can still be made a user; an agent can't."), "actors_pkey");
       } else if (input.display_name !== undefined) {
         await trx.updateTable("actors").set({ display_name: input.display_name }).where("id", "=", id).execute();
       }
-      await trx
-        .insertInto("user_credentials")
-        .values({ actor_id: id, ...this.users.passwordColumns(hash), role, created_at: ts, updated_at: ts, password_changed_at: ts })
-        .execute();
+      await conflictOnDuplicate(
+        trx
+          .insertInto("user_credentials")
+          .values({ actor_id: id, ...this.users.passwordColumns(hash), role, created_at: ts, updated_at: ts, password_changed_at: ts })
+          .execute(),
+        exists,
+        "user_credentials_pkey",
+      );
       await this.activity.log(trx, { action: "user_created", summary: `${this.scope.who} created ${role === "admin" ? "an admin" : "a member"} user ${input.display_name || actor?.display_name || id}${actor ? " for an existing actor" : ""}` });
       return (await this.users.get(trx, id))!;
     });

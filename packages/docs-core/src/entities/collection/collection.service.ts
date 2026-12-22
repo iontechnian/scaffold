@@ -2,6 +2,7 @@ import {
   type ActivityLogger,
   type ActorScope,
   type Clock,
+  conflictOnDuplicate,
   describeChanges,
   type IdGenerator,
   invalid,
@@ -71,7 +72,12 @@ export class CollectionService {
         updated_at: ts,
         archived_at: null,
       };
-      await trx.insertInto("collections").values(row).execute();
+      // A concurrent create can pass the check above too; its insert then hits the unique key.
+      await conflictOnDuplicate(
+        trx.insertInto("collections").values(row).execute(),
+        () => new ScaffoldError("CONFLICT", `Collection key "${key}" was just taken by another create.`, `Pick another \`key\`, or use the existing one (list_docs lists collections).`),
+        "collections_key_key",
+      );
       await this.activity.log(trx, {
         subject: collectionUri(key),
         action: "collection_created",

@@ -1,4 +1,4 @@
-import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope, requireAdmin } from "@scaffold/platform-core";
+import { type Clock, invalid, TaskerError, type IdGenerator, type ActivityLogger, describeChanges, type ActorScope, requireAdmin, conflictOnDuplicate } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { DEFAULT_STATUSES } from "../status/default-statuses.js";
 import { isClosed } from "../status/is-closed.js";
@@ -47,7 +47,8 @@ export class SpaceService {
     const space = await this.db.transaction().execute(async (trx) => {
       const key = input.key ? input.key.toUpperCase() : await this.spaces.deriveKey(trx, input.name);
       const clash = await trx.selectFrom("spaces").select("id").where("key", "=", key).executeTakeFirst();
-      if (clash) throw new TaskerError("CONFLICT", `Space key "${key}" is already used.`, "Pick another `key`.");
+      const taken = () => new TaskerError("CONFLICT", `Space key "${key}" is already used.`, "Pick another `key`.");
+      if (clash) throw taken();
 
       const ts = this.clock.now();
       const row: SpacesTable = {
@@ -60,7 +61,8 @@ export class SpaceService {
         updated_at: ts,
         archived_at: null,
       };
-      await trx.insertInto("spaces").values(row).execute();
+      // A concurrent create can pass the check above too; its insert then hits the unique key.
+      await conflictOnDuplicate(trx.insertInto("spaces").values(row).execute(), taken, "spaces_key_key");
       await trx
         .insertInto("statuses")
         .values(
