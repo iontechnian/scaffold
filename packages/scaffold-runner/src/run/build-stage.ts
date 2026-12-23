@@ -28,6 +28,19 @@ async function briefing(ctx: RunContext): Promise<string | null> {
 }
 
 /**
+ * Why an `already_done` answer can't close the run (RUN-29): the run has a PR, or the worktree holds
+ * changes or commits that aren't on main (an earlier attempt's, or the agent's own before a
+ * restart). Null when nothing is unmerged.
+ */
+async function unmergedWork(ctx: RunContext): Promise<string | null> {
+  if (ctx.run.pr) return `the run has a PR (${ctx.run.pr})`;
+  const { repo } = ctx.deps;
+  if ((await repo.uncommitted(ctx.ref)).length) return "the worktree has uncommitted changes";
+  if ((await repo.diff(ctx.ref)).trim()) return "the branch has changes that aren't on main";
+  return null;
+}
+
+/**
  * Build (runner.md §5): a new agent with the short prompt (D76 (5)) and the briefing, or, after a
  * restart cut it short, the same session resumed. The session id is stored on the run as soon as
  * the agent starts, so a restart resumes it. The summary says whether a briefing was passed, so
@@ -66,8 +79,13 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
     // Nothing to build (RUN-29): the stage succeeded, and `nextStep` reads the prefix back to close the run (`already-done.ts`).
     if (reply.status === "already_done") {
-      ctx.note({ alreadyDone: reply.summary });
-      return void (await stage.end("succeeded", `${tag}; ${SUMMARY.alreadyDone}: ${reply.summary}`, extra));
+      const held = await unmergedWork(ctx);
+      if (!held) {
+        ctx.note({ alreadyDone: reply.summary });
+        return void (await stage.end("succeeded", `${tag}; ${SUMMARY.alreadyDone}: ${reply.summary}`, extra));
+      }
+      // Work that isn't on main yet would be dropped: build it as done, through the checks and the hand-off.
+      ctx.deps.log.info(`${ctx.label}: the build answered already_done, but ${held}; carrying on as done`);
     }
     await noteChecklist(ctx, reply);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);

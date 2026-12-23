@@ -95,6 +95,8 @@ describe("prompts", () => {
     expect(buildReply({ status: "already_done", summary: "Merged by WEB-3." })).toMatchObject({ status: "already_done", summary: "Merged by WEB-3." });
     const p = buildPrompt({ ref: "WEB-1", worktree: "/w", branch: "b", description: null, bodyFile: "/s/pr.md", briefing: null });
     expect(p).toContain(ALREADY_DONE_NOTE);
+    // Not on a later attempt, whose earlier work is unmerged.
+    expect(buildPrompt({ ref: "WEB-1", worktree: "/w", branch: "b", description: null, bodyFile: "/s/pr.md", briefing: null, earlier: "https://github.com/acme/web/pull/1" })).not.toContain(ALREADY_DONE_NOTE);
   });
 });
 

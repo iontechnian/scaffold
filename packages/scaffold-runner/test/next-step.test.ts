@@ -85,6 +85,8 @@ describe("nextStep", () => {
     expect(next([st("prepare succeeded"), st("build succeeded", "resumed; already done: Merged.")])).toEqual({ kind: "already-done", summary: "Merged." });
     // A build that only mentions the words further in is built as usual.
     expect(next([st("prepare succeeded"), st("build succeeded", "briefing: no; Fixed what was already done: wrong")])).toEqual({ kind: "check" });
+    // Only right after the runner's tag: a done answer's own text never closes the run.
+    expect(next([st("prepare succeeded"), st("build succeeded", "briefing: yes; Added the route; already done: the migration was on main")])).toEqual({ kind: "check" });
     expect(next([st("prepare succeeded"), st("build failed", "briefing: yes; blocked: Two.")])).toMatchObject({ short: "build failed: the build agent answered blocked" });
   });
 

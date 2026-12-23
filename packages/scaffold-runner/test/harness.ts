@@ -155,8 +155,10 @@ export class FakeRepo implements Repo {
   async conflictCase(): Promise<ConflictCase> {
     return { ours: "+ours", theirs: "+theirs", conflict: "<<<<<<< HEAD" };
   }
+  /** The branch's diff against origin/main; "" for a branch with nothing off main. */
+  diffText = "+the diff";
   async diff() {
-    return "+the diff";
+    return this.diffText;
   }
   async ownCommitsSince() {
     return this.ownCommits;

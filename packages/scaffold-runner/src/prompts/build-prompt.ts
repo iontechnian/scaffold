@@ -116,8 +116,9 @@ export function buildPrompt(i: BuildPromptInput): string {
     `Read docs/task-workflow.md and follow its step 3 ("Build it"). The runner did steps 1 and 2: the task is claimed and its worktree is ${i.worktree} (branch ${i.branch}), installed and built. Work only there, with absolute paths.`,
     `${RUNNER_OWNS} Before you finish: ${AGENT_CHECK} Write the PR body (summary, how it was checked) to ${i.bodyFile}.`,
     "If the task can't be built as described (too thin, blocked, much bigger than described), stop and answer with status blocked and why.",
-    ALREADY_DONE_NOTE,
   ];
+  // Not on a later attempt: the earlier one's work is unmerged, so it goes through the checks and the hand-off (RUN-29).
+  if (!i.earlier) lines.push(ALREADY_DONE_NOTE);
   if (i.checklist) lines.push(CHECKLIST_NOTE);
   if (i.earlier) lines.push(`An earlier attempt was parked and left work (${i.earlier}): read the task's latest comments, the runner's question and its answer included, and build on that work.`);
   if (docs.length) lines.push(`Design notes and decisions the task names: ${docs.join(", ")}.`);

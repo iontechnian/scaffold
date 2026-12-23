@@ -70,8 +70,9 @@ export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retry
       return last.status === "skipped" ? { kind: "prepare" } : failed("the worktree couldn't be set up");
     case "build":
       if (last.status === "succeeded") {
-        // "briefing: yes; already done: <how it checked>" (build-stage.ts, RUN-29).
-        const done = new RegExp(`(?:^|; )${SUMMARY.alreadyDone}: ([\\s\\S]*)$`).exec(summary);
+        // "briefing: yes; already done: <how it checked>" (build-stage.ts, RUN-29): right after the
+        // runner's own tag, never inside a `done` answer's free text.
+        const done = new RegExp(`^(?:briefing: (?:yes|no)|resumed); ${SUMMARY.alreadyDone}: ([\\s\\S]*)$`).exec(summary);
         return done ? { kind: "already-done", summary: done[1]! } : { kind: "check" };
       }
       if (last.status === "skipped") return { kind: "build", resume: !!run.build_session_id };
