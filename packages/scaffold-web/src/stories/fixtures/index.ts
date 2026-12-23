@@ -13,3 +13,5 @@ export * from "./views";
 export * from "./docs";
 export * from "./users";
 export * from "./diagram-edits";
+export * from "./evidence";
+export * from "./attachments";
