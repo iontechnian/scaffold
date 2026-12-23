@@ -2,13 +2,15 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
-import { collections, needsReview, overview, sidebarDocs, storyFolderActions, view } from "../../stories/fixtures";
+import { collections, needsReview, overview, sidebarDocs, storyFolderActions, view, resetSidebarCollapse } from "../../stories/fixtures";
 import { TasksNav } from "./TasksNav";
 
 const route: Route = { view: "all", mode: "board", filters: defaultFilters() };
 
 const meta = {
   title: "Sidebar/TasksNav",
+  // Folders and spaces start expanded, whatever an earlier story collapsed (kept in localStorage).
+  beforeEach: resetSidebarCollapse,
   component: TasksNav,
   parameters: { layout: "fullscreen", api: { folders: () => [], lists: () => [] } },
   decorators: [(Story) => <aside className="sidebar" style={{ width: 260, minHeight: "100vh" }}><Story /></aside>],

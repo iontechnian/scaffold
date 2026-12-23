@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 import { spaceTree, type TreeLeaf } from "../../space-tree";
-import { collections, folder, space, storyFolderActions } from "../../stories/fixtures";
+import { collections, folder, space, storyFolderActions, resetSidebarCollapse } from "../../stories/fixtures";
 import { FolderGroup } from "./FolderGroup";
 
 const entry = spaceTree(space(), collections).folders[0]!;
@@ -14,6 +14,8 @@ const renderLeaf = (l: TreeLeaf) => (
 
 const meta = {
   title: "Sidebar/FolderGroup",
+  // Folders and spaces start expanded, whatever an earlier story collapsed (kept in localStorage).
+  beforeEach: resetSidebarCollapse,
   component: FolderGroup,
   decorators: [(Story) => <aside className="sidebar" style={{ width: 260 }}><nav className="nav spaces"><Story /></nav></aside>],
   args: { entry, isActive: () => false, renderLeaf, onNewList: fn(), onNewCollection: fn(), actions: storyFolderActions(fn) },

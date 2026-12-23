@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 import { spaceTree } from "../../space-tree";
-import { collections, openArchitecture, sidebarDocs, space, storyFolderActions } from "../../stories/fixtures";
+import { collections, openArchitecture, sidebarDocs, space, storyFolderActions, resetSidebarCollapse } from "../../stories/fixtures";
 import { SpaceLists } from "./SpaceLists";
 
 const meta = {
   title: "Sidebar/SpaceLists",
+  // Folders and spaces start expanded, whatever an earlier story collapsed (kept in localStorage).
+  beforeEach: resetSidebarCollapse,
   component: SpaceLists,
   decorators: [(Story) => <aside className="sidebar" style={{ width: 260 }}><nav className="nav spaces"><Story /></nav></aside>],
   args: {

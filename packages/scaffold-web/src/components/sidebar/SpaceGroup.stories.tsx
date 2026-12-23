@@ -3,7 +3,7 @@ import { expect, fn } from "storybook/test";
 import type { ViewDTO } from "../../api";
 import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
-import { collections, needsReview, overview, sidebarDocs, storyFolderActions } from "../../stories/fixtures";
+import { collections, needsReview, overview, sidebarDocs, storyFolderActions, resetSidebarCollapse } from "../../stories/fixtures";
 import { SpaceGroup } from "./SpaceGroup";
 
 const route: Route = { view: "all", mode: "board", filters: defaultFilters() };
@@ -15,6 +15,8 @@ const viewItem = (v: ViewDTO) => (
 
 const meta = {
   title: "Sidebar/SpaceGroup",
+  // Folders and spaces start expanded, whatever an earlier story collapsed (kept in localStorage).
+  beforeEach: resetSidebarCollapse,
   component: SpaceGroup,
   decorators: [(Story) => <aside className="sidebar" style={{ width: 260 }}><nav className="nav spaces"><Story /></nav></aside>],
   args: {
