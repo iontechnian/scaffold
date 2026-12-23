@@ -20,7 +20,7 @@ const failedSteps = (output: string) =>
  * runs no `pull_request` workflow on a PR that conflicts with its base, so a branch behind main
  * could wait out `ciMinutes` for CI that never starts. A clean merge the runner makes itself and the
  * stage carries on; a conflict goes to the conflict stage (a merge-conflict decision agent, D82 (1)),
- * after which `nextStep` comes back here. Never a rebase or a force-push. Then `scripts/task/check` in the worktree; when it passes, `scripts/task/ship`
+ * after which `nextStep` comes back here. Never a rebase or a force-push, so a branch that has diverged from its origin copy (rewritten after a push) goes to a checks follow-up to merge it back in (RUN-28). Then `scripts/task/check` in the worktree; when it passes, `scripts/task/ship`
  * pushes the branch (opening the PR the first time, with the build agent's body, and keeping the
  * worktree for follow-ups); then `gh` waits for CI. Local checks failing or CI red go to a
  * follow-up (the summary says which); anything else that stops it parks the run.
@@ -56,6 +56,14 @@ export async function checkStage(ctx: RunContext): Promise<void> {
   const stage = await ctx.startStage("check");
   try {
     if (merge.result === "merged") await stage.update({ summary: "merged main without conflicts; running the checks" });
+    // A rewritten branch (rebased, reset, amended after a push) can't be pushed without force, which
+    // `ship` never uses (RUN-28): caught here, before the full check, and sent to the agent to mend.
+    const diverged = await repo.divergedFromOrigin(ctx.ref);
+    if (diverged > 0) {
+      const branch = await repo.branch(ctx.ref);
+      ctx.note({ checkOutput: divergedNote(branch, diverged) });
+      return void (await ctx.fail(stage, `${SUMMARY.checksFailed}: the branch has diverged from origin/${branch} (${diverged} pushed commit${diverged === 1 ? "" : "s"} missing), so it can't be pushed without force; merge origin/${branch} back in`));
+    }
     const check = await repo.check(ctx.ref);
     if (check.code !== 0) {
       ctx.note({ checkOutput: lastLines(check.output, 80) });
@@ -86,6 +94,15 @@ export async function checkStage(ctx: RunContext): Promise<void> {
     rethrowTransient(e);
     await ctx.fail(stage, `error: ${(e as Error).message}`);
   }
+}
+
+/** What the checks follow-up gets for a diverged branch: what happened and how to mend it without force. */
+export function divergedNote(branch: string, missing: number): string {
+  return [
+    `The branch ${branch} has diverged from origin/${branch}: origin has ${missing} commit${missing === 1 ? "" : "s"} the worktree's HEAD lacks, usually because pushed commits were rebased, reset or amended.`,
+    `The runner never force-pushes, so this can't be pushed. Run git merge origin/${branch} in the worktree (resolve any conflicts keeping the latest work) and commit the merge, so the branch contains every pushed commit again; check with git log --oneline origin/${branch}..HEAD and HEAD..origin/${branch} (the second must be empty).`,
+    "Don't reset to origin or force anything. To bring main in, merge origin/main; never rebase.",
+  ].join("\n");
 }
 
 /**

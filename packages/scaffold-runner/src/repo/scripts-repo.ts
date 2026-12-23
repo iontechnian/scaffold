@@ -108,6 +108,14 @@ export class ScriptsRepo implements Repo {
     return { result: "conflict", conflicted: files.split("\n") };
   }
 
+  async divergedFromOrigin(ref: string) {
+    const wt = this.worktree(ref);
+    const remote = `refs/remotes/origin/${await this.branch(ref)}`;
+    const has = await exec("git", ["rev-parse", "-q", "--verify", remote], { cwd: wt, timeoutMs: TIMEOUTS.git });
+    if (has.code !== 0) return 0;
+    return Number(await this.git(wt, ["rev-list", "--count", `HEAD..${remote}`])) || 0;
+  }
+
   async mergeState(ref: string): Promise<MergeState> {
     const wt = this.worktree(ref);
     const head = await exec("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });

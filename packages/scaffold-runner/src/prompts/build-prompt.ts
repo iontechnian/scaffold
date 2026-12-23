@@ -61,9 +61,16 @@ export function buildReply(structured: unknown): BuildReply {
   return reply;
 }
 
-/** What every build and follow-up agent must not do, since the runner does it. */
-export const RUNNER_OWNS =
-  "Commit your work but don't push, open or merge a PR, run /code-review, or change the task's status: the runner checks, pushes, reviews and hands off.";
+/**
+ * How an agent brings main in (RUN-28): a merge commit, never a rewrite. `ship` never force-pushes,
+ * so a rebased or amended branch can't be pushed and the run parks with the work stranded in the
+ * worktree (seen on SCAFF-37). The build, every follow-up and the merge-conflict decision say it.
+ */
+export const MERGE_NOT_REBASE =
+  "To bring main into the branch, git merge origin/main and commit the merge; never rebase, reset or amend commits that are already pushed (on origin/<branch>), because the runner's push is never forced and a rewritten branch can't be pushed.";
+
+/** What every build and follow-up agent must not do, since the runner does it, and how it keeps the branch pushable. */
+export const RUNNER_OWNS = `Commit your work but don't push, open or merge a PR, run /code-review, or change the task's status: the runner checks, pushes, reviews and hands off. ${MERGE_NOT_REBASE}`;
 
 /**
  * Who checks what (decisions.md D91, amended by D92): the agent runs the quick check, the tests of
