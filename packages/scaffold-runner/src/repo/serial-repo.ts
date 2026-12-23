@@ -74,6 +74,9 @@ export class SerialRepo implements Repo {
   isBehindMain(branch: string) {
     return this.serial(() => this.inner.isBehindMain(branch));
   }
+  uncommitted(ref: string) {
+    return this.inner.uncommitted(ref);
+  }
   mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }> {
     // It fetches first, which writes the shared refs.
     return this.serial(() => this.inner.mergeMain(ref));

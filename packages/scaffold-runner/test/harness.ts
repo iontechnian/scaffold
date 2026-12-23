@@ -128,7 +128,15 @@ export class FakeRepo implements Repo {
   async isBehindMain(branch: string) {
     return this.behind.has(branch);
   }
-  async mergeMain() {
+  /** `git status --porcelain` of every worktree. */
+  dirty: string[] = [];
+  async uncommitted() {
+    return this.dirty;
+  }
+  /** The worktrees main was merged into, in order. */
+  mainMerges: string[] = [];
+  async mergeMain(ref: string) {
+    this.mainMerges.push(ref);
     return { result: this.merges.shift() ?? "up-to-date", conflicted: this.conflicted } as { result: MainMerge; conflicted: string[] };
   }
   async mergeState() {

@@ -14,6 +14,14 @@ export interface MergeState {
   containsMain: boolean;
 }
 
+/**
+ * `git fetch` failed while merging main in: usually GitHub briefly unreachable, so the caller retries
+ * rather than parking (RUN-27).
+ */
+export class FetchError extends Error {
+  override name = "FetchError";
+}
+
 /** What a merge-conflict decision agent gets (runner.md §6: both diffs and the conflict), each clipped. */
 export interface ConflictCase {
   /** The branch's own changes since it and main parted (`merge-base..HEAD`), to the conflicted files. */
@@ -53,7 +61,9 @@ export interface Repo {
   changedPaths(ref: string): Promise<string[]>;
   /** Whether `origin/<branch>` lacks commits of `origin/main` (after a fetch). */
   isBehindMain(branch: string): Promise<boolean>;
-  /** Merges `origin/main` into the worktree's branch; a conflict is left in place for the agent. */
+  /** The worktree's uncommitted changes, untracked files included (`git status --porcelain`, as `ship` checks). */
+  uncommitted(ref: string): Promise<string[]>;
+  /** Merges `origin/main` into the worktree's branch; a conflict is left in place for the agent. A failed fetch throws `FetchError`. */
   mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }>;
   /** The merge state of the worktree (after a decision agent said it resolved a conflict). */
   mergeState(ref: string): Promise<MergeState>;
