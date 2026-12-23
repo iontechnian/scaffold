@@ -65,6 +65,12 @@ export interface Repo {
   uncommitted(ref: string): Promise<string[]>;
   /** Merges `origin/main` into the worktree's branch; a conflict is left in place for the agent. A failed fetch throws `FetchError`. */
   mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }>;
+  /**
+   * How many commits `origin/<branch>` has that the worktree's HEAD lacks (after `mergeMain`'s fetch):
+   * more than 0 means the branch was rewritten (rebased, reset, amended) or someone else pushed, and
+   * `ship`, which never forces, can't push it (RUN-28). 0 when the branch isn't on origin yet.
+   */
+  divergedFromOrigin(ref: string): Promise<number>;
   /** The merge state of the worktree (after a decision agent said it resolved a conflict). */
   mergeState(ref: string): Promise<MergeState>;
   /** `git merge --abort` when a merge is in progress (a parked conflict leaves the worktree clean). */

@@ -139,6 +139,11 @@ export class FakeRepo implements Repo {
     this.mainMerges.push(ref);
     return { result: this.merges.shift() ?? "up-to-date", conflicted: this.conflicted } as { result: MainMerge; conflicted: string[] };
   }
+  /** Commits on origin/<branch> the worktree lacks (a rewritten branch), per worktree. */
+  diverged = new Map<string, number>();
+  async divergedFromOrigin(ref: string) {
+    return this.diverged.get(ref) ?? 0;
+  }
   async mergeState() {
     return this.merge;
   }

@@ -81,6 +81,9 @@ export class SerialRepo implements Repo {
     // It fetches first, which writes the shared refs.
     return this.serial(() => this.inner.mergeMain(ref));
   }
+  divergedFromOrigin(ref: string) {
+    return this.inner.divergedFromOrigin(ref);
+  }
   mergeState(ref: string): Promise<MergeState> {
     return this.inner.mergeState(ref);
   }
