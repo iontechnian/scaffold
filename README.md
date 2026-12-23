@@ -16,7 +16,8 @@ packages/
   platform-mcp/    MCP layer for every tool: run(), the instructions preamble, createMcpServer(scaffold, modules)
   tasker-core/     domain model, storage (Kysely on Postgres), service layer, tests
   tasker-mcp/      Tasker's MCP tools as an McpModule (taskerMcp), and a Tasker-only createMcpServer(svc) for tests
-  scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp), web UI host, token auth, scaffold-admin CLI, Dockerfile
+  scaffold-server/ HTTP API, the scaffold MCP server (over HTTP at /mcp), web UI host, token auth, host commands (init, migrate, reset-admin), scaffold-admin CLI, Dockerfile
+  scaffold-cli/    the `scaffold` command: login profiles, token and user commands over HTTP, `scaffold server ...`
   scaffold-web/    React UI: board, list, task drawer, live activity feed
 ```
 
@@ -147,16 +148,25 @@ One container serves the web UI, the REST API and an MCP endpoint (`/mcp`, Strea
 
 ```sh
 docker compose up -d --build                     # the server plus Postgres, port 4317 (set SCAFFOLD_DB_PASSWORD first)
-docker compose exec tasker scaffold-admin token create alice --role admin --name "Alice"
-docker compose exec tasker scaffold-admin token create bob --name "Bob"
-docker compose exec tasker scaffold-admin token create bob-claude --agent --for bob --name "Bob's Claude"
+docker compose exec tasker scaffold server init --admin alice --name "Alice"   # asks for her password, prints a CLI token
 ```
+
+Then, from any machine with the CLI (`npm i -g @scaffold/cli`, or `node packages/scaffold-cli/dist/main.js` in a checkout):
+
+```sh
+scaffold login http://<host>:4317                # paste the token init printed; stored in ~/.scaffold/cli.json (mode 600)
+scaffold user create bob --name "Bob"            # asks for Bob's first password
+scaffold token create bob-claude --issue --agent --for bob --name "Bob's Claude"
+scaffold whoami                                  # --profile <name> picks another instance; SCAFFOLD_URL/SCAFFOLD_TOKEN override
+```
+
+`scaffold token list | create | revoke` and `scaffold user list | create | disable | enable | reset-password` go over the HTTP API with the profile's token, so the server checks admin operations as for any caller; they print a short table, or the server's DTO with `--json`. Use a person's token (the one `server init` or `server reset-admin` prints, or one an admin issues with `scaffold token create <you> --issue`): agent tokens can't manage tokens or users. `scaffold server init | start | migrate | reset-admin <user> | import-sqlite <file>` are the host commands: they run scaffold-server's own bin beside the database (`SCAFFOLD_DATABASE_URL`, no token), so they work where the server is installed, e.g. in its container. Locked out? `docker compose exec tasker scaffold server reset-admin alice` sets a new password, makes her an enabled admin and prints a new CLI token.
 
 **Roles.** Each token is `member` (the default) or `admin` (`--role admin`). Members can do everything except the admin-only operations: changing playbooks, process settings and custom prompts, archiving or unarchiving spaces and custom fields, deleting statuses, and managing other people's tokens. They get `403 FORBIDDEN` with a hint for those. Members can act only as the agent personas they registered themselves or as shared ones (the built-in prompts' `planner` and `reviewer`); admins can act as any. A persona belongs to the connection that registered it: a persona Bob registers with his own token is Bob's. An agent token created for a human with `--for` (`token create bob-claude --agent --for bob`) works for that human: Bob and `bob-claude` share their personas (each can act as and update those the other registered), and `get_overview` shows the link as `you.works_for` and the agent's `owner`. An agent token created without `--for` keeps its own personas, apart from any human's, and only it and admins can act as it. A token for a persona someone already registered needs `--for` naming that persona's human, so registering a name first can't claim someone else's token. `get_overview` shows the caller's role as `you.role`. Tokens issued before roles existed became admin tokens when the database was migrated. `scaffold-admin` itself and `SCAFFOLD_AUTH=none` always act as admins.
 
 Each token is printed once; only its hash is stored. Every request needs `Authorization: Bearer <token>` and runs as that token's actor, so all activity is attributed to the right person or agent.
 
-- **Humans** open `http://<host>:4317` and paste their token on the sign-in screen.
+- **Humans** open `http://<host>:4317` and sign in with a username and password (decisions.md D87); the web app keeps no token. An admin adds people on the Users screen (the people icon next to their name in the sidebar), where they also reset passwords and disable or enable users; everyone changes their own password with the key icon there, and signs out beside it. The first admin comes from `scaffold server init`; admins add the others there or with `scaffold user create`.
 - **Agents** connect over HTTP. With Claude Code:
   ```sh
   claude mcp add --transport http scaffold http://<host>:4317/mcp --header "Authorization: Bearer scf_..."
@@ -172,7 +182,7 @@ Each token is printed once; only its hash is stored. Every request needs `Author
 
 ### Moving a SQLite tracker to Postgres
 
-scaffold no longer opens SQLite databases (decisions.md D86). `scaffold-server import-sqlite <file>` copies one written by the last SQLite build into an empty Postgres database, once (it becomes `scaffold server import-sqlite` when the `scaffold` CLI exists, and is removed once the trackers have moved). It opens the SQLite file read-only and changes nothing in it. Into a database with no tables it first runs the migrations the SQLite file records; it refuses a database that has rows, or whose migrations differ from the file's; it copies every table in one transaction and prints the row counts of both sides per table, rolling everything back if any differ. `--data-dir <old dir>` also copies Docs' files into `SCAFFOLD_DATA_DIR` (default `~/.scaffold/data`). It needs the optional dependency `better-sqlite3`, which `npm install` adds where it can (prebuilt for Windows, macOS and Linux on x64 and arm64).
+scaffold no longer opens SQLite databases (decisions.md D86). `scaffold-server import-sqlite <file>` copies one written by the last SQLite build into an empty Postgres database, once (`scaffold server import-sqlite <file>` through the CLI; it is removed once the trackers have moved). It opens the SQLite file read-only and changes nothing in it. Into a database with no tables it first runs the migrations the SQLite file records; it refuses a database that has rows, or whose migrations differ from the file's; it copies every table in one transaction and prints the row counts of both sides per table, rolling everything back if any differ. `--data-dir <old dir>` also copies Docs' files into `SCAFFOLD_DATA_DIR` (default `~/.scaffold/data`). It needs the optional dependency `better-sqlite3`, which `npm install` adds where it can (prebuilt for Windows, macOS and Linux on x64 and arm64).
 
 For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaffold/tasker/blobs`), from an up-to-date checkout:
 

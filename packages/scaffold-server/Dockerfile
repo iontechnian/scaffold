@@ -23,6 +23,7 @@ COPY packages/scaffold-server/package.json packages/scaffold-server/
 COPY packages/scaffold-web/package.json packages/scaffold-web/
 # The runner (RUN-5) runs in sandboxes, not in this image: listed so `npm ci` matches the lockfile.
 COPY packages/scaffold-runner/package.json packages/scaffold-runner/
+COPY packages/scaffold-cli/package.json packages/scaffold-cli/
 # Storybook (dev only, nothing of it ships): listed so `npm ci` matches the lockfile.
 COPY packages/storybook/package.json packages/storybook/
 RUN npm ci --no-audit --no-fund
@@ -78,9 +79,14 @@ COPY --from=build /app/packages/scaffold-server/package.json packages/scaffold-s
 COPY --from=build /app/packages/scaffold-server/dist packages/scaffold-server/dist
 # diagram-web needs no runtime COPY: Vite bundles it into scaffold-web's dist.
 COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist
-# scaffold-admin, plus tasker-admin as the old name for it.
-RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
- && chmod +x /usr/local/bin/scaffold-admin \
+# The scaffold CLI (D89), so `docker compose exec tasker scaffold server init --admin <you>` sets up an instance.
+COPY --from=build /app/packages/scaffold-cli/package.json packages/scaffold-cli/
+COPY --from=build /app/packages/scaffold-cli/dist packages/scaffold-cli/dist
+# scaffold, scaffold-server (its host commands) and scaffold-admin, plus tasker-admin as the old name for it.
+RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-cli/dist/main.js "$@"\n' > /usr/local/bin/scaffold \
+ && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/index.js "$@"\n' > /usr/local/bin/scaffold-server \
+ && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
+ && chmod +x /usr/local/bin/scaffold /usr/local/bin/scaffold-server /usr/local/bin/scaffold-admin \
  && ln -s scaffold-admin /usr/local/bin/tasker-admin \
  && mkdir -p /data && chown node:node /data
 USER node

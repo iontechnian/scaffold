@@ -61,3 +61,6 @@ export type { GitHubConnectionDTO, GitHubConnectionStatus, GitHubConnectionSumma
 
 /** The runner module's DTO types, from runner-core (RUN-7). */
 export type { RunDecisionDTO, RunDTO, RunnerDTO, RunnerSpaceDTO, RunnerStatus, RunQuestionDTO, RunStageDTO, RunStageKind, RunStageStatus, RunStatus, UsageDTO, UsageSummaryDTO, RunnerUsageDTO, OpenRunUsageDTO } from "@scaffold/runner-core";
+
+/** Users and sessions (PLAT-16/PLAT-17, decisions.md D87), from platform-core. */
+export type { ChangePasswordInput, CreateUserInput, ResetPasswordInput, SessionDTO, SignInInput, UserDTO } from "@scaffold/platform-core";

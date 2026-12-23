@@ -43,7 +43,9 @@ export function SecretDialog({ created, onClose }: { created: CreatedToken; onCl
             </div>
           </>
         ) : (
-          <p className="settings-help">Paste it into the web app's sign-in screen.</p>
+          <p className="settings-help">
+            It's for scripts and the API: send it as <code>Authorization: Bearer &lt;token&gt;</code>. People sign in to the web app with a username and password instead; an admin creates one on the Users screen (or with <code>POST /api/users</code>).
+          </p>
         )}
         <footer>
           <button type="button" className="btn primary" onClick={onClose}>

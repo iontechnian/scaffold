@@ -1,0 +1,29 @@
+{
+  "name": "@scaffold/cli",
+  "version": "0.1.0",
+  "description": "The scaffold command: sign in to a scaffold instance and manage its tokens and users over HTTP, and run the server's host commands (docs/suite/instance.md \u00a74).",
+  "type": "module",
+  "bin": {
+    "scaffold": "./dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --config ../../vitest.config.mjs"
+  },
+  "devDependencies": {
+    "@scaffold/platform-core": "0.1.0",
+    "@scaffold/tasker-core": "0.1.0",
+    "@types/node": "^26.6.6",
+    "@types/pg": "^8.15.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "hono": "^4.13.17",
+    "pg": "^8.23.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.1.0",
+    "zod": "^4.6.7"
+  }
+}

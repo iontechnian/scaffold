@@ -108,7 +108,7 @@ try {
     if (!ROLES.includes(role)) throw new ScaffoldError("VALIDATION", `Unknown role "${values.role}".`, `Use --role ${ROLES.join(" or ")}.`);
     const t = await svc.services.tokens.createToken({ actor: arg, kind: (values.agent ? "agent" : "human") as ActorKind, role, display_name: values.name, label: values.label, owner: values.for });
     console.log(`Token for ${t.actor} (${t.actor_kind}, ${t.role}${t.owner ? `, works for ${t.owner}` : ""}), id ${t.id}. Shown once; store it now:\n\n  ${t.token}\n`);
-    console.log(t.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "Paste it into the web UI sign-in screen.");
+    console.log(t.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "It's for scripts and the API: send it as Authorization: Bearer <token>. People sign in to the web app with a username and password; create one on the Users screen or with POST /api/users.");
   } else if (group === "token" && cmd === "list") {
     table((await svc.services.tokens.listTokens({ includeRevoked: values.all })).map((t) => ({ id: t.id, actor: t.actor, kind: t.actor_kind, role: t.role, works_for: t.owner, label: t.label, created: t.created_at.slice(0, 16), last_used: t.last_used_at?.slice(0, 16), revoked: t.revoked_at?.slice(0, 16) })));
   } else if (group === "token" && cmd === "revoke" && (arg || values.user)) {
