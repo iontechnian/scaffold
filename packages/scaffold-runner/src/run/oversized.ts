@@ -3,6 +3,7 @@ import { oversizedTaskCase, type OversizedTrigger } from "../decisions/oversized
 import type { z } from "zod";
 import type { splitPart } from "../decisions/oversized-task.js";
 import { park } from "./park.js";
+import { withoutTags } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 import type { RunContext } from "./run-context.js";
 
@@ -44,7 +45,7 @@ export async function splitTask(ctx: RunContext, why: string, parts: z.infer<typ
   await api.addComment(
     ctx.ref,
     [
-      `**The runner split ${ctx.ref}** (${ctx.label}): ${why}. A decision agent split it into subtasks:`,
+      `**The runner split ${ctx.ref}** (${ctx.label}): ${withoutTags(why)}. A decision agent split it into subtasks:`,
       "",
       list,
       "",
@@ -82,11 +83,13 @@ export async function releaseToTodo(ctx: RunContext): Promise<void> {
  * agent before parking. `split` acts through `splitTask`. `park` (or an invalid reply) parks as
  * before, with the agent's reason. A stop leaves the run as it was: the next drive asks again.
  */
-export async function oversizedOrPark(ctx: RunContext, why: string, trigger: OversizedTrigger): Promise<void> {
+export async function oversizedOrPark(ctx: RunContext, why: string, trigger: OversizedTrigger, short?: string): Promise<void> {
   const since = ctx.run.stages.at(-1)?.ended_at ?? null;
   const d = await decide(ctx, oversizedTaskCase(ctx.task, ctx.run.stages, trigger, ctx.run.pr, since));
   if (d.kind === "aborted") return;
-  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`, { question: true });
-  if (d.reply.decision !== "split") return park(ctx, `${why}; a decision agent parked it: ${d.reply.reason}`, { question: true });
+  // The heading's short form (RUN-29) keeps the decision agent's reason; the build's answer is the detail under it.
+  const parkWith = (said: string) => park(ctx, `${why}; ${said}`, { question: true, ...(short ? { short: `${short}; ${said}` } : {}) });
+  if (d.kind === "park") return parkWith(`a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
+  if (d.reply.decision !== "split") return parkWith(`a decision agent parked it: ${d.reply.reason}`);
   await splitTask(ctx, why, d.reply.payload.tasks, d.reply.reason);
 }

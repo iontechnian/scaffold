@@ -113,7 +113,7 @@ export function stuckCase(task: Pick<TaskView, "ref" | "title" | "description">,
       clip(history, 8_000),
     ].join("\n"),
     guide: [
-      "- **park**: the person has to look: a failure in the task's own code the follow-ups couldn't fix, a missing decision, or an environment problem that won't pass by itself. Your reason becomes the question the person reads, so say what failed and whether it looks like the task's code or the environment.",
+      "- **park**: the person has to look: a failure in the task's own code the follow-ups couldn't fix, a missing decision, or an environment problem that won't pass by itself. Your reason becomes the question the person reads, beside the last failure the comment already shows: in at most about three sentences, say whether it looks like the task's code or the environment and what the person should do, without restating the failures.",
       "- **split**: only when the task really is several pieces of work, each buildable and checkable on its own, and its size is why it doesn't get there. payload.tasks: the parts in build order, each with a title, a description with its own \"Done when:\" line, and after_previous when it needs the part before it. They become subtasks of the task, which waits for them. Don't split for failures that aren't the task's.",
       handBack
         ? "- **hand_back**: the code looks sound and the failures are the environment's and likely to pass later (timeouts under load, a flaky test). The task goes back to To Do for one more attempt, with your reason as a comment. Only once per task."

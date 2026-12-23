@@ -187,6 +187,57 @@ describe("follow-ups and parking", () => {
     expect((await lastComment("WEB-1")).body).toContain("The task doesn't say which form.");
   });
 
+  it("a build agent that answers already_done: one short comment, the task in review, no decision agent, check or review, the run closed (RUN-29)", async () => {
+    h = await harness({ merges: true });
+    h.repo.diffText = "";
+    h.agents.builds.push({ structured: { status: "already_done", summary: "Its subtasks WEB-3 and WEB-4 are merged, and main signs in as Done when says." } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run).toMatchObject({ status: "closed", pr: null });
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded"]);
+    expect(run!.stages[1]!.summary).toBe("briefing: yes; already done: Its subtasks WEB-3 and WEB-4 are merged, and main signs in as Done when says.");
+    expect(h.agents.decisionRequests).toEqual([]);
+    expect(h.agents.reviewRequests).toEqual([]);
+    expect(h.repo.checked).toEqual([]);
+    expect(h.gh.merged).toEqual([]);
+    const t = await task("WEB-1");
+    expect(t.status_category).toBe("review");
+    expect(t.lease_owner).toBeNull();
+    const runnerComments = t.comments.filter((c) => c.body.includes("WEB-1**"));
+    expect(runnerComments).toHaveLength(1);
+    expect(runnerComments[0]).toMatchObject({ kind: "result" });
+    expect(runnerComments[0]!.body).toBe(
+      "**Nothing to build for WEB-1** (run 1 of WEB-1): Its subtasks WEB-3 and WEB-4 are merged, and main signs in as Done when says.\n\nMove it to Done if you agree, or back to To Do to have the runner try again.",
+    );
+    expect(h.repo.worktrees.has("WEB-1")).toBe(false);
+  });
+
+  it("an already_done answer over work that isn't on main is built as done, so the work isn't dropped (RUN-29)", async () => {
+    h = await harness({ merges: true });
+    // The branch has commits off main (an earlier attempt's, or the agent's own before a restart).
+    h.agents.builds.push({ structured: { status: "already_done", summary: "Done when is met." } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("merged");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect((await task("WEB-1")).comments.some((c) => c.body.includes("Nothing to build"))).toBe(false);
+  });
+
+  it("an already_done build whose move to review the evidence gate refuses parks with a question instead of closing (RUN-29)", async () => {
+    h = await harness();
+    await h.svc.services.processSettings.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: true });
+    h.repo.diffText = "";
+    h.agents.builds.push({ structured: { status: "already_done", summary: "Merged by WEB-3." } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    const c = await lastComment("WEB-1");
+    expect(c.kind).toBe("question");
+    expect(c.body).toContain("nothing to build, but the task couldn't move to review");
+    expect(c.body).toContain("The build agent found nothing to build: Merged by WEB-3.");
+    expect((await task("WEB-1")).comments.some((x) => x.body.includes("**Nothing to build"))).toBe(false);
+  });
+
   it("a space that requires evidence keeps the runner from merging without it", async () => {
     h = await harness({ merges: true });
     await h.svc.services.processSettings.setProcessSetting({ space: "WEB", name: "evidence_required_for_review", value: true });

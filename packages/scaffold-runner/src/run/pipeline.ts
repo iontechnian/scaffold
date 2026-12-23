@@ -1,3 +1,4 @@
+import { alreadyDone } from "./already-done.js";
 import { buildStage } from "./build-stage.js";
 import { budgetFor } from "./budget.js";
 import { checkStage } from "./check-stage.js";
@@ -16,9 +17,10 @@ import { stopForTask, taskMoved } from "./task-signal.js";
 
 /**
  * Steps that start no agent and spend nothing, so the budgets aren't checked before them: closing a
- * stage a restart cut short, and handing off work that already passed its checks and review.
+ * stage a restart cut short, handing off work that already passed its checks and review, and closing
+ * a run whose build found nothing to build (RUN-29).
  */
-const BUDGET_FREE = new Set(["close-interrupted", "hand-off", "finish-hand-off"]);
+const BUDGET_FREE = new Set(["close-interrupted", "hand-off", "finish-hand-off", "already-done"]);
 
 /**
  * Drives one active run through its stages (runner.md §5) until it is `waiting` or ended. Each step
@@ -60,7 +62,7 @@ export class RunPipeline {
         const moved = taskMoved(task);
         if (moved) return void (await stopForTask(ctx, moved));
         // Renew the lease at every stage; a task in review (catching up a waiting PR) is leased too.
-        if (step.kind !== "park") await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
+        if (step.kind !== "park" && step.kind !== "already-done") await api.claimTask(task.ref, config.leaseMinutes).catch((e) => this.deps.log.error(`${ctx.label}: lease not renewed: ${(e as Error).message}`));
       }
       if (stop()) return;
       // A park already due keeps its own reason (below).
@@ -115,13 +117,16 @@ export class RunPipeline {
         case "finish-hand-off":
           await finishHandOff(ctx);
           return;
+        case "already-done":
+          await alreadyDone(ctx, step.summary);
+          return;
         case "park":
           // Past a budget the park's own reason comes first, with the budget's numbers after it, and
           // no decision agent is asked (oversized or stuck): there is nothing left to spend on it.
-          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`, { question: step.question });
-          else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized);
-          else if (step.stuck) await stuckOrPark(ctx, step.reason, step.stuck);
-          else await park(ctx, step.reason, { question: step.question });
+          if (budget.over) await park(ctx, `${step.reason}; also ${budget.over}`, { question: step.question, ...(step.short ? { short: `${step.short}; also ${budget.over}` } : {}) });
+          else if (step.oversized) await oversizedOrPark(ctx, step.reason, step.oversized, step.short);
+          else if (step.stuck) await stuckOrPark(ctx, step.reason, step.stuck, step.short);
+          else await park(ctx, step.reason, { question: step.question, short: step.short });
           return;
       }
     }

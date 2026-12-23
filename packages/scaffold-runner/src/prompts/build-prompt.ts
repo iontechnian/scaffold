@@ -19,8 +19,12 @@ export interface BuildPromptInput {
 export const BUILD_REPLY_SCHEMA = {
   type: "object",
   properties: {
-    status: { type: "string", enum: ["done", "blocked"], description: "done: the work is committed in the worktree. blocked: it can't be done as described; say why in summary." },
-    summary: { type: "string", description: "What changed, or why it is blocked, in a few sentences." },
+    status: {
+      type: "string",
+      enum: ["done", "blocked", "already_done"],
+      description: "done: the work is committed in the worktree. blocked: it can't be done as described; say why in summary. already_done (first build only): nothing needs building because the task's Done when is already met on main; say how you checked in summary.",
+    },
+    summary: { type: "string", description: "What changed, why it is blocked, or how you checked it is already done, in a few sentences." },
     disputed: {
       type: "array",
       description: "Review findings you left unchanged because you think they are wrong or out of scope, each with why.",
@@ -41,7 +45,8 @@ export const BUILD_REPLY_SCHEMA = {
 } as const;
 
 export interface BuildReply {
-  status: "done" | "blocked";
+  /** `already_done` (RUN-29): the task's Done when is met already, nothing built; the runner closes the run without a check, review or hand-off. */
+  status: "done" | "blocked" | "already_done";
   summary: string;
   disputed?: { finding: string; reason: string }[];
   /** Checklist items the agent reports finished, and left open with why (RUN-25); absent when it said nothing about them. */
@@ -52,7 +57,7 @@ export interface BuildReply {
 /** Reads a build agent's structured answer; anything malformed counts as blocked. */
 export function buildReply(structured: unknown): BuildReply {
   const r = structured as Partial<BuildReply> | null;
-  if (!r || (r.status !== "done" && r.status !== "blocked") || typeof r.summary !== "string") return { status: "blocked", summary: "The agent's answer didn't match the expected shape." };
+  if (!r || (r.status !== "done" && r.status !== "blocked" && r.status !== "already_done") || typeof r.summary !== "string") return { status: "blocked", summary: "The agent's answer didn't match the expected shape." };
   const raw = structured as { checklist_done?: unknown; checklist_left?: unknown };
   const reply: BuildReply = { status: r.status, summary: r.summary, disputed: Array.isArray(r.disputed) ? r.disputed.filter((d) => d && typeof d.finding === "string") : [] };
   if (Array.isArray(raw.checklist_done)) reply.checklistDone = raw.checklist_done.filter((d): d is string => typeof d === "string");
@@ -93,6 +98,14 @@ export const CHECKLIST_FOLLOW_UP =
   "If the task has a checklist, tick the items this work finishes with edit_checklist, and in your answer list every item now finished under checklist_done and each still open, with why, under checklist_left.";
 
 /**
+ * The `already_done` answer (RUN-29): a task whose Done when is met already (its subtasks merged,
+ * another PR) has nothing to build, and isn't blocked either; the runner moves it to review with one
+ * short comment, without a decision agent, check, review or hand-off.
+ */
+export const ALREADY_DONE_NOTE =
+  "If nothing needs building because the task's Done when is already met on main (by its merged subtasks or another PR, say), commit nothing and answer with status already_done, saying how you checked in a few sentences.";
+
+/**
  * The first build agent's prompt (decisions.md D76 (5)): short, naming the task, the workflow and
  * the docs the task names; the briefing (RUN-8) after it.
  */
@@ -104,6 +117,8 @@ export function buildPrompt(i: BuildPromptInput): string {
     `${RUNNER_OWNS} Before you finish: ${AGENT_CHECK} Write the PR body (summary, how it was checked) to ${i.bodyFile}.`,
     "If the task can't be built as described (too thin, blocked, much bigger than described), stop and answer with status blocked and why.",
   ];
+  // Not on a later attempt: the earlier one's work is unmerged, so it goes through the checks and the hand-off (RUN-29).
+  if (!i.earlier) lines.push(ALREADY_DONE_NOTE);
   if (i.checklist) lines.push(CHECKLIST_NOTE);
   if (i.earlier) lines.push(`An earlier attempt was parked and left work (${i.earlier}): read the task's latest comments, the runner's question and its answer included, and build on that work.`);
   if (docs.length) lines.push(`Design notes and decisions the task names: ${docs.join(", ")}.`);

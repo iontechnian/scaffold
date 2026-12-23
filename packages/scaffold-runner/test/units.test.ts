@@ -6,7 +6,9 @@ import { readRunnerConfig } from "../src/config/runner-config.js";
 import { priorSessionUsage, sessionTotals } from "../src/agents/session-usage.js";
 import { reviewEffort } from "../src/review/review-effort.js";
 import { namedDocs } from "../src/prompts/named-docs.js";
-import { buildPrompt, buildReply } from "../src/prompts/build-prompt.js";
+import { ALREADY_DONE_NOTE, BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../src/prompts/build-prompt.js";
+import { parkText } from "../src/run/park.js";
+import { withoutTags } from "../src/run/stage-summaries.js";
 import { findingsComment, reviewFindings } from "../src/review/findings.js";
 import { GhCli, MAX_FAILED_CHECK_POLLS, checksOutcome } from "../src/github/gh-cli.js";
 import { commandEnv, exec } from "../src/exec.js";
@@ -87,6 +89,34 @@ describe("prompts", () => {
   it("treats a malformed build answer as blocked", () => {
     expect(buildReply({ status: "done", summary: "ok" })).toEqual({ status: "done", summary: "ok", disputed: [] });
     expect(buildReply("nonsense").status).toBe("blocked");
+  });
+  it("offers already_done in the build answer and prompt (RUN-29)", () => {
+    expect(BUILD_REPLY_SCHEMA.properties.status.enum).toContain("already_done");
+    expect(buildReply({ status: "already_done", summary: "Merged by WEB-3." })).toMatchObject({ status: "already_done", summary: "Merged by WEB-3." });
+    const p = buildPrompt({ ref: "WEB-1", worktree: "/w", branch: "b", description: null, bodyFile: "/s/pr.md", briefing: null });
+    expect(p).toContain(ALREADY_DONE_NOTE);
+    // Not on a later attempt, whose earlier work is unmerged.
+    expect(buildPrompt({ ref: "WEB-1", worktree: "/w", branch: "b", description: null, bodyFile: "/s/pr.md", briefing: null, earlier: "https://github.com/acme/web/pull/1" })).not.toContain(ALREADY_DONE_NOTE);
+  });
+});
+
+describe("park comments (RUN-29)", () => {
+  it("leaves the runner's internal tags out of text for the person", () => {
+    expect(withoutTags("build failed: briefing: yes; blocked: Two.")).toBe("build failed: blocked: Two.");
+    expect(withoutTags("briefing: no; agent error: x")).toBe("agent error: x");
+    expect(withoutTags("build failed: resumed; blocked: x")).toBe("build failed: blocked: x");
+    expect(withoutTags("the briefing: yes; said so")).toBe("the briefing: yes; said so");
+  });
+
+  it("shows each piece of text once: the short heading over the detail, or the reason alone", () => {
+    expect(parkText("build failed: briefing: yes; blocked: Long answer…", "The build agent stopped: Long answer in full.", "build failed: the build agent answered blocked")).toEqual({
+      heading: "build failed: the build agent answered blocked",
+      detail: "The build agent stopped: Long answer in full.",
+    });
+    // Without a detail (notes lost) the reason is the heading, without its tags.
+    expect(parkText("build failed: briefing: yes; blocked: Answer.", undefined, "build failed: the build agent answered blocked")).toEqual({ heading: "build failed: blocked: Answer.", detail: null });
+    // A detail the heading holds already isn't repeated.
+    expect(parkText("check failed: no PR to hand off", "no PR to hand off")).toEqual({ heading: "check failed: no PR to hand off", detail: null });
   });
 });
 

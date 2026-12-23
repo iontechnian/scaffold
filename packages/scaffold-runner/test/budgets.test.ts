@@ -107,7 +107,9 @@ describe("budgets, end to end", () => {
     expect(run!.status).toBe("parked");
     expect(h.agents.decisionRequests).toEqual([]);
     const body = (await h.svc.services.tasks.getTask({ task: "WEB-1" })).comments.at(-1)!.body;
-    expect(body).toMatch(/: build failed: .*blocked: This is two tasks\.; also budget per run reached: this run \(run 1 of WEB-1\) has cost \$0\.50/);
+    expect(body).toMatch(/: build failed: the build agent answered blocked; also budget per run reached: this run \(run 1 of WEB-1\) has cost \$0\.50/);
+    // The build agent's answer once, under the heading (RUN-29).
+    expect(body.split("This is two tasks.")).toHaveLength(2);
   });
 
   it("the oversized-task decision agent is capped at what is left", async () => {

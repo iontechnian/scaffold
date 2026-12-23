@@ -4,7 +4,7 @@
 // decision recorded on its run.
 import { DECISION_POINTS } from "@scaffold/runner-core";
 import { afterEach, describe, expect, it } from "vitest";
-import { DECISION_PROMPT_START } from "../src/decisions/decide.js";
+import { DECISION_PROMPT_START, REASON_RULE } from "../src/decisions/decide.js";
 import { MERGE_CONFLICT_SCHEMA, mergeConflictCase, mergeConflictReply } from "../src/decisions/merge-conflict.js";
 import { OVERLAPPING_TASKS_SCHEMA, decideOverlap, overlappingTasksReply } from "../src/decisions/overlapping-tasks.js";
 import { OVERSIZED_TASK_SCHEMA, oversizedTaskCase, oversizedTaskReply } from "../src/decisions/oversized-task.js";
@@ -325,6 +325,33 @@ describe("oversized_task: a blocked build", () => {
     expect(t.subtasks.map((s) => s.title)).toEqual(["Login form", "Session store"]);
   });
 
+  it("park: the comment shows the build agent's answer once, the decision agent's reason, and no internal tags (RUN-29)", async () => {
+    h = await harness();
+    const answer = "This is two tasks: a form and a session store, and the description doesn't say which comes first.";
+    h.agents.builds.push({ structured: { status: "blocked", summary: answer } });
+    h.agents.decisions.push({ structured: { decision: "park", reason: "Say which part comes first, then move it back to To Do." } });
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("parked");
+    // The stage summary keeps the tag; the comment doesn't.
+    expect(run!.stages.at(-1)!.summary).toContain("briefing: yes; blocked:");
+    const c = await lastComment("WEB-1");
+    expect(c.kind).toBe("question");
+    expect(c.body.split(answer)).toHaveLength(2);
+    expect(c.body).not.toContain("briefing:");
+    expect(c.body).not.toContain("…");
+    expect(c.body).toContain("**The runner parked WEB-1** (run 1 of WEB-1): build failed: the build agent answered blocked; a decision agent parked it: Say which part comes first");
+    expect(c.body).toContain(`The build agent stopped: ${answer}`);
+  });
+
+  it("the decision prompts ask for a short reason that doesn't restate the case (RUN-29)", async () => {
+    h = await harness();
+    h.agents.builds.push({ structured: { status: "blocked", summary: "Two tasks." } });
+    await h.runner.tick();
+    const prompt = h.agents.decisionRequests[0]!.prompt;
+    expect(prompt).toContain(REASON_RULE);
+    expect(prompt).toContain("at most about three sentences");
+  });
 });
 
 describe("stuck: the retry limit (RUN-24)", () => {

@@ -5,7 +5,7 @@ import { BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../prompts/build-pr
 import { followUpPrompt } from "../prompts/follow-up-prompt.js";
 import { noteChecklist } from "./checklist.js";
 import type { RunContext } from "./run-context.js";
-import { stoppedSummary } from "./stage-summaries.js";
+import { SUMMARY, stoppedSummary } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 
 /** Where the build agent writes the PR body: under the state dir, outside the worktree. */
@@ -25,6 +25,19 @@ async function briefing(ctx: RunContext): Promise<string | null> {
     await ctx.deps.api.addComment(ctx.ref, `The runner couldn't fetch the briefing for ${ctx.label}, so the build agent starts without it.`, "progress").catch(() => {});
     return null;
   }
+}
+
+/**
+ * Why an `already_done` answer can't close the run (RUN-29): the run has a PR, or the worktree holds
+ * changes or commits that aren't on main (an earlier attempt's, or the agent's own before a
+ * restart). Null when nothing is unmerged.
+ */
+async function unmergedWork(ctx: RunContext): Promise<string | null> {
+  if (ctx.run.pr) return `the run has a PR (${ctx.run.pr})`;
+  const { repo } = ctx.deps;
+  if ((await repo.uncommitted(ctx.ref)).length) return "the worktree has uncommitted changes";
+  if ((await repo.diff(ctx.ref)).trim()) return "the branch has changes that aren't on main";
+  return null;
 }
 
 /**
@@ -64,6 +77,16 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
+    // Nothing to build (RUN-29): the stage succeeded, and `nextStep` reads the prefix back to close the run (`already-done.ts`).
+    if (reply.status === "already_done") {
+      const held = await unmergedWork(ctx);
+      if (!held) {
+        ctx.note({ alreadyDone: reply.summary });
+        return void (await stage.end("succeeded", `${tag}; ${SUMMARY.alreadyDone}: ${reply.summary}`, extra));
+      }
+      // Work that isn't on main yet would be dropped: build it as done, through the checks and the hand-off.
+      ctx.deps.log.info(`${ctx.label}: the build answered already_done, but ${held}; carrying on as done`);
+    }
     await noteChecklist(ctx, reply);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);
   } catch (e) {

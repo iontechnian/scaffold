@@ -17,6 +17,13 @@ const MAX_INVALID_REPLY = 20_000;
 /** Every decision prompt starts with this, so a decision agent's request is easy to tell apart (tests, logs). */
 export const DECISION_PROMPT_START = "Decision for the scaffold runner";
 
+/**
+ * How long a decision's reason is (RUN-29): the runner puts it in a comment beside the build or
+ * follow-up agent's own answer, so restating that answer said everything twice (seen on SCAFF-31).
+ */
+export const REASON_RULE =
+  "Give the reason in at most about three sentences, for the person who reads the run later: only your decision and what the person should do. Don't restate the case or the build agent's answer; the runner's comment shows it already.";
+
 /** Clips a diff or log for a decision prompt; the agent can read the rest from the repo. */
 export const clip = (text: string, max = 20_000) =>
   text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters cut; read the files themselves in the worktree)` : text || "(empty)";
@@ -77,7 +84,8 @@ function prompt(ctx: RunContext, c: DecisionCase<DecisionReply>): string {
     "## Your reply",
     "",
     c.guide,
-    "Give the reason in a few sentences, for the person who reads the run later. If you can't decide with confidence, or the case needs the person, answer park and say what they should decide.",
+    REASON_RULE,
+    "If you can't decide with confidence, or the case needs the person, answer park and say what they should decide.",
   ].join("\n");
 }
 
