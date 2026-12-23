@@ -15,7 +15,7 @@ import { hashToken } from "./token-hash.js";
 import type { AccessTokenDTO } from "./token.dto.js";
 import type { TokenRepository } from "./token.repository.js";
 import type { CreateTokenInput } from "./token.input.js";
-import type { CreateAgentTokenInput } from "./token.shapes.js";
+import type { CreateAgentTokenInput, CreateCliTokenInput } from "./token.shapes.js";
 
 /** An authenticated bearer token: who it acts as and what it may do. */
 export interface TokenIdentity {
@@ -66,6 +66,24 @@ export class TokenService {
     }
     if (input.role === "admin") requireAdmin(this.scope, "Issuing an admin access token", "scaffold-admin token create --role admin");
     return this.issue({ actor: input.agent, kind: "agent", display_name: input.display_name, label: input.label, role: input.role, owner: me.id }, true);
+  }
+
+  /**
+   * Issue a human token for the calling person themselves, e.g. for `scaffold login` (PLAT-26). The
+   * token and user routes refuse agent tokens (decisions.md D50), so the CLI needs one of these. Its
+   * role is the caller's own or lower: a member can't get an admin token this way.
+   */
+  async createCliToken(input: CreateCliTokenInput): Promise<AccessTokenDTO & { token: string }> {
+    const me = this.scope.actor;
+    if (this.scope.via || me.kind !== "human") {
+      throw new ScaffoldError(
+        "FORBIDDEN",
+        `Only a person can create a CLI token for themselves; ${this.scope.via ?? me.id} is ${this.scope.via ? `acting as ${me.id}` : `a ${me.kind}`}.`,
+        "Create it signed in to the web app as yourself (Access tokens), or ask an admin: `scaffold token create <you> --issue`.",
+      );
+    }
+    if (input.role === "admin") requireAdmin(this.scope, "Creating an admin CLI token", "scaffold token create <you> --issue --role admin");
+    return this.issue({ actor: me.id, kind: "human", label: input.label, role: input.role }, false);
   }
 
   /** Create the token (and its actor if missing); `ownAgentOnly` accepts an existing actor only if it is already the owner's agent. */

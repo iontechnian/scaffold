@@ -17,6 +17,11 @@ export const createAgentTokenShape = {
   role: z.enum(ROLES).optional().describe("What the token may do; default member. Only an admin may create an admin token."),
 };
 
+export const createCliTokenShape = {
+  label: z.string().min(1).max(100).optional().describe('Free-form note about where the token is used, e.g. "laptop".'),
+  role: z.enum(ROLES).optional().describe("What the token may do: your own role or a lower one; default member."),
+};
+
 export const issueTokenShape = {
   actor: z.string().min(1).max(64).describe('Id the token signs in as, e.g. "alice" or "ci-bot"; created if missing.'),
   kind: z.enum(ACTOR_KINDS).optional().describe("human (default) or agent."),
@@ -29,4 +34,6 @@ export const issueTokenShape = {
 export type ListAccessTokensInput = z.infer<z.ZodObject<typeof listAccessTokensShape>>;
 /** Input for createAgentToken: an agent token for the calling human (decisions.md D48 (5)). */
 export type CreateAgentTokenInput = z.infer<z.ZodObject<typeof createAgentTokenShape>>;
+/** Input for createCliToken: a human token for the caller themselves, for `scaffold login` (PLAT-26). */
+export type CreateCliTokenInput = z.infer<z.ZodObject<typeof createCliTokenShape>>;
 export type IssueTokenInput = z.infer<z.ZodObject<typeof issueTokenShape>>;

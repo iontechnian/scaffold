@@ -9,7 +9,7 @@ import type { CommandContext } from "./context.js";
 const describe = (s: SessionDTO) => `${s.actor.id}${s.actor.display_name ? ` (${s.actor.display_name})` : ""}, ${s.actor.kind}, ${s.role}${s.via ? `, acting through ${s.via}` : ""}`;
 
 /** Where a person's token for the CLI comes from: a human token, since the token and user commands refuse agents (D50). */
-const TOKEN_SOURCES = "a person's token: printed by `scaffold server init` or `scaffold server reset-admin`, or issued by an admin with `scaffold token create <you> --issue`";
+const TOKEN_SOURCES = "a person's token: a CLI token from the web app's Access tokens screen, one printed by `scaffold server init` or `scaffold server reset-admin`, or one issued by an admin with `scaffold token create <you> --issue`";
 
 /**
  * `scaffold login <url>` (docs/suite/instance.md §4): asks for a pasted token, checks it against the

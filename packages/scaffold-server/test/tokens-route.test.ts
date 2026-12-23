@@ -162,6 +162,7 @@ describe("access tokens over HTTP", () => {
       expect(list.body).toMatchObject({ error: "FORBIDDEN" });
       expect(list.body.hint).toContain("web app");
       expect((await call(app, "POST", "/api/tokens", token, { agent: "more-claude" })).status).toBe(403);
+      expect((await call(app, "POST", "/api/tokens/cli", token, {})).status).toBe(403);
       expect((await call(app, "POST", "/api/tokens/issue", token, { actor: "eve" })).status).toBe(403);
       expect((await call(app, "DELETE", `/api/tokens/${bobsId}`, token)).status).toBe(403);
     }
@@ -193,6 +194,29 @@ describe("access tokens over HTTP", () => {
     expect(refused.status).toBe(403);
     expect(refused.body.hint).toContain("admin");
     expect((await call(app, "POST", "/api/tokens/issue", carol, { actor: "x", kind: "robot" })).status).toBe(400);
+  });
+
+  it("lets a person create a CLI token for themselves, with their role or a lower one, which the token routes accept (PLAT-26)", async () => {
+    const app = appWith("token");
+    const bob = await issue("bob");
+    const created = await call(app, "POST", "/api/tokens/cli", bob, { label: "laptop" });
+    expect(created.status).toBe(201);
+    expect(created.headers.get("cache-control")).toBe("no-store");
+    expect(created.body).toMatchObject({ actor: "bob", actor_kind: "human", role: "member", owner: null, label: "laptop" });
+    // Unlike an agent token, it may manage Bob's tokens, as `scaffold token` does after `scaffold login`.
+    const listed = await call(app, "GET", "/api/tokens", created.body.token);
+    expect(listed.status).toBe(200);
+    expect(listed.body.map((t: any) => t.label)).toEqual(["laptop", "bob-cli"]);
+    expect((await call(app, "GET", "/api/session", created.body.token)).body).toMatchObject({ actor: { id: "bob", kind: "human" }, role: "member" });
+
+    const raised = await call(app, "POST", "/api/tokens/cli", bob, { role: "admin" });
+    expect(raised.status).toBe(403);
+    expect(raised.body.hint).toContain("admin");
+    expect((await call(app, "POST", "/api/tokens/cli", bob, { role: "owner" })).status).toBe(400);
+
+    const carol = await issue("carol", { role: "admin" });
+    expect((await call(app, "POST", "/api/tokens/cli", carol, { role: "admin" })).body).toMatchObject({ actor: "carol", role: "admin" });
+    expect((await call(app, "POST", "/api/tokens/cli", carol, { role: "member" })).body).toMatchObject({ actor: "carol", role: "member" });
   });
 
   it("works for the signed-in person when SCAFFOLD_AUTH=none", async () => {

@@ -11,6 +11,7 @@ export type {
   CommentDTO,
   CommentKind,
   CreateAgentTokenInput,
+  CreateCliTokenInput,
   EvidenceAssetDTO,
   EvidenceDTO,
   EvidenceLineDTO,

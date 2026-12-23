@@ -16,6 +16,7 @@ const meta = {
       tokens: ({ all, revoked }: { all?: boolean; revoked?: boolean } = {}) => [...(all ? accessTokens : mine), ...(revoked ? [revokedToken] : [])],
       createAgentToken: () => createdToken(),
       issueToken: () => createdToken({ actor: "ci-bot", owner: null }),
+      createCliToken: () => createdToken({ actor: "sam", actor_kind: "human", owner: null, role: "admin", label: "work laptop" }),
       revokeToken: (id: string) => ({ ...accessTokens.find((t) => t.id === id)!, revoked_at: new Date().toISOString() }),
     },
   },
@@ -36,6 +37,15 @@ export const CreateToken: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: "Create token" }));
     await expect(await canvas.findByTestId("token-secret")).toHaveTextContent("scf_story_secret");
+  },
+};
+
+/** A CLI token (PLAT-26) is your own: the dialog shows the `scaffold login` to paste it into. */
+export const CreateCliToken: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: /Create CLI token/ }));
+    await expect(await canvas.findByTestId("token-secret")).toHaveTextContent("scf_story_secret");
+    await expect(await canvas.findByText(/^scaffold login http/)).toBeVisible();
   },
 };
 
