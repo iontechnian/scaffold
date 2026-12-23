@@ -41,7 +41,7 @@
   ],
   "secrets": ["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
   "settings": {
-    "concurrency": 1,
+    "concurrency": 2,
     "build_model": "opus",
     "review_model": "opus",
     "decision_model": "sonnet",
