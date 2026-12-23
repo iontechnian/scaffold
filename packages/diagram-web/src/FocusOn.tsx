@@ -26,6 +26,7 @@ interface Props {
  * Centring again waits for layout (`afterLayout`): the same commit may open the inspector, and
  * React Flow only learns the narrower stage a frame later (DIAG-10). The first view is set at once,
  * so the canvas never shows another view first.
+ * No story of its own: it renders nothing; DiagramCanvas's `Focused` and `StoredViewport` stories show what it does.
  */
 export function FocusOn({ target, seq, started, keepViewport, edgeEnds }: Props) {
   const flow = useReactFlow();
