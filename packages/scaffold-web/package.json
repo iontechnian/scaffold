@@ -17,6 +17,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@scaffold/diagram-core": "0.1.0",
     "@scaffold/docs-core": "0.1.0",
     "@scaffold/github-core": "0.1.0",
     "@scaffold/platform-core": "0.1.0",
