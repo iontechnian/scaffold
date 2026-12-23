@@ -21,6 +21,7 @@ export type { TaskView, ChecklistItemView } from "./scaffold/task-view.js";
 export type { GitHub, PrStatus, ChecksResult } from "./github/github.js";
 export { GhCli, checksOutcome } from "./github/gh-cli.js";
 export type { Repo, ScriptResult, MainMerge, MergeState, ConflictCase } from "./repo/repo.js";
+export { FetchError } from "./repo/repo.js";
 export { ScriptsRepo } from "./repo/scripts-repo.js";
 export { SerialRepo } from "./repo/serial-repo.js";
 export type { Agents, AgentRequest, AgentResult } from "./agents/agents.js";

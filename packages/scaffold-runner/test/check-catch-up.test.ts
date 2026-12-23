@@ -3,6 +3,7 @@
 // a conflict to the merge-conflict decision agent. A PR GitHub still calls conflicting when CI
 // reports nothing is parked saying so. Real scaffold routes, fake GitHub, repo and agents.
 import { afterEach, describe, expect, it } from "vitest";
+import { FetchError } from "../src/repo/repo.js";
 import { harness, stageLines, type Harness } from "./harness.js";
 
 let h: Harness;
@@ -67,6 +68,45 @@ describe("the check stage with a branch behind main", () => {
     expect(run!.status).toBe("parked");
     expect(run!.stages.at(-1)).toMatchObject({ stage: "check", status: "failed", summary: "error: main couldn't be merged in: git fetch failed" });
     expect(h.repo.checked).toEqual([]);
+  });
+
+  it("uncommitted changes go to a checks follow-up before main is merged in, not to a park", async () => {
+    h = await harness();
+    h.repo.dirty = ["?? src/new.ts"];
+    h.repo.merges.push("merged");
+    const uncommitted = h.repo.uncommitted.bind(h.repo);
+    // The follow-up's build agent commits them.
+    h.repo.uncommitted = async () => {
+      const d = await uncommitted();
+      h.repo.dirty = [];
+      return d;
+    };
+    await h.runner.tick();
+    const [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check failed", "follow-up succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
+    expect(run!.stages[2]!.summary).toBe("checks failed: the worktree has uncommitted changes; commit them");
+    expect(h.agents.buildRequests[1]!.prompt).toContain("?? src/new.ts");
+    // Merged only once the worktree was clean.
+    expect(h.repo.mainMerges).toEqual(["WEB-1"]);
+  });
+
+  it("a failed fetch is retried at the next poll rather than parking the run", async () => {
+    h = await harness();
+    const mergeMain = h.repo.mergeMain.bind(h.repo);
+    let failures = 1;
+    h.repo.mergeMain = async (ref: string) => {
+      if (failures-- > 0) throw new FetchError("git fetch failed: Could not resolve host: github.com");
+      return mergeMain(ref);
+    };
+    await h.runner.tick();
+    let [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("active");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded"]);
+    await h.runner.tick();
+    [run] = await runsOf("WEB-1");
+    expect(run!.status).toBe("waiting");
+    expect(stageLines(run!)).toEqual(["prepare succeeded", "build succeeded", "check succeeded", "review succeeded", "hand-off succeeded"]);
   });
 
   it("no CI checks on a PR GitHub calls conflicting: the park says it conflicts", async () => {

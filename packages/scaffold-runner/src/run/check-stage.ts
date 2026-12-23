@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { lastLines } from "../exec.js";
 import { prBodyFile } from "./build-stage.js";
 import { conflictStage } from "./conflict-stage.js";
+import { FetchError } from "../repo/repo.js";
 import type { RunContext } from "./run-context.js";
 import { SUMMARY } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
@@ -30,9 +31,21 @@ export async function checkStage(ctx: RunContext): Promise<void> {
   // in progress by a restart reports the same conflicts again.
   let merge: Awaited<ReturnType<typeof repo.mergeMain>>;
   try {
+    // Uncommitted changes would make git refuse the merge, and `ship` refuse the push: either way a
+    // follow-up the agent fixes by committing, so it goes there before the merge is tried. Not while a
+    // merge is in progress, whose unmerged files `mergeMain` reports as the conflict again.
+    const dirty = (await repo.mergeState(ctx.ref)).inProgress ? [] : await repo.uncommitted(ctx.ref);
+    if (dirty.length) {
+      const stage = await ctx.startStage("check");
+      ctx.note({ checkOutput: `The worktree has uncommitted changes (git status --porcelain):\n${lastLines(dirty.join("\n"), 20)}` });
+      return void (await ctx.fail(stage, `${SUMMARY.checksFailed}: the worktree has uncommitted changes; commit them`));
+    }
     merge = await repo.mergeMain(ctx.ref);
   } catch (e) {
     rethrowTransient(e);
+    // A failed fetch (GitHub briefly unreachable) goes to the runner's guard, which tries the run
+    // again a poll later and parks it only after repeated errors; no stage is started for it.
+    if (e instanceof FetchError) throw e;
     const stage = await ctx.startStage("check");
     return void (await ctx.fail(stage, `error: main couldn't be merged in: ${(e as Error).message}`));
   }
