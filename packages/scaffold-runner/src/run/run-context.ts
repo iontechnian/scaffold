@@ -68,6 +68,8 @@ export class RunContext {
 
   async startStage(stage: RunStageKind, input: Omit<StartRunStageInput, "stage"> = {}): Promise<StageRecord> {
     const s = await this.deps.api.startStage(this.run.id, { ...input, stage });
+    // An earlier stage's failure detail would describe something else in a later park (RUN-29).
+    if (this.notes.parkDetail !== undefined) this.note({ parkDetail: undefined });
     this.deps.log.info(`${this.label}: ${stage} started`);
     return new StageRecord(this.deps.api, this.run.id, s.id);
   }

@@ -19,8 +19,10 @@ export interface RunNotes {
   /** Checklist items the build and follow-up agents reported finished, and left open with why (RUN-25), for the hand-off. */
   checklistDone?: string[];
   checklistLeft?: { item: string; reason: string }[];
-  /** The full reason a stage failed, for the `question` comment when the run is parked. */
+  /** The full reason a stage failed, for the park comment; cleared when the next stage starts, so a later park doesn't show it. */
   parkDetail?: string;
+  /** The build agent's full `already_done` answer (RUN-29), for the comment (the stage summary holds 500 characters). */
+  alreadyDone?: string;
 }
 
 export interface RunNotesStore {

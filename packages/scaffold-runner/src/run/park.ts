@@ -1,9 +1,27 @@
+import { withoutTags } from "./stage-summaries.js";
 import type { RunContext } from "./run-context.js";
 
 /** What a park asks of the person: to answer a question (a decision left to them), or to fix a problem nobody can answer on the task (RUN-26). */
 export interface ParkOptions {
   /** True when there is a call for the person to make (a decision agent parked it): a `question` comment saying "Answer here". */
   question?: boolean;
+  /**
+   * The comment's heading when the failed stage left its full detail (`ctx.fail`), which goes under
+   * it: the stage and a short reason (RUN-29), so the detail's text appears once. Without a detail
+   * the heading is the reason.
+   */
+  short?: string;
+}
+
+/**
+ * The park comment's heading and the text under it (RUN-29): each piece once, and none of the
+ * runner's internal tags (`withoutTags`). The short heading needs the detail under it; a detail the
+ * heading already holds isn't repeated.
+ */
+export function parkText(reason: string, detail: string | undefined, short?: string): { heading: string; detail: string | null } {
+  const full = detail?.trim() ? withoutTags(detail.trim()) : null;
+  const heading = withoutTags(full && short ? short : reason);
+  return { heading, detail: full && !heading.includes(full) ? full : null };
 }
 
 /**
@@ -17,10 +35,10 @@ export interface ParkOptions {
  */
 export async function park(ctx: RunContext, reason: string, opts: ParkOptions = {}): Promise<void> {
   const { api, log } = ctx.deps;
-  const detail = ctx.notes.parkDetail;
+  const { heading, detail } = parkText(reason, ctx.notes.parkDetail, opts.short);
   const body = [
-    `**The runner parked ${ctx.ref}** (${ctx.label}): ${reason}`,
-    ...(detail && detail !== reason ? ["", detail] : []),
+    `**The runner parked ${ctx.ref}** (${ctx.label}): ${heading}`,
+    ...(detail ? ["", detail] : []),
     ...(ctx.run.pr ? ["", `PR: ${ctx.run.pr}`] : []),
     "",
     opts.question

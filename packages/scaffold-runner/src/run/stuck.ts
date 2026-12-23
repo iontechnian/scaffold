@@ -2,6 +2,7 @@ import { decide } from "../decisions/decide.js";
 import { stuckCase, type StuckTrigger } from "../decisions/stuck.js";
 import { releaseToTodo, splitTask } from "./oversized.js";
 import { park } from "./park.js";
+import { withoutTags } from "./stage-summaries.js";
 import type { RunContext } from "./run-context.js";
 
 /** Whether an earlier run of the task was handed back by the stuck point already. */
@@ -18,7 +19,7 @@ async function handedBackBefore(ctx: RunContext): Promise<boolean> {
  * fresh attempt on the same worktree and PR. A task handed back before isn't offered `hand_back`
  * again, so an environment that stays broken doesn't keep the runner retrying. A stop leaves the run as it was.
  */
-export async function stuckOrPark(ctx: RunContext, why: string, trigger: StuckTrigger): Promise<void> {
+export async function stuckOrPark(ctx: RunContext, why: string, trigger: StuckTrigger, short?: string): Promise<void> {
   const { api, log } = ctx.deps;
   const since = ctx.run.stages.at(-1)?.ended_at ?? null;
   const n = ctx.notes;
@@ -26,15 +27,17 @@ export async function stuckOrPark(ctx: RunContext, why: string, trigger: StuckTr
   const handedBack = await handedBackBefore(ctx);
   const d = await decide(ctx, stuckCase(ctx.task, ctx.run.stages, trigger, { checkOutput: n.checkOutput ?? null, findings: n.findings ?? null, handedBack }, ctx.run.pr, since));
   if (d.kind === "aborted") return;
-  if (d.kind === "park") return park(ctx, `${why}; a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`, { question: true });
+  // The heading's short form (RUN-29) keeps the decision agent's reason; the last failure's detail goes under it.
+  const parkWith = (said: string) => park(ctx, `${why}; ${said}`, { question: true, ...(short ? { short: `${short}; ${said}` } : {}) });
+  if (d.kind === "park") return parkWith(`a decision agent ${d.invalid ? "couldn't decide" : "parked it"}: ${d.reason}`);
   const reply = d.reply;
   if (reply.decision === "split") return splitTask(ctx, why, reply.payload.tasks, reply.reason);
   // The reply schema doesn't offer hand_back once handed back; should one come anyway, it parks.
-  if (reply.decision !== "hand_back" || handedBack) return park(ctx, `${why}; a decision agent parked it: ${reply.reason}`, { question: true });
+  if (reply.decision !== "hand_back" || handedBack) return parkWith(`a decision agent parked it: ${reply.reason}`);
   await api.addComment(
     ctx.ref,
     [
-      `**The runner handed ${ctx.ref} back** (${ctx.label}): ${why}. A decision agent found the failures aren't the task's own:`,
+      `**The runner handed ${ctx.ref} back** (${ctx.label}): ${withoutTags(why)}. A decision agent found the failures aren't the task's own:`,
       "",
       reply.reason,
       "",

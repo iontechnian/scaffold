@@ -5,7 +5,7 @@ import { BUILD_REPLY_SCHEMA, buildPrompt, buildReply } from "../prompts/build-pr
 import { followUpPrompt } from "../prompts/follow-up-prompt.js";
 import { noteChecklist } from "./checklist.js";
 import type { RunContext } from "./run-context.js";
-import { stoppedSummary } from "./stage-summaries.js";
+import { SUMMARY, stoppedSummary } from "./stage-summaries.js";
 import { rethrowTransient } from "../scaffold/transient.js";
 
 /** Where the build agent writes the PR body: under the state dir, outside the worktree. */
@@ -64,6 +64,11 @@ export async function buildStage(ctx: RunContext, resume: boolean): Promise<void
     if (!result.ok) return await ctx.fail(stage, `${tag}; agent error: ${result.error}`, `The build agent stopped with an error: ${result.error}`, extra);
     const reply = buildReply(result.structured);
     if (reply.status === "blocked") return await ctx.fail(stage, `${tag}; blocked: ${reply.summary}`, `The build agent stopped: ${reply.summary}`, extra);
+    // Nothing to build (RUN-29): the stage succeeded, and `nextStep` reads the prefix back to close the run (`already-done.ts`).
+    if (reply.status === "already_done") {
+      ctx.note({ alreadyDone: reply.summary });
+      return void (await stage.end("succeeded", `${tag}; ${SUMMARY.alreadyDone}: ${reply.summary}`, extra));
+    }
     await noteChecklist(ctx, reply);
     await stage.end("succeeded", `${tag}; ${reply.summary}`, extra);
   } catch (e) {

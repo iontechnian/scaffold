@@ -73,7 +73,7 @@ export function oversizedTaskCase(task: Pick<TaskView, "ref" | "title" | "descri
     ].join("\n"),
     guide: [
       "- **split**: the task is several pieces of work, each buildable and checkable on its own. payload.tasks: the parts in build order, each with a title, a description with its own \"Done when:\" line, and after_previous when it needs the part before it. They become subtasks of the task, which the runner builds; the task itself waits for them. Split only when the parts are clear from the task and its docs.",
-      "- **park**: the task is blocked on something only the person can settle (a missing decision, access, a contradiction), or the task is blocked for a reason splitting wouldn't fix.",
+      "- **park**: the task is blocked on something only the person can settle (a missing decision, access, a contradiction), or the task is blocked for a reason splitting wouldn't fix. Your reason goes in the comment under the build agent's answer, which the comment shows in full: say only what the person should decide or do, in at most about three sentences.",
     ].join("\n"),
   };
 }

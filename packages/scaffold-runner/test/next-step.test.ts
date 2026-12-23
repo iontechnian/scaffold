@@ -66,7 +66,7 @@ describe("nextStep", () => {
   });
 
   it("parks when a stage fails for any other reason", () => {
-    expect(next([st("prepare failed", "start: worktree exists")])).toEqual({ kind: "park", reason: "prepare failed: start: worktree exists" });
+    expect(next([st("prepare failed", "start: worktree exists")])).toEqual({ kind: "park", reason: "prepare failed: start: worktree exists", short: "prepare failed: the worktree couldn't be set up" });
     expect(next([st("check failed", "ship failed: rejected")])).toMatchObject({ kind: "park" });
     expect(next([st("check succeeded"), st("review failed", "review failed: agent error")])).toMatchObject({ kind: "park" });
     expect(next([st("build failed", "briefing: no; blocked: thin")])).toMatchObject({ kind: "park", reason: "build failed: briefing: no; blocked: thin" });
@@ -80,6 +80,14 @@ describe("nextStep", () => {
     expect("oversized" in crashed).toBe(false);
   });
 
+  it("closes a run whose build answered already_done, and gives a blocked build's park a short heading (RUN-29)", () => {
+    expect(next([st("prepare succeeded"), st("build succeeded", "briefing: yes; already done: Its subtasks are merged.")])).toEqual({ kind: "already-done", summary: "Its subtasks are merged." });
+    expect(next([st("prepare succeeded"), st("build succeeded", "resumed; already done: Merged.")])).toEqual({ kind: "already-done", summary: "Merged." });
+    // A build that only mentions the words further in is built as usual.
+    expect(next([st("prepare succeeded"), st("build succeeded", "briefing: no; Fixed what was already done: wrong")])).toEqual({ kind: "check" });
+    expect(next([st("prepare succeeded"), st("build failed", "briefing: yes; blocked: Two.")])).toMatchObject({ short: "build failed: the build agent answered blocked" });
+  });
+
   it("resumes a stage a usage limit stopped, like one a restart did (RUN-26)", () => {
     const lim = "usage limit: You've hit your 5-hour limit · resets 2:40am (UTC)";
     expect(next([st("prepare succeeded"), st("build skipped", lim)])).toEqual({ kind: "build", resume: true });
@@ -88,10 +96,10 @@ describe("nextStep", () => {
   });
 
   it("names the failed stage once in a park reason, and asks a question only for a decision left to the person (RUN-26)", () => {
-    expect(next([st("check succeeded"), st("review failed", "the answer had no findings list")])).toEqual({ kind: "park", reason: "review failed: the answer had no findings list" });
+    expect(next([st("check succeeded"), st("review failed", "the answer had no findings list")])).toEqual({ kind: "park", reason: "review failed: the answer had no findings list", short: "review failed: the review agent didn't finish" });
     // A summary an older runner wrote with the prefix already in it.
-    expect(next([st("check succeeded"), st("review failed", "review failed: agent error")])).toEqual({ kind: "park", reason: "review failed: agent error" });
-    expect(next([st("check succeeded"), st("review failed")])).toEqual({ kind: "park", reason: "review failed: the review agent didn't finish" });
+    expect(next([st("check succeeded"), st("review failed", "review failed: agent error")])).toEqual({ kind: "park", reason: "review failed: agent error", short: "review failed: the review agent didn't finish" });
+    expect(next([st("check succeeded"), st("review failed")])).toEqual({ kind: "park", reason: "review failed: the review agent didn't finish", short: "review failed: the review agent didn't finish" });
     expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: disputed finding parked: \"x\": needs the person")])).toMatchObject({ kind: "park", question: true });
     expect(next([st("review failed", "1 finding (low): x"), st("follow-up failed", "findings: upheld finding(s) disputed again")])).toMatchObject({ kind: "park", question: true });
     expect(next([st("hand-off succeeded"), st("follow-up failed", "catch-up: decision park: main removed it")])).toMatchObject({ kind: "park", question: true });

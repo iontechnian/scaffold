@@ -13,12 +13,16 @@ export type NextStep =
   | { kind: "follow-up"; reason: "findings" | "check" | "ci" | "changes-requested" | "interrupted" }
   | { kind: "hand-off" }
   | { kind: "finish-hand-off" }
+  /** The build agent answered `already_done` (RUN-29): one comment, the task to review, the run closed; `summary` is the agent's answer as the stage stored it. */
+  | { kind: "already-done"; summary: string }
   /**
    * With `oversized` (a blocked build) or `stuck` (the retry limit), a decision agent is asked first
    * (runner.md §6's oversized-task and stuck points). `question` when a decision agent left the call
-   * to the person, so the park asks them (RUN-26); otherwise it reports a problem they fix.
+   * to the person, so the park asks them (RUN-26); otherwise it reports a problem they fix. `short`
+   * is the comment's heading when the failed stage left its full detail for under it (RUN-29: the
+   * stage and a short reason, without the summary the detail repeats); `reason` is the run's.
    */
-  | { kind: "park"; reason: string; question?: boolean; oversized?: OversizedTrigger; stuck?: StuckTrigger };
+  | { kind: "park"; reason: string; short?: string; question?: boolean; oversized?: OversizedTrigger; stuck?: StuckTrigger };
 
 /** The stages of the current round: those after the last hand-off (a run starts a new round when it leaves `waiting`). */
 export function currentRound(stages: RunStageDTO[]): RunStageDTO[] {
@@ -53,21 +57,28 @@ export function nextStep(run: Pick<RunDTO, "stages" | "build_session_id">, retry
   const failed = (why: string) => ({
     kind: "park" as const,
     reason: summary.startsWith(`${last.stage} failed`) ? summary : `${last.stage} failed: ${summary || why}`,
+    short: `${last.stage} failed: ${why}`,
     ...(asksPerson(summary) ? { question: true } : {}),
   });
   const retryOr = (step: NextStep): NextStep =>
-    retriesUsed(stages) >= retryLimit ? { kind: "park", reason: `retry limit reached (${retryLimit} follow-ups): ${summary}`, stuck: { retryLimit, summary } } : step;
+    retriesUsed(stages) >= retryLimit
+      ? { kind: "park", reason: `retry limit reached (${retryLimit} follow-ups): ${summary}`, short: `retry limit reached (${retryLimit} follow-ups)`, stuck: { retryLimit, summary } }
+      : step;
   switch (last.stage) {
     case "prepare":
       if (last.status === "succeeded") return { kind: "build", resume: false };
       return last.status === "skipped" ? { kind: "prepare" } : failed("the worktree couldn't be set up");
     case "build":
-      if (last.status === "succeeded") return { kind: "check" };
+      if (last.status === "succeeded") {
+        // "briefing: yes; already done: <how it checked>" (build-stage.ts, RUN-29).
+        const done = new RegExp(`(?:^|; )${SUMMARY.alreadyDone}: ([\\s\\S]*)$`).exec(summary);
+        return done ? { kind: "already-done", summary: done[1]! } : { kind: "check" };
+      }
       if (last.status === "skipped") return { kind: "build", resume: !!run.build_session_id };
       {
         // "briefing: no; blocked: <why>" (build-stage.ts): the build agent found the task too big or blocked.
         const blocked = /(?:^|; )blocked: ([\s\S]*)$/.exec(summary);
-        return blocked ? { ...failed(""), oversized: { kind: "blocked", summary: blocked[1]! } } : failed("the build agent didn't finish");
+        return blocked ? { ...failed("the build agent answered blocked"), oversized: { kind: "blocked", summary: blocked[1]! } } : failed("the build agent didn't finish");
       }
     case "check":
       if (last.status === "succeeded") {

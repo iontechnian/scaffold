@@ -28,7 +28,16 @@ export const SUMMARY = {
   restart: "interrupted by a restart",
   /** A stage whose agent met the account's usage limit, marked skipped and resumed once it resets (RUN-26). */
   usageLimit: "usage limit",
+  /** A build stage whose agent found the task's Done when met already (RUN-29): `"briefing: yes; already done: <how it checked>"`, succeeded. */
+  alreadyDone: "already done",
 } as const;
+
+/**
+ * Takes the runner's internal tags out of a text meant for the person (RUN-29): the build stage's
+ * `briefing: yes; ` / `briefing: no; ` and `resumed; `, which stay in stage summaries and the run's
+ * reason (RUN-8 compares runs by them) but say nothing to someone reading a comment.
+ */
+export const withoutTags = (text: string) => text.replace(/(^|: |; )(?:briefing: (?:yes|no)|resumed); /g, "$1");
 
 /** The summary of a stage skipped for a usage limit. */
 export const limitSummary = (limit: UsageLimit) => `${SUMMARY.usageLimit}: ${limit.message}${limit.resetsAt ? ` (resets ${limit.resetsAt})` : ""}`;
