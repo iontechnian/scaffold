@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { exec, lastLines } from "../exec.js";
-import type { ConflictCase, MainMerge, MergeState, Repo, ScriptResult } from "./repo.js";
+import { FetchError, type ConflictCase, type MainMerge, type MergeState, type Repo, type ScriptResult } from "./repo.js";
 
 const MIN = 60_000;
 /** How long each command may run before it is stopped, so a hung build or test can't stall the runner. */
@@ -89,9 +89,16 @@ export class ScriptsRepo implements Repo {
     return r.code === 1;
   }
 
+  async uncommitted(ref: string) {
+    const out = await this.git(this.worktree(ref), ["status", "--porcelain"]);
+    return out ? out.split("\n") : [];
+  }
+
   async mergeMain(ref: string): Promise<{ result: MainMerge; conflicted: string[] }> {
     const wt = this.worktree(ref);
-    await this.git(wt, ["fetch", "--quiet", "origin"]);
+    await this.git(wt, ["fetch", "--quiet", "origin"]).catch((e: Error) => {
+      throw new FetchError(e.message);
+    });
     const behind = await exec("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], { cwd: wt, timeoutMs: TIMEOUTS.git });
     if (behind.code === 0) return { result: "up-to-date", conflicted: [] };
     const r = await exec("git", ["merge", "--no-edit", "origin/main"], { cwd: wt, timeoutMs: TIMEOUTS.git });
@@ -99,6 +106,14 @@ export class ScriptsRepo implements Repo {
     const files = await this.git(wt, ["diff", "--name-only", "--diff-filter=U"]);
     if (!files) throw new Error(`git merge origin/main failed: ${lastLines(r.output, 10)}`);
     return { result: "conflict", conflicted: files.split("\n") };
+  }
+
+  async divergedFromOrigin(ref: string) {
+    const wt = this.worktree(ref);
+    const remote = `refs/remotes/origin/${await this.branch(ref)}`;
+    const has = await exec("git", ["rev-parse", "-q", "--verify", remote], { cwd: wt, timeoutMs: TIMEOUTS.git });
+    if (has.code !== 0) return 0;
+    return Number(await this.git(wt, ["rev-list", "--count", `HEAD..${remote}`])) || 0;
   }
 
   async mergeState(ref: string): Promise<MergeState> {

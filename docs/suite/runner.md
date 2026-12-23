@@ -76,7 +76,7 @@ A plain Node program in its own package, `scaffold-runner` (`packages/scaffold-r
 | --- | --- | --- |
 | prepare | `git pull`, then `scripts/task/start` (RUN-2) | worktree built |
 | build | a new build agent with a short prompt (D76 (5)) and the briefing (RUN-8); it commits but doesn't push (D81 (3)), and checks only with `check.mjs --quick` (D91) | the agent answers `done` (`blocked` parks) |
-| check | the full `scripts/task/check`, the round's only local run of the suites, one check at a time in the sandbox (D91), then `scripts/task/ship --keep-worktree` (pushes, and opens the PR the first time), then `gh` waits for CI | green; failing checks or red CI go to follow-up |
+| check | first `origin/main` merged into the branch when it is behind (RUN-27: GitHub runs no CI on a PR that conflicts with its base), by the runner when clean, by the merge-conflict decision agent (§6) when not, never a rebase or force-push; then the full `scripts/task/check`, the round's only local run of the suites, one check at a time in the sandbox (D91), then `scripts/task/ship --keep-worktree` (pushes, and opens the PR the first time), then `gh` waits for CI | green; failing checks or red CI go to follow-up |
 | review | a new review agent that didn't write the code, at the effort D76 (3) picks, findings as JSON, posted on the PR | no findings left; otherwise follow-up |
 | follow-up | the **same** build session resumed (by its session id) with the findings or failing checks | back to check |
 | hand-off | with `runner_merges_prs` on, `gh pr merge` behind the gates, otherwise the task moves to review with a `result` comment and the lease is released; the worktree is removed | merged and task closed (on), or `waiting` (off) |
