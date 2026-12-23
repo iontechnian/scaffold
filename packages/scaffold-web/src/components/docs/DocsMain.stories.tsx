@@ -4,6 +4,7 @@ import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
 import { archivedCollectionList, asset, collections, docPage, docTree } from "../../stories/fixtures";
 import { DocsMain } from "./DocsMain";
+import { dropDraft } from "./editor/drafts";
 
 const route: Route = { view: "docs", mode: "board", filters: defaultFilters() };
 
@@ -14,6 +15,8 @@ const meta = {
     layout: "fullscreen",
     api: { collections: () => [...collections, ...archivedCollectionList], doc: () => docPage(), asset: (id: string) => asset({ id }) },
   },
+  // DocEditor's stories leave drafts for the overview; without one, the Doc story shows the page, not the editor.
+  beforeEach: () => dropDraft("doc_overview"),
   decorators: [(Story) => <main className="main"><Story /></main>],
   args: { collections, tree: null, route, navigate: fn(), replaceRoute: fn(), tick: 0, onAuthRequired: fn(), onNewCollection: fn(), onChanged: fn(), onError: fn() },
 } satisfies Meta<typeof DocsMain>;

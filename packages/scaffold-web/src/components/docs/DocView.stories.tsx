@@ -3,18 +3,23 @@ import { expect, fn } from "storybook/test";
 import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
 import { ApiError, pending } from "../../stories/api-stub";
-import { asset, diagramPage, docPage, fileDocPage } from "../../stories/fixtures";
+import { asset, diagramEdits, diagramPage, docPage, fileDocPage, systemDiagram } from "../../stories/fixtures";
 import { dropDraft } from "./editor/drafts";
 import { DocView } from "./DocView";
 
 const route = (doc: string, section?: string): Route => ({ view: "docs", mode: "board", filters: defaultFilters(), collection: "arch", doc, section });
+
+const edits = diagramEdits(systemDiagram);
 
 const meta = {
   title: "Docs/DocView",
   component: DocView,
   parameters: { api: { doc: () => docPage() } },
   // The editor keeps a draft per doc while the app is open; each story starts without one.
-  beforeEach: () => dropDraft("doc_overview"),
+  beforeEach: () => {
+    dropDraft("doc_overview");
+    edits.reset();
+  },
   decorators: [(Story) => <div className="doc-scroll"><Story /></div>],
   args: { route: route("overview"), replaceRoute: fn(), tick: 0, onAuthRequired: fn() },
 } satisfies Meta<typeof DocView>;
@@ -62,7 +67,8 @@ export const UploadingFile: Story = { args: { route: route("sign-in-screenshot")
 /** A diagram doc on its canvas (loaded lazily); Edit makes it editable in place. */
 export const DiagramDoc: Story = {
   args: { route: route("system-overview") },
-  parameters: { api: { doc: () => diagramPage() } },
+  // Its saves go through `api.applyDiagramOps`, applied in memory, so edits stay after they save.
+  parameters: { api: { doc: () => diagramPage(), applyDiagramOps: edits.applyDiagramOps } },
   decorators: [(Story) => <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}><Story /></div>],
 };
 

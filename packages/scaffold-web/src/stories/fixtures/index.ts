@@ -12,3 +12,4 @@ export * from "./process";
 export * from "./views";
 export * from "./docs";
 export * from "./users";
+export * from "./diagram-edits";
