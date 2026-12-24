@@ -38,7 +38,7 @@ export async function resolveTarget(configFile: string, env: NodeJS.ProcessEnv, 
   }
   const token = envToken ?? stored?.token;
   if (!url || !token) {
-    throw new ApiError("UNAUTHORIZED", "Not signed in to a scaffold server.", "Run `scaffold login <url>` and paste a token, or set SCAFFOLD_URL and SCAFFOLD_TOKEN.");
+    throw new ApiError("UNAUTHORIZED", "Not signed in to a scaffold server.", "Run `scaffold login <url>` and approve its token in the browser, or `scaffold login <url> --token` to paste one, or set SCAFFOLD_URL and SCAFFOLD_TOKEN.");
   }
   return {
     url,

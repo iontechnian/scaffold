@@ -89,7 +89,7 @@ describe("SCAFFOLD_URL and SCAFFOLD_TOKEN", () => {
   it("say how to sign in when there is neither", async () => {
     const res = await h.run(["token", "list"]);
     expect(res.code).toBe(1);
-    expect(res.err).toBe("UNAUTHORIZED: Not signed in to a scaffold server.\n  Run `scaffold login <url>` and paste a token, or set SCAFFOLD_URL and SCAFFOLD_TOKEN.");
+    expect(res.err).toBe("UNAUTHORIZED: Not signed in to a scaffold server.\n  Run `scaffold login <url>` and approve its token in the browser, or `scaffold login <url> --token` to paste one, or set SCAFFOLD_URL and SCAFFOLD_TOKEN.");
   });
 });
 

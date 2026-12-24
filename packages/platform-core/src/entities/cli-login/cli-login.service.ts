@@ -7,7 +7,7 @@ import { ActorScope } from "../actor/actor-scope.js";
 import { toRole } from "../actor/role.js";
 import type { TokenService } from "../token/token.service.js";
 import type { UserRepository } from "../user/user.repository.js";
-import { CLI_LOGIN_MAX_PENDING, CLI_LOGIN_POLL_SECONDS, CLI_LOGIN_TTL_MS, hashDeviceCode, newDeviceCode, newUserCode, normalizeUserCode } from "./cli-login-code.js";
+import { CLI_LOGIN_MAX_PENDING, CLI_LOGIN_POLL_SECONDS, CLI_LOGIN_START_LOCK, CLI_LOGIN_TTL_MS, hashDeviceCode, newDeviceCode, newUserCode, normalizeUserCode } from "./cli-login-code.js";
 import type { CliLoginClient, CliLoginDTO, CliLoginPollDTO, CliLoginStartDTO } from "./cli-login.dto.js";
 import type { CliLoginRepository, CliLoginRow } from "./cli-login.repository.js";
 import type { ApproveCliLoginInput, PollCliLoginInput, StartCliLoginInput } from "./cli-login.shapes.js";
@@ -40,25 +40,35 @@ export class CliLoginService {
     private readonly clock: Clock,
   ) {}
 
-  /** A new request for the CLI. RATE_LIMITED while too many are waiting, from this address or in all. */
+  /**
+   * A new request for the CLI. RATE_LIMITED while too many are waiting: from this client address,
+   * from unknown addresses together (when this one's is unknown), or in all (`CLI_LOGIN_MAX_PENDING`).
+   * Counting and inserting happen under one advisory lock, so parallel starts can't pass the caps.
+   */
   async start(input: StartCliLoginInput = {}, client: CliLoginClient = {}): Promise<CliLoginStartDTO> {
     const now = this.clock.now();
     const expires_at = new Date(Date.parse(now) + CLI_LOGIN_TTL_MS).toISOString();
     const address = client.ip ?? null;
-    await this.logins.purgeExpired(this.db, now);
-    const full =
-      (address !== null && (await this.logins.countPending(this.db, now, address)) >= CLI_LOGIN_MAX_PENDING.address) ||
-      (await this.logins.countPending(this.db, now)) >= CLI_LOGIN_MAX_PENDING.total;
-    if (full) {
-      const retryAfter = 60;
-      throw new ScaffoldError("RATE_LIMITED", "Too many CLI sign-ins are waiting for approval.", `Wait a minute and run \`scaffold login\` again, or paste a token instead: \`scaffold login <url> --token\` with a CLI token from the web app's Access tokens screen.`, { retry_after: retryAfter });
-    }
     const device_code = newDeviceCode();
     const row = { device_code_hash: hashDeviceCode(device_code), label: input.label ?? null, client_address: address, user_agent: client.user_agent?.slice(0, 512) ?? null, now, expires_at };
-    for (;;) {
-      const user_code = newUserCode();
-      if (await this.logins.create(this.db, { ...row, user_code })) return { device_code, user_code, expires_at, interval: CLI_LOGIN_POLL_SECONDS };
-    }
+    return this.db.transaction().execute(async (trx) => {
+      await this.logins.lock(trx, CLI_LOGIN_START_LOCK);
+      await this.logins.purgeExpired(trx, now);
+      const cap = address === null ? CLI_LOGIN_MAX_PENDING.unknownAddress : CLI_LOGIN_MAX_PENDING.address;
+      if ((await this.logins.countPending(trx, now, address)) >= cap || (await this.logins.countPending(trx, now)) >= CLI_LOGIN_MAX_PENDING.total) {
+        const retryAfter = 60;
+        throw new ScaffoldError(
+          "RATE_LIMITED",
+          "Too many CLI sign-ins are waiting for approval.",
+          `Wait a minute and run \`scaffold login\` again, or paste a token instead: \`scaffold login <url> --token\` with a CLI token from the web app's Access tokens screen.${address === null ? " (The server can't tell this client's address, so it shares this limit with every such client; behind a proxy, an admin lists it in SCAFFOLD_TRUSTED_PROXIES.)" : ""}`,
+          { retry_after: retryAfter },
+        );
+      }
+      for (;;) {
+        const user_code = newUserCode();
+        if (await this.logins.create(trx, { ...row, user_code })) return { device_code, user_code, expires_at, interval: CLI_LOGIN_POLL_SECONDS };
+      }
+    });
   }
 
   /** A request as the person approving it sees it, by its user code. */

@@ -9,7 +9,7 @@ interface Props {
   onCreate: (input: CreateCliTokenInput) => Promise<boolean>;
 }
 
-/** Create a person's token for yourself, to paste into `scaffold login` (PLAT-26, docs/suite/instance.md §4). */
+/** Create a person's token for yourself, to paste into `scaffold login <url> --token` (PLAT-26, docs/suite/instance.md §4). */
 export function CliTokenForm({ role: myRole, busy, onCreate }: Props) {
   const [label, setLabel] = useState("");
   const [role, setRole] = useState<Role>(myRole);

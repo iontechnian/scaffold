@@ -47,7 +47,7 @@ export const HumanToken: Story = {
 export const CliToken: Story = {
   args: { created: created({ actor: "sam", actor_kind: "human", owner: null }), me: "sam" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(/^scaffold login http/)).toBeVisible();
+    await expect(canvas.getByText(/^scaffold login http.* --token$/)).toBeVisible();
     await expect(canvas.queryByText(/sign in to the web app with a username and password/)).toBeNull();
   },
 };

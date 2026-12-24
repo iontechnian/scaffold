@@ -84,7 +84,7 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
             <section className="settings-section">
               <h2>Use the scaffold CLI</h2>
               <p className="settings-help">
-                Creates a token that signs in as you, {you.id}, to paste into <code>scaffold login</code>. It acts with the role you choose: yours or a lower one. The secret is shown once.
+                Creates a token that signs in as you, {you.id}, to paste into <code>scaffold login &lt;url&gt; --token</code>. It acts with the role you choose: yours or a lower one. The secret is shown once. Or run <code>scaffold login &lt;url&gt;</code> on a terminal and approve its token in the browser, with no token to paste.
               </p>
               <CliTokenForm role={you.role} busy={busy} onCreate={(input) => create(() => api.createCliToken(input))} />
             </section>

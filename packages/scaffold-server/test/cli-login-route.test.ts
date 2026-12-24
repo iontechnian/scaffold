@@ -151,4 +151,20 @@ describe("the CLI's browser sign-in", () => {
     expect(full.body.hint).toContain("--token");
     expect((await start(undefined, "198.51.100.7")).status).toBe(201);
   });
+
+  it("counts clients whose address it can't tell as one, so they can't use up the pool for everyone", async () => {
+    // A private peer that isn't a trusted proxy (e.g. Docker's port forwarding) has no client address.
+    for (let i = 0; i < 10; i++) expect((await start(undefined, "172.17.0.1")).status).toBe(201);
+    const full = await start(undefined, "172.17.0.1");
+    expect(full.status).toBe(429);
+    expect(full.body.hint).toContain("SCAFFOLD_TRUSTED_PROXIES");
+    expect((await start(undefined, "10.0.0.8")).status).toBe(429);
+    expect((await start(undefined, "203.0.113.9")).status).toBe(201);
+  });
+
+  it("holds the caps when starts arrive at once", async () => {
+    const results = await Promise.all(Array.from({ length: 12 }, () => start()));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(5);
+    expect(results.filter((r) => r.status === 429)).toHaveLength(7);
+  });
 });

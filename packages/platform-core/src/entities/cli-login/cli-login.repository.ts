@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type { Db } from "../../shared/db.js";
 
 /** A stored request, with the approver's name when it was decided. */
@@ -27,10 +28,11 @@ export class CliLoginRepository {
     return Number(res.numInsertedOrUpdatedRows ?? 0) > 0;
   }
 
-  /** Requests still waiting for a person, from `address` when given. */
+  /** Requests still waiting for a person: from `address`, from unknown addresses (null), or all (undefined). */
   async countPending(db: Db, now: string, address?: string | null): Promise<number> {
     let q = db.selectFrom("cli_logins").select((eb) => eb.fn.countAll<string>().as("n")).where("decision", "is", null).where("expires_at", ">", new Date(now));
-    if (address != null) q = q.where("client_address", "=", address);
+    if (address === null) q = q.where("client_address", "is", null);
+    else if (address !== undefined) q = q.where("client_address", "=", address);
     return Number((await q.executeTakeFirstOrThrow()).n);
   }
 
@@ -64,6 +66,11 @@ export class CliLoginRepository {
 
   async delete(db: Db, hash: string): Promise<void> {
     await db.deleteFrom("cli_logins").where("device_code_hash", "=", hash).execute();
+  }
+
+  /** Wait for the transaction-level advisory lock `key` (released at commit or rollback). */
+  async lock(db: Db, key: number): Promise<void> {
+    await sql`select pg_advisory_xact_lock(${key})`.execute(db);
   }
 
   /** Forget expired requests (housekeeping, done when a request starts; an expired one is never approved or collected). */

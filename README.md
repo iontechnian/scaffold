@@ -154,7 +154,8 @@ docker compose exec tasker scaffold server init --admin alice --name "Alice"   #
 Then, from any machine with the CLI (`npm i -g @scaffold/cli`, or `node packages/scaffold-cli/dist/main.js` in a checkout):
 
 ```sh
-scaffold login http://<host>:4317                # paste a CLI token (from init, or the web app's Access tokens screen); stored in ~/.scaffold/cli.json (mode 600)
+scaffold login http://<host>:4317                # approve a new token in the browser, signed in to the web app; stored in ~/.scaffold/cli.json (mode 600)
+scaffold login http://<host>:4317 --token        # or paste a CLI token (from init, or the web app's Access tokens screen)
 scaffold user create bob --name "Bob"            # asks for Bob's first password
 scaffold token create bob-claude --issue --agent --for bob --name "Bob's Claude"
 scaffold whoami                                  # --profile <name> picks another instance; SCAFFOLD_URL/SCAFFOLD_TOKEN override

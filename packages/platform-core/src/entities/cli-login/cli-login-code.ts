@@ -7,8 +7,16 @@ export const CLI_LOGIN_TTL_MS = 10 * 60 * 1000;
 /** How often the CLI asks whether it was approved, in seconds. */
 export const CLI_LOGIN_POLL_SECONDS = 2;
 
-/** Requests waiting at once, from one client address and in all, so the unauthenticated start can't fill the table. */
-export const CLI_LOGIN_MAX_PENDING = { address: 5, total: 100 } as const;
+/**
+ * Requests waiting at once, so the unauthenticated start can't fill the table or lock everyone out
+ * (decisions.md D97 (3)): per client address; for all requests whose address is unknown together
+ * (a private or loopback peer that isn't a trusted proxy, e.g. Docker's port forwarding), so they
+ * can't use up the pool for known addresses; and in all.
+ */
+export const CLI_LOGIN_MAX_PENDING = { address: 5, unknownAddress: 10, total: 100 } as const;
+
+/** The transaction-level advisory lock `start` holds while it counts and inserts, so the caps hold under concurrency. */
+export const CLI_LOGIN_START_LOCK = 0x5c11_0601;
 
 /** The CLI's secret for its request: 32 random bytes. Only its hash is stored (`hashDeviceCode`). */
 export function newDeviceCode(): string {
