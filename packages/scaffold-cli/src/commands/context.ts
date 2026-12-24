@@ -23,6 +23,10 @@ export const CLI_OPTIONS = {
   status: { type: "string" },
   reason: { type: "string" },
   stage: { type: "string" },
+  runner: { type: "string" },
+  detach: { type: "boolean" },
+  volumes: { type: "boolean" },
+  follow: { type: "boolean", short: "f" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -46,6 +50,10 @@ export interface CliValues {
   status?: string;
   reason?: string;
   stage?: string;
+  runner?: string;
+  detach?: boolean;
+  volumes?: boolean;
+  follow?: boolean;
 }
 
 /** One command's call: its words after the group, its options, and the instance it talks to. */

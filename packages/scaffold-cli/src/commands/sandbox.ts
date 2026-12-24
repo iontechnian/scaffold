@@ -2,6 +2,8 @@ import type { SandboxApplyDTO, SandboxDTO } from "@scaffold/runner-core";
 import { seg } from "../api/api-client.js";
 import { ApiError } from "../api/api-error.js";
 import { minute, table } from "../table.js";
+import { Launcher } from "../sandbox/launcher.js";
+import { checkSandboxName } from "../sandbox/sandbox-names.js";
 import type { CommandContext } from "./context.js";
 
 export const SANDBOX_USAGE = `  scaffold sandbox list                     Sandbox definitions, their versions and what they clone
@@ -11,7 +13,19 @@ export const SANDBOX_USAGE = `  scaffold sandbox list                     Sandbo
       secrets (names only) and settings, e.g. --file sandbox/definition.json: creates it (version 1), or
       makes the stored one match the file exactly (a field or setting left out goes back to its default)
       and prints what changed, or "unchanged". Add "expected_version" to refuse if it changed since you
-      read it. Unknown fields are refused. (PUT /api/sandboxes/<name>, decisions.md D90)`;
+      read it. Unknown fields are refused. (PUT /api/sandboxes/<name>, decisions.md D90)
+  On the host that runs the sandbox (needs Docker; the server never touches Docker, D69):
+  scaffold sandbox up <NAME> [--runner <name>] [--detach]
+      Fetch the definition, build its image, create its network, volumes and service containers (its
+      Postgres), issue the runner's agent token (POST /api/tokens, works for you; --runner names it,
+      default the definition's name), start the container with the secrets the definition names (from
+      the environment, else ~/.scaffold/sandboxes/<NAME>.env) and wait until its runner is online
+  scaffold sandbox update <NAME> [--file def.json] [--detach]
+      Rebuild it from the definition's current version (--file applies that file first), volumes kept
+  scaffold sandbox status <NAME>            The container, the version it was made from, its runner
+  scaffold sandbox logs <NAME> [--follow] [--all]
+                                            Its output (bootstrap, then the runner); the last 200 lines unless --all
+  scaffold sandbox down <NAME> [--volumes]  Remove its containers; --volumes also its clones, Claude login and token`;
 
 const clones = (s: SandboxDTO) => (s.clone.length ? s.clone.join(", ") : "(nothing)");
 
@@ -56,7 +70,17 @@ function parseDefinition(text: string): { name: string } & Record<string, unknow
   return json as { name: string } & Record<string, unknown>;
 }
 
-/** `scaffold sandbox list | show | apply` over `/api/sandboxes` (RUN-9, D90, PLAT-20). */
+/** Stores the definition file (PUT /api/sandboxes/<its name>) and prints what changed. */
+async function apply(ctx: CommandContext, expectName?: string): Promise<void> {
+  const definition = parseDefinition(await ctx.readText());
+  if (expectName !== undefined && definition.name.trim() !== expectName)
+    throw new ApiError("VALIDATION", `The definition file is for "${definition.name.trim()}", not ${expectName}.`, `Pass the file of ${expectName}'s definition, or update ${definition.name.trim()} instead.`);
+  const r = await (await ctx.client()).put<SandboxApplyDTO>(`/api/sandboxes/${seg(definition.name.trim())}`, definition);
+  if (expectName !== undefined) ctx.io.err(describeApply(r));
+  else ctx.print(r, () => describeApply(r));
+}
+
+/** `scaffold sandbox list | show | apply` over `/api/sandboxes` (RUN-9, D90, PLAT-20), and the launcher's `up | update | status | logs | down` (RUN-10). */
 export async function runSandboxCommand(ctx: CommandContext): Promise<boolean> {
   const [cmd, ...rest] = ctx.args;
   if (cmd === "list" && rest.length === 0) {
@@ -70,9 +94,16 @@ export async function runSandboxCommand(ctx: CommandContext): Promise<boolean> {
     const s = await (await ctx.client()).get<SandboxDTO>(`/api/sandboxes/${seg(rest[0]!)}`);
     ctx.io.out(JSON.stringify(s, null, 2));
   } else if (cmd === "apply" && rest.length === 0) {
-    const definition = parseDefinition(await ctx.readText());
-    const r = await (await ctx.client()).put<SandboxApplyDTO>(`/api/sandboxes/${seg(definition.name.trim())}`, definition);
-    ctx.print(r, () => describeApply(r));
+    await apply(ctx);
+  } else if (["up", "update", "status", "logs", "down"].includes(cmd ?? "") && rest.length === 1) {
+    const launcher = new Launcher(ctx, ctx.io.docker, checkSandboxName(rest[0]!));
+    if (cmd === "up") await launcher.launch("up");
+    else if (cmd === "update") {
+      if (ctx.values.file !== undefined) await apply(ctx, launcher.name);
+      await launcher.launch("update");
+    } else if (cmd === "status") await launcher.status();
+    else if (cmd === "logs") await launcher.logs();
+    else await launcher.down();
   } else return false;
   return true;
 }
