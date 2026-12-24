@@ -40,10 +40,10 @@ describe("Scaffold.open", () => {
   it("runs every module's migrations in one table and merges their services with the platform's", async () => {
     const scaffold = await Scaffold.open({ ...base, modules: [platformTables, notes, pins] });
     try {
-      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "links", "notes", "pins", "sessions", "tokenAccess", "tokens", "users"]);
+      expect(Object.keys(scaffold.services).sort()).toEqual(["activity", "actors", "cliLogins", "links", "notes", "pins", "sessions", "tokenAccess", "tokens", "users"]);
       expect(await scaffold.services.notes.tables()).toEqual(expect.arrayContaining(["notes", "pins", "tasker_migrations"]));
       const { rows } = await sql<{ name: string }>`select name from tasker_migrations order by name`.execute(scaffold.db);
-      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject", "platform/0002_roles", "platform/0003_unlink_token_agents", "platform/0004_users", "platform/0005_sign_in_attempts"]);
+      expect(rows.map((r) => r.name)).toEqual(["0001_initial", "notes/0001_notes", "pins/0001_pins", "platform/0001_activity_subject", "platform/0002_roles", "platform/0003_unlink_token_agents", "platform/0004_users", "platform/0005_sign_in_attempts", "platform/0006_cli_logins"]);
       expect(scaffold.services.pins.scopeWho).toBe("elly");
     } finally {
       await scaffold.close();
