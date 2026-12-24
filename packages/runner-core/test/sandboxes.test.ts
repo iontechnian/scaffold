@@ -158,7 +158,7 @@ describe("SandboxService", () => {
     expect(s).toMatchObject({ name: "scaffold", version: 1, clone: ["iontechnian/scaffold"], image: "node:26-bookworm" });
     expect(s.secrets).toEqual(["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]);
     expect(s.allowlist).toContain("registry.npmjs.org");
-    expect(s.runner_settings).toEqual(SANDBOX_SETTING_DEFAULTS);
+    expect(s.runner_settings).toEqual({ ...SANDBOX_SETTING_DEFAULTS, ...file.settings });
   });
 });
 
