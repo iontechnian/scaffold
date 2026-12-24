@@ -104,7 +104,7 @@ describe("SpaceRepoService", () => {
   it("refuses an unknown repo, one the token can't read, and setting it before GitHub is connected", async () => {
     const svc = await open({ connect: false });
     fake.addRepo("acme/web");
-    await expect(svc.services.spaceRepos.set("WEB", { repo: "acme/web" })).rejects.toMatchObject({ code: "VALIDATION", message: "GitHub isn't connected.", hint: expect.stringContaining("scaffold-admin github connect") });
+    await expect(svc.services.spaceRepos.set("WEB", { repo: "acme/web" })).rejects.toMatchObject({ code: "VALIDATION", message: "GitHub isn't connected.", hint: expect.stringContaining("scaffold github connect") });
 
     await svc.services.githubConnection.connect({ token: TOKEN });
     await expect(svc.services.spaceRepos.set("WEB", { repo: "acme/nope" })).rejects.toMatchObject({
@@ -150,8 +150,8 @@ describe("SpaceRepoService", () => {
     const { token } = await svc.services.tokens.createToken({ actor: "bob", kind: "human", role: "member" });
     const bob = (await svc.authenticate(token))!;
     expect((await bob.services.spaceRepos.get("WEB")).repo).toBe("acme/web");
-    await expect(bob.services.spaceRepos.set("APP", { repo: "acme/web" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin github repo set") });
-    await expect(bob.services.spaceRepos.clear("WEB")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin github repo clear") });
+    await expect(bob.services.spaceRepos.set("APP", { repo: "acme/web" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold github repo set") });
+    await expect(bob.services.spaceRepos.clear("WEB")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold github repo clear") });
     expect((await svc.services.spaceRepos.get("WEB")).repo).toBe("acme/web");
   });
 

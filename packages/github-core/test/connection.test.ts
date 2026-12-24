@@ -150,7 +150,7 @@ describe("ConnectionService", () => {
 
     expect(await svc.services.githubConnection.disconnect()).toMatchObject({ connected: false, login: null });
     expect(await svc.services.githubConnection.status()).toMatchObject({ connected: false });
-    await expect(svc.services.githubConnection.disconnect()).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("scaffold-admin github connect") });
+    await expect(svc.services.githubConnection.disconnect()).rejects.toMatchObject({ code: "CONFLICT", hint: expect.stringContaining("scaffold github connect") });
 
     const summaries = (await svc.services.activity.getActivity({})).entries.map((e) => e.summary);
     expect(summaries).toContain("Alice reconnected GitHub as hubot (token ending AB12); it replaces the token ending 9fQ2 (octocat)");

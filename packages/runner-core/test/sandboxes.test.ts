@@ -151,14 +151,14 @@ describe("SandboxService", () => {
   it("holds the scaffold repo's own sandbox (sandbox/definition.json)", async () => {
     const { svc } = await open();
     const file = JSON.parse(readFileSync(new URL("../../../sandbox/definition.json", import.meta.url), "utf8"));
-    // Parsed as `scaffold-admin sandbox apply --file` does, unknown fields refused.
+    // Parsed as `scaffold sandbox apply --file` does, unknown fields refused.
     const parsed = z.object(applySandboxShape).strict().parse(file);
     const { outcome, sandbox: s } = await svc.services.sandboxes.apply(svc.services, parsed);
     expect(outcome).toBe("created");
     expect(s).toMatchObject({ name: "scaffold", version: 1, clone: ["iontechnian/scaffold"], image: "node:26-bookworm" });
     expect(s.secrets).toEqual(["GH_TOKEN", "SANDBOX_TASKER_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]);
     expect(s.allowlist).toContain("registry.npmjs.org");
-    expect(s.runner_settings).toEqual(SANDBOX_SETTING_DEFAULTS);
+    expect(s.runner_settings).toEqual({ ...SANDBOX_SETTING_DEFAULTS, ...file.settings });
   });
 });
 

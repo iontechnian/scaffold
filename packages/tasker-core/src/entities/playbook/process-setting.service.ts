@@ -41,10 +41,10 @@ export class ProcessSettingService {
 
   /** Sets one setting for a space or the instance; null removes that level's value. Human admins only. */
   async setProcessSetting(input: SetProcessSettingInput): Promise<ProcessSettingsDTO> {
-    requireAdmin(this.scope, "Changing a process setting", "scaffold-admin process set");
+    requireAdmin(this.scope, "Changing a process setting", "scaffold settings set <name> on|off|inherit [--space KEY]");
     const name = this.registry.get(input.name.trim()).name;
     if (this.scope.actor.kind !== "human") {
-      throw invalid(`Only humans can change process settings; ${this.scope.actor.id} is an agent.`, "Ask a human to change it in Space settings (web) or with scaffold-admin process set.");
+      throw invalid(`Only humans can change process settings; ${this.scope.actor.id} is an agent.`, "Ask a human to change it in Space settings (web) or with scaffold settings set.");
     }
     const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
     const scope = sp?.id ?? INSTANCE_SCOPE;

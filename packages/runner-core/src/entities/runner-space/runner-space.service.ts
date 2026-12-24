@@ -7,8 +7,8 @@ import type { RunnerView } from "../runner/runner-view.js";
 import type { RunnerSpaceRepository } from "./runner-space.repository.js";
 import { resolveSpace } from "./space-ref.js";
 
-const ASSIGN_CLI = "scaffold-admin runner assign <RUNNER> <SPACE>";
-const UNASSIGN_CLI = "scaffold-admin runner unassign <RUNNER> <SPACE>";
+const ASSIGN_CLI = "scaffold runner assign <RUNNER> <SPACE>";
+const UNASSIGN_CLI = "scaffold runner unassign <RUNNER> <SPACE>";
 
 /**
  * Which spaces a runner works in (docs/suite/runner.md §4, decisions.md D74): admin-only, over HTTP

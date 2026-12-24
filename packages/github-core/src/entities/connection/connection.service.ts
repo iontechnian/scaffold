@@ -31,7 +31,7 @@ const NOT_CONNECTED: GitHubConnectionDTO = {
 };
 
 /** Where a person connects instead, for `requireOwnHuman`'s refusal (agents and personas, as for tokens, D50). */
-const HUMANS_ONLY_HINT = `A human admin connects GitHub with \`${CONNECT_CLI}\` on the server or PUT /api/github/connection, so the token never passes through an agent.`;
+const HUMANS_ONLY_HINT = `A human admin connects GitHub with \`${CONNECT_CLI}\` (their own token, read from stdin) or PUT /api/github/connection, so the token never passes through an agent.`;
 
 /**
  * The instance's GitHub connection (docs/suite/github.md §3, decisions.md D63): connect with a token
@@ -126,7 +126,7 @@ export class ConnectionService {
   /** Removes the token. Space repos, cached pull requests and their links stay (github.md §3). */
   async disconnect(): Promise<GitHubConnectionDTO> {
     requireOwnHuman(this.scope, "Disconnecting GitHub", HUMANS_ONLY_HINT);
-    requireAdmin(this.scope, "Disconnecting GitHub", "scaffold-admin github disconnect");
+    requireAdmin(this.scope, "Disconnecting GitHub", "scaffold github disconnect");
     await this.db.transaction().execute(async (trx) => {
       const before = await this.rows.get(trx);
       if (!before || !(await this.rows.delete(trx))) {

@@ -18,7 +18,7 @@ export class RunSpaceCheck {
       throw new ScaffoldError(
         "FORBIDDEN",
         `Runner ${runner.name} doesn't work in ${key}, the space of ${task.ref}.`,
-        `A runner opens runs only for tasks in its spaces (GET /api/runners/${runner.name} lists them); an admin assigns one with PUT /api/runners/${runner.name}/spaces/${key} or \`scaffold-admin runner assign ${runner.name} ${key}\`.`,
+        `A runner opens runs only for tasks in its spaces (GET /api/runners/${runner.name} lists them); an admin assigns one with PUT /api/runners/${runner.name}/spaces/${key} or \`scaffold runner assign ${runner.name} ${key}\`.`,
       );
     }
     if (task.spaceArchived) {

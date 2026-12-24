@@ -116,7 +116,7 @@ describe("RunnerSpaceService", () => {
   it("refuses members, unknown runners and unknown spaces", async () => {
     const { svc, runner } = await open();
     await runner.services.runners.register({ name: "sandbox-1", version: "1" });
-    await expect(runner.services.runnerSpaces.assign("sandbox-1", "WEB")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin runner assign") });
+    await expect(runner.services.runnerSpaces.assign("sandbox-1", "WEB")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold runner assign") });
     await expect(runner.services.runnerSpaces.unassign("sandbox-1", "WEB")).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(svc.services.runnerSpaces.assign("sandbox-2", "WEB")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(svc.services.runnerSpaces.assign("sandbox-1", "NOPE")).rejects.toMatchObject({ code: "NOT_FOUND" });

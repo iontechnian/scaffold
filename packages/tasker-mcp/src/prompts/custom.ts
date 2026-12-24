@@ -16,7 +16,7 @@ function argsSchema(p: CustomPromptDTO) {
 const reported = new Set<string>();
 
 /**
- * The prompts an admin defined (`scaffold-admin prompt set`), read from the database when the server
+ * The prompts an admin defined (`scaffold prompt set`), read from the database when the server
  * is built. Registered in `taskerMcp.latePrompts`, after every module's own prompts (D47), so they
  * are listed after the built-in ones and a stored name that a module's prompt uses is skipped. The list is fixed per server: /mcp builds a server per
  * request, so a new or deleted prompt shows on the next request. The
@@ -42,7 +42,7 @@ export async function registerCustomPrompts({ server, svc }: McpContext) {
       // rather than fail the whole server.
       if (!reported.has(p.name)) {
         reported.add(p.name);
-        console.error(`Custom prompt "${p.name}" not served: ${(err as Error).message}; rename or delete it with scaffold-admin prompt.`);
+        console.error(`Custom prompt "${p.name}" not served: ${(err as Error).message}; rename or delete it with scaffold prompt.`);
       }
     }
   }

@@ -6,12 +6,12 @@ import type { CustomPromptRepository } from "./custom-prompt.repository.js";
 import type { SetCustomPromptInput } from "./custom-prompt.shapes.js";
 import { renderTemplate } from "./prompt-template.js";
 
-const LIST_HINT = "List the custom prompts with `scaffold-admin prompt list`.";
+const LIST_HINT = "List the custom prompts with `scaffold prompt list`.";
 
 /**
  * Custom prompts: MCP prompts an admin defines (name, arguments, template body), served next to the
  * built-in plan_goal and review_task. Instance-wide. Reads are open to everyone; writes reach other
- * users' agents, so they are admin-only (decisions.md D48), like playbooks; scaffold-admin makes them.
+ * users' agents, so they are admin-only (decisions.md D48), like playbooks; `scaffold prompt` makes them (PUT /api/prompts/:name).
  */
 export class CustomPromptService {
   constructor(
@@ -52,7 +52,7 @@ export class CustomPromptService {
    * so it runs once more and updates the row the first one wrote.
    */
   async setPrompt(input: SetCustomPromptInput): Promise<CustomPromptDTO> {
-    requireAdmin(this.scope, "Changing a custom prompt", "scaffold-admin prompt set");
+    requireAdmin(this.scope, "Changing a custom prompt", "scaffold prompt set <name> --file <file>.md [--arg ...]");
     const p = checkCustomPrompt(input);
     try {
       await this.write(p);
@@ -85,7 +85,7 @@ export class CustomPromptService {
 
   /** Remove a custom prompt. Its last definition is kept in the activity log. */
   async deletePrompt(name: string): Promise<CustomPromptDTO> {
-    requireAdmin(this.scope, "Deleting a custom prompt", "scaffold-admin prompt delete");
+    requireAdmin(this.scope, "Deleting a custom prompt", "scaffold prompt delete <name>");
     return this.db.transaction().execute(async (trx) => {
       const before = await this.prompts.findByName(trx, name.trim().toLowerCase());
       if (!before) throw notFound(`Custom prompt "${name}"`, `Nothing to delete. ${LIST_HINT}`);

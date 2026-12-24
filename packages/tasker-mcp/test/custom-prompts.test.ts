@@ -75,7 +75,7 @@ describe("custom prompts over MCP", () => {
     expect(await text({ task: "WEB-3", notes: "-" })).toBe("Look at WEB-3 first. -");
 
     await svc.services.customPrompts.deletePrompt("triage_bug");
-    await expect(client.getPrompt({ name: "triage_bug", arguments: { task: "WEB-3" } })).rejects.toThrow(/NOT_FOUND.*scaffold-admin prompt list/);
+    await expect(client.getPrompt({ name: "triage_bug", arguments: { task: "WEB-3" } })).rejects.toThrow(/NOT_FOUND.*scaffold prompt list/);
   });
 
   it("yields to a later module's prompt of the same name, logging the clash once per process", async () => {

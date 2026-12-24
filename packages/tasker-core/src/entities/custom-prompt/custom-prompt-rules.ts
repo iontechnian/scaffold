@@ -16,7 +16,7 @@ export function customPromptName(raw: string): string {
     throw invalid(`Invalid prompt name "${raw}".`, 'Use 2 to 40 lowercase letters, digits or underscores, starting with a letter, e.g. "triage_bug".');
   }
   if (BUILTIN_PROMPT_NAMES.includes(name)) {
-    throw invalid(`"${name}" is a built-in prompt.`, `Pick another name; built-in prompts (${BUILTIN_PROMPT_NAMES.join(", ")}) are customised through playbooks (scaffold-admin playbook ...).`);
+    throw invalid(`"${name}" is a built-in prompt.`, `Pick another name; built-in prompts (${BUILTIN_PROMPT_NAMES.join(", ")}) are customised through playbooks (scaffold playbook ...).`);
   }
   return name;
 }
@@ -51,7 +51,7 @@ export function checkCustomPrompt(input: SetCustomPromptInput): { name: string; 
   if (unknown.length) {
     throw invalid(
       `The body uses ${unknown.map((n) => `{{${n}}}`).join(", ")}, which ${unknown.length === 1 ? "is not a declared argument" : "are not declared arguments"}.`,
-      `Declare ${unknown.length === 1 ? "it" : "them"} as an argument (scaffold-admin prompt set ... --arg ${unknown[0]}), or fix the placeholder. Declared: ${declared.join(", ") || "(none)"}.`,
+      `Declare ${unknown.length === 1 ? "it" : "them"} as an argument (scaffold prompt set ... --arg ${unknown[0]}), or fix the placeholder. Declared: ${declared.join(", ") || "(none)"}.`,
     );
   }
   const unused = declared.filter((n) => !used.includes(n));

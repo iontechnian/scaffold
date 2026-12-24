@@ -100,7 +100,7 @@ describe("admin-only operations", () => {
   it("names the operation, the caller and the CLI command", async () => {
     const err = await expectForbidden(bob.services.playbooks.setPlaybook({ name: "review", body: "x" }));
     expect(err.message).toContain("bob is a member");
-    expect(err.hint).toContain("scaffold-admin playbook set");
+    expect(err.hint).toContain("scaffold playbook set");
   });
 
   it("writes nothing when it refuses", async () => {

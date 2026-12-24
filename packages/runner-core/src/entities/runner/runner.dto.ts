@@ -11,7 +11,7 @@ export interface RunnerSpaceDTO {
 
 /**
  * A runner (docs/suite/runner.md §7): `GET /api/runners`, `GET /api/runners/:runner`, what
- * registering, heartbeats and assigning answer, and `scaffold-admin runner list|show`.
+ * registering, heartbeats and assigning answer, and `scaffold runner list|show`.
  */
 export interface RunnerDTO {
   /** `rnr_...` */

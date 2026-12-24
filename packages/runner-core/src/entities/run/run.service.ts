@@ -165,7 +165,7 @@ export class RunService {
    * runner and the reason.
    */
   async end(run: string, input: EndRunInput): Promise<RunDTO> {
-    requireAdmin(this.scope, "Ending another runner's run", `scaffold-admin run end ${run} --reason "<why>"`);
+    requireAdmin(this.scope, "Ending another runner's run", `scaffold run end ${run} --reason "<why>"`);
     return this.db.transaction().execute(async (trx) => {
       // Locked as the runner's own writes lock it (writableRun), then read again under the lock.
       const found = await resolveRun(this.rows, trx, run);
@@ -189,7 +189,7 @@ export class RunService {
         throw new ScaffoldError(
           "CONFLICT",
           `Runner ${runner.name} is online (last heartbeat ${runner.last_heartbeat_at}); it ends its own runs.`,
-          `Let the runner end run ${before.id} (PATCH /api/runs/${before.id} with its token, ${runner.actor_id}'s), or stop it (or revoke the token it uses: scaffold-admin token list, then scaffold-admin token revoke <tok_id>) and end the run again once it has been silent for ${RUNNER_OFFLINE_AFTER_MS / 1000} seconds.`,
+          `Let the runner end run ${before.id} (PATCH /api/runs/${before.id} with its token, ${runner.actor_id}'s), or stop it (or revoke the token it uses: scaffold token list --all, then scaffold token revoke <tok_id>) and end the run again once it has been silent for ${RUNNER_OFFLINE_AFTER_MS / 1000} seconds.`,
         );
       }
       const running = await this.stages.running(trx, before.id);
@@ -197,7 +197,7 @@ export class RunService {
         throw new ScaffoldError(
           "CONFLICT",
           `Run ${before.id} can't end while its ${running.stage} stage (${running.id}) is still running.`,
-          `End that stage with it: pass stage_status failed or skipped (scaffold-admin run end ${before.id} --stage failed ...).`,
+          `End that stage with it: pass stage_status failed or skipped (scaffold run end ${before.id} --stage failed ...).`,
         );
       }
       const why = `for runner ${name}: ${input.reason}`;

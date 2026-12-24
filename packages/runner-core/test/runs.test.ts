@@ -130,7 +130,7 @@ describe("runs", () => {
   it("lets only the runner's own actor write, only in its spaces, and checks decisions and ids", async () => {
     const { svc, runner, issue } = await open();
     const r = runner.services;
-    await expect(r.runs.open("sandbox-1", { task: "APP-1" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin runner assign sandbox-1 APP") });
+    await expect(r.runs.open("sandbox-1", { task: "APP-1" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold runner assign sandbox-1 APP") });
     await expect(r.runs.open("sandbox-1", { task: "WEB-99" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(r.runs.open("nope", { task: "WEB-1" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     const other = await issue("other-bot");

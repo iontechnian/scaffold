@@ -433,7 +433,7 @@ function noRepo(task: { ref: string; spaceKey: string }): ScaffoldError {
   return new ScaffoldError(
     "VALIDATION",
     `${task.ref}'s space ${task.spaceKey} has no GitHub repository, so its tasks can't be linked to pull requests.`,
-    `An admin sets the space's repo first (Space settings, or \`scaffold-admin github repo set ${task.spaceKey} <owner/name>\`).`,
+    `An admin sets the space's repo first (Space settings, or \`scaffold github repo set ${task.spaceKey} <owner/name>\`).`,
   );
 }
 

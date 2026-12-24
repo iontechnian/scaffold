@@ -46,7 +46,7 @@ export class TokenService {
    * works for that human, sharing its personas (decisions.md D48 (5)).
    */
   async createToken(input: CreateTokenInput): Promise<AccessTokenDTO & { token: string }> {
-    requireAdmin(this.scope, "Issuing an access token", "scaffold-admin token create");
+    requireAdmin(this.scope, "Issuing an access token", "scaffold token create <id> --issue");
     return this.issue(input, false);
   }
 
@@ -64,7 +64,7 @@ export class TokenService {
         "Create it signed in with your own (human) token, or ask an admin: `scaffold-admin token create <agent> --agent --for <you>`.",
       );
     }
-    if (input.role === "admin") requireAdmin(this.scope, "Issuing an admin access token", "scaffold-admin token create --role admin");
+    if (input.role === "admin") requireAdmin(this.scope, "Issuing an admin access token", "scaffold token create <id> --issue --role admin");
     return this.issue({ actor: input.agent, kind: "agent", display_name: input.display_name, label: input.label, role: input.role, owner: me.id }, true);
   }
 
@@ -180,13 +180,13 @@ export class TokenService {
   }
 
   async listTokens(opts: { includeRevoked?: boolean } = {}): Promise<AccessTokenDTO[]> {
-    requireAdmin(this.scope, "Listing access tokens", "scaffold-admin token list");
+    requireAdmin(this.scope, "Listing access tokens", "scaffold token list --all");
     return this.tokenRows.list(this.db, opts);
   }
 
   /** Revoke one token by id, or every token of an actor. Returns how many were revoked. */
   async revokeTokens(target: { id?: string; actor?: string }): Promise<number> {
-    requireAdmin(this.scope, "Revoking access tokens", "scaffold-admin token revoke");
+    requireAdmin(this.scope, "Revoking access tokens", "scaffold token revoke <tok_id>");
     if (!target.id && !target.actor) throw invalid("Nothing to revoke.", "Pass a token id (tok_...) or an actor id.");
     let q = this.db.updateTable("api_tokens").set({ revoked_at: this.clock.now() }).where("revoked_at", "is", null);
     if (target.id) q = q.where("id", "=", target.id);

@@ -1,7 +1,14 @@
 import { parseArgs } from "node:util";
 import { ApiError } from "./api/api-error.js";
 import { CLI_OPTIONS, CommandContext } from "./commands/context.js";
+import { GITHUB_USAGE, runGitHubCommand } from "./commands/github.js";
+import { PLAYBOOK_USAGE, runPlaybookCommand } from "./commands/playbook.js";
+import { PROMPT_USAGE, runPromptCommand } from "./commands/prompt.js";
+import { RUN_USAGE, runRunCommand } from "./commands/run.js";
+import { RUNNER_USAGE, runRunnerCommand } from "./commands/runner.js";
+import { SANDBOX_USAGE, runSandboxCommand } from "./commands/sandbox.js";
 import { login, logout, whoami } from "./commands/session.js";
+import { SETTINGS_USAGE, runSettingsCommand } from "./commands/settings.js";
 import { TOKEN_USAGE, runTokenCommand } from "./commands/token.js";
 import { USER_USAGE, runUserCommand } from "./commands/user.js";
 import type { CliIo } from "./io.js";
@@ -20,6 +27,19 @@ ${TOKEN_USAGE}
 
 ${USER_USAGE}
 
+${RUNNER_USAGE}
+${RUN_USAGE}
+
+${SANDBOX_USAGE}
+
+${PROMPT_USAGE}
+
+${PLAYBOOK_USAGE}
+
+${SETTINGS_USAGE}
+
+${GITHUB_USAGE}
+
   scaffold server <command>   The server's host commands, beside the database, no token: init, start,
                               migrate, reset-admin <user>, import-sqlite <file> (\`scaffold server help\`).
                               Runs scaffold-server when it is installed on this machine.
@@ -27,6 +47,8 @@ ${USER_USAGE}
 Options:
   --profile <name>   The stored profile to use or save (default "default")
   --json             Print the server's answer (the DTO) instead of a table
+  --file <path>      The text a command stores (playbook, prompt, sandbox definition); - or none reads stdin
+  --space <KEY>      The space a playbook or process setting is for (instance-wide without it)
 SCAFFOLD_URL and SCAFFOLD_TOKEN, when set, override the profile's URL and token.`;
 
 /** Runs `scaffold <argv>` and returns its exit code. */
@@ -54,6 +76,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     else if (group === "whoami") await whoami(ctx);
     else if (group === "token") handled = await runTokenCommand(ctx);
     else if (group === "user") handled = await runUserCommand(ctx);
+    else if (group === "runner") handled = await runRunnerCommand(ctx);
+    else if (group === "run") handled = await runRunCommand(ctx);
+    else if (group === "sandbox") handled = await runSandboxCommand(ctx);
+    else if (group === "prompt") handled = await runPromptCommand(ctx);
+    else if (group === "playbook") handled = await runPlaybookCommand(ctx);
+    else if (group === "settings") handled = await runSettingsCommand(ctx);
+    else if (group === "github") handled = await runGitHubCommand(ctx);
     else handled = false;
     if (!handled) {
       io.err(USAGE);
