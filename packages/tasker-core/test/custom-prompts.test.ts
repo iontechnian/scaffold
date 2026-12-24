@@ -72,7 +72,7 @@ describe("custom prompts", () => {
     expect(await admin.services.customPrompts.listPrompts()).toEqual([]);
     const gone = await errorOf(admin.services.customPrompts.deletePrompt("triage_bug"));
     expect(gone.code).toBe("NOT_FOUND");
-    expect(gone.hint).toContain("scaffold-admin prompt list");
+    expect(gone.hint).toContain("scaffold prompt list");
     expect((await errorOf(admin.services.customPrompts.getPrompt("triage_bug"))).code).toBe("NOT_FOUND");
 
     const log = (await admin.getActivity({ limit: 10 })).entries.filter((e) => e.action.startsWith("prompt_"));

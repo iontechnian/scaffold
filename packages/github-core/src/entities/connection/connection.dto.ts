@@ -27,7 +27,7 @@ export interface GitHubConnectionDTO {
   verified_at: string | null;
   /**
    * Each repo of a non-archived space with its sync state (last synced, last error, rate-limited
-   * until; github.md §6). Only on the status (`GET /api/github/connection`, `scaffold-admin github status`), not on connect's answer.
+   * until; github.md §6). Only on the status (`GET /api/github/connection`, `scaffold github status`), not on connect's answer.
    */
   repos?: RepoSyncStatusDTO[];
 }

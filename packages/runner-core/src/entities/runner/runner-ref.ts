@@ -6,7 +6,7 @@ import type { RunnersTable } from "./runner.table.js";
 
 const ID = /^rnr_[0-9a-z]+$/;
 /** How to find a runner, for NOT_FOUND hints. */
-export const LIST_RUNNERS_HINT = "Name the runner by its name or id (GET /api/runners or `scaffold-admin runner list` lists them); a runner appears once it has registered (POST /api/runners).";
+export const LIST_RUNNERS_HINT = "Name the runner by its name or id (GET /api/runners or `scaffold runner list` lists them); a runner appears once it has registered (POST /api/runners).";
 
 /** Splits `runner://x` to `x`; anything else is returned trimmed. */
 export const runnerTarget = (ref: string) => {

@@ -3,6 +3,7 @@ import { registerChecklistRoutes } from "./checklists.js";
 import { registerClaimRoutes } from "./claims.js";
 import { registerCommentRoutes } from "./comments.js";
 import { registerCustomFieldRoutes } from "./custom-fields.js";
+import { registerCustomPromptRoutes } from "./custom-prompts.js";
 import { registerDependencyRoutes } from "./dependencies.js";
 import { registerEvidenceRoutes } from "./evidence.js";
 import { registerFolderRoutes } from "./folders.js";
@@ -32,4 +33,5 @@ export function registerTaskerRoutes(app: App) {
   registerEvidenceRoutes(app);
   registerProcessSettingRoutes(app);
   registerPlaybookRoutes(app);
+  registerCustomPromptRoutes(app);
 }

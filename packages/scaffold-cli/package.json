@@ -1,7 +1,7 @@
 {
   "name": "@scaffold/cli",
   "version": "0.1.0",
-  "description": "The scaffold command: sign in to a scaffold instance and manage its tokens and users over HTTP, and run the server's host commands (docs/suite/instance.md \u00a74).",
+  "description": "The scaffold command: sign in to a scaffold instance and manage it over HTTP (tokens, users, runners, sandboxes, prompts, playbooks, settings, GitHub), and run the server's host commands (docs/suite/instance.md \u00a74).",
   "type": "module",
   "bin": {
     "scaffold": "./dist/main.js"
@@ -15,7 +15,9 @@
     "test": "vitest run --config ../../vitest.config.mjs"
   },
   "devDependencies": {
+    "@scaffold/github-core": "0.1.0",
     "@scaffold/platform-core": "0.1.0",
+    "@scaffold/runner-core": "0.1.0",
     "@scaffold/tasker-core": "0.1.0",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.15.0",

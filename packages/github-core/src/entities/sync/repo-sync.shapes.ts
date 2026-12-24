@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** `POST /api/github/sync` and `scaffold-admin github sync [SPACE]`: sync pull requests now. */
+/** `POST /api/github/sync` and `scaffold github sync [SPACE]`: sync pull requests now. */
 export const syncNowShape = {
   space: z
     .string()

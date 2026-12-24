@@ -14,6 +14,14 @@ export const CLI_OPTIONS = {
   role: { type: "string" },
   name: { type: "string" },
   label: { type: "string" },
+  space: { type: "string" },
+  file: { type: "string" },
+  title: { type: "string" },
+  description: { type: "string" },
+  arg: { type: "string", multiple: true },
+  status: { type: "string" },
+  reason: { type: "string" },
+  stage: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -28,6 +36,14 @@ export interface CliValues {
   role?: string;
   name?: string;
   label?: string;
+  space?: string;
+  file?: string;
+  title?: string;
+  description?: string;
+  arg?: string[];
+  status?: string;
+  reason?: string;
+  stage?: string;
 }
 
 /** One command's call: its words after the group, its options, and the instance it talks to. */
@@ -48,6 +64,11 @@ export class CommandContext {
   async client(): Promise<ApiClient> {
     const t = await this.resolve();
     return new ApiClient(t.url, t.token, this.io.fetch);
+  }
+
+  /** The text `--file` names, else stdin. */
+  readText(): Promise<string> {
+    return this.io.readText(this.values.file);
   }
 
   /** Prints the DTO with `--json`, else the short text. */

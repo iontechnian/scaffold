@@ -12,8 +12,9 @@ import type { GitHubSpaceReposTable } from "../space-repo/space-repo.table.js";
 import type { BackfillTaskerServices } from "./backfill-services.port.js";
 import { inRepo, metadataPullRequests } from "./metadata-pr.js";
 import type { PrBackfillReportDTO } from "./pr-backfill.dto.js";
+import type { PrBackfillInput } from "./pr-backfill.shapes.js";
 
-export const BACKFILL_CLI = "scaffold-admin github backfill [SPACE]";
+export const BACKFILL_CLI = "scaffold github backfill [SPACE]";
 /** `queryTasks` reads at most this many tasks per query; the backfill reads a space's tasks in one. */
 const QUERY_CAP = 5000;
 
@@ -53,10 +54,14 @@ export class PrBackfillService {
     private readonly links: LinkRegistry,
   ) {}
 
-  async run(tasker: BackfillTaskerServices, input: { space?: string } = {}): Promise<PrBackfillReportDTO> {
+  /**
+   * `signal` (the server's shutdown, through `syncPasses`) stops the run before its next task; the
+   * report then says `stopped`, and running it again carries on, since what is linked is skipped.
+   */
+  async run(tasker: BackfillTaskerServices, input: PrBackfillInput = {}, opts: { signal?: AbortSignal } = {}): Promise<PrBackfillReportDTO> {
     requireAdmin(this.scope, "Backfilling pull request links from metadata.pr", BACKFILL_CLI);
     const spaces = await this.spaces(input.space);
-    const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [] };
+    const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [], stopped: false };
     // Not connected (or a locked or expired token) fails every link alike: say so once, up front.
     const api = spaces.length ? await this.clients.client(this.db) : null;
     // Other owner/names the URLs give, by lowercased name: the repo id GitHub resolves each to, or why not.
@@ -68,6 +73,10 @@ export class PrBackfillService {
       // Set when GitHub refuses the repo: every other PR of it would be refused the same way.
       let refused: string | null = null;
       for (const task of tasks) {
+        if (opts.signal?.aborted) {
+          out.stopped = true;
+          return out;
+        }
         const seen = new Set<number>();
         for (const pr of metadataPullRequests(task.metadata)) {
           const skip = (reason: PrBackfillReportDTO["skipped"][number]["reason"], detail: string) => out.skipped.push({ task: task.ref, value: pr.value, reason, detail });
@@ -131,7 +140,7 @@ export class PrBackfillService {
     if (wanted !== undefined) {
       const s = await resolveSpace(this.links, this.db, wanted);
       const repo = await this.spaceRepos.get(this.db, s.id);
-      if (!repo) throw invalid(`${s.key} has no GitHub repository, so there is nothing to backfill.`, `An admin sets it first: \`scaffold-admin github repo set ${s.key} <owner/name>\`.`);
+      if (!repo) throw invalid(`${s.key} has no GitHub repository, so there is nothing to backfill.`, `An admin sets it first: \`scaffold github repo set ${s.key} <owner/name>\`.`);
       const d = (await this.links.describe([`space://${s.id}`], this.db)).get(`space://${s.id}`);
       if (d?.archived) throw invalid(`${s.key} is archived, so GitHub leaves its tasks alone.`, "Unarchive the space first, or backfill another space.");
       return [{ ...s, repo }];

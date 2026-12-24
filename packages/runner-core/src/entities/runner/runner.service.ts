@@ -124,7 +124,7 @@ export class RunnerService {
    * Answers the runner as it was, linked by its id (`runner://rnr_...`), not its name.
    */
   async remove(runner: string): Promise<RunnerDTO> {
-    requireAdmin(this.scope, "Removing a runner", `scaffold-admin runner remove ${runner}`);
+    requireAdmin(this.scope, "Removing a runner", `scaffold runner remove ${runner}`);
     return this.db.transaction().execute(async (trx) => {
       // Locked as opening a run, assigning a space and registering lock it, so none of them can slip
       // in between the check and the delete.
@@ -135,7 +135,7 @@ export class RunnerService {
         throw new ScaffoldError(
           "CONFLICT",
           `Runner "${row.name}" has ${open.length} open run${open.length === 1 ? "" : "s"}: ${ids}.`,
-          `End each first, with the runner's token (${row.actor_id}'s): record the end of any running stage (PATCH /api/runs/<run>/stages/<stage>), then PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). If its token is lost, an admin ends them instead once it is offline: scaffold-admin run end <run> --reason "..." (POST /api/runs/<run>/end). Then remove it again.`,
+          `End each first, with the runner's token (${row.actor_id}'s): record the end of any running stage (PATCH /api/runs/<run>/stages/<stage>), then PATCH /api/runs/<run> with a status of parked, failed or closed (GET /api/runners/${row.name}/runs lists its open runs). If its token is lost, an admin ends them instead once it is offline: scaffold run end <run> --reason "..." (POST /api/runs/<run>/end). Then remove it again.`,
         );
       }
       // Linked by its stable id: once the name is registered again, runner://<name> is another runner.
