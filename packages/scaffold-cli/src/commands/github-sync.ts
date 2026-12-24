@@ -1,4 +1,5 @@
 import type { PrBackfillReportDTO, RepoSyncResultDTO, RepoSyncStatusDTO, SyncReportDTO } from "@scaffold/github-core";
+import { ApiError } from "../api/api-error.js";
 import type { CommandContext } from "./context.js";
 
 export const GITHUB_SYNC_USAGE = `  scaffold github sync [SPACE]              Sync pull requests from GitHub now (every space's repo, or one
@@ -59,7 +60,25 @@ export function describeBackfillReport(report: PrBackfillReportDTO): string {
     ...report.linked.map((l) => `linked ${l.pull_request} to ${l.task} (${l.state})`),
     ...report.skipped.map((s) => `skipped ${s.task} ${s.value}: ${REASON[s.reason]}${s.reason === "already_linked" ? "" : ` (${s.detail})`}`),
     `${report.linked.length} linked, ${report.skipped.length} skipped${already ? ` (${already} already linked)` : ""}.`,
+    ...(report.stopped ? ["Stopped before every task was tried: the server was shutting down. Run it again to carry on; what is linked is skipped."] : []),
   ].join("\n");
+}
+
+/**
+ * The backfill is one request that calls GitHub once per PR not linked yet, so a first run over many
+ * tasks can outlast the connection (Node's fetch waits 300 s for the answer's headers; a proxy may cut
+ * it sooner). The server goes on linking; the backfill is idempotent, so say to run it again.
+ */
+function unfinished(e: unknown, space: string | undefined): unknown {
+  if (!(e instanceof ApiError)) return e;
+  const dropped = e.code === "UNREACHABLE" || e.code === "BAD_RESPONSE" || e.status === 502 || e.status === 503 || e.status === 504;
+  if (!dropped) return e;
+  return new ApiError(
+    e.code,
+    `The backfill's request ended before the server answered (${e.message}) The server may still be linking pull requests.`,
+    `It is safe to run again: what is already linked is skipped. Run \`scaffold github backfill${space ? ` ${space}` : " <SPACE>"}\` again${space ? "" : ", one space at a time if it keeps timing out,"} to finish it and see the report (\`scaffold github status\` checks the server is up).`,
+    e.status,
+  );
 }
 
 /** `scaffold github sync [SPACE]` (`POST /api/github/sync`, which runs the PR automation after it) and `github backfill [SPACE]` (`POST /api/github/backfill`). */
@@ -70,7 +89,13 @@ export async function runGitHubSyncCommand(ctx: CommandContext, cmd: "sync" | "b
     const r = await (await ctx.client()).post<SyncReportDTO>("/api/github/sync", { space });
     ctx.print(r, () => describeSyncReport(r));
   } else {
-    const r = await (await ctx.client()).post<PrBackfillReportDTO>("/api/github/backfill", { space });
+    const client = await ctx.client();
+    let r: PrBackfillReportDTO;
+    try {
+      r = await client.post<PrBackfillReportDTO>("/api/github/backfill", { space });
+    } catch (e) {
+      throw unfinished(e, space);
+    }
     ctx.print(r, () => describeBackfillReport(r));
   }
   return true;

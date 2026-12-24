@@ -65,4 +65,15 @@ describe("scaffold github", () => {
     expect((await h.run(["github", "backfill", "WEB"], { env: root })).err).toMatch(/^VALIDATION: WEB has no GitHub repository/);
     expect((await h.run(["github", "backfill"], { env: member })).err).toMatch(/^FORBIDDEN: .*\n {2}.*`scaffold github backfill \[SPACE\]`/);
   });
+
+  it("says a backfill whose connection dropped is safe to run again", async () => {
+    const dropped = async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } });
+    };
+    const res = await h.run(["github", "backfill", "WEB"], { env: root, fetch: dropped });
+    expect(res.code).toBe(1);
+    expect(res.err).toMatch(/^UNREACHABLE: The backfill's request ended before the server answered \(.*UND_ERR_HEADERS_TIMEOUT.*\) The server may still be linking pull requests\.\n {2}It is safe to run again: .*`scaffold github backfill WEB` again/);
+    const gateway = async () => ({ status: 504, ok: false, text: async () => "<html>Gateway Timeout</html>" });
+    expect((await h.run(["github", "backfill"], { env: root, fetch: gateway })).err).toMatch(/^BAD_RESPONSE: The backfill's request ended .*\n {2}.*one space at a time/);
+  });
 });

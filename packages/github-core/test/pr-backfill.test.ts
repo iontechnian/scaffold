@@ -245,6 +245,18 @@ describe("the backfill", () => {
     await expect(backfill(svc)).rejects.toMatchObject({ reason: "unavailable" });
   });
 
+  it("stops before its next task once the stop signal fires, and a run after it carries on", async () => {
+    const svc = await open();
+    const a = fake.addPullRequest("acme/web", { title: "Login" });
+    await tasks(svc, "WEB", { pr: a.url });
+    const calls = fake.calls.length;
+    // The server is shutting down: no task is tried, and GitHub isn't called.
+    const stopped = await svc.services.prBackfill.run(svc.services, {}, { signal: AbortSignal.abort() });
+    expect(stopped).toMatchObject({ stopped: true, spaces: [{ space: "OPS" }, { space: "WEB" }], linked: [], skipped: [] });
+    expect(fake.calls.length).toBe(calls);
+    expect(await backfill(svc)).toMatchObject({ stopped: false, linked: [{ task: "WEB-1" }] });
+  });
+
   it("backfills one space when asked, refusing one without a repo, and is admin-only", async () => {
     const svc = await open();
     const web = fake.addPullRequest("acme/web", { title: "Login" });

@@ -54,10 +54,14 @@ export class PrBackfillService {
     private readonly links: LinkRegistry,
   ) {}
 
-  async run(tasker: BackfillTaskerServices, input: PrBackfillInput = {}): Promise<PrBackfillReportDTO> {
+  /**
+   * `signal` (the server's shutdown, through `syncPasses`) stops the run before its next task; the
+   * report then says `stopped`, and running it again carries on, since what is linked is skipped.
+   */
+  async run(tasker: BackfillTaskerServices, input: PrBackfillInput = {}, opts: { signal?: AbortSignal } = {}): Promise<PrBackfillReportDTO> {
     requireAdmin(this.scope, "Backfilling pull request links from metadata.pr", BACKFILL_CLI);
     const spaces = await this.spaces(input.space);
-    const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [] };
+    const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [], stopped: false };
     // Not connected (or a locked or expired token) fails every link alike: say so once, up front.
     const api = spaces.length ? await this.clients.client(this.db) : null;
     // Other owner/names the URLs give, by lowercased name: the repo id GitHub resolves each to, or why not.
@@ -69,6 +73,10 @@ export class PrBackfillService {
       // Set when GitHub refuses the repo: every other PR of it would be refused the same way.
       let refused: string | null = null;
       for (const task of tasks) {
+        if (opts.signal?.aborted) {
+          out.stopped = true;
+          return out;
+        }
         const seen = new Set<number>();
         for (const pr of metadataPullRequests(task.metadata)) {
           const skip = (reason: PrBackfillReportDTO["skipped"][number]["reason"], detail: string) => out.skipped.push({ task: task.ref, value: pr.value, reason, detail });

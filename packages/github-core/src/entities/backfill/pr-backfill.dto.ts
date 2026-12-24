@@ -20,4 +20,6 @@ export interface PrBackfillReportDTO {
   /** Links it made, with the state the automation then counts as handled. */
   linked: { task: string; pull_request: string; state: AutomationState }[];
   skipped: { task: string; value: string; reason: PrBackfillSkipReason; detail: string }[];
+  /** True when the server stopped the run (it was shutting down) before every task was tried; running it again carries on. */
+  stopped: boolean;
 }
