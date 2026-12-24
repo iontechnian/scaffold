@@ -46,14 +46,14 @@ afterEach(async () => {
 });
 
 /** The server's /api and /mcp, as index.ts mounts them. */
-const appWith = (mode: "none" | "token") => {
+const appWith = () => {
   const app = new Hono<Env>();
   app.onError((err, c) => {
     if (err instanceof ScaffoldError) return c.json(err.toJSON(), ERROR_STATUS[err.code] ?? 400);
     if (err instanceof ZodError) return c.json(validationError(err), 400);
     return c.json({ error: String(err) }, 500);
   });
-  const authenticate = createAuthenticate(svc, mode, new ContentUrlSigner(randomBytes(32)));
+  const authenticate = createAuthenticate(svc, new ContentUrlSigner(randomBytes(32)));
   app.use("/api/*", authenticate);
   app.use("/mcp", authenticate);
   app.all("/mcp", async (c) => {
@@ -89,7 +89,7 @@ const issue = async (actor: string, opts: { role?: "admin" | "member"; kind?: "h
 
 describe("access tokens over HTTP", () => {
   it("lets a human create an agent token for their own Claude Code, which then works against /mcp", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const bob = await issue("bob");
 
     const created = await call(app, "POST", "/api/tokens", bob, { agent: "bob-claude", display_name: "Bob's Claude Code", label: "laptop" });
@@ -117,7 +117,7 @@ describe("access tokens over HTTP", () => {
   });
 
   it("doesn't let a member see or revoke other people's tokens", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const bob = await issue("bob");
     const dave = await issue("dave");
     const davesAgent = (await call(app, "POST", "/api/tokens", dave, { agent: "dave-claude" })).body;
@@ -152,7 +152,7 @@ describe("access tokens over HTTP", () => {
   });
 
   it("refuses agent tokens with 403 on every token route", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const bob = await issue("bob");
     const agentTokens = [(await call(app, "POST", "/api/tokens", bob, { agent: "bob-claude" })).body.token, await issue("ci-bot", { kind: "agent", role: "admin" })];
     const bobsId = (await call(app, "GET", "/api/tokens", bob)).body.find((t: any) => t.actor === "bob").id;
@@ -170,7 +170,7 @@ describe("access tokens over HTTP", () => {
   });
 
   it("lets an admin list, revoke and issue any token, and a member issue none", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const carol = await issue("carol", { role: "admin" });
     const bob = await issue("bob");
 
@@ -197,7 +197,7 @@ describe("access tokens over HTTP", () => {
   });
 
   it("lets a person create a CLI token for themselves, with their role or a lower one, which the token routes accept (PLAT-26)", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const bob = await issue("bob");
     const created = await call(app, "POST", "/api/tokens/cli", bob, { label: "laptop" });
     expect(created.status).toBe(201);
@@ -219,10 +219,12 @@ describe("access tokens over HTTP", () => {
     expect((await call(app, "POST", "/api/tokens/cli", carol, { role: "member" })).body).toMatchObject({ actor: "carol", role: "member" });
   });
 
-  it("works for the signed-in person when SCAFFOLD_AUTH=none", async () => {
-    const app = appWith("none");
-    const created = await call(app, "POST", "/api/tokens", undefined, { agent: "elly-claude" });
-    expect(created.body).toMatchObject({ actor: "elly-claude", owner: "elly" });
-    expect((await call(app, "GET", "/api/tokens")).body.map((t: any) => t.actor)).toEqual(["elly-claude"]);
+  it("refuses a request without a credential instead of acting as the server's base handle", async () => {
+    const app = appWith();
+    const refused = await call(app, "POST", "/api/tokens", undefined, { agent: "elly-claude" });
+    expect(refused.status).toBe(401);
+    expect(refused.body.hint).toContain("scaffold token create");
+    expect((await call(app, "GET", "/api/tokens")).status).toBe(401);
+    expect(await svc.services.tokens.countTokens()).toBe(0);
   });
 });

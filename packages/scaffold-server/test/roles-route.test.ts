@@ -1,5 +1,6 @@
 // TASKER-11 (decisions.md D48): roles over HTTP. A member token gets 403 FORBIDDEN, with a hint,
-// from an admin-only route; an admin token and SCAFFOLD_AUTH=none behave as before.
+// from an admin-only route; an admin token gets through, and a request with no
+// credential gets a 401, never the base handle's admin (D87: there is no `none` mode).
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,10 +41,10 @@ afterEach(async () => {
   await drop();
 });
 
-const appWith = (mode: "none" | "token") => {
+const appWith = () => {
   const app = new Hono<Env>();
   app.onError((err, c) => (err instanceof ScaffoldError ? c.json(err.toJSON(), ERROR_STATUS[err.code] ?? 400) : c.json({ error: String(err) }, 500)));
-  app.use("/api/*", createAuthenticate(svc, mode, new ContentUrlSigner(randomBytes(32))));
+  app.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(app);
   return app;
 };
@@ -57,7 +58,7 @@ const call = async (app: Hono<Env>, method: string, path: string, token?: string
 
 describe("roles over HTTP", () => {
   it("answers a member's admin-only request with 403 FORBIDDEN and a hint, and lets an admin through", async () => {
-    const app = appWith("token");
+    const app = appWith();
     const member = (await svc.services.tokens.createToken({ actor: "bob", role: "member" })).token;
     const admin = (await svc.services.tokens.createToken({ actor: "carol", role: "admin" })).token;
 
@@ -77,9 +78,14 @@ describe("roles over HTTP", () => {
     expect((await call(app, "GET", "/api/overview", admin)).body.you).toMatchObject({ id: "carol", role: "admin" });
   });
 
-  it("treats everyone as an admin when SCAFFOLD_AUTH=none", async () => {
-    const app = appWith("none");
-    expect((await call(app, "DELETE", "/api/spaces/WEB/statuses/Blocked", undefined, {})).status).toBe(200);
-    expect((await call(app, "GET", "/api/overview")).body.you).toMatchObject({ id: "elly", role: "admin" });
+  it("never acts as the base handle's admin for a request without a credential", async () => {
+    const app = appWith();
+    const refused = await call(app, "DELETE", "/api/spaces/WEB/statuses/Blocked", undefined, {});
+    expect(refused.status).toBe(401);
+    expect(refused.body).toMatchObject({ error: "UNAUTHORIZED" });
+    expect((await call(app, "GET", "/api/overview")).status).toBe(401);
+    // The status is still there for an admin to delete.
+    const admin = (await svc.services.tokens.createToken({ actor: "carol", role: "admin" })).token;
+    expect((await call(app, "DELETE", "/api/spaces/WEB/statuses/Blocked", admin, {})).status).toBe(200);
   });
 });

@@ -1,6 +1,6 @@
 // TASKER-11 (decisions.md D48): roles on tokens. A member token can do everything except the
 // admin-only operations and acting as another user's agent persona; admin tokens and handles opened
-// directly (the CLI, SCAFFOLD_AUTH=none) behave as before; tokens issued before roles are admins.
+// directly (the server's host commands, tests) behave as before; tokens issued before roles are admins.
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase, migrateToLatest, platformMigrations, resolveDatabaseUrl } from "@scaffold/platform-core";
@@ -19,7 +19,7 @@ const login = async (actor: string, role?: "admin" | "member", kind: "human" | "
   return (await root.authenticate(t.token))!;
 };
 
-/** An agent token created for Bob (`scaffold-admin token create bob-claude --agent --for bob`). */
+/** An agent token created for Bob (`scaffold token create bob-claude --issue --agent --for bob`). */
 const bobsAgent = () => login("bob-claude", "member", "agent", "bob");
 
 beforeEach(async () => {
@@ -128,7 +128,7 @@ describe("admin-only operations", () => {
     expect((await bob.services.overview.getOverview()).you).toMatchObject({ id: "bob", role: "member" });
   });
 
-  it("handles opened directly (CLI, SCAFFOLD_AUTH=none) and their `as` are admins", async () => {
+  it("handles opened directly (host commands such as `scaffold server init`) and their `as` are admins", async () => {
     expect(root.role).toBe("admin");
     const other = await root.as({ id: "elly", kind: "human" });
     expect(other.role).toBe("admin");

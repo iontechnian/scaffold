@@ -10,7 +10,6 @@ import { Hono } from "hono";
 import { ZodError } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScaffoldError } from "@scaffold/platform-core";
-import { runGitHubCommand } from "../src/admin-github.js";
 import { createAuthenticate } from "../src/auth.js";
 import { ContentUrlSigner } from "../src/content-url-signer.js";
 import type { Env } from "../src/env.js";
@@ -96,7 +95,7 @@ const app = () => {
     if (err instanceof ZodError) return c.json(validationError(err), 400);
     return c.json({ error: String(err) }, 500);
   });
-  a.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
+  a.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(a);
   return a;
 };
@@ -158,24 +157,5 @@ describe("POST /api/github/sync", () => {
     await call(a, "PUT", "/api/github/connection", admin, { token: GOOD });
     expect(await call(a, "POST", "/api/github/sync", admin, { space: "APP" })).toMatchObject({ status: 400, body: { error: "VALIDATION", hint: expect.stringContaining("github repo set") } });
     expect((await call(a, "POST", "/api/github/sync", admin, { space: "NOPE" })).status).toBe(404);
-  });
-});
-
-describe("scaffold-admin github sync", () => {
-  it("syncs now and prints one line per repo, then runs the PR automation as the CLI; github status lists the repos", async () => {
-    await svc.services.githubConnection.connect({ token: GOOD });
-    await svc.services.spaceRepos.set("WEB", { repo: "acme/web" });
-    await svc.services.processSettings.setProcessSetting({ space: "WEB", name: "pr_opened_moves_to_review", value: true });
-    const lines: string[] = [];
-    await runGitHubCommand(svc, "sync", { readToken: async () => "", args: ["WEB"] }, (l) => lines.push(l));
-    expect(lines).toEqual(["acme/web (WEB): synced, 1 pull request read, 1 changed", "WEB-1 moved to review (its pull requests)"]);
-    expect((await svc.services.tasks.getTask("WEB-1")).recent_activity.find((e) => e.action === "status_changed")).toMatchObject({ actor: "github", via: "elly" });
-    lines.length = 0;
-    await runGitHubCommand(svc, "sync", { readToken: async () => "", args: [] }, (l) => lines.push(l));
-    expect(lines[0]).toMatch(/^acme\/web \(WEB\): skipped, synced at .* \(less than 30 seconds ago\)$/);
-    lines.length = 0;
-    await runGitHubCommand(svc, "status", { readToken: async () => "" }, (l) => lines.push(l));
-    expect(lines).toContain("  repos:");
-    expect(lines.some((l) => /^ {4}acme\/web \(WEB\): last synced \d{4}-/.test(l))).toBe(true);
   });
 });

@@ -275,7 +275,7 @@ export async function harness(opts: { merges?: boolean } = {}): Promise<Harness>
     if (err instanceof ZodError) return c.json(validationError(err), 400);
     return c.json({ error: String(err) }, 500);
   });
-  app.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
+  app.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(app);
   const net = { down: false };
   const api = new HttpScaffoldApi(BASE, token, async (url, init) => {

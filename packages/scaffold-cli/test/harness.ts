@@ -51,7 +51,7 @@ export async function harness(): Promise<Harness> {
     if (err instanceof ZodError) return c.json(validationError(err), 400);
     return c.json({ error: "INTERNAL", message: String(err) }, 500);
   });
-  app.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
+  app.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(app);
   const fetch: Fetch = async (url, init) => app.request(url, init);
 

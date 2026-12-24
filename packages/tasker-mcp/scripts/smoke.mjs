@@ -1,5 +1,5 @@
-// End-to-end smoke test: starts the built HTTP server (scaffold-server's index.js, every module) with
-// token auth and drives its `scaffold` MCP server at /mcp like an agent would, with an agent token as
+// End-to-end smoke test: sets up the first admin with `scaffold server init`, starts the built HTTP
+// server (scaffold-server's index.js, every module) and drives its `scaffold` MCP server at /mcp like an agent would, with an agent token as
 // `.mcp.json` sends it (MCP is over HTTP only, decisions.md D88), then checks the REST API, uploads
 // and the SCAFFOLD_MCP_MODULES filter.
 // Usage: SCAFFOLD_DATABASE_URL=postgres://... node packages/tasker-mcp/scripts/smoke.mjs
@@ -24,6 +24,8 @@ import { readEnv } from "@scaffold/tasker-core";
 // Every server this script starts inherits process.env, so they share the one data dir and database.
 const tempDataDir = readEnv("DATA_DIR") ? null : makeTempDir(joinPath(osTmpdir(), "smoke-data-"));
 if (tempDataDir) process.env.SCAFFOLD_DATA_DIR = tempDataDir;
+// The scaffold CLI's home, so it never reads or writes a real ~/.scaffold/cli.json.
+const cliHome = makeTempDir(joinPath(osTmpdir(), "smoke-cli-"));
 
 const givenUrl = readEnv("DATABASE_URL")?.trim() ?? "";
 let scratchSchema = null;
@@ -48,6 +50,7 @@ const running = new Set();
 process.on("exit", () => {
   for (const child of running) child.kill();
   if (tempDataDir) removeDir(tempDataDir, { recursive: true, force: true });
+  removeDir(cliHome, { recursive: true, force: true });
   if (scratchSchema) {
     const drop = `const pg = (await import("pg")).default; const c = new pg.Client({ connectionString: process.argv[1] }); await c.connect(); await c.query('drop schema if exists "${scratchSchema}" cascade'); await c.end();`;
     runSync(process.execPath, ["--input-type=module", "-e", drop, adminUrl], { cwd: fileURLToPath(new URL(".", import.meta.url)), stdio: "inherit" });
@@ -55,16 +58,21 @@ process.on("exit", () => {
 });
 
 const httpEntry = fileURLToPath(new URL("../../scaffold-server/dist/index.js", import.meta.url));
-const admin = fileURLToPath(new URL("../../scaffold-server/dist/admin.js", import.meta.url));
+const cliEntry = fileURLToPath(new URL("../../scaffold-cli/dist/main.js", import.meta.url));
 
-// An admin agent token, created with the CLI as a person would for `.mcp.json`; the admin role
-// lets the steps below use admin-only tools.
-const issued = execFileSync(process.execPath, [admin, "token", "create", "smoke-agent", "--agent", "--role", "admin"], { encoding: "utf8" });
-const token = /store it now:\s+(\S+)/.exec(issued)?.[1];
-if (!token) throw new Error(`scaffold-admin token create printed no token:\n${issued}`);
-const authHeaders = { Authorization: `Bearer ${token}` };
+// The first admin, set up as a person sets up an instance (`scaffold server init`, its password on
+// stdin), which prints a human admin token for the CLI.
+const initialised = execFileSync(process.execPath, [httpEntry, "init", "--admin", "smoke-admin"], { encoding: "utf8", input: "smoke-password-123\n" });
+const adminToken = /store it now:\s+(\S+)/.exec(initialised)?.[1];
+if (!adminToken) throw new Error(`scaffold server init printed no token:\n${initialised}`);
+// The admin agent token `.mcp.json` sends, made once the server is up (POST /api/tokens, as the web
+// app's token screen does); the admin role lets the steps below use admin-only tools.
+let authHeaders;
+// The scaffold CLI, signed in as the admin through SCAFFOLD_URL and SCAFFOLD_TOKEN (no profile file).
+const scaffoldCli = (base, args, input) =>
+  execFileSync(process.execPath, [cliEntry, ...args], { encoding: "utf8", input, env: { ...process.env, HOME: cliHome, USERPROFILE: cliHome, SCAFFOLD_URL: base, SCAFFOLD_TOKEN: adminToken } });
 
-/** Starts the HTTP server on a free port with token auth and `env` added; `stop()` ends it. */
+/** Starts the HTTP server on a free port with `env` added; `stop()` ends it. */
 async function startHttpServer(env = {}) {
   const port = await new Promise((done) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
@@ -74,7 +82,7 @@ async function startHttpServer(env = {}) {
   });
   const base = `http://127.0.0.1:${port}`;
   const http = spawn(process.execPath, [httpEntry], {
-    env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), SCAFFOLD_AUTH: "token", ...env },
+    env: { ...process.env, SCAFFOLD_HOST: "127.0.0.1", SCAFFOLD_PORT: String(port), ...env },
     stdio: ["ignore", "ignore", "inherit"],
   });
   running.add(http);
@@ -107,6 +115,12 @@ async function connectHttp(base, name = "smoke") {
 
 const main = await startHttpServer();
 const base = main.base;
+{
+  const res = await fetch(`${base}/api/tokens`, { method: "POST", headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" }, body: JSON.stringify({ agent: "smoke-agent", role: "admin" }) });
+  const made = await res.json();
+  if (!res.ok || !made.token) throw new Error(`POST /api/tokens made no agent token: ${res.status} ${JSON.stringify(made)}`);
+  authHeaders = { Authorization: `Bearer ${made.token}` };
+}
 const client = await connectHttp(base);
 
 const call = async (name, args = {}) => {
@@ -175,8 +189,8 @@ const before = await promptText("review_task", { task: "SMK-1" });
 console.log("review_task uses built-in process:", before.includes('Judge the work against the task\'s "Done when" line'));
 console.log("prompt registered reviewer persona:", (await call("get_overview")).actors.some((a) => a.id === "reviewer"));
 
-// Override the SMK review playbook out-of-band (as an admin would) and re-fetch on the same connection.
-execFileSync(process.execPath, [admin, "playbook", "set", "review", "--space", "SMK", "--file", "-"], { input: "- Smoke rule: two approvals required." });
+// Override the SMK review playbook out-of-band (an admin with the scaffold CLI) and re-fetch on the same connection.
+scaffoldCli(base, ["playbook", "set", "review", "--space", "SMK", "--file", "-"], "- Smoke rule: two approvals required.");
 const after = await promptText("review_task", { task: "SMK-1" });
 console.log("override applied without reconnect:", after.includes("Smoke rule: two approvals required.") && !after.includes("Judge the work"));
 const plan = await promptText("plan_goal", { goal: "Ship v2", space: "SMK" });
@@ -188,7 +202,7 @@ try {
 } catch (e) {
   console.log("missing task prompt error:", e.message);
 }
-execFileSync(process.execPath, [admin, "playbook", "reset", "review", "--space", "SMK"]);
+scaffoldCli(base, ["playbook", "reset", "review", "--space", "SMK"]);
 
 // Docs on the same connection (DOCS-11: one server serves every module). Unlike the Tasker
 // steps above, which print what they see, every check from here on fails the script.
@@ -357,15 +371,15 @@ try {
   {
     const remote = client;
     const callHttp = callOn(remote, "/mcp ");
-    // Custom prompts (TASKER-21): defined with scaffold-admin, listed by /mcp on the next request
+    // Custom prompts (TASKER-21): defined with the scaffold CLI, listed by /mcp on the next request
     // (a server per request) and rendered with the given arguments.
     check(!(await remote.listPrompts()).prompts.some((p) => p.name === "triage_bug"), "no custom prompt yet");
-    execFileSync(process.execPath, [admin, "prompt", "set", "triage_bug", "--title", "Triage a bug", "--arg", "task:Task ref:required", "--file", "-"], { input: "Triage {{task}}: reproduce, label, prioritise." });
+    scaffoldCli(base, ["prompt", "set", "triage_bug", "--title", "Triage a bug", "--arg", "task:Task ref:required", "--file", "-"], "Triage {{task}}: reproduce, label, prioritise.");
     const customPrompt = (await remote.listPrompts()).prompts.find((p) => p.name === "triage_bug");
     check(customPrompt?.arguments?.[0]?.name === "task" && customPrompt.arguments[0].required === true, "/mcp lists the custom prompt with its argument on the next request");
     const triageText = (await remote.getPrompt({ name: "triage_bug", arguments: { task: "SMK-1" } })).messages[0].content.text;
     check(triageText === "Triage SMK-1: reproduce, label, prioritise.", "the custom prompt renders its body");
-    execFileSync(process.execPath, [admin, "prompt", "delete", "triage_bug"]);
+    scaffoldCli(base, ["prompt", "delete", "triage_bug"]);
     // Uploads (DOCS-6): request_upload's curl command, run as an agent would, in the file's directory.
     const { uploads } = await callHttp("request_upload", { files: [{ filename: "smoke shot.png" }] });
     check(uploads[0].upload_url.startsWith(`${base}/api/uploads/upl_`), "request_upload returns an upload URL on this server");
@@ -411,7 +425,7 @@ try {
     check(withEvidence.recent_activity.some((e) => e.action === "evidence_added" && e.summary.includes("1 before/after, 1 test run (passed), 1 note, 1 link")), "add_evidence is in the task's history");
     await remote.close();
 
-    // A request without the token is refused (SCAFFOLD_AUTH=token).
+    // A request without a token is refused: every request is authenticated (decisions.md D87).
     check((await fetch(`${base}/api/collections`)).status === 401, "a request without a token is a 401");
     const content = await fetch(`${base}${asset.content_url}`, { headers: { ...authHeaders, Range: "bytes=3-" } });
     check(content.status === 206 && (await content.text()) === "1 - smoke\n" && content.headers.get("etag") === `"${asset.sha256}"`, `GET ${asset.content_url} serves a range with its ETag`);
