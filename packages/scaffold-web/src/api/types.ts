@@ -65,3 +65,6 @@ export type { RunDecisionDTO, RunDTO, RunnerDTO, RunnerSpaceDTO, RunnerStatus, R
 
 /** Users and sessions (PLAT-16/PLAT-17, decisions.md D87), from platform-core. */
 export type { ChangePasswordInput, CreateUserInput, ResetPasswordInput, SessionDTO, SignInInput, UserDTO } from "@scaffold/platform-core";
+
+/** The CLI's browser sign-in (PLAT-22, decisions.md D97), from platform-core. */
+export type { ApproveCliLoginInput, CliLoginDTO } from "@scaffold/platform-core";

@@ -1,7 +1,7 @@
 import { readFilters, writeFilters, type UiFilters } from "./filters";
 
 // The app's location lives in the URL hash, so reloads and links keep the view, filters and open task.
-export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens" | "users" | "github" | "runners";
+export type ViewKind = "space" | "mine" | "all" | "activity" | "settings" | "docs" | "tokens" | "users" | "github" | "runners" | "cli-login";
 
 export interface Route {
   view: ViewKind;
@@ -25,6 +25,8 @@ export interface Route {
   asset?: string;
   /** Runners (view "runners", RUN-7): the selected runner's name. */
   runner?: string;
+  /** A CLI sign-in to approve (view "cli-login", PLAT-22): its code, as `scaffold login` prints it. */
+  code?: string;
 }
 
 export function readRoute(): Route {
@@ -44,6 +46,7 @@ export function readRoute(): Route {
     section: p.get("sec") ?? undefined,
     asset: p.get("asset") ?? undefined,
     runner: view === "runners" ? (p.get("runner") ?? undefined) : undefined,
+    code: view === "cli-login" ? (p.get("code") ?? undefined) : undefined,
   };
 }
 
@@ -70,6 +73,7 @@ export function routeHash(r: Route): string {
     if (r.asset) p.set("asset", r.asset);
   }
   if (r.view === "runners" && r.runner) p.set("runner", r.runner);
+  if (r.view === "cli-login" && r.code) p.set("code", r.code);
   if (r.task) p.set("task", r.task);
   return `#/${p}`;
 }

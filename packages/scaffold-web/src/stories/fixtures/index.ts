@@ -17,3 +17,4 @@ export * from "./evidence";
 export * from "./attachments";
 export * from "./tokens";
 export * from "./sidebar";
+export * from "./cli-logins";
