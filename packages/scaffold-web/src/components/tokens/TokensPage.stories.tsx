@@ -45,7 +45,7 @@ export const CreateCliToken: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: /Create CLI token/ }));
     await expect(await canvas.findByTestId("token-secret")).toHaveTextContent("scf_story_secret");
-    await expect(await canvas.findByText(/^scaffold login http/)).toBeVisible();
+    await expect(await canvas.findByText(/^scaffold login http.* --token$/)).toBeVisible();
   },
 };
 

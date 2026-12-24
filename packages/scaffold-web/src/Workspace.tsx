@@ -13,6 +13,7 @@ import { TasksNav } from "./components/sidebar/TasksNav";
 import { TaskDrawer } from "./components/TaskDrawer";
 import { TokensPage } from "./components/tokens/TokensPage";
 import { UsersPage } from "./components/users/UsersPage";
+import { CliLoginPage } from "./components/cli-login/CliLoginPage";
 import { TaskContent } from "./components/workspace/TaskContent";
 import { TopBar } from "./components/workspace/TopBar";
 import { WorkspaceDialogs, type ViewDialog, type WorkspaceModal } from "./components/workspace/WorkspaceDialogs";
@@ -111,6 +112,11 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
           <>
             {banner}
             <GitHubPage you={overview?.you} tick={tick} onAuthRequired={onAuthRequired} />
+          </>
+        ) : route.view === "cli-login" ? (
+          <>
+            {banner}
+            <CliLoginPage you={overview?.you} code={route.code} onAuthRequired={onAuthRequired} />
           </>
         ) : route.view === "runners" ? (
           <>

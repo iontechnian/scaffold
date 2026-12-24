@@ -10,7 +10,7 @@ export const HOST_USAGE = `scaffold-server: the scaffold server and its host com
   scaffold-server [start]                    Start the server (web UI, /api and /mcp)
   scaffold-server init --admin <username> [--name "Display Name"]
       Set up a new instance: migrate the database, create its first admin user (the password is
-      asked for, or read from stdin's first line) and print an admin token for \`scaffold login\`.
+      asked for, or read from stdin's first line) and print an admin token for \`scaffold login <url> --token\`.
   scaffold-server migrate                    Bring the database up to date and stop
   scaffold-server reset-admin <username>     Break the glass: a new password for the user, the
       admin role, enabled again (created if missing), and a new admin token for the CLI

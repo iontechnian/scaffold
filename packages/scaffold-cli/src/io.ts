@@ -1,4 +1,7 @@
+import { hostname } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { nodeFetch, type Fetch } from "./api/fetch.js";
+import { openBrowser } from "./open-browser.js";
 import { defaultConfigFile } from "./profile/profile-store.js";
 import { readSecret } from "./read-secret.js";
 import { readText } from "./read-text.js";
@@ -18,6 +21,12 @@ export interface CliIo {
   interactive: boolean;
   /** `~/.scaffold/cli.json`. */
   configFile: string;
+  /** Opens a URL in the browser (`scaffold login`); whether that started. */
+  openBrowser(url: string): Promise<boolean>;
+  /** Waits between polls. */
+  sleep(ms: number): Promise<void>;
+  /** This machine's name, suggested as the label of a token approved in the browser. */
+  machineName: string;
   /** Runs scaffold-server's bin with these arguments (`scaffold server ...`) and returns its exit code. */
   runServer(args: string[]): Promise<number>;
 }
@@ -31,5 +40,10 @@ export const processIo = (): CliIo => ({
   readText: (file) => readText(file),
   interactive: process.stdin.isTTY === true,
   configFile: defaultConfigFile(),
+  openBrowser,
+  sleep: async (ms) => {
+    await sleep(ms);
+  },
+  machineName: hostname(),
   runServer: (args) => runServerBin(args),
 });

@@ -14,6 +14,7 @@ export const CLI_OPTIONS = {
   role: { type: "string" },
   name: { type: "string" },
   label: { type: "string" },
+  token: { type: "boolean" },
   space: { type: "string" },
   file: { type: "string" },
   title: { type: "string" },
@@ -36,6 +37,7 @@ export interface CliValues {
   role?: string;
   name?: string;
   label?: string;
+  token?: boolean;
   space?: string;
   file?: string;
   title?: string;

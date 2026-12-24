@@ -24,6 +24,7 @@
 @import "./styles/attachments.css";
 @import "./styles/evidence.css";
 @import "./styles/tokens.css";
+@import "./styles/cli-login.css";
 @import "./styles/github.css";
 @import "./styles/milestones.css";
 @import "./styles/runners.css";

@@ -3,13 +3,14 @@ import type { Fetch } from "./fetch.js";
 
 /**
  * scaffold's HTTP API with a bearer token (decisions.md D89 (2)): the server checks every call, admin
- * operations included, as for any other caller. Errors come back as `ApiError` with the server's
+ * operations included, as for any other caller. Without a token (null) only for the browser
+ * sign-in's own calls, which come before the CLI has one (PLAT-22). Errors come back as `ApiError` with the server's
  * code, message and hint.
  */
 export class ApiClient {
   constructor(
     readonly url: string,
-    private readonly token: string,
+    private readonly token: string | null,
     private readonly fetchFn: Fetch,
   ) {}
 
@@ -27,7 +28,8 @@ export class ApiClient {
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}`, Accept: "application/json" };
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (this.token !== null) headers.Authorization = `Bearer ${this.token}`;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let res;
     let text: string;

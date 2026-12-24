@@ -43,7 +43,7 @@ export async function runTokenCommand(ctx: CommandContext): Promise<boolean> {
         "",
         `  ${created.token}`,
         "",
-        created.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "Sign the CLI in with it (`scaffold login <url>`) or send it as Authorization: Bearer <token>.",
+        created.actor_kind === "agent" ? "MCP clients send it as: Authorization: Bearer <token>" : "Sign the CLI in with it (`scaffold login <url> --token`) or send it as Authorization: Bearer <token>.",
       ].join("\n"),
     );
     return true;

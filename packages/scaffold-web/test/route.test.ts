@@ -45,3 +45,18 @@ describe("a runners route", () => {
     expect(readRoute().runner).toBeUndefined();
   });
 });
+
+// PLAT-22: `scaffold login` opens `<url>/#/view=cli-login&code=BDFG-HJKL` (scaffold-cli's `approvalUrl`).
+describe("a CLI sign-in route", () => {
+  it("reads the code from the link the CLI opens, and writes it back the same", () => {
+    at("#/view=cli-login&code=BDFG-HJKL");
+    expect(readRoute()).toMatchObject({ view: "cli-login", code: "BDFG-HJKL" });
+    expect(routeHash(route({ view: "cli-login", code: "BDFG-HJKL" }))).toBe("#/view=cli-login&code=BDFG-HJKL");
+  });
+
+  it("leaves the code out of other views", () => {
+    expect(routeHash(route({ view: "all", code: "BDFG-HJKL" }))).toBe("#/view=all");
+    at("#/view=all&code=BDFG-HJKL");
+    expect(readRoute().code).toBeUndefined();
+  });
+});

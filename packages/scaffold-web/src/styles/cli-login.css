@@ -1,0 +1,5 @@
+/* ---------- the CLI's browser sign-in (PLAT-22) ---------- */
+.cli-login-request { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.cli-login-request .settings-help { margin: 0; }
+.cli-login-code { align-self: flex-start; font: 600 26px/1.2 var(--mono); letter-spacing: 0.12em; padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); user-select: all; }
+.cli-login-actions { display: flex; gap: 8px; }

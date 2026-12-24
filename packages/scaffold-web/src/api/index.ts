@@ -2,6 +2,7 @@ import { activityApi } from "./activity";
 import { assetApi } from "./assets";
 import { attachmentApi } from "./attachments";
 import { checklistApi } from "./checklists";
+import { cliLoginApi } from "./cli-logins";
 import { collectionApi } from "./collections";
 import { commentApi } from "./comments";
 import { dependencyApi } from "./dependencies";
@@ -59,6 +60,7 @@ export const api = {
   ...processSettingApi,
   ...playbookApi,
   ...tokenApi,
+  ...cliLoginApi,
   ...sessionApi,
   ...userApi,
   ...linkApi,

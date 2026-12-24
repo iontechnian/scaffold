@@ -51,7 +51,7 @@ export function SecretDialog({ created, me, onClose }: { created: CreatedToken; 
             </div>
             <pre className="snippet">{scaffoldLogin(location.origin)}</pre>
             <div className="snippet-foot">
-              <small className="muted small">Run it, then paste the token when it asks. It's saved in ~/.scaffold/cli.json, readable only by you.</small>
+              <small className="muted small">Run it, then paste the token when it asks (without <code>--token</code>, <code>scaffold login</code> asks you to approve a new token in the browser instead). It's saved in ~/.scaffold/cli.json, readable only by you.</small>
               <CopyButton text={scaffoldLogin(location.origin)} />
             </div>
           </>

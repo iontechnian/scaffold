@@ -1,5 +1,6 @@
 import type { App } from "../env.js";
 import { registerActivityRoutes } from "./activity.js";
+import { registerCliLoginRoutes } from "./cli-logins.js";
 import { registerLinkRoutes } from "./links.js";
 import { registerSessionRoutes } from "./session.js";
 import { registerTokenRoutes } from "./tokens.js";
@@ -12,4 +13,5 @@ export function registerPlatformRoutes(app: App) {
   registerTokenRoutes(app);
   registerSessionRoutes(app);
   registerUserRoutes(app);
+  registerCliLoginRoutes(app);
 }
