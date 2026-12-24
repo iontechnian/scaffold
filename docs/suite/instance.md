@@ -38,7 +38,7 @@ A new package, `scaffold-cli`, with a single bin, `scaffold`. It installs on its
 
 **Instance commands, over HTTP with a token.** These make up most of the CLI.
 
-- `scaffold login <url>` stores a profile (URL and token) in `~/.scaffold/cli.json`, readable by its owner only. `--profile <name>` and `SCAFFOLD_URL`/`SCAFFOLD_TOKEN` choose or override it. The first version asks for a token pasted from the token screen. A later one opens the browser, where the signed-in person approves a new CLI token (a follow-up task).
+- `scaffold login <url>` stores a profile (URL and token) in `~/.scaffold/cli.json`, readable by its owner only. `--profile <name>` and `SCAFFOLD_URL`/`SCAFFOLD_TOKEN` choose or override it. On a terminal it opens the browser, where the signed-in person approves a new CLI token, which the CLI collects with a short-lived device code (PLAT-22, D97: no local port, and the token never passes through the page or an agent); `--token` (or a stdin that isn't a terminal) asks for a token pasted from the token screen instead, as the first version did (D95).
 - `scaffold user ...`, `scaffold token create | list | revoke`, `scaffold runner list | assign | remove`, `scaffold run list | end`, `scaffold sandbox list | show | apply` (definitions; `apply --file <def>.json` is `PUT /api/sandboxes/:sandbox`, D90), `scaffold prompt ...`, `scaffold playbook ...`, `scaffold settings ...`, `scaffold github ...`: one command group per `scaffold-admin` group today, each calling HTTP routes. A group whose operations have no route yet gets its routes in the same task. Admin-only operations are checked by the server (`requireAdmin`), so the CLI isn't a backdoor any more.
 - Output is a short table by default and the DTO itself with `--json`.
 
