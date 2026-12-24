@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { readFile, stat } from "node:fs/promises";
-import { userInfo } from "node:os";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -8,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { Hono, type Context } from "hono";
 import { ZodError } from "zod";
-import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
+import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
 import { createAuthenticate } from "./auth.js";
 import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
@@ -22,6 +21,7 @@ import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
 import { signContentUrls } from "./sign-content-urls.js";
+import { startupNotices } from "./startup-notices.js";
 import { validationError } from "./validation-error.js";
 
 // Host commands (`scaffold server init | migrate | reset-admin | import-sqlite`, decisions.md D89 (3)) run
@@ -38,18 +38,8 @@ const WEB_DIST = resolve(readEnv("WEB_DIST") ?? join(here, "..", "..", "scaffold
 const PORT = Number(readEnv("PORT") ?? 4317);
 const HOST = readEnv("HOST") ?? "127.0.0.1";
 
-const LOOPBACK = ["127.0.0.1", "localhost", "::1"].includes(HOST);
-/**
- * token: every request needs `Authorization: Bearer <token>` (issue them with scaffold-admin).
- * none:  single-user mode; everyone acts as SCAFFOLD_USER. Default only when bound to loopback.
- */
-const AUTH = (readEnv("AUTH") ?? (LOOPBACK ? "none" : "token")).toLowerCase();
 // The sign-in throttle's trusted proxies (PLAT-25), parsed now so an invalid entry stops startup.
 trustedProxies();
-if (AUTH !== "none" && AUTH !== "token") {
-  console.error(`Invalid ${envName("AUTH")} "${AUTH}". Use "token" or "none".`);
-  process.exit(1);
-}
 
 checkStartupDatabaseUrl();
 const DATA_DIR = startupDataDir();
@@ -83,9 +73,9 @@ try {
   process.exit(1);
 }
 
-const userId = (readEnv("USER") ?? userInfo().username).toLowerCase().replace(/[^a-z0-9._@-]+/g, "-");
-// In token mode this base handle only authenticates; every request runs as the token's actor.
-const svc = await openServer({ actor: { id: AUTH === "none" ? userId : "server", kind: "human" }, register: AUTH === "none" });
+// Every request is authenticated (decisions.md D87): this base handle only authenticates, and every
+// request runs as its token's or session's actor (the narrow exceptions are in auth.ts).
+const svc = await openServer({ actor: { id: "server", kind: "human" }, register: false });
 
 const app = new Hono<Env>();
 
@@ -96,12 +86,12 @@ app.onError((err, c) => {
   return c.json({ error: "INTERNAL", message: err.message }, 500);
 });
 
-app.get("/healthz", (c) => c.json({ ok: true, auth: AUTH }));
+app.get("/healthz", (c) => c.json({ ok: true }));
 
-// Bearer tokens (or none), with two narrow exceptions: the token-less PUT to a one-time upload URL
+// A bearer token or a session cookie, with narrow exceptions: the token-less PUT to a one-time upload URL
 // (`PUT /api/uploads/upl_...?t=<secret>`, docs/suite/docs.md §4) and the GET of an asset's content
 // with a signed `?t=` (decisions.md D41); see auth.ts.
-const authenticate = createAuthenticate(svc, AUTH, contentUrls);
+const authenticate = createAuthenticate(svc, contentUrls);
 app.use("/api/*", authenticate);
 app.use("/api/*", signContentUrls(contentUrls));
 app.use("/mcp", authenticate);
@@ -149,18 +139,16 @@ app.get("*", async (c) => {
   return c.text("Web UI not built yet. Run: npm run build", 503);
 });
 
-const tokens = AUTH === "token" ? await svc.services.tokens.countTokens() : 0;
+const tokens = await svc.services.tokens.countTokens();
+const users = (await svc.services.users.listUsers()).length;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
   console.log(`scaffold web UI: ${base}   MCP endpoint: ${base}/mcp (${MCP_MODULES.map((m) => m.name).join(", ")})`);
-  console.log(`  auth: ${AUTH}${AUTH === "none" ? ` (acting as ${svc.actor.id})` : ` (${tokens} active token${tokens === 1 ? "" : "s"})`}   database: ${svc.location}   files: ${DATA_DIR}`);
-  if (AUTH === "none" && !LOOPBACK) console.warn("  WARNING: auth is disabled on a non-loopback address; anyone who can reach this port has full access.");
-  if (AUTH === "token" && tokens === 0) console.log("  No access tokens yet. Set up the first admin with: scaffold server init --admin <username>");
+  console.log(`  ${tokens} active token${tokens === 1 ? "" : "s"}   database: ${svc.location}   files: ${DATA_DIR}`);
   // Signing in checks the browser's Origin (csrf.ts); behind a proxy that rewrites Host it only matches the configured public URL.
-  if (AUTH === "token" && !readEnv("TRUSTED_PROXIES")?.trim()) console.log(`  Behind a reverse proxy or Docker's port forwarding, set ${envName("TRUSTED_PROXIES")} to the proxy's address, or failed sign-ins are throttled per username only, not per client address.`);
-  if (AUTH === "token" && !readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
-  const deprecated = legacyEnvNotice();
-  if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
+  if (!readEnv("TRUSTED_PROXIES")?.trim()) console.log(`  Behind a reverse proxy or Docker's port forwarding, set ${envName("TRUSTED_PROXIES")} to the proxy's address, or failed sign-ins are throttled per username only, not per client address.`);
+  if (!readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
+  for (const line of startupNotices(users)) console.warn(`  ${line}`);
 });
 
 // Keeps linked pull requests current (docs/suite/github.md §6); without a connection each pass does nothing.

@@ -122,7 +122,7 @@ describe("the auth middleware in token mode", () => {
   it("lets only the PUT to an upload URL through without a token", async () => {
     const app = new Hono<Env>();
     app.onError((err, c) => c.json(err instanceof ScaffoldError ? err.toJSON() : { error: String(err) }, err instanceof ScaffoldError && err.code === "NOT_FOUND" ? 404 : 400));
-    const authenticate = createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32)));
+    const authenticate = createAuthenticate(svc, new ContentUrlSigner(randomBytes(32)));
     app.use("/api/*", authenticate);
     registerApiRoutes(app);
     const { token } = await svc.services.tokens.createToken({ actor: "elly", kind: "human" });

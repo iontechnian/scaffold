@@ -18,10 +18,7 @@ export { taskRef, isoDate, spaceRef, describedText } from "./shared/zod-primitiv
 export {
   readEnv,
   envName,
-  legacyEnvNotice,
-  resetLegacyEnvUsage,
   ENV_PREFIX,
-  LEGACY_ENV_PREFIX,
   DEFAULT_ENV_PREFIX,
 } from "./shared/env.js";
 export * from "./entities/index.js";

@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { ServerScaffold } from "./modules.js";
 
-/** How the auth middleware authenticated a request: by `token`, by the `session` cookie (with its id and expiry), or not at all (`none` mode, sign-in, the two narrow exceptions). */
+/** How the auth middleware authenticated a request: by `token`, by the `session` cookie (with its id and expiry), or not at all (signing in and the other narrow exceptions in auth.ts). */
 export type RequestAuth = { method: "token" } | { method: "session"; session: string; expires_at: string } | { method: "none" };
 
 /**

@@ -1,5 +1,4 @@
-// The Postgres the test suites run on (decisions.md D86): SCAFFOLD_TEST_DATABASE_URL (the old
-// TASKER_TEST_DATABASE_URL still works), else the sandbox's SANDBOX_POSTGRES_URL, else
+// The Postgres the test suites run on (decisions.md D86): SCAFFOLD_TEST_DATABASE_URL, else the sandbox's SANDBOX_POSTGRES_URL, else
 // compose.test.yaml's. Shared by tasker-core/test/db.ts (one schema per test) and the test-run
 // lock (test-run-lock.mjs, decisions.md D92).
 import { readEnv } from "@scaffold/platform-core";

@@ -36,8 +36,8 @@ RUN npm run build \
 
 # ---- runtime -----------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim
-# Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
-# TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
+# Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME>
+# (the old TASKER_<NAME> names are no longer read, PLAT-21): a value the user sets wins, in the server and in `docker exec` commands.
 # The database is Postgres only (decisions.md D86): set SCAFFOLD_DATABASE_URL=postgres://... at run time
 # (compose.yaml points it at its postgres service); without it the server stops and says so.
 # Docs' files (the data dir) default to /data, the image's volume.
@@ -46,7 +46,6 @@ FROM node:${NODE_VERSION}-bookworm-slim
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
-    SCAFFOLD_DEFAULT_AUTH=token \
     SCAFFOLD_DEFAULT_DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /app/package.json ./
@@ -82,7 +81,8 @@ COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist
 # The scaffold CLI (D89), so `docker compose exec tasker scaffold server init --admin <you>` sets up an instance.
 COPY --from=build /app/packages/scaffold-cli/package.json packages/scaffold-cli/
 COPY --from=build /app/packages/scaffold-cli/dist packages/scaffold-cli/dist
-# scaffold, scaffold-server (its host commands) and scaffold-admin, plus tasker-admin as the old name for it.
+# scaffold, scaffold-server (its host commands), and scaffold-admin and tasker-admin, the old names, which
+# print a notice and run scaffold (decisions.md D89 (1)).
 RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-cli/dist/main.js "$@"\n' > /usr/local/bin/scaffold \
  && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/index.js "$@"\n' > /usr/local/bin/scaffold-server \
  && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \
@@ -93,7 +93,7 @@ USER node
 VOLUME /data
 EXPOSE 4317
 # The one place outside readEnv() that reads these names: it runs as a shell command without platform-core,
-# so it repeats readEnv's order (SCAFFOLD_, TASKER_, SCAFFOLD_DEFAULT_).
+# so it repeats readEnv's order (SCAFFOLD_, then SCAFFOLD_DEFAULT_).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.TASKER_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "packages/scaffold-server/dist/index.js"]

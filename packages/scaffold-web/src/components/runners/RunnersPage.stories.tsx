@@ -52,7 +52,7 @@ export const Member: Story = { args: { you: { ...you, role: "member" }, client: 
 export const NoRunners: Story = { args: { client: stubClient([]) } };
 /** A refused assignment shows the server's message and hint. */
 export const RefusedAssign: Story = {
-  args: { client: stubClient(undefined, new ApiError("Assigning a space to a runner is for admins.", "Ask an admin, or use scaffold-admin runner assign.", undefined, "FORBIDDEN")) },
+  args: { client: stubClient(undefined, new ApiError("Assigning a space to a runner is for admins.", "Ask an admin, or use scaffold runner assign.", undefined, "FORBIDDEN")) },
   play: async ({ canvas, userEvent }) => {
     await userEvent.selectOptions(await canvas.findByRole("combobox", { name: "Assign a space" }), "APP");
     await expect(await canvas.findByRole("alert")).toHaveTextContent("for admins");

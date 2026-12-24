@@ -43,7 +43,7 @@ describe("resolveDataDir", () => {
 describe("docsRoot", () => {
   // docsRoot reads the process environment: start every test from none of the data dir's names
   // (the image or a developer's shell may set them) and put them back afterwards.
-  const NAMES = ["SCAFFOLD_DATA_DIR", "TASKER_DATA_DIR", "SCAFFOLD_DEFAULT_DATA_DIR"];
+  const NAMES = ["SCAFFOLD_DATA_DIR", "SCAFFOLD_DEFAULT_DATA_DIR"];
   const saved = Object.fromEntries(NAMES.map((n) => [n, process.env[n]]));
   beforeEach(() => {
     for (const n of NAMES) delete process.env[n];

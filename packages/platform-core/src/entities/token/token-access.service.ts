@@ -50,7 +50,7 @@ export class TokenAccessService {
     return this.tokens.createCliToken(input);
   }
 
-  /** A token for anyone (admins only), as `scaffold-admin token create` issues it. */
+  /** A token for anyone (admins only), as `scaffold token create <id> --issue` asks for it. */
   async issueToken(input: IssueTokenInput): Promise<AccessTokenDTO & { token: string }> {
     requireOwnHuman(this.scope, "Issuing an access token", TOKENS_HINT);
     return this.tokens.createToken({ actor: input.actor, kind: input.kind, role: input.role, display_name: input.display_name, label: input.label, owner: input.for });

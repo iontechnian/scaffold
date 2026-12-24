@@ -40,7 +40,7 @@ beforeEach(async () => {
   const signer = new ContentUrlSigner(randomBytes(32), () => now);
   app = new Hono<Env>();
   app.onError((err, c) => c.json(err instanceof ScaffoldError ? err.toJSON() : { error: String(err) }, err instanceof ScaffoldError && err.code === "NOT_FOUND" ? 404 : 400));
-  app.use("/api/*", createAuthenticate(svc, "token", signer));
+  app.use("/api/*", createAuthenticate(svc, signer));
   app.use("/api/*", signContentUrls(signer));
   registerApiRoutes(app);
   const { token } = await svc.services.tokens.createToken({ actor: "elly", kind: "human" });

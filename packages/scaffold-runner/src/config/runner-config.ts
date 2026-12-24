@@ -20,7 +20,7 @@ export interface RunnerConfig {
   name: string;
   /** The sandbox it runs in (`SCAFFOLD_RUNNER_SANDBOX`), or null. */
   sandbox: string | null;
-  /** The scaffold server's base URL, e.g. http://host.docker.internal:4318 (`SCAFFOLD_RUNNER_URL`). */
+  /** The scaffold server's base URL, e.g. http://host.docker.internal:4317 (`SCAFFOLD_RUNNER_URL`). */
   scaffoldUrl: string;
   /** The runner's scaffold token (`SCAFFOLD_RUNNER_TOKEN`); never logged. */
   scaffoldToken: string;
@@ -99,15 +99,15 @@ const budget = (name: string, env: NodeJS.ProcessEnv): number | null => {
   return n;
 };
 
-/** The base URL of a scaffold MCP URL (`http://h:4318/mcp` → `http://h:4318`). */
+/** The base URL of a scaffold MCP URL (`http://h:4317/mcp` → `http://h:4317`). */
 export const baseOfMcpUrl = (url: string) => url.trim().replace(/\/+$/, "").replace(/\/mcp$/, "");
 
 /** Reads the runner's settings; throws a message naming the variable to fix. */
 export function readRunnerConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): RunnerConfig {
   const url = readEnv("RUNNER_URL", env)?.trim() || (env.SANDBOX_TASKER_MCP_URL ? baseOfMcpUrl(env.SANDBOX_TASKER_MCP_URL) : "");
-  if (!url) throw new Error(`Set ${envName("RUNNER_URL", env)} to the scaffold server's URL (e.g. http://host.docker.internal:4318), or SANDBOX_TASKER_MCP_URL in the sandbox.`);
+  if (!url) throw new Error(`Set ${envName("RUNNER_URL", env)} to the scaffold server's URL (e.g. http://host.docker.internal:4317), or SANDBOX_TASKER_MCP_URL in the sandbox.`);
   const token = readEnv("RUNNER_TOKEN", env)?.trim() || env.SANDBOX_TASKER_TOKEN?.trim() || "";
-  if (!token) throw new Error(`Set ${envName("RUNNER_TOKEN", env)} to the runner's scaffold token (scaffold-admin token create ... --agent), or SANDBOX_TASKER_TOKEN in the sandbox.`);
+  if (!token) throw new Error(`Set ${envName("RUNNER_TOKEN", env)} to the runner's scaffold token (scaffold token create <agent>, or the web app's Access tokens screen), or SANDBOX_TASKER_TOKEN in the sandbox.`);
   const effort = (readEnv("RUNNER_REVIEW_EFFORT", env)?.trim() || "auto").toLowerCase();
   if (!["auto", "low", "medium", "high"].includes(effort)) throw new Error(`${envName("RUNNER_REVIEW_EFFORT", env)} is "${effort}"; use auto (the default: medium, high for storage, migrations, auth or permissions), low, medium or high.`);
   const briefing = (readEnv("RUNNER_BRIEFING", env)?.trim() || "on").toLowerCase();

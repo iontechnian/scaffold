@@ -16,7 +16,7 @@ export function registerTokenRoutes(app: App) {
   app.post("/api/tokens", async (c) => c.json(await c.get("svc").services.tokenAccess.createAgentToken(await body(c, createAgentTokenShape)), 201, NO_STORE));
   // A human token for the caller themselves, for `scaffold login` (PLAT-26): their role or a lower one.
   app.post("/api/tokens/cli", async (c) => c.json(await c.get("svc").services.tokenAccess.createCliToken(await body(c, createCliTokenShape)), 201, NO_STORE));
-  // A token for anyone, admins only (`scaffold-admin token create`).
+  // A token for anyone, admins only (`scaffold token create --issue`).
   app.post("/api/tokens/issue", async (c) => c.json(await c.get("svc").services.tokenAccess.issueToken(await body(c, issueTokenShape)), 201, NO_STORE));
   app.delete("/api/tokens/:id", async (c) => c.json(await c.get("svc").services.tokenAccess.revokeAccessToken(c.req.param("id"))));
 }

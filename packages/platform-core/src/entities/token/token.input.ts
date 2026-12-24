@@ -2,7 +2,7 @@ import type { ActorKind } from "../actor/actor-kind.js";
 import type { Role } from "../actor/role.js";
 
 /**
- * Input for `TokenService.createToken`, from `scaffold-admin token create` and from
+ * Input for `TokenService.createToken`, from `POST /api/tokens/issue` (`scaffold token create --issue`) and from
  * `TokenAccessService.issueToken`, whose HTTP input is `issueTokenShape` (token.shapes.ts; its `for`
  * is `owner` here). The CLI parses its own flags, so this stays a plain interface.
  */
@@ -16,7 +16,7 @@ export interface CreateTokenInput {
   /** Free-form note, e.g. "laptop" or "ci". */
   label?: string;
   /**
-   * For an agent token: the human it works for (`scaffold-admin token create <id> --agent --for bob`).
+   * For an agent token: the human it works for (`scaffold token create <id> --issue --agent --for bob`).
    * The agent and that human then share their personas (decisions.md D48 (5)).
    */
   owner?: string;

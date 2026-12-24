@@ -40,7 +40,7 @@ const app = () => {
     if (err instanceof ZodError) return c.json(validationError(err), 400);
     return c.json({ error: String(err) }, 500);
   });
-  a.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
+  a.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(a);
   return a;
 };

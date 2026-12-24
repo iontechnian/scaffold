@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ActorKind, IssueTokenInput, Role } from "../../api";
 import { Icon } from "../../util";
 
-/** Issue a token for anyone (admins only), like `scaffold-admin token create` (decisions.md D50). */
+/** Issue a token for anyone (admins only), like `scaffold token create --issue` (decisions.md D50). */
 export function IssueTokenForm({ busy, onIssue }: { busy: boolean; onIssue: (input: IssueTokenInput) => Promise<boolean> }) {
   const [actor, setActor] = useState("");
   const [kind, setKind] = useState<ActorKind>("human");

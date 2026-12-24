@@ -44,31 +44,19 @@ export const isSignIn = (c: Context<Env>) => c.req.method === "POST" && c.req.pa
 export const isCliLoginExchange = (c: Context<Env>) => c.req.method === "POST" && (c.req.path === "/api/cli-login/start" || c.req.path === "/api/cli-login/poll");
 
 /**
- * The auth middleware for /api and /mcp. `token` (decisions.md D87): a bearer token first, and an
+ * The auth middleware for /api and /mcp (decisions.md D87): a bearer token first, and an
  * `Authorization` header that isn't a valid one is a 401 even when a session cookie is present, so a
  * mistake never falls through to another identity; then the session cookie (`/api` only: MCP and
- * scripts use tokens), whose changes must pass the CSRF check (`csrfRefusal`); then a 401. `none`:
- * everyone acts as the base handle's actor, and MCP agents as the X-Tasker-Actor they name. In both
- * modes the upload PUT (`isUploadPut`) runs on the base handle without a token, and in token mode so
- * do signing in (`isSignIn`), the CLI's browser sign-in exchange (`isCliLoginExchange`) and a content read with a valid signature (`signedContentRead`); an
- * expired or wrong signature falls back to the other credentials.
+ * scripts use tokens), whose changes must pass the CSRF check (`csrfRefusal`); then a 401. The base
+ * handle only authenticates and never acts for a caller, except on the narrow exceptions: the upload
+ * PUT (`isUploadPut`), signing in (`isSignIn`), the CLI's browser sign-in exchange
+ * (`isCliLoginExchange`) and a content read with a valid signature (`signedContentRead`); an expired
+ * or wrong signature falls back to the other credentials.
  */
-export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", signer: ContentUrlSigner) {
-  /** Unauthenticated MCP agents in `none` mode identify themselves with an X-Tasker-Actor header. */
-  const anonymousAgents = new Map<string, ServerScaffold>();
+export function createAuthenticate(svc: ServerScaffold, signer: ContentUrlSigner) {
   return createMiddleware<Env>(async (c, next) => {
     if (isUploadPut(c)) {
       c.set("svc", svc); // the base handle; the upload is attributed to whoever requested it
-      c.set("auth", { method: "none" });
-      return next();
-    }
-    if (mode === "none") {
-      if (c.req.path === "/mcp") {
-        const id = c.req.header("x-tasker-actor")?.trim() || "agent";
-        let agent = anonymousAgents.get(id);
-        if (!agent) anonymousAgents.set(id, (agent = await svc.as({ id, kind: "agent" })));
-        c.set("svc", agent);
-      } else c.set("svc", svc);
       c.set("auth", { method: "none" });
       return next();
     }
@@ -95,7 +83,7 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
       const match = /^Bearer\s+(\S+)$/i.exec(header);
       const caller = match ? await svc.authenticate(match[1]!) : null;
       if (!caller) {
-        return unauthorized(c, match ? "Invalid or revoked access token." : "The Authorization header isn't a bearer token.", "Send `Authorization: Bearer <token>` with an active token (an admin issues them with: scaffold-admin token create <user>), or leave the header out to use your signed-in session.");
+        return unauthorized(c, match ? "Invalid or revoked access token." : "The Authorization header isn't a bearer token.", "Send `Authorization: Bearer <token>` with an active token (make one on the web app's Access tokens screen, or with: scaffold token create), or leave the header out to use your signed-in session.");
       }
       c.set("svc", caller);
       c.set("auth", { method: "token" });
@@ -122,7 +110,7 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
         "Content links last about an hour. Read the doc or asset again (reload the page) for a fresh link, or send `Authorization: Bearer <token>`.",
       );
     }
-    return unauthorized(c, "Missing access token.", "Send `Authorization: Bearer <token>` (an admin issues tokens with: scaffold-admin token create <user>), or sign in to the web app (POST /api/session).");
+    return unauthorized(c, "Missing access token.", "Send `Authorization: Bearer <token>` (make one on the web app's Access tokens screen, or with: scaffold token create), or sign in to the web app (POST /api/session).");
   });
 }
 

@@ -2,7 +2,7 @@
  * What a caller may do (TASKER-11, decisions.md D48). `admin` may do everything, including the
  * instance's administration (tokens, playbooks, process settings, custom prompts, archiving spaces,
  * deleting statuses, archiving fields) and acting as any agent persona; `member` may do everything
- * else. Stored on the access token; the admin CLI, `Scaffold.open`/`as` and `SCAFFOLD_AUTH=none` act
+ * else. Stored on the access token; `Scaffold.open`/`as` (the server's host commands, tests) act
  * as `admin`.
  */
 export const ROLES = ["admin", "member"] as const;

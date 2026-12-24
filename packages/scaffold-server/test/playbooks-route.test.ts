@@ -41,7 +41,7 @@ beforeEach(async () => {
   app.onError((err, c) =>
     err instanceof ScaffoldError ? c.json(err.toJSON(), ERROR_STATUS[err.code] ?? 400) : err instanceof ZodError ? c.json(validationError(err), 400) : c.json({ error: String(err) }, 500),
   );
-  app.use("/api/*", createAuthenticate(svc, "token", new ContentUrlSigner(randomBytes(32))));
+  app.use("/api/*", createAuthenticate(svc, new ContentUrlSigner(randomBytes(32))));
   registerApiRoutes(app);
   member = (await svc.services.tokens.createToken({ actor: "bob", role: "member" })).token;
   admin = (await svc.services.tokens.createToken({ actor: "carol", role: "admin" })).token;

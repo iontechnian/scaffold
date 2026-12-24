@@ -11,7 +11,7 @@ export const tokenApi = {
   createAgentToken: (input: CreateAgentTokenInput) => req<CreatedToken>("POST", "/api/tokens", input),
   /** A person's token for yourself, for `scaffold login` (PLAT-26): your role or a lower one. */
   createCliToken: (input: CreateCliTokenInput) => req<CreatedToken>("POST", "/api/tokens/cli", input),
-  /** A token for anyone (admins only), like `scaffold-admin token create`. */
+  /** A token for anyone (admins only), like `scaffold token create --issue`. */
   issueToken: (input: IssueTokenInput) => req<CreatedToken>("POST", "/api/tokens/issue", input),
   revokeToken: (id: string) => req<AccessTokenDTO>("DELETE", `/api/tokens/${enc(id)}`),
 };

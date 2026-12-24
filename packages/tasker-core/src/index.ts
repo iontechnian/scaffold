@@ -1,6 +1,6 @@
 export { TaskerService, normalizeActorId, type OpenOptions } from "./service.js";
 export { TaskerError, type TaskerErrorCode } from "@scaffold/platform-core";
-export { readEnv, envName, legacyEnvNotice, ENV_PREFIX, LEGACY_ENV_PREFIX, DEFAULT_ENV_PREFIX } from "@scaffold/platform-core";
+export { readEnv, envName, ENV_PREFIX, DEFAULT_ENV_PREFIX } from "@scaffold/platform-core";
 export { resolveDatabaseUrl, describeDatabase, type DatabaseConfig } from "@scaffold/platform-core";
 export { createDatabase } from "./db/create-database.js";
 export { migrateToLatest } from "./db/migrate.js";

@@ -32,7 +32,7 @@ export interface ActorInput {
 export interface ScaffoldOpenOptions<M extends readonly ComposableModule[]> {
   /** Every module to load, needs already supplied (`withNeeds`). Tasker must be one of them for now (decisions.md D23). */
   modules: M;
-  /** "postgres://user:pass@host/db"; defaults to SCAFFOLD_DATABASE_URL (or the old TASKER_DATABASE_URL). */
+  /** "postgres://user:pass@host/db"; defaults to SCAFFOLD_DATABASE_URL. */
   databaseUrl?: string;
   actor: ActorInput;
   /** Record `actor` in the actors table (default true). The HTTP server's base handle in token mode skips this. */
@@ -143,7 +143,7 @@ export class Scaffold<S extends object = PlatformServices> {
 
   /**
    * Same database, different acting identity (e.g. per HTTP request). Records the actor as seen.
-   * Trusted code only (the CLI, `SCAFFOLD_AUTH=none`, tests): the new handle is an admin's (D48).
+   * Trusted code only (the server's host commands, tests): the new handle is an admin's (D48).
    */
   async as(actor: ActorInput): Promise<Scaffold<S>> {
     const next = new Scaffold<S>(this.opened, new ActorScope(toActor(actor), null, "admin"));

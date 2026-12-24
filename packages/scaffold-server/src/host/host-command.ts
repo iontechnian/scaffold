@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { ScaffoldError, legacyEnvNotice } from "@scaffold/platform-core";
+import { ScaffoldError } from "@scaffold/platform-core";
 import type { HostIo } from "./host-io.js";
 import { runInit } from "./init.js";
 import { runMigrate } from "./migrate.js";
@@ -52,8 +52,6 @@ export async function runHostCommand(argv: string[], io: HostIo): Promise<number
       io.err(HOST_USAGE);
       return 2;
     }
-    const deprecated = legacyEnvNotice();
-    if (deprecated) io.err(deprecated);
     return 0;
   } catch (e) {
     if (!(e instanceof ScaffoldError)) throw e;
