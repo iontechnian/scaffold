@@ -6,6 +6,7 @@ import { defaultConfigFile } from "./profile/profile-store.js";
 import { readSecret } from "./read-secret.js";
 import { readText } from "./read-text.js";
 import { runServerBin } from "./commands/server-bin.js";
+import { processDocker, type Docker } from "./sandbox/docker.js";
 
 /** What the CLI reads and writes, injectable so tests run it against the server's routes in memory. */
 export interface CliIo {
@@ -29,6 +30,8 @@ export interface CliIo {
   machineName: string;
   /** Runs scaffold-server's bin with these arguments (`scaffold server ...`) and returns its exit code. */
   runServer(args: string[]): Promise<number>;
+  /** The Docker CLI on this host, for the sandbox launcher (`scaffold sandbox up | down | status | logs | update`). */
+  docker: Docker;
 }
 
 export const processIo = (): CliIo => ({
@@ -46,4 +49,5 @@ export const processIo = (): CliIo => ({
   },
   machineName: hostname(),
   runServer: (args) => runServerBin(args),
+  docker: processDocker,
 });

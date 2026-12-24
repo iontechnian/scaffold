@@ -20,6 +20,7 @@ import { freshDatabase } from "../../tasker-core/test/db.js";
 import type { Fetch } from "../src/api/fetch.js";
 import { runCli } from "../src/cli.js";
 import type { CliIo } from "../src/io.js";
+import type { Docker } from "../src/sandbox/docker.js";
 
 export const BASE = "http://scaffold.test";
 
@@ -37,7 +38,7 @@ export interface Harness {
    */
   run(
     argv: string[],
-    opts?: { secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch; stdin?: string; browser?: boolean; onSleep?: (n: number, opened: string[]) => Promise<void> },
+    opts?: { docker?: Docker; secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch; stdin?: string; browser?: boolean; onSleep?: (n: number, opened: string[]) => Promise<void> },
   ): Promise<{ code: number; out: string; err: string; prompts: string[]; serverArgs: string[][]; opened: string[]; sleeps: number[] }>;
   close(): Promise<void>;
 }
@@ -102,6 +103,10 @@ export async function harness(): Promise<Harness> {
         runServer: async (args) => {
           serverArgs.push(args);
           return 0;
+        },
+        docker: opts.docker ?? {
+          run: async () => ({ code: 127, stdout: "", stderr: "docker was not found on the PATH" }),
+          stream: async () => 127,
         },
       };
       const code = await runCli(argv, io);

@@ -49,6 +49,9 @@ Options:
   --json             Print the server's answer (the DTO) instead of a table
   --file <path>      The text a command stores (playbook, prompt, sandbox definition); - or none reads stdin
   --space <KEY>      The space a playbook or process setting is for (instance-wide without it)
+  --runner <name>    The runner a sandbox starts (\`sandbox up\`; default the definition's name)
+  --detach           \`sandbox up\` and \`update\` return once the container starts, not when its runner is online
+  --follow, -f       \`sandbox logs\` keeps printing; --volumes: \`sandbox down\` removes the volumes and token too
 SCAFFOLD_URL and SCAFFOLD_TOKEN, when set, override the profile's URL and token.`;
 
 /** Runs `scaffold <argv>` and returns its exit code. */
