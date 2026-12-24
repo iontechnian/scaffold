@@ -8,8 +8,11 @@ import type { CliIo } from "./io.js";
 
 export const USAGE = `scaffold: manage a scaffold instance (docs/suite/instance.md §4)
 
-  scaffold login <url>        Sign in: paste a token, checked against the server and stored as a
-                              profile in ~/.scaffold/cli.json (readable by you only)
+  scaffold login <url>        Sign in: approve a new token in the browser (where you are signed in
+                              to the web app), checked against the server and stored as a profile
+                              in ~/.scaffold/cli.json (readable by you only)
+  scaffold login <url> --token
+                              Paste a token instead (also when stdin isn't a terminal)
   scaffold logout             Forget the profile's token on this machine
   scaffold whoami             Who the token signs in as, and on which server
 

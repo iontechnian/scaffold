@@ -14,6 +14,7 @@ export const CLI_OPTIONS = {
   role: { type: "string" },
   name: { type: "string" },
   label: { type: "string" },
+  token: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -28,6 +29,7 @@ export interface CliValues {
   role?: string;
   name?: string;
   label?: string;
+  token?: boolean;
 }
 
 /** One command's call: its words after the group, its options, and the instance it talks to. */

@@ -130,3 +130,66 @@ describe("errors and usage", () => {
     expect(res.serverArgs).toEqual([["init", "--admin", "alice", "--json"]]);
   });
 });
+
+describe("scaffold login through the browser (PLAT-22)", () => {
+  /** The code in an opened approval page's URL. */
+  const codeIn = (url: string) => decodeURIComponent(/code=([^&]+)/.exec(url)![1]!);
+  /** A person deciding in the web app, here with their human token. */
+  const decide = (token: string, code: string, verb: "approve" | "deny", body: unknown = {}) =>
+    h.fetch(`${BASE}/api/cli-login/requests/${code}/${verb}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  it("opens the approval page, waits, and stores the token the person approved", async () => {
+    const res = await h.run(["login", BASE], {
+      interactive: true,
+      onSleep: async (n, opened) => {
+        if (n === 2) await decide(h.memberToken, codeIn(opened[0]!), "approve");
+      },
+    });
+    expect(res.code).toBe(0);
+    expect(res.prompts).toEqual([]);
+    expect(res.opened).toHaveLength(1);
+    expect(res.opened[0]).toMatch(new RegExp(`^${BASE}/#/view=cli-login&code=[B-Z]{4}-[B-Z]{4}$`));
+    const code = codeIn(res.opened[0]!);
+    expect(res.err).toContain("Opened your browser");
+    expect(res.err).toContain(`Check that the page shows the code ${code}`);
+    expect(res.sleeps).toEqual([2000, 2000]);
+    expect(res.out).toContain(`Signed in to ${BASE} as mia, human, member. Saved as profile "default"`);
+    const token = stored().profiles.default.token as string;
+    expect(token).toMatch(/^scf_/);
+    expect(token).not.toBe(h.memberToken);
+    expect(res.err).not.toContain(token);
+    const created = (await h.svc.services.tokens.listTokens()).find((t) => t.label === "test-box");
+    expect(created).toMatchObject({ actor: "mia", actor_kind: "human", role: "member" });
+  });
+
+  it("prints the page to open when no browser starts", async () => {
+    const res = await h.run(["login", BASE, "--json"], { interactive: true, browser: false, onSleep: async (_n, opened) => void (await decide(h.rootToken, codeIn(opened[0]!), "approve", { role: "admin" })) });
+    expect(res.code).toBe(0);
+    expect(res.err).toContain(`Open this page in a browser to approve this sign-in, signed in to ${BASE} as yourself:\n  ${res.opened[0]}`);
+    expect(JSON.parse(res.out)).toMatchObject({ profile: "default", actor: { id: "root" }, role: "admin", method: "token" });
+  });
+
+  it("stops with DENIED, storing nothing, when the person denies it", async () => {
+    const res = await h.run(["login", BASE], { interactive: true, onSleep: async (_n, opened) => void (await decide(h.rootToken, codeIn(opened[0]!), "deny")) });
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("DENIED: The sign-in");
+    expect(() => statSync(h.configFile)).toThrow();
+  });
+
+  it("stops when the request expires", async () => {
+    const res = await h.run(["login", BASE], {
+      interactive: true,
+      onSleep: async () => void (await h.svc.db.updateTable("cli_logins").set({ expires_at: new Date(Date.now() - 1000) }).execute()),
+    });
+    expect(res.code).toBe(1);
+    expect(res.err).toContain("NOT_FOUND: This CLI sign-in expired");
+    expect(res.err).toContain("scaffold login <url>");
+  });
+
+  it("asks for a pasted token with --token, even on a terminal", async () => {
+    const res = await h.run(["login", BASE, "--token"], { interactive: true, secrets: [h.rootToken] });
+    expect(res.code).toBe(0);
+    expect(res.opened).toEqual([]);
+    expect(res.prompts[0]).toContain("Paste an access token");
+  });
+});

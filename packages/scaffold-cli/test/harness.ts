@@ -29,7 +29,14 @@ export interface Harness {
   memberToken: string;
   configFile: string;
   /** Runs `scaffold <argv>`; `secrets` answer the prompts in order. */
-  run(argv: string[], opts?: { secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch }): Promise<{ code: number; out: string; err: string; prompts: string[]; serverArgs: string[][] }>;
+  /**
+   * Runs `scaffold <argv>`; `secrets` answer the prompts in order; `onSleep` runs at each wait between
+   * polls (n from 1) with the URLs opened in the browser so far, so a test can approve a sign-in there.
+   */
+  run(
+    argv: string[],
+    opts?: { secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch; browser?: boolean; onSleep?: (n: number, opened: string[]) => Promise<void> },
+  ): Promise<{ code: number; out: string; err: string; prompts: string[]; serverArgs: string[][]; opened: string[]; sleeps: number[] }>;
   close(): Promise<void>;
 }
 
@@ -65,6 +72,8 @@ export async function harness(): Promise<Harness> {
       const prompts: string[] = [];
       const serverArgs: string[][] = [];
       const secrets = [...(opts.secrets ?? [])];
+      const opened: string[] = [];
+      const sleeps: number[] = [];
       const io: CliIo = {
         out: (t) => out.push(t),
         err: (t) => err.push(t),
@@ -76,13 +85,23 @@ export async function harness(): Promise<Harness> {
         },
         interactive: opts.interactive ?? false,
         configFile,
+        openBrowser: async (url) => {
+          opened.push(url);
+          return opts.browser ?? true;
+        },
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          if (sleeps.length > 50) throw new Error("still polling after 50 waits");
+          await opts.onSleep?.(sleeps.length, opened);
+        },
+        machineName: "test-box",
         runServer: async (args) => {
           serverArgs.push(args);
           return 0;
         },
       };
       const code = await runCli(argv, io);
-      return { code, out: out.join("\n"), err: err.join("\n"), prompts, serverArgs };
+      return { code, out: out.join("\n"), err: err.join("\n"), prompts, serverArgs, opened, sleeps };
     },
     async close() {
       await svc.close();
