@@ -28,7 +28,7 @@ export const issueTokenShape = {
   role: z.enum(ROLES).optional().describe("What the token may do; default member."),
   display_name: z.string().min(1).max(60).optional().describe("Name shown to people."),
   label: z.string().min(1).max(100).optional().describe('Free-form note, e.g. "laptop" or "ci".'),
-  for: z.string().min(1).max(64).optional().describe("For an agent token: the human it works for, sharing their personas (like `scaffold-admin token create --for`)."),
+  for: z.string().min(1).max(64).optional().describe("For an agent token: the human it works for, sharing their personas (like `scaffold token create --issue --for`)."),
 };
 
 export type ListAccessTokensInput = z.infer<z.ZodObject<typeof listAccessTokensShape>>;

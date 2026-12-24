@@ -91,7 +91,7 @@ export function TokensPage({ you, tick, onAuthRequired }: Props) {
             {isAdmin && (
               <section className="settings-section">
                 <h2>Issue a token</h2>
-                <p className="settings-help">For someone else or an automation, as <code>scaffold-admin token create</code> does. Admins only.</p>
+                <p className="settings-help">For someone else or an automation, as <code>scaffold token create --issue</code> does. Admins only.</p>
                 <IssueTokenForm busy={busy} onIssue={(input) => create(() => api.issueToken(input))} />
               </section>
             )}

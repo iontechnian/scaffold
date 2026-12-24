@@ -23,7 +23,7 @@ interface PromptArgSpec {
 }
 
 /**
- * `--arg name[:description][:required|:optional]` (as scaffold-admin read it, TASKER-21): only a
+ * `--arg name[:description][:required|:optional]` (as the old scaffold-admin read it, TASKER-21): only a
  * last segment that is exactly `required` or `optional` is the flag; colons in the description stay.
  */
 export function parsePromptArg(spec: string): PromptArgSpec {

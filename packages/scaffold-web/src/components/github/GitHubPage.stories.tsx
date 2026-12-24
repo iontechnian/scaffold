@@ -35,7 +35,7 @@ export const MissingSecretKey: Story = {
   args: {
     client: stubClient(
       notConnected,
-      new ApiError("Connecting GitHub needs SCAFFOLD_SECRET_KEY, the key secrets are encrypted with, and it isn't set.", "Generate one with `openssl rand -base64 32`, set it as SCAFFOLD_SECRET_KEY where the server runs (and for scaffold-admin), and restart.", undefined, "VALIDATION"),
+      new ApiError("Connecting GitHub needs SCAFFOLD_SECRET_KEY, the key secrets are encrypted with, and it isn't set.", "Generate one with `openssl rand -base64 32`, set it as SCAFFOLD_SECRET_KEY where the server runs, and restart.", undefined, "VALIDATION"),
     ),
   },
 };

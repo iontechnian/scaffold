@@ -23,7 +23,6 @@ services:
     ports:
       - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"
     environment:
-      SCAFFOLD_AUTH: token
       SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:-}}@postgres:5432/tasker
       # The key stored secrets (the GitHub token) are encrypted with: 32 random bytes, e.g. from
       # `openssl rand -base64 32`, set in a .env file next to this one. No default: unset, GitHub

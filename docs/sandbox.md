@@ -8,7 +8,7 @@ A Docker container for autonomous development of scaffold. Where its runs spend 
 | --- | --- |
 | The repository | Cloned into a Docker volume, not mounted from your machine. Deleting it loses nothing that isn't pushed. |
 | Postgres for tests | Its own container on a private network, in memory, not published to your machine. |
-| Network | Outbound traffic is rejected except for npm, GitHub, Anthropic, the Playwright CDN, the Postgres container, and one port on your machine: the tracker. Everything else on your machine is blocked, including your usual tracker port. |
+| Network | Outbound traffic is rejected except for npm, GitHub, Anthropic, the Playwright CDN, the Postgres container, and one port on your machine: the tracker's. Everything else on your machine is blocked. |
 | Root | Agents run as the `node` user. The only thing they can run as root is the firewall script, which re-applies the same allowlist. |
 | Docker | No Docker socket inside, so agents can't start containers or reach your other ones. |
 
@@ -20,19 +20,14 @@ What the sandbox can still reach, and the limit on each:
 
 ## One-time setup
 
-1. **Tracker server for the sandbox.** Run a second scaffold server next to your usual one, in token mode, on the same database. It stays bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback.
+1. **Tracker.** The sandbox uses your everyday scaffold server, the one your own Claude Code and the web app use: every request to it is authenticated (decisions.md D87), so there is no second server for the sandbox. It can stay bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback, and the firewall opens only that server's port (`SANDBOX_TASKER_MCP_URL`'s, 4317 by default).
+
+   Before PLAT-21 the sandbox needed a second server in token mode (port 4318), because the everyday one, in `none` mode, ignored tokens. If you still run it, stop it and point `SANDBOX_TASKER_MCP_URL` at your usual port; the sandbox's token keeps working, since both servers used the same database.
+
+2. **Tracker token.** The sandbox's own agent token, which works for you, signed in with the scaffold CLI (`scaffold login <url>`) or made on the web app's Access tokens screen:
 
    ```
-   # PowerShell, in your main checkout, after npm run build
-   $env:SCAFFOLD_AUTH = "token"; $env:SCAFFOLD_PORT = "4318"; node packages/scaffold-server/dist/index.js
-   ```
-
-   Before PLAT-8 the package was `tasker-server` and the variables `TASKER_AUTH` and `TASKER_PORT`. The old variable names still work (with a deprecation line at startup), but the old path doesn't: after pulling, delete the leftover `packages/tasker-server` and `packages/tasker-web` folders (git-ignored build output keeps them on disk, and the stale `packages/tasker-server/dist` would still start the pre-rename server, which reads only `TASKER_*` and silently ignores `SCAFFOLD_PORT`/`SCAFFOLD_AUTH`), rerun `npm ci` (or `npm install`) to drop the stale workspace links, rebuild and use the new path.
-
-2. **Tracker token.** Issue one for an agent actor:
-
-   ```
-   node packages/scaffold-server/dist/admin.js token create sandbox --agent --name "Sandbox" --label sandbox
+   scaffold token create sandbox --name "Sandbox" --label sandbox
    ```
 
 3. **GitHub token.** At github.com/settings/personal-access-tokens, create a fine-grained token: resource owner `iontechnian`, only the `scaffold` repository, permissions *Contents: read and write*, *Pull requests: read and write*, *Workflows: read and write* (so agents can change CI), *Metadata: read*. Give it an expiry.
@@ -72,8 +67,8 @@ The runner (`packages/scaffold-runner`, [suite/runner.md](suite/runner.md) §5) 
 **Once:**
 
 1. **Claude token.** On your machine, `claude setup-token` (a Pro, Max, Team or Enterprise plan), and put the token in `sandbox/.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Don't set `ANTHROPIC_API_KEY`: it would take precedence. At every start `bootstrap.sh` writes the token to `~/.config/scaffold-runner/oauth-token` (mode 600), where the runner reads it, because Claude Code strips `CLAUDE_CODE_OAUTH_TOKEN` from the shells it starts. `CLAUDE_CODE_OAUTH_TOKEN_FILE` names another file; with no file, the runner falls back to the variable. Only the runner's agents get the token; it is never printed or logged.
-2. **Register and assign.** The runner registers itself on its first start with the sandbox's tracker token (`SANDBOX_TASKER_TOKEN`, against `SANDBOX_TASKER_MCP_URL` without its `/mcp`). Then, on the host, an admin assigns it spaces: `node packages/scaffold-server/dist/admin.js runner assign sandbox RUN` (or on the Runners page).
-3. **Merge mode.** Each space's `runner_merges_prs` (Space settings, or `scaffold-admin process set`) decides the end of a run: off (the default) leaves a reviewed, mergeable PR for you with the task in review; on merges it once CI is green and the review's findings are resolved.
+2. **Register and assign.** The runner registers itself on its first start with the sandbox's tracker token (`SANDBOX_TASKER_TOKEN`, against `SANDBOX_TASKER_MCP_URL` without its `/mcp`). Then an admin assigns it spaces: `scaffold runner assign sandbox RUN` (or on the Runners page).
+3. **Merge mode.** Each space's `runner_merges_prs` (Space settings, or `scaffold settings set`) decides the end of a run: off (the default) leaves a reviewed, mergeable PR for you with the task in review; on merges it once CI is green and the review's findings are resolved.
 
 **Run it** from the main checkout, which it pulls before every task (it must be on `main`):
 
@@ -84,7 +79,7 @@ docker compose exec -u node dev tail -f /home/node/runner.log
 
 It logs one line per stage, never a token. Stop it with `pkill -INT -f scaffold-runner/dist/main.js`: it stops after the current step (an agent that is running is cut short, and the next start resumes its session). The run, its stages, usage and PR show on the runner's page and in the task's drawer; questions it parks on are `question` comments on the task (the worktree stays for you to look at), and moving the task back to To Do after answering starts a new attempt that builds on it. To ask for changes on a waiting PR, comment on the PR or the task and move the task back to To Do.
 
-**Sandbox definition.** `sandbox/definition.json` describes this sandbox as a definition stored in scaffold (RUN-9, decisions.md D83): its repo, image, tools, setup, allowlist, the names of the secrets it needs and the runner settings below. Store it with `node packages/scaffold-server/dist/admin.js sandbox apply --file sandbox/definition.json`, and run the same command after changing the file (decisions.md D90): the first run creates the definition at version 1, later ones make the stored definition match the file exactly (a field or setting removed from the file goes back to its default, and an edit made in the web app is overwritten), move its version up by one and print what changed, or `unchanged`. The files in `sandbox/` still make the container until the host launcher (RUN-10) builds from definitions, so keep the two in step when you change either. With `SCAFFOLD_RUNNER_SANDBOX` naming a stored definition (`scaffold` in the command above), the runner reads it at each registration (each start), takes eight of its settings from the definition's `runner_settings` (the table's third column; a setting left unset there is D76's default) and reports the definition's `version` as `sandbox_version`, shown on the runner's page (RUN-18). A `SCAFFOLD_RUNNER_*` variable that is set still wins over the definition, for local runs. If the definition can't be read (it isn't stored, the value isn't a valid definition name, or the server predates RUN-9), the runner logs it and registers without a version, on the variables and their defaults; only a transient error (unreachable, 5xx) makes it retry. A definition allows `concurrency` up to 10, but a runner works on at most 3 tasks (D76 (1), D84): a higher value is clamped to 3 with a logged warning, not refused, so the runner still starts.
+**Sandbox definition.** `sandbox/definition.json` describes this sandbox as a definition stored in scaffold (RUN-9, decisions.md D83): its repo, image, tools, setup, allowlist, the names of the secrets it needs and the runner settings below. Store it with `scaffold sandbox apply --file sandbox/definition.json` (an admin, signed in with `scaffold login`), and run the same command after changing the file (decisions.md D90): the first run creates the definition at version 1, later ones make the stored definition match the file exactly (a field or setting removed from the file goes back to its default, and an edit made in the web app is overwritten), move its version up by one and print what changed, or `unchanged`. The files in `sandbox/` still make the container until the host launcher (RUN-10) builds from definitions, so keep the two in step when you change either. With `SCAFFOLD_RUNNER_SANDBOX` naming a stored definition (`scaffold` in the command above), the runner reads it at each registration (each start), takes eight of its settings from the definition's `runner_settings` (the table's third column; a setting left unset there is D76's default) and reports the definition's `version` as `sandbox_version`, shown on the runner's page (RUN-18). A `SCAFFOLD_RUNNER_*` variable that is set still wins over the definition, for local runs. If the definition can't be read (it isn't stored, the value isn't a valid definition name, or the server predates RUN-9), the runner logs it and registers without a version, on the variables and their defaults; only a transient error (unreachable, 5xx) makes it retry. A definition allows `concurrency` up to 10, but a runner works on at most 3 tasks (D76 (1), D84): a higher value is clamped to 3 with a logged warning, not refused, so the runner still starts.
 
 **Settings** (environment variables, D76 (6); defaults from D76). A setting with a name in the third column comes from the sandbox definition named by `SCAFFOLD_RUNNER_SANDBOX` when that is stored, unless its variable is set; the rest come only from the environment:
 

@@ -41,7 +41,7 @@ export class TokenService {
   ) {}
 
   /**
-   * Issue a bearer token that authenticates as `actor` (admin-only; `scaffold-admin token create`).
+   * Issue a bearer token that authenticates as `actor` (admin-only; `scaffold token create --issue`).
    * The secret is returned once; only its hash is stored. With `owner`, the token is an agent's that
    * works for that human, sharing its personas (decisions.md D48 (5)).
    */
@@ -61,7 +61,7 @@ export class TokenService {
       throw new ScaffoldError(
         "FORBIDDEN",
         `Only a human can create an agent token for themselves; ${this.scope.via ?? me.id} is ${this.scope.via ? `acting as ${me.id}` : `a ${me.kind}`}.`,
-        "Create it signed in with your own (human) token, or ask an admin: `scaffold-admin token create <agent> --agent --for <you>`.",
+        "Create it signed in with your own (human) token, or ask an admin: `scaffold token create <agent> --issue --agent --for <you>`.",
       );
     }
     if (input.role === "admin") requireAdmin(this.scope, "Issuing an admin access token", "scaffold token create <id> --issue --role admin");
@@ -168,8 +168,8 @@ export class TokenService {
    */
   private async checkOwner(trx: Db, agent: string, human: string, current: string | null) {
     const row = await trx.selectFrom("actors").select("kind").where("id", "=", human).executeTakeFirst();
-    if (!row) throw notFound(`Human "${human}"`, "Issue them a token first (scaffold-admin token create <id>), or check the id with scaffold-admin actors.");
-    if (row.kind !== "human") throw invalid(`"${human}" is a ${row.kind}; an agent token can only work for a human.`, "Pass a human's id (--for); scaffold-admin actors lists them.");
+    if (!row) throw notFound(`Human "${human}"`, "Issue them a token first (scaffold token create <id> --issue), or check the id with scaffold user list.");
+    if (row.kind !== "human") throw invalid(`"${human}" is a ${row.kind}; an agent token can only work for a human.`, "Pass a human's id (--for); scaffold user list lists the people.");
     if (current && current !== human) {
       throw new ScaffoldError("CONFLICT", `Agent "${agent}" already works for ${current}.`, `Choose another id for ${human}'s agent (e.g. ${human}-claude), or leave out the human (--for) to issue another token for ${current}'s agent.`);
     }

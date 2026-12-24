@@ -143,7 +143,7 @@ export class Scaffold<S extends object = PlatformServices> {
 
   /**
    * Same database, different acting identity (e.g. per HTTP request). Records the actor as seen.
-   * Trusted code only (the CLI, `SCAFFOLD_AUTH=none`, tests): the new handle is an admin's (D48).
+   * Trusted code only (the server's host commands, tests): the new handle is an admin's (D48).
    */
   async as(actor: ActorInput): Promise<Scaffold<S>> {
     const next = new Scaffold<S>(this.opened, new ActorScope(toActor(actor), null, "admin"));

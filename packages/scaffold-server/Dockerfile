@@ -46,7 +46,6 @@ FROM node:${NODE_VERSION}-bookworm-slim
 ENV NODE_ENV=production \
     SCAFFOLD_DEFAULT_HOST=0.0.0.0 \
     SCAFFOLD_DEFAULT_PORT=4317 \
-    SCAFFOLD_DEFAULT_AUTH=token \
     SCAFFOLD_DEFAULT_DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /app/package.json ./
@@ -82,7 +81,8 @@ COPY --from=build /app/packages/scaffold-web/dist packages/scaffold-web/dist
 # The scaffold CLI (D89), so `docker compose exec tasker scaffold server init --admin <you>` sets up an instance.
 COPY --from=build /app/packages/scaffold-cli/package.json packages/scaffold-cli/
 COPY --from=build /app/packages/scaffold-cli/dist packages/scaffold-cli/dist
-# scaffold, scaffold-server (its host commands) and scaffold-admin, plus tasker-admin as the old name for it.
+# scaffold, scaffold-server (its host commands), and scaffold-admin and tasker-admin, the old names, which
+# print a notice and run scaffold (decisions.md D89 (1)).
 RUN printf '#!/bin/sh\nexec node /app/packages/scaffold-cli/dist/main.js "$@"\n' > /usr/local/bin/scaffold \
  && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/index.js "$@"\n' > /usr/local/bin/scaffold-server \
  && printf '#!/bin/sh\nexec node /app/packages/scaffold-server/dist/admin.js "$@"\n' > /usr/local/bin/scaffold-admin \

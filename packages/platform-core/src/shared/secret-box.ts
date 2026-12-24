@@ -55,7 +55,7 @@ export class SecretBox {
   /** The error for a missing key, for callers that need one to store a secret. */
   static missingKey(what: string, env: NodeJS.ProcessEnv = process.env): ScaffoldError {
     const name = envName(SECRET_KEY_ENV, env);
-    return new ScaffoldError("VALIDATION", `${what} needs ${name}, the key secrets are encrypted with, and it isn't set.`, `${GENERATE}, set it as ${name} where the server runs (and for scaffold-admin), and restart. Keep it: secrets stored under it can't be read without it.`);
+    return new ScaffoldError("VALIDATION", `${what} needs ${name}, the key secrets are encrypted with, and it isn't set.`, `${GENERATE}, set it as ${name} where the server runs, and restart. Keep it: secrets stored under it can't be read without it.`);
   }
 
   /** Seals `plaintext` for `purpose`. Every call uses a fresh IV, so sealing the same text twice gives different results. */
