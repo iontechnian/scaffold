@@ -9,12 +9,13 @@ function start(entry: string, url: string | undefined) {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(SCAFFOLD_|TASKER_)/.test(k)) env[k] = v;
   if (url !== undefined) env.SCAFFOLD_DATABASE_URL = url;
   env.SCAFFOLD_PORT = "0";
-  return spawnSync(process.execPath, [fileURLToPath(new URL(`../dist/${entry}`, import.meta.url)), ...(entry === "admin.js" ? ["actors"] : [])], { env, encoding: "utf8", input: "", timeout: 20_000 });
+  return spawnSync(process.execPath, [fileURLToPath(new URL(`../dist/${entry}`, import.meta.url))], { env, encoding: "utf8", input: "", timeout: 20_000 });
 }
 
 describe("the built entry points", () => {
-  // Needs the built dist (npm run build).
-  for (const entry of ["index.js", "admin.js"]) {
+  // Needs the built dist (npm run build). admin.js is an alias of the scaffold CLI now (PLAT-21) and
+  // opens no database.
+  for (const entry of ["index.js"]) {
     it(`${entry} stops on a sqlite: URL, naming scaffold-server import-sqlite`, () => {
       const r = start(entry, "sqlite:/tmp/old/tasker.db");
       expect(r.status).toBe(1);
