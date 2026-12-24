@@ -35,13 +35,22 @@ export function signedContentRead(c: Context<Env>, signer: ContentUrlSigner): Co
 export const isSignIn = (c: Context<Env>) => c.req.method === "POST" && c.req.path === "/api/session";
 
 /**
+ * The CLI's two calls of a browser sign-in (`scaffold login`, PLAT-22, decisions.md D97): starting a
+ * request and polling it, made before the CLI has any credential. They run on the base handle and
+ * act as nobody: polling's secret device code is its credential, and the token it may collect is
+ * issued for the person who approved the request in the web app. Only these two POSTs; the
+ * approval routes beside them need a signed-in person.
+ */
+export const isCliLoginExchange = (c: Context<Env>) => c.req.method === "POST" && (c.req.path === "/api/cli-login/start" || c.req.path === "/api/cli-login/poll");
+
+/**
  * The auth middleware for /api and /mcp. `token` (decisions.md D87): a bearer token first, and an
  * `Authorization` header that isn't a valid one is a 401 even when a session cookie is present, so a
  * mistake never falls through to another identity; then the session cookie (`/api` only: MCP and
  * scripts use tokens), whose changes must pass the CSRF check (`csrfRefusal`); then a 401. `none`:
  * everyone acts as the base handle's actor, and MCP agents as the X-Tasker-Actor they name. In both
  * modes the upload PUT (`isUploadPut`) runs on the base handle without a token, and in token mode so
- * do signing in (`isSignIn`) and a content read with a valid signature (`signedContentRead`); an
+ * do signing in (`isSignIn`), the CLI's browser sign-in exchange (`isCliLoginExchange`) and a content read with a valid signature (`signedContentRead`); an
  * expired or wrong signature falls back to the other credentials.
  */
 export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", signer: ContentUrlSigner) {
@@ -67,6 +76,11 @@ export function createAuthenticate(svc: ServerScaffold, mode: "none" | "token", 
       const refused = csrfRefusal(c);
       if (refused) return refused;
       c.set("svc", svc); // the base handle: signing in acts as nobody until the password is checked
+      c.set("auth", { method: "none" });
+      return next();
+    }
+    if (isCliLoginExchange(c)) {
+      c.set("svc", svc); // the base handle: the CLI has no credential yet
       c.set("auth", { method: "none" });
       return next();
     }
