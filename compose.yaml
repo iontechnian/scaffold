@@ -1,8 +1,7 @@
 # scaffold: the server plus its Postgres database (decisions.md D86; scaffold supports only Postgres).
-# Set SCAFFOLD_DB_PASSWORD (e.g. in a .env file next to this file) before the first start; the old
-# name TASKER_DB_PASSWORD is still read as a fallback. Without either, the postgres container exits
-# with "superuser password is not specified". (Not `${...:?}`: Compose v5 evaluates a nested `:?`
-# even when the outer variable is set, so it refused SCAFFOLD_DB_PASSWORD alone.)
+# Set SCAFFOLD_DB_PASSWORD (e.g. in a .env file next to this file) before the first start (the old
+# name TASKER_DB_PASSWORD is no longer read, PLAT-21). Without it, the postgres container exits
+# with "superuser password is not specified".
 #   docker compose up -d --build
 #   docker compose exec tasker scaffold server init --admin alice --name "Alice"
 # (asks for alice's password and prints an admin token for `scaffold login http://<host>:4317`)
@@ -21,9 +20,9 @@ services:
     image: scaffold:latest
     restart: unless-stopped
     ports:
-      - "${SCAFFOLD_PUBLISH:-${TASKER_PUBLISH:-4317}}:4317"
+      - "${SCAFFOLD_PUBLISH:-4317}:4317"
     environment:
-      SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:-}}@postgres:5432/tasker
+      SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-}@postgres:5432/tasker
       # The key stored secrets (the GitHub token) are encrypted with: 32 random bytes, e.g. from
       # `openssl rand -base64 32`, set in a .env file next to this one. No default: unset, GitHub
       # can't be connected (everything else works). Keep it; changing it means reconnecting GitHub.
@@ -41,7 +40,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: tasker
-      POSTGRES_PASSWORD: ${SCAFFOLD_DB_PASSWORD:-${TASKER_DB_PASSWORD:-}}
+      POSTGRES_PASSWORD: ${SCAFFOLD_DB_PASSWORD:-}
       POSTGRES_DB: tasker
     ports:
       # Loopback only: for the importer and for servers run on the host. The container reaches it

@@ -1,8 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { ScaffoldError, describeDatabase, legacyEnvNotice, resetLegacyEnvUsage } from "../src/index.js";
+import { describe, expect, it } from "vitest";
+import { ScaffoldError, describeDatabase } from "../src/index.js";
 import { resolveDatabaseUrl } from "../src/db/connection.js";
-
-beforeEach(() => resetLegacyEnvUsage());
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
   const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -36,13 +34,9 @@ describe("resolveDatabaseUrl", () => {
     expect(resolveDatabaseUrl(" postgresql://h/d ")).toEqual({ driver: "postgres", connectionString: "postgresql://h/d" });
   });
 
-  it("reads the old TASKER_DATABASE_URL when SCAFFOLD_DATABASE_URL is not set", () => {
-    withEnv({ SCAFFOLD_DATABASE_URL: undefined, TASKER_DATABASE_URL: "postgres://h/old" }, () => {
-      expect(resolveDatabaseUrl()).toEqual({ driver: "postgres", connectionString: "postgres://h/old" });
-      expect(legacyEnvNotice()).toContain("TASKER_DATABASE_URL -> SCAFFOLD_DATABASE_URL");
-      process.env.TASKER_DATABASE_URL = "mysql://nope";
-      const err = refusal(() => resolveDatabaseUrl());
-      expect(err.message).toContain('TASKER_DATABASE_URL "mysql://nope" is not a Postgres URL');
+  it("no longer reads the old TASKER_DATABASE_URL (PLAT-21)", () => {
+    withEnv({ SCAFFOLD_DATABASE_URL: undefined, SCAFFOLD_DEFAULT_DATABASE_URL: undefined, TASKER_DATABASE_URL: "postgres://h/old" }, () => {
+      expect(refusal(() => resolveDatabaseUrl()).message).toBe("SCAFFOLD_DATABASE_URL is not set. scaffold needs a Postgres database.");
     });
   });
 

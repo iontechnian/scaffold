@@ -7,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createMcpServer } from "@scaffold/platform-mcp";
 import { Hono, type Context } from "hono";
 import { ZodError } from "zod";
-import { ScaffoldError, envName, legacyEnvNotice, readEnv } from "@scaffold/platform-core";
+import { ScaffoldError, envName, readEnv } from "@scaffold/platform-core";
 import { createAuthenticate } from "./auth.js";
 import { loadContentUrlKey } from "./content-url-key.js";
 import { ContentUrlSigner } from "./content-url-signer.js";
@@ -21,6 +21,7 @@ import type { Env } from "./env.js";
 import { mcpServerInfo, openServer, servedMcpModules, type ServerScaffold } from "./modules.js";
 import { registerApiRoutes } from "./routes/index.js";
 import { signContentUrls } from "./sign-content-urls.js";
+import { startupNotices } from "./startup-notices.js";
 import { validationError } from "./validation-error.js";
 
 // Host commands (`scaffold server init | migrate | reset-admin | import-sqlite`, decisions.md D89 (3)) run
@@ -139,16 +140,15 @@ app.get("*", async (c) => {
 });
 
 const tokens = await svc.services.tokens.countTokens();
+const users = (await svc.services.users.listUsers()).length;
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, (info) => {
   const base = `http://${HOST === "0.0.0.0" || HOST === "::" ? "localhost" : HOST}:${info.port}`;
   console.log(`scaffold web UI: ${base}   MCP endpoint: ${base}/mcp (${MCP_MODULES.map((m) => m.name).join(", ")})`);
   console.log(`  ${tokens} active token${tokens === 1 ? "" : "s"}   database: ${svc.location}   files: ${DATA_DIR}`);
-  if (tokens === 0) console.log("  No access tokens yet. Set up the first admin with: scaffold server init --admin <username>");
   // Signing in checks the browser's Origin (csrf.ts); behind a proxy that rewrites Host it only matches the configured public URL.
   if (!readEnv("TRUSTED_PROXIES")?.trim()) console.log(`  Behind a reverse proxy or Docker's port forwarding, set ${envName("TRUSTED_PROXIES")} to the proxy's address, or failed sign-ins are throttled per username only, not per client address.`);
   if (!readEnv("PUBLIC_URL")?.trim()) console.log(`  Behind a reverse proxy, set ${envName("PUBLIC_URL")} to the address people open, or web sign-in is refused as cross-origin.`);
-  const deprecated = legacyEnvNotice();
-  if (deprecated) for (const line of deprecated.split("\n")) console.warn(`  ${line}`);
+  for (const line of startupNotices(users)) console.warn(`  ${line}`);
 });
 
 // Keeps linked pull requests current (docs/suite/github.md §6); without a connection each pass does nothing.

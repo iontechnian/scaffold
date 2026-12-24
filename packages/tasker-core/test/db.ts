@@ -1,6 +1,6 @@
 // Test database selection: every suite runs on Postgres (decisions.md D86; the PGlite spike in
 // PLAT-14 kept Docker Postgres), each test in its own schema (via search_path), dropped afterwards.
-// The server is SCAFFOLD_TEST_DATABASE_URL (the old TASKER_TEST_DATABASE_URL still works), else the
+// The server is SCAFFOLD_TEST_DATABASE_URL, else the
 // sandbox's SANDBOX_POSTGRES_URL, else compose.test.yaml's (`docker compose -f compose.test.yaml up -d --wait`).
 import { randomBytes } from "node:crypto";
 import { afterEach } from "vitest";

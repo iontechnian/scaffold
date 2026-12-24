@@ -36,8 +36,8 @@ RUN npm run build \
 
 # ---- runtime -----------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim
-# Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME> and the old
-# TASKER_<NAME>: a value the user sets under either name wins, in the server and in `docker exec` commands.
+# Image defaults go under SCAFFOLD_DEFAULT_<NAME>, which readEnv() reads after SCAFFOLD_<NAME>
+# (the old TASKER_<NAME> names are no longer read, PLAT-21): a value the user sets wins, in the server and in `docker exec` commands.
 # The database is Postgres only (decisions.md D86): set SCAFFOLD_DATABASE_URL=postgres://... at run time
 # (compose.yaml points it at its postgres service); without it the server stops and says so.
 # Docs' files (the data dir) default to /data, the image's volume.
@@ -93,7 +93,7 @@ USER node
 VOLUME /data
 EXPOSE 4317
 # The one place outside readEnv() that reads these names: it runs as a shell command without platform-core,
-# so it repeats readEnv's order (SCAFFOLD_, TASKER_, SCAFFOLD_DEFAULT_).
+# so it repeats readEnv's order (SCAFFOLD_, then SCAFFOLD_DEFAULT_).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.TASKER_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.SCAFFOLD_PORT??process.env.SCAFFOLD_DEFAULT_PORT??4317)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "packages/scaffold-server/dist/index.js"]

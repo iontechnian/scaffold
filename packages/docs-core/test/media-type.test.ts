@@ -98,7 +98,7 @@ describe("upload limit", () => {
   it("is SCAFFOLD_MAX_UPLOAD_MB megabytes, 100 by default", () => {
     expect(maxUploadBytes({})).toBe(100 * 1024 * 1024);
     expect(maxUploadBytes({ SCAFFOLD_MAX_UPLOAD_MB: "2.5" })).toBe(2.5 * 1024 * 1024);
-    expect(maxUploadBytes({ TASKER_MAX_UPLOAD_MB: "3" })).toBe(3 * 1024 * 1024);
+    expect(maxUploadBytes({ TASKER_MAX_UPLOAD_MB: "3" })).toBe(100 * 1024 * 1024); // the old name is no longer read (PLAT-21)
     for (const bad of ["0", "-1", "ten", "4096"]) expect(error(() => maxUploadBytes({ SCAFFOLD_MAX_UPLOAD_MB: bad })).hint).toContain("SCAFFOLD_MAX_UPLOAD_MB");
   });
 });

@@ -34,6 +34,7 @@ describe("the scaffold-cli package", () => {
       { SCAFFOLD_URL: "", TASKER_URL: "b" },
       { SCAFFOLD_URL: "a", TASKER_URL: "b", SCAFFOLD_DEFAULT_URL: "c" },
       { TASKER_URL: "b", SCAFFOLD_DEFAULT_URL: "c" },
+      { SCAFFOLD_URL: "", SCAFFOLD_DEFAULT_URL: "c" },
     ];
     for (const env of cases) expect(readEnv("URL", env)).toBe(platformReadEnv("URL", env));
   });

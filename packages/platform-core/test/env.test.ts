@@ -1,54 +1,31 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { envName, legacyEnvNotice, readEnv, resetLegacyEnvUsage } from "../src/shared/env.js";
-
-beforeEach(() => resetLegacyEnvUsage());
+import { describe, expect, it } from "vitest";
+import { envName, readEnv } from "../src/shared/env.js";
 
 describe("readEnv", () => {
-  it("prefers SCAFFOLD_ and reports nothing deprecated", () => {
+  it("reads SCAFFOLD_ and ignores the old TASKER_ names (PLAT-21)", () => {
     expect(readEnv("PORT", { SCAFFOLD_PORT: "5000" })).toBe("5000");
-    expect(readEnv("HOST", { SCAFFOLD_HOST: "::", TASKER_HOST: "::" })).toBe("::");
-    expect(legacyEnvNotice()).toBeNull();
-  });
-
-  it("falls back to TASKER_ and names it in one deprecation line", () => {
-    expect(readEnv("PORT", { TASKER_PORT: "4000" })).toBe("4000");
-    expect(readEnv("AUTH", { TASKER_AUTH: "token" })).toBe("token");
+    expect(readEnv("PORT", { TASKER_PORT: "4000" })).toBeUndefined();
+    expect(readEnv("PORT", { SCAFFOLD_PORT: "5000", TASKER_PORT: "4000" })).toBe("5000");
     expect(readEnv("HOST", {})).toBeUndefined();
-    const notice = legacyEnvNotice();
-    expect(notice).toContain("TASKER_AUTH -> SCAFFOLD_AUTH, TASKER_PORT -> SCAFFOLD_PORT");
-    expect(notice).not.toContain("HOST");
-    expect(notice!.split("\n")).toHaveLength(1);
   });
 
   it("treats an empty SCAFFOLD_ value as set, like the ?? reads it replaced", () => {
-    expect(readEnv("USER", { SCAFFOLD_USER: "", TASKER_USER: "old" })).toBe("");
-    expect(legacyEnvNotice()).not.toContain("Deprecated");
+    expect(readEnv("HOST", { SCAFFOLD_HOST: "", SCAFFOLD_DEFAULT_HOST: "0.0.0.0" })).toBe("");
   });
 
-  it("reads SCAFFOLD_DEFAULT_ last, so either user-set name beats an image default", () => {
-    const image = { SCAFFOLD_DEFAULT_AUTH: "token" };
-    expect(readEnv("AUTH", image)).toBe("token");
-    expect(readEnv("AUTH", { ...image, TASKER_AUTH: "none" })).toBe("none");
-    expect(readEnv("AUTH", { ...image, SCAFFOLD_AUTH: "none" })).toBe("none");
-    expect(legacyEnvNotice()).toContain("TASKER_AUTH -> SCAFFOLD_AUTH");
-  });
-
-  it("warns, without values, when both names are set to different values", () => {
-    expect(readEnv("AUTH", { SCAFFOLD_AUTH: "token", TASKER_AUTH: "none" })).toBe("token");
-    expect(readEnv("PORT", { SCAFFOLD_PORT: "4317", TASKER_PORT: "4317" })).toBe("4317");
-    const notice = legacyEnvNotice()!;
-    expect(notice).toContain("Ignored environment variable: TASKER_AUTH (SCAFFOLD_AUTH is used)");
-    expect(notice).not.toContain("PORT");
-    expect(notice).not.toContain("none");
-    expect(notice).not.toContain("Deprecated");
+  it("reads SCAFFOLD_DEFAULT_ last, so a user-set value beats an image default", () => {
+    const image = { SCAFFOLD_DEFAULT_PORT: "4317" };
+    expect(readEnv("PORT", image)).toBe("4317");
+    expect(readEnv("PORT", { ...image, TASKER_PORT: "4000" })).toBe("4317");
+    expect(readEnv("PORT", { ...image, SCAFFOLD_PORT: "5000" })).toBe("5000");
   });
 });
 
 describe("envName", () => {
   it("names the variable the value actually came from", () => {
-    expect(envName("AUTH", { TASKER_AUTH: "x" })).toBe("TASKER_AUTH");
-    expect(envName("AUTH", { SCAFFOLD_AUTH: "x", TASKER_AUTH: "y" })).toBe("SCAFFOLD_AUTH");
-    expect(envName("AUTH", { SCAFFOLD_DEFAULT_AUTH: "x" })).toBe("SCAFFOLD_DEFAULT_AUTH");
-    expect(envName("AUTH", {})).toBe("SCAFFOLD_AUTH");
+    expect(envName("PORT", { TASKER_PORT: "x" })).toBe("SCAFFOLD_PORT");
+    expect(envName("PORT", { SCAFFOLD_DEFAULT_PORT: "x" })).toBe("SCAFFOLD_DEFAULT_PORT");
+    expect(envName("PORT", { SCAFFOLD_PORT: "x", SCAFFOLD_DEFAULT_PORT: "y" })).toBe("SCAFFOLD_PORT");
+    expect(envName("PORT", {})).toBe("SCAFFOLD_PORT");
   });
 });
