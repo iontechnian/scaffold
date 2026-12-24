@@ -1,4 +1,4 @@
-# Sandbox for autonomous development. See docs/sandbox.md.
+# The by-hand sandbox (docs/sandbox.md): `scaffold sandbox up scaffold` makes it from sandbox/definition.json instead (RUN-10, D98).
 #   cd sandbox && cp .env.example .env   (fill it in)
 #   docker compose up -d --build
 #   docker compose exec -u node -w /workspace/scaffold dev claude

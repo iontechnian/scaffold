@@ -103,6 +103,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D95](decisions/D95-cli-tokens-from-the-access-tokens-screen.md) (2026-12-22, PLAT-26; amends D50 (1)) A person makes a CLI token (a human token for themselves, their role or lower) on the Access tokens screen, `POST /api/tokens/cli`, for `scaffold login`
 - [D96](decisions/D96-a-build-with-nothing-to-build-closes-its-run.md) (2026-12-23, RUN-29; uses D78's statuses) A build agent that finds the task done already answers `already_done`: the build stage `succeeded`, the run `closed`, the task in review with one short comment; no decision agent, check, review or hand-off
 - [D97](decisions/D97-scaffold-login-through-the-browser.md) (2026-12-24, PLAT-22; extends D50 (1), D95) `scaffold login` gets its token approved in the browser, device-code style: `POST /api/cli-login/start` and `/poll` without a credential, approval by a signed-in person in the web app, the token issued to the CLI when it collects the approval and never stored
+- [D98](decisions/D98-the-sandbox-launcher-in-the-cli.md) (2026-12-24, RUN-10; implements D69 as amended by D89) `scaffold sandbox up | update | status | logs | down`: the Docker CLI on the host, the image made from the definition (toolchain sorted by name, the image scripts in `scaffold-cli/image/`), secrets from the environment or `~/.scaffold/sandboxes/<name>.env` through a 0600 env file, the runner's agent token kept beside the profiles, `up` waits for the runner online
 
 ## Open questions
 

@@ -53,7 +53,7 @@ A **sandbox instance** is a running container made from a definition. It holds t
 
 ## 3. The host launcher
 
-**Amended by D89 (2026-12-19):** the launcher is the `sandbox` group of the one `scaffold` CLI ([instance.md §4](instance.md#4-one-scaffold-cli-d89-amends-d69-1)), not a separate tool; what it does is unchanged. Read `scaffold-sandbox <cmd>` below as `scaffold sandbox <cmd>`.
+**Amended by D89 (2026-12-19):** the launcher is the `sandbox` group of the one `scaffold` CLI ([instance.md §4](instance.md#4-one-scaffold-cli-d89-amends-d69-1)), not a separate tool; what it does is unchanged. Read `scaffold-sandbox <cmd>` below as `scaffold sandbox <cmd>`. Built in RUN-10 (D98; docs/sandbox.md, "The launcher").
 
 A separate tool, installable on whatever host a sandbox should run on (D69): `scaffold-sandbox up | down | status | logs | update <name>`. It fetches the definition from scaffold, builds the container and volumes, injects the secrets it holds, issues the runner's scaffold token, and starts the runner.
 
