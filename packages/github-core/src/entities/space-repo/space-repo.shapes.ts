@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** `PUT /api/spaces/:space/github` and `scaffold-admin github repo set`: the repo a space works against. */
+/** `PUT /api/spaces/:space/github` and `scaffold github repo set`: the repo a space works against. */
 export const setSpaceRepoShape = {
   repo: z
     .string()

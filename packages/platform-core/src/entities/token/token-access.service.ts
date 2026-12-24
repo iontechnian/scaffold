@@ -31,7 +31,7 @@ export class TokenAccessService {
   /** The caller's tokens and their agents' (`all`: everyone's, admins only), newest first. */
   async listAccessTokens(input: ListAccessTokensInput = {}): Promise<AccessTokenDTO[]> {
     requireOwnHuman(this.scope, "Listing access tokens", TOKENS_HINT);
-    if (input.all) requireAdmin(this.scope, "Listing everyone's access tokens", "scaffold-admin token list");
+    if (input.all) requireAdmin(this.scope, "Listing everyone's access tokens", "scaffold token list --all");
     const rows = input.all
       ? await this.tokenRows.list(this.db, { includeRevoked: input.revoked })
       : await this.mine(await this.tokenRows.list(this.db, { includeRevoked: input.revoked, actors: await this.myActors() }));
@@ -102,7 +102,7 @@ export class TokenAccessService {
 }
 
 /** Where a person manages tokens instead, for `requireOwnHuman`'s refusal (agents and personas). */
-const TOKENS_HINT = "A person manages tokens in the web app (Access tokens), including their agents' tokens; an admin can also use `scaffold-admin token` on the server.";
+const TOKENS_HINT = "A person manages tokens in the web app (Access tokens), including their agents' tokens, or with the CLI (`scaffold token`).";
 
 const alreadyRevoked = (id: string, when: string) =>
   new ScaffoldError("CONFLICT", `Access token ${id} was already revoked ${when}.`, "Nothing to do; list tokens without `revoked` to see the active ones.");

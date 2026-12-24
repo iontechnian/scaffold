@@ -3,6 +3,7 @@
 // admin, with a human admin token for the CLI) and mia (a member, with a member token).
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -28,8 +29,10 @@ export interface Harness {
   rootToken: string;
   memberToken: string;
   configFile: string;
-  /** Runs `scaffold <argv>`; `secrets` answer the prompts in order. */
-  run(argv: string[], opts?: { secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch }): Promise<{ code: number; out: string; err: string; prompts: string[]; serverArgs: string[][] }>;
+  /** A temp dir for the test's files (definitions, playbooks), removed on close. */
+  dir: string;
+  /** Runs `scaffold <argv>`; `secrets` answer the prompts in order; `stdin` is what `--file -` (or no `--file`) reads. */
+  run(argv: string[], opts?: { secrets?: string[]; env?: NodeJS.ProcessEnv; interactive?: boolean; fetch?: Fetch; stdin?: string }): Promise<{ code: number; out: string; err: string; prompts: string[]; serverArgs: string[][] }>;
   close(): Promise<void>;
 }
 
@@ -59,6 +62,7 @@ export async function harness(): Promise<Harness> {
     rootToken,
     memberToken,
     configFile,
+    dir,
     async run(argv, opts = {}) {
       const out: string[] = [];
       const err: string[] = [];
@@ -74,6 +78,7 @@ export async function harness(): Promise<Harness> {
           prompts.push(prompt);
           return secrets.shift() ?? "";
         },
+        readText: async (file) => (file && file !== "-" ? readFile(file, "utf8") : (opts.stdin ?? "")),
         interactive: opts.interactive ?? false,
         configFile,
         runServer: async (args) => {

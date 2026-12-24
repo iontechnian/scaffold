@@ -45,7 +45,7 @@ class Stopped extends Error {}
 /** Ends a pass whose lease ran out and was taken by another process, which now syncs the repo. */
 class LeaseLost extends Error {}
 
-const HAS_NO_REPO_HINT = "An admin sets the space's repo first: scaffold-admin github repo set <SPACE> <owner/name> (or Space settings).";
+const HAS_NO_REPO_HINT = "An admin sets the space's repo first: scaffold github repo set <SPACE> <owner/name> (or Space settings).";
 
 /**
  * Keeps cached pull requests current by polling (docs/suite/github.md §6, decisions.md D66), per
@@ -118,7 +118,7 @@ export class PullRequestSync {
 
   /** Each live repo's sync state (admins: `GET /api/github/connection`'s `repos`). */
   async statuses(): Promise<RepoSyncStatusDTO[]> {
-    requireAdmin(this.scope, "Reading the GitHub sync status", "scaffold-admin github status");
+    requireAdmin(this.scope, "Reading the GitHub sync status", "scaffold github status");
     const repos = await this.liveRepos();
     const rows = await this.rows.many(this.db, repos.map((r) => r.repo_id));
     const now = this.clock.now();

@@ -54,7 +54,7 @@ describe("RunService.end", () => {
     await expect(svc.services.runs.end(first.id, { reason: "token lost" })).rejects.toMatchObject({
       code: "CONFLICT",
       message: expect.stringMatching(/^Runner sandbox-1 is online/),
-      hint: expect.stringContaining("scaffold-admin token revoke <tok_id>"),
+      hint: expect.stringContaining("scaffold token revoke <tok_id>"),
     });
 
     goSilent();
@@ -91,7 +91,7 @@ describe("RunService.end", () => {
     const run = await runner.services.runs.open("sandbox-1", { task: "WEB-1" });
     goSilent();
     // The runner's own token is a member's: it ends its runs with PATCH /api/runs/:run instead.
-    await expect(runner.services.runs.end(run.id, { reason: "x" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin run end") });
+    await expect(runner.services.runs.end(run.id, { reason: "x" })).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold run end") });
     await expect(svc.services.runs.end("run_nope", { reason: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(svc.services.runs.end(run.id, { status: "merged", reason: "x" })).rejects.toMatchObject({ code: "CONFLICT", message: `Run ${run.id} has no PR, so it can't end as merged.` });
     expect(await svc.services.runs.end(run.id, { status: "failed", reason: "sandbox gone" })).toMatchObject({ status: "failed" });

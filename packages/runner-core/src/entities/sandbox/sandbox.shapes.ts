@@ -74,7 +74,7 @@ export const updateSandboxShape = {
 export type UpdateSandboxInput = z.infer<z.ZodObject<typeof updateSandboxShape>>;
 
 /**
- * `PUT /api/sandboxes/:sandbox`, `scaffold-admin sandbox apply --file` (decisions.md D90): the whole
+ * `PUT /api/sandboxes/:sandbox`, `scaffold sandbox apply --file` (decisions.md D90): the whole
  * definition, as in sandbox/definition.json. Creates it at version 1, or makes the stored one match
  * exactly: a field left out goes back to its default (empty, null, no settings set) and `settings`
  * is replaced whole, not merged.

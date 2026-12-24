@@ -129,7 +129,7 @@ describe("link_pull_request", () => {
     const res = await call("link_pull_request", { task: "OPS-1", pull_request: "acme/web#1" });
     expect(res).toMatchObject({ isError: true, data: { error: "VALIDATION" } });
     expect(res.data.message).toContain("no GitHub repository");
-    expect(res.data.hint).toContain("scaffold-admin github repo set OPS");
+    expect(res.data.hint).toContain("scaffold github repo set OPS");
   });
 
   it("validates the arguments", async () => {

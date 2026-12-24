@@ -30,7 +30,7 @@ export const listRunsShape = { task };
 export type ListRunsInput = z.infer<z.ZodObject<typeof listRunsShape>>;
 
 /**
- * `POST /api/runs/:run/end` and `scaffold-admin run end`: an admin ends a run whose runner can't
+ * `POST /api/runs/:run/end` and `scaffold run end`: an admin ends a run whose runner can't
  * (its token lost or revoked), decisions.md D80.
  */
 export const endRunShape = {

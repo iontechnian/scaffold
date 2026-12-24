@@ -106,7 +106,7 @@ export class PlaybookService {
 
   /** Override a playbook instance-wide or for one space. The previous text is kept in the activity log. */
   async setPlaybook(input: { name: string; space?: string | null; body: string }): Promise<PlaybookDTO> {
-    requireAdmin(this.scope, "Changing a playbook", "scaffold-admin playbook set");
+    requireAdmin(this.scope, "Changing a playbook", "scaffold playbook set <name> [--space KEY] --file <file>.md");
     const pb = playbookName(input.name);
     const body = input.body.trim();
     if (!body) throw invalid("Playbook body is empty.", "To go back to the default, reset the playbook instead.");
@@ -133,7 +133,7 @@ export class PlaybookService {
 
   /** Remove an override so the next level (instance, then built-in) applies again. */
   async resetPlaybook(input: { name: string; space?: string | null }): Promise<PlaybookDTO> {
-    requireAdmin(this.scope, "Resetting a playbook", "scaffold-admin playbook reset");
+    requireAdmin(this.scope, "Resetting a playbook", "scaffold playbook reset <name> [--space KEY]");
     const pb = playbookName(input.name);
     const sp = input.space ? await this.spaces.resolve(this.db, input.space) : null;
     const scope = sp?.id ?? INSTANCE_SCOPE;

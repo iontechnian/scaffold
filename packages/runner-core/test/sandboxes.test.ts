@@ -151,7 +151,7 @@ describe("SandboxService", () => {
   it("holds the scaffold repo's own sandbox (sandbox/definition.json)", async () => {
     const { svc } = await open();
     const file = JSON.parse(readFileSync(new URL("../../../sandbox/definition.json", import.meta.url), "utf8"));
-    // Parsed as `scaffold-admin sandbox apply --file` does, unknown fields refused.
+    // Parsed as `scaffold sandbox apply --file` does, unknown fields refused.
     const parsed = z.object(applySandboxShape).strict().parse(file);
     const { outcome, sandbox: s } = await svc.services.sandboxes.apply(svc.services, parsed);
     expect(outcome).toBe("created");

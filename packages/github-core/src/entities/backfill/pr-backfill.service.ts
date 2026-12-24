@@ -12,8 +12,9 @@ import type { GitHubSpaceReposTable } from "../space-repo/space-repo.table.js";
 import type { BackfillTaskerServices } from "./backfill-services.port.js";
 import { inRepo, metadataPullRequests } from "./metadata-pr.js";
 import type { PrBackfillReportDTO } from "./pr-backfill.dto.js";
+import type { PrBackfillInput } from "./pr-backfill.shapes.js";
 
-export const BACKFILL_CLI = "scaffold-admin github backfill [SPACE]";
+export const BACKFILL_CLI = "scaffold github backfill [SPACE]";
 /** `queryTasks` reads at most this many tasks per query; the backfill reads a space's tasks in one. */
 const QUERY_CAP = 5000;
 
@@ -53,7 +54,7 @@ export class PrBackfillService {
     private readonly links: LinkRegistry,
   ) {}
 
-  async run(tasker: BackfillTaskerServices, input: { space?: string } = {}): Promise<PrBackfillReportDTO> {
+  async run(tasker: BackfillTaskerServices, input: PrBackfillInput = {}): Promise<PrBackfillReportDTO> {
     requireAdmin(this.scope, "Backfilling pull request links from metadata.pr", BACKFILL_CLI);
     const spaces = await this.spaces(input.space);
     const out: PrBackfillReportDTO = { spaces: [], linked: [], skipped: [] };
@@ -131,7 +132,7 @@ export class PrBackfillService {
     if (wanted !== undefined) {
       const s = await resolveSpace(this.links, this.db, wanted);
       const repo = await this.spaceRepos.get(this.db, s.id);
-      if (!repo) throw invalid(`${s.key} has no GitHub repository, so there is nothing to backfill.`, `An admin sets it first: \`scaffold-admin github repo set ${s.key} <owner/name>\`.`);
+      if (!repo) throw invalid(`${s.key} has no GitHub repository, so there is nothing to backfill.`, `An admin sets it first: \`scaffold github repo set ${s.key} <owner/name>\`.`);
       const d = (await this.links.describe([`space://${s.id}`], this.db)).get(`space://${s.id}`);
       if (d?.archived) throw invalid(`${s.key} is archived, so GitHub leaves its tasks alone.`, "Unarchive the space first, or backfill another space.");
       return [{ ...s, repo }];

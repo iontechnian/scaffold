@@ -1,4 +1,4 @@
-// GH-9 (docs/suite/github.md §7 and §9): `scaffold-admin github backfill [SPACE]` links the PRs older
+// GH-9 (docs/suite/github.md §7 and §9): `scaffold github backfill [SPACE]` links the PRs older
 // tasks recorded in metadata.pr, as manual links that start handled (acted_state at the PR's current
 // automation state), so the status automation never acts on them. Idempotent.
 import { randomBytes } from "node:crypto";
@@ -258,7 +258,7 @@ describe("the backfill", () => {
 
     const { token } = await svc.services.tokens.createToken({ actor: "bob", kind: "human", role: "member" });
     const bob = (await svc.authenticate(token))!;
-    await expect(bob.services.prBackfill.run(bob.services)).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin github backfill") });
+    await expect(bob.services.prBackfill.run(bob.services)).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold github backfill") });
     expect((await links(svc)).map((l) => l.number)).toEqual([1]);
   });
 

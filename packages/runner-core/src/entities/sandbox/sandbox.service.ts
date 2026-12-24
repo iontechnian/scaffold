@@ -69,12 +69,12 @@ export class SandboxService {
 
   /** Creates a definition at version 1, admin-only. CONFLICT when the name is taken. */
   async create(tasker: SandboxTaskerServices, input: CreateSandboxInput): Promise<SandboxDTO> {
-    requireAdmin(this.scope, "Creating a sandbox definition", "scaffold-admin sandbox apply --file <definition>.json");
+    requireAdmin(this.scope, "Creating a sandbox definition", "scaffold sandbox apply --file <definition>.json");
     const name = sandboxName(input.name);
     const row = await this.db.transaction().execute(async (trx) => {
       const row = await this.insert(trx, name, input);
       if (!row) {
-        throw new ScaffoldError("CONFLICT", `Sandbox definition "${name}" already exists.`, `Edit it instead (PATCH /api/sandboxes/${name}, or PUT /api/sandboxes/${name} / scaffold-admin sandbox apply --file <definition>.json with the whole definition), or choose another name.`);
+        throw new ScaffoldError("CONFLICT", `Sandbox definition "${name}" already exists.`, `Edit it instead (PATCH /api/sandboxes/${name}, or PUT /api/sandboxes/${name} / scaffold sandbox apply --file <definition>.json with the whole definition), or choose another name.`);
       }
       return row;
     });
@@ -88,7 +88,7 @@ export class SandboxService {
    * makes it CONFLICT when the definition moved on since the caller read it.
    */
   async update(tasker: SandboxTaskerServices, sandbox: string, input: UpdateSandboxInput): Promise<SandboxDTO> {
-    requireAdmin(this.scope, "Editing a sandbox definition", `PATCH /api/sandboxes/${sandbox}, or scaffold-admin sandbox apply --file <definition>.json`);
+    requireAdmin(this.scope, "Editing a sandbox definition", `PATCH /api/sandboxes/${sandbox}, or scaffold sandbox apply --file <definition>.json`);
     const row = await this.db.transaction().execute(async (trx) => {
       const before = await this.locked(trx, await resolveSandbox(this.rows, trx, sandbox), input.expected_version);
       const settings = (was: Partial<SandboxSettings>) => {
@@ -115,7 +115,7 @@ export class SandboxService {
    * a name in the input must equal.
    */
   async apply(tasker: SandboxTaskerServices, input: ApplySandboxInput, at?: string): Promise<SandboxApplyDTO> {
-    requireAdmin(this.scope, "Applying a sandbox definition", "scaffold-admin sandbox apply --file <definition>.json");
+    requireAdmin(this.scope, "Applying a sandbox definition", "scaffold sandbox apply --file <definition>.json");
     const name = this.applyName(input.name, at);
     const out = await this.db.transaction().execute(async (trx) => {
       const found = await this.rows.byName(trx, name);

@@ -3,8 +3,8 @@ import { ScaffoldError } from "./errors.js";
 
 /**
  * Refuses the call unless the scope is an admin's (decisions.md D48). `what` names the operation
- * for the message ("Deleting a status"); `cli` is the scaffold-admin command that does the same, when
- * there is one, so the hint says how an admin can run it.
+ * for the message ("Deleting a status"); `cli` is the `scaffold` CLI command that does the same (over
+ * HTTP with the admin's token, decisions.md D89 (2)), when there is one, so the hint says how an admin can run it.
  */
 export function requireAdmin(scope: ActorScope, what: string, cli?: string): void {
   if (scope.role === "admin") return;
@@ -12,7 +12,7 @@ export function requireAdmin(scope: ActorScope, what: string, cli?: string): voi
   throw new ScaffoldError(
     "FORBIDDEN",
     `${what} needs an admin; ${who} is a member.`,
-    `Ask an admin to do it${cli ? `, e.g. with \`${cli}\` on the server` : ""}. Admins issue admin tokens with \`scaffold-admin token create <id> --role admin\`.`,
+    `Ask an admin to do it${cli ? `, e.g. with \`${cli}\`` : ""}. Admins issue admin tokens with \`scaffold token create <id> --issue --role admin\`.`,
   );
 }
 

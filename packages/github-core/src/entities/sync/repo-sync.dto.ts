@@ -28,7 +28,7 @@ export interface RepoSyncResultDTO {
   last_synced_at: string | null;
 }
 
-/** What a pass did (`POST /api/github/sync`, `scaffold-admin github sync`, the poller). */
+/** What a pass did (`POST /api/github/sync`, `scaffold github sync`, the poller). */
 export interface SyncReportDTO {
   /** Why nothing was synced (GitHub not connected, or its token locked or expired), with what to do; null when the repos were looked at. */
   skipped: { message: string; hint: string | null } | null;

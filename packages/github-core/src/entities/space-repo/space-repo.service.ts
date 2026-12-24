@@ -12,8 +12,8 @@ import type { SetSpaceRepoInput } from "./space-repo.shapes.js";
 import type { GitHubSpaceReposTable } from "./space-repo.table.js";
 import { resolveSpace, type SpaceRef } from "./space-ref.js";
 
-const SET_CLI = "scaffold-admin github repo set <SPACE> <owner/name>";
-const CLEAR_CLI = "scaffold-admin github repo clear <SPACE>";
+const SET_CLI = "scaffold github repo set <SPACE> <owner/name>";
+const CLEAR_CLI = "scaffold github repo clear <SPACE>";
 
 /**
  * The repository a space works against (docs/suite/github.md §4, decisions.md D64): one per space,

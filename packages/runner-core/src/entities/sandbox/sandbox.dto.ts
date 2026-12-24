@@ -12,7 +12,7 @@ export interface SandboxSpaceDTO {
 
 /**
  * A sandbox definition (docs/suite/runner.md §2, decisions.md D83): `GET /api/sandboxes`,
- * `GET /api/sandboxes/:sandbox`, what creating and editing answer, and `scaffold-admin sandbox show`.
+ * `GET /api/sandboxes/:sandbox`, what creating and editing answer, and `scaffold sandbox show`.
  */
 export interface SandboxDTO {
   /** `sbx_...` */
@@ -45,7 +45,7 @@ export interface SandboxDTO {
 }
 
 /**
- * What applying a definition file did (`PUT /api/sandboxes/:sandbox`, `scaffold-admin sandbox apply`,
+ * What applying a definition file did (`PUT /api/sandboxes/:sandbox`, `scaffold sandbox apply`,
  * decisions.md D90): created it, made it match the file, or found it already did.
  */
 export interface SandboxApplyDTO {

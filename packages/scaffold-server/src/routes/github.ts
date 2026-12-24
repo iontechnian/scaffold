@@ -1,4 +1,5 @@
 import type { App } from "../env.js";
+import { registerGitHubBackfillRoutes } from "./github-backfill.js";
 import { registerGitHubConnectionRoutes } from "./github-connection.js";
 import { registerGitHubRepoRoutes } from "./github-repos.js";
 import { registerGitHubSyncRoutes } from "./github-sync.js";
@@ -10,4 +11,5 @@ export function registerGitHubRoutes(app: App) {
   registerGitHubRepoRoutes(app);
   registerPullRequestRoutes(app);
   registerGitHubSyncRoutes(app);
+  registerGitHubBackfillRoutes(app);
 }

@@ -62,7 +62,7 @@ describe("RunnerService.remove", () => {
 
   it("refuses members, unknown runners, and a runner with an open run until the runner ends it; ended runs stay", async () => {
     const { svc, runner, registered } = await open();
-    await expect(runner.services.runners.remove("sandbox-1")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold-admin runner remove") });
+    await expect(runner.services.runners.remove("sandbox-1")).rejects.toMatchObject({ code: "FORBIDDEN", hint: expect.stringContaining("scaffold runner remove") });
     await expect(svc.services.runners.remove("sandbox-9")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(svc.services.runners.remove("Not a name!")).rejects.toMatchObject({ code: "VALIDATION" });
 
