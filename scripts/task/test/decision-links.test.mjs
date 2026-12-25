@@ -1,7 +1,8 @@
 // SCAFF-64: a decision that amends, replaces or supersedes an older one must be
 // back-linked, so a reader of the older one learns that part of it no longer
 // holds: the older one's index line in docs/suite/decisions.md says
-// "amended by Dnn" (or "replaced by", "superseded by"), and its file names Dnn.
+// "amended by Dnn" (or "replaced by", "superseded by"), and its file starts with
+// a "> **Amended by Dnn** (date): ..." note above its record.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -43,6 +44,14 @@ function indexLineBackLinks(line, newer) {
   return new RegExp(`\\b(?:amended|replaced|superseded)\\b[^)]*?\\bby\\b[^)]*?\\b${newer}\\b`, "i").test(line);
 }
 
+/** Whether a decision file has, above its record's header, a "> **Amended by Dnn** ..." note naming the newer decision. */
+function hasTopNote(id, text, newer) {
+  const header = text.indexOf(`**${id} (`);
+  const above = header < 0 ? "" : text.slice(0, header);
+  const note = new RegExp(`^>.*\\b(?:amended|replaced|superseded)\\b.*\\bby\\b.*\\b${newer}\\b`, "im");
+  return note.test(above);
+}
+
 test("helpers read headers and index lines", () => {
   assert.equal(headerMeta("D9", "**D9 (2026-12-01, X-1; amends D3 (2), D4 and runner.md §5). Title.** (1) ..."), "2026-12-01, X-1; amends D3 (2), D4 and runner.md §5");
   assert.deepEqual(amendedIn("2026-12-22, PLAT-26; amends D50 (1), implements instance.md §4"), ["D50"]);
@@ -52,6 +61,9 @@ test("helpers read headers and index lines", () => {
   assert.ok(indexLineBackLinks("- [D76](x) (date) Title (amended by D91; D93 says what)", "D91"));
   assert.ok(!indexLineBackLinks("- [D76](x) (date) Title (amended by D91)", "D9"));
   assert.ok(!indexLineBackLinks("- [D82](x) (date; amends D81 (7)) Title", "D81"));
+  assert.ok(hasTopNote("D81", "> **Amended and partly replaced by [D82](D82-x.md)** (date): (7) and (8).\n\n**D81 (date). Title.** ...", "D82"));
+  assert.ok(!hasTopNote("D81", "**D81 (date). Title.** (7) ... (amended by D82)", "D82"));
+  assert.ok(!hasTopNote("D81", "> **Amended by D83** (date): ...\n\n**D81 (date). Title.** D82", "D82"));
 });
 
 test("every amended decision points to the decision that amended it", () => {
@@ -74,8 +86,8 @@ test("every amended decision points to the decision that amended it", () => {
       if (!line) problems.push(`${newer} amends ${older}, which has no line in decisions.md`);
       else if (!indexLineBackLinks(line, newer)) problems.push(`decisions.md: ${older}'s line should end "(amended by ${newer})"`);
       const olderFile = files.get(older);
-      if (olderFile && !new RegExp(`\\b${newer}\\b`).test(readFileSync(join(decisionsDir, olderFile), "utf8"))) {
-        problems.push(`decisions/${olderFile} should name ${newer} (a note at the top: "> **Amended by ${newer}** ...")`);
+      if (olderFile && !hasTopNote(older, readFileSync(join(decisionsDir, olderFile), "utf8"), newer)) {
+        problems.push(`decisions/${olderFile} should start with a note naming ${newer}: "> **Amended by ${newer}** (date): what no longer holds."`);
       }
     }
   }
