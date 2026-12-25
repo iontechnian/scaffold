@@ -2,4 +2,62 @@
 
 The layout of `@scaffold/docs-core`. Claude Code loads this file when you work in this package; the rules for the whole repo are in the root `CLAUDE.md`.
 
-`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)): laid out like tasker-core. `entities/<entity>/` (e.g. `collection/`: table, dto, shapes, repository, service, `collection-key.ts` and `collection-folders.ts` (`CollectionFolders`: a collection's Tasker folder, checked and shown through `folder://` links, whose resolver gives the folder's space as `parent` and `archived`; changing the space takes it out of its folder; an archived folder shows as `folder: null`; decisions.md D59); `doc/`: the doc entity with `doc-tree.ts` (positions, moves, cycles), `slug.ts`, `doc-link.ts`/`doc-uri.ts` and `doc.links.ts` (the `doc://` resolver for collections and docs, registered on `docsModule.links`), and `doc-kind.ts`, the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`, built once per list by `doc-kinds.ts` (`docKinds`) for the container and for the `doc://` resolver, which `docsModule.linksWith` builds with them; a kind's optional `fragments` checks the `#fragment` of links to its docs), `doc-search.service.ts` (`search_docs`, `svc.services.docSearch`) and `doc-content.port.ts` (`DocsContentPort`, Diagram's `DiagramDocsPort`: a doc read and a version-guarded content write on the caller's executor, decisions.md D53); `markdown/`: pure text functions, `sections.ts` (headings, outline, one section read or replaced), `search.ts` (search words, escaped `like`, snippets), decisions.md D37, and `embeds.ts` (`embeddedDocLinks`: the `![caption](doc://...)` a page embeds, which `doc/doc-embeds.ts` describes as get_doc's `embeds`, D57)); `asset/`: stored files (`media-type.ts` sniffing, `image-size.ts`, `spool.ts`, `asset.links.ts` for `asset://`, `asset.port.ts` (`DocsAssetPort`) for Tasker; a `file` doc wraps one, decisions.md D36); `attachment/`: docs and assets attached to tasks and lists (`attachment-subject.ts`: the subject kinds by scheme, `task` and `list`, D61; `attachment.extensions.ts`: the enrichers Tasker's needs take, `subject-activity.port.ts`: the `SubjectActivityPort` Tasker implements as `TaskerSubjectActivity` (`src/subject-activity.ts`, by scheme: `TaskActivityColumns`, `ListActivityColumns`), decisions.md D38); `upload/`: one-time upload URLs for pending assets (`UploadService.requestUploads` and `complete`, the PUT; decisions.md D39)), `db/schema.ts` (`DocsDB extends PlatformDB`), `db/migrations/` (named `docs/NNNN_name`), `shared/db.ts`, `container.ts` (`createDocsServices`) and `module.ts` (`docsModule`). `blob/` holds file storage (docs.md §3): the `BlobStore` interface, `FsBlobStore` (`<data dir>/blobs/ab/cd/<sha256>`), `MemoryBlobStore` and `data-dir.ts` (`resolveDataDir`: `SCAFFOLD_DATA_DIR`, else `~/.scaffold/data`, `DEFAULT_DATA_DIR`; `/data` in Docker). `docs-root.ts` (`docsRoot(root)`) adds Docs' root dependencies (the blob store) to the platform's `Root`, once per opened database; `module.ts` passes it to the container (decisions.md D34). It depends only on platform-core (and marked, which `embeds.ts` reads markdown with) at runtime and reaches Tasker's objects through `platform.links`, never by importing Tasker.
+`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)), laid out like tasker-core. It depends only on platform-core (and marked, which `embeds.ts` reads markdown with) at runtime and reaches Tasker's objects through `platform.links`, never by importing Tasker.
+
+## Entities
+
+`entities/<entity>/`: table, dto, shapes, repository, service, plus:
+- `collection/`:
+  - `collection-key.ts`.
+  - `collection-folders.ts`: `CollectionFolders`, a collection's Tasker folder, checked and shown through `folder://` links, whose resolver gives the folder's space as `parent` and `archived`; changing the space takes it out of its folder; an archived folder shows as `folder: null` (decisions.md D59).
+- `doc/`: the doc entity.
+  - `doc-tree.ts`: positions, moves, cycles.
+  - `slug.ts`, `doc-link.ts`/`doc-uri.ts`.
+  - `doc.links.ts`: the `doc://` resolver for collections and docs, registered on `docsModule.links`.
+  - `doc-kind.ts`: the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`); a kind's optional `fragments` checks the `#fragment` of links to its docs.
+  - `doc-kinds.ts`: `docKinds`, builds the kinds once per list for the container and for the `doc://` resolver, which `docsModule.linksWith` builds with them.
+  - `doc-search.service.ts`: `search_docs`, `svc.services.docSearch`; `doc-search.dto.ts` its answer (`DocSearchResult`, `DocSearchHit`), `doc-search.shapes.ts` its input (`searchDocsShape`).
+  - `doc-content.port.ts`: `DocsContentPort`, Diagram's `DiagramDocsPort`: a doc read and a version-guarded content write on the caller's executor (decisions.md D53).
+  - `doc-embeds.ts`: describes a page's embeds as get_doc's `embeds` (D57).
+- `markdown/`: pure text functions (decisions.md D37).
+  - `sections.ts`: headings, outline, one section read or replaced.
+  - `search.ts`: search words, escaped `like`, snippets.
+  - `embeds.ts`: `embeddedDocLinks`, the `![caption](doc://...)` a page embeds (D57).
+- `asset/`: stored files; a `file` doc wraps one (decisions.md D36).
+  - `media-type.ts` (sniffing), `image-size.ts`, `spool.ts`.
+  - `asset.links.ts`: `asset://`.
+  - `asset.port.ts`: `DocsAssetPort`, for Tasker.
+  - `asset-filename.ts`: `assetFilename`, a file's name without its directory part.
+  - `asset-limits.ts`: `MAX_INLINE_TEXT_BYTES` (what `create_asset` takes inline), `DEFAULT_MAX_UPLOAD_MB` and the largest file stored, from `SCAFFOLD_MAX_UPLOAD_MB`.
+  - `asset-status.ts`: `ASSET_STATUSES`: `pending`, `ready`, `failed`.
+  - `asset-uri.ts`: `ASSET_ID`, `assetUri`, `assetContentUrl`, `parseAssetLink`.
+  - `asset-view.ts`: `toAssetDto`.
+  - `pending-asset-settler.ts`: the `PendingAssetSettler` port `AssetRepository` takes, so a pending asset whose upload expired reads as `failed`; the upload entity implements it.
+- `attachment/`: docs and assets attached to tasks and lists (decisions.md D38).
+  - `attachment-subject.ts`: the subject kinds by scheme, `task` and `list` (D61).
+  - `attachment.extensions.ts`: the enrichers Tasker's needs take.
+  - `subject-activity.port.ts`: the `SubjectActivityPort` Tasker implements as `TaskerSubjectActivity` (`src/subject-activity.ts`, by scheme: `TaskActivityColumns`, `ListActivityColumns`).
+  - `attachment-target.ts`: `storedTarget` (a stored link's doc or asset id) and the id a target reference names without looking it up, so `detach` finds a target that no longer resolves.
+  - `attachment-view.ts`: `attachmentViews`, attachment rows as shown (readable link, kind, title, media type, content URL), read from Docs' own tables.
+- `upload/`: one-time upload URLs for pending assets (`UploadService.requestUploads` and `complete`, the PUT; decisions.md D39).
+  - `upload-expiry.ts`: `UploadExpiry`, the `PendingAssetSettler`: records expired uploads as they are read, logged `asset_upload_expired`.
+  - `upload-secret.ts`: `newUploadSecret`, `hashUploadSecret` (sha256, the secret is never stored), `uploadSecretMatches`.
+  - `upload-url.ts`: `UPLOAD_TTL_MINUTES`, `uploadPath` and the base URL upload links use (`SCAFFOLD_PUBLIC_URL`, else the request's origin).
+
+## Blob store
+
+`blob/`: file storage (docs.md §3).
+- `blob-store.ts`: the `BlobStore` interface and `ByteRange` (HTTP's `Range: bytes=start-end`, `end` inclusive).
+- `fs.blob-store.ts`: `FsBlobStore` (`<data dir>/blobs/ab/cd/<sha256>`); a put streams to a temporary file under `blobs/tmp/`, hashing as it writes, and renames it into place only when the hash matches.
+- `memory.blob-store.ts`: `MemoryBlobStore`, for tests, same contract.
+- `unconfigured.blob-store.ts`: `UnconfiguredBlobStore`, for a process whose data dir was refused: every call fails with `resolveDataDir`'s error.
+- `blob-hash.ts`: `checkSha256` (lowercase hex only, since hashes become paths), `hashMismatch`, `rangeBounds`.
+- `data-dir.ts`: `resolveDataDir`: `SCAFFOLD_DATA_DIR`, else `~/.scaffold/data` (`DEFAULT_DATA_DIR`); `/data` in Docker.
+
+## Module
+
+- `db/schema.ts`: `DocsDB extends PlatformDB`; `db/migrations/`: named `docs/NNNN_name`.
+- `shared/db.ts`.
+- `container.ts`: `createDocsServices`.
+- `module.ts`: `docsModule`; passes `docsRoot` to the container.
+- `docs-root.ts`: `docsRoot(root)` adds Docs' root dependencies (the blob store) to the platform's `Root`, once per opened database (decisions.md D34).
