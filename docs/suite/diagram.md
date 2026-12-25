@@ -1,6 +1,8 @@
 # Diagram
 
-Diagram draws text nodes and arrows to explain a system: an architecture flow, a request path, a data pipeline. What sets it apart from a drawing tool is that every node and arrow carries meaning: a kind, a description, and links to the code, docs and tasks it stands for. A person builds the picture on a canvas in the web UI; an agent reads the same diagram as a structured model of the architecture, and can edit it too. This is a target; tasks in the **DIAG** space build it.
+**Status: built** (DIAG-1 to DIAG-8, 2026-12; DIAG-9 holds ideas, not planned). The current layout is in `packages/diagram-core/CLAUDE.md`, `packages/diagram-mcp/CLAUDE.md` and `packages/diagram-web/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right.
+
+Diagram draws text nodes and arrows to explain a system: an architecture flow, a request path, a data pipeline. What sets it apart from a drawing tool is that every node and arrow carries meaning: a kind, a description, and links to the code, docs and tasks it stands for. A person builds the picture on a canvas in the web UI; an agent reads the same diagram as a structured model of the architecture, and can edit it too. Tasks in the **DIAG** space built it.
 
 ## 1. Where the code lives
 

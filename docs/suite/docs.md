@@ -1,6 +1,8 @@
 # Docs
 
-Docs stores markdown pages and files. It is a knowledge base on its own (collections of pages, like ClickUp Docs), the place files attached to tasks live, and the asset store that Evidence and Diagram build on. This is a target, not a description of code that exists; tasks in the **DOCS** space build it. Vocabulary is in [README.md](README.md), and the shared layer it relies on is in [platform.md](platform.md).
+**Status: built** (DOCS-1 to DOCS-10, 2026-12). The current layout is in `packages/docs-core/CLAUDE.md`, `packages/docs-mcp/CLAUDE.md` and `packages/scaffold-web/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right.
+
+Docs stores markdown pages and files. It is a knowledge base on its own (collections of pages, like ClickUp Docs), the place files attached to tasks live, and the asset store that Evidence and Diagram build on. Tasks in the **DOCS** space built it. Vocabulary is in [README.md](README.md), and the shared layer it relies on is in [platform.md](platform.md).
 
 ## 1. Where the code lives
 
