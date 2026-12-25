@@ -14,7 +14,7 @@ packages/docs-core/src/
                   doc-kind.ts (the kind registry), markdown.kind.ts, file.kind.ts,
                   doc-tree.ts (positions, moves, cycles), slug.ts, doc-uri.ts, doc-link.ts,
                   doc.links.ts (the doc:// LinkResolver, for collections and docs), index.ts
-    markdown/     sections.ts (heading outline, section by slug), asset-refs.ts (asset:// links in a page), search.ts
+    markdown/     sections.ts (heading outline, section by slug), embeds.ts (the doc:// links a page embeds), search.ts
     asset/        asset.table.ts, asset.dto.ts, asset.shapes.ts, asset.repository.ts, asset.service.ts,
                   media-type.ts (allowed types, sniffing), image-size.ts (dimensions from headers),
                   spool.ts (hash and hold a stream before it is stored), asset-limits.ts, asset-uri.ts,
@@ -35,11 +35,12 @@ packages/docs-core/src/
 packages/docs-mcp/src/tools/  collections.ts, docs.ts, assets.ts, uploads.ts, attachments.ts; instructions.ts
 scaffold-server/src/routes/   collections.ts, doc.ts, assets.ts, uploads.ts, attachments.ts (docs.ts is the module's route group)
 scaffold-web/src/
-  api/            collections.ts, docs.ts, assets.ts, attachments.ts
-  components/docs/  DocsSection.tsx, CollectionTree.tsx, DocView.tsx, MarkdownView.tsx, MarkdownEditor.tsx,
-                    AssetView.tsx, UploadButton.tsx, ...
-  components/task-drawer/Attachments.tsx
-  styles/docs.css, styles/attachments.css
+  api/            collections.ts, docs.ts, doc-search.ts, assets.ts, attachments.ts
+  components/docs/  DocsMain.tsx, DocsHome.tsx, CollectionHome.tsx, DocTree.tsx, DocView.tsx, MarkdownPage.tsx,
+                    AssetPage.tsx, AssetView.tsx, ..., editor/ (DocEditor.tsx, MarkdownInput.tsx, ...)
+  components/UploadList.tsx (uploads in progress; upload-files.ts sends them)
+  components/task-drawer/Attachments.tsx, task-drawer/attachments/
+  styles/docs.css, styles/doc-editor.css, styles/attachments.css
 ```
 
 ## 2. Data model
@@ -75,7 +76,7 @@ interface BlobStore {
 - `FsBlobStore` stores `<SCAFFOLD_DATA_DIR>/blobs/ab/cd/<sha256>`. The data dir defaults to `~/.scaffold/data` (`/data`, the image's volume, in Docker), since scaffold became Postgres only and there is no database file to sit beside (instance.md §1, decisions.md D86; before, it was the SQLite file's directory, D34). `~` and `~/...` are expanded to the home directory; `~name` is refused.
 - Writes go to a temporary file (`blobs/tmp/`, one per put), are hashed while streaming (every byte of every chunk written), flushed, and renamed into place only if the hash matches; the directory entries the put changed are then flushed too (not on Windows, which can't fsync a directory), so a blob whose `put` resolved survives a crash; a mismatch is a `VALIDATION` error naming both hashes. A partial upload never becomes visible, and concurrent puts of the same hash are safe (identical content, so the last rename changes nothing). A put of a hash already stored still reads and checks the body.
 - `get`'s range is HTTP's: `start` and `end` are byte offsets, `end` inclusive and clamped to the last byte; a `start` past the end gives an empty stream (the HTTP layer answers 416 from the asset's size).
-- The store is one of Docs' root dependencies (`DocsRoot.blobs`, `docs-root.ts`), created once per opened database and shared by every scope. An in-memory SQLite database without `SCAFFOLD_DATA_DIR` gets a `MemoryBlobStore` (its files vanish with it, like its rows). Processes other than the server (`scaffold-admin`, the test suite on Postgres) open the docs module without the variable; only a file operation then fails, with the same error.
+- The store is one of Docs' root dependencies (`DocsRoot.blobs`, `docs-root.ts`), created once per opened database and shared by every scope. Every process that opens the docs module (the server, its host commands, the tests) gets an `FsBlobStore` on the data dir; a data dir that can't be resolved (`~name`) gives an `UnconfiguredBlobStore`, so only a file operation fails, with that error. The tests' data dir is a temp dir (the root `vitest.config.mjs` sets `SCAFFOLD_DATA_DIR`). (The in-memory SQLite database that got a `MemoryBlobStore` by default went with SQLite, D86.)
 - `MemoryBlobStore` is for tests. Both stores pass one contract suite (`docs-core/test/blob-store.contract.ts`). An S3-compatible store is a later implementation of the same interface (idea, not planned).
 - Garbage collection of blobs no asset references is a later admin command, not automatic.
 
@@ -144,4 +145,4 @@ Built in DOCS-8 (decisions.md D41): the Docs section in `scaffold-web/src/compon
 
 ## 9. Testing
 
-Unit tests per service on in-memory SQLite with `MemoryBlobStore`; `FsBlobStore` tests on a temporary directory (hash mismatch, partial write, concurrent puts of the same hash). An end-to-end server test does `request_upload`, the PUT with `fetch`, then reads the content back. The MCP smoke test gains a docs section.
+Unit tests per service on a Postgres schema of their own (`testDatabaseUrl()`, D86), with files in the tests' temp data dir; `FsBlobStore` tests on a temporary directory (hash mismatch, partial write, concurrent puts of the same hash). An end-to-end server test does `request_upload`, the PUT with `fetch`, then reads the content back. The MCP smoke test gains a docs section.

@@ -49,7 +49,7 @@ A **sandbox definition** (RUN-9, D83; written by admins over HTTP and the CLI, n
 - the secrets it needs, **by name only**; values stay with the launcher (§8);
 - runner settings: how many tasks at once, the agents' models, review effort, retry limit (unset ones read as D76's defaults), budgets (RUN-12).
 
-Each edit that changes a definition moves its `version` up by one. `GET /api/sandboxes/<name>` reads one, `scaffold-admin sandbox apply --file <json>` (`PUT /api/sandboxes/<name>`, D90) creates one or makes it match the file, and `sandbox/definition.json` is the scaffold repo's own.
+Each edit that changes a definition moves its `version` up by one. `GET /api/sandboxes/<name>` reads one, `scaffold sandbox apply --file <json>` (`PUT /api/sandboxes/<name>`, D90) creates one or makes it match the file, and `sandbox/definition.json` is the scaffold repo's own.
 
 A **sandbox instance** is a running container made from a definition. It holds the runner, the clones and worktrees, a Postgres for tests and a Claude login. Today's `sandbox/` folder is described by the first definition, `sandbox/definition.json`; until the launcher (RUN-10) builds from definitions, the folder's files are still what makes the container.
 
