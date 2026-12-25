@@ -1,6 +1,8 @@
 # Platform
 
-The shared layer every tool builds on. Today all of it lives inside `tasker-core`, `tasker-mcp` and `scaffold-server`. It moves out before the second tool exists, because Docs needs the same actors, tokens, activity log and server, and splitting later would mean untangling two tools instead of one. This is a target, not a description of code that exists; tasks in the **PLAT** space build it and may revise it (record revisions in [decisions.md](decisions.md)).
+**Status: built** (PLAT-1 to PLAT-8, 2026-12). The current layout is in `packages/platform-core/CLAUDE.md`, `packages/platform-mcp/CLAUDE.md` and `packages/scaffold-server/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right. Later changes to the shared layer (Postgres only, sign-in, MCP over HTTP only, no `TASKER_*` fallback) are in [instance.md](instance.md).
+
+The shared layer every tool builds on. Today all of it lives inside `tasker-core`, `tasker-mcp` and `scaffold-server`. It moves out before the second tool exists, because Docs needs the same actors, tokens, activity log and server, and splitting later would mean untangling two tools instead of one. Tasks in the **PLAT** space built it, recording their revisions in [decisions.md](decisions.md).
 
 ## 1. What moves, what stays
 

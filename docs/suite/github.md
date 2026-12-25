@@ -1,6 +1,8 @@
 # GitHub
 
-The GitHub integration connects scaffold to the pull requests where the work on its tasks lands. An admin connects the instance to GitHub once, assigns each space the repository it works against, and from then on the pull requests of that repository link themselves to tasks: a task shows its PRs and their state (draft, open, merged, closed, review decision, checks), and a space can opt in to moving its tasks when their PRs open or merge. Today an agent records its PR by hand in `metadata.pr` and moves the task itself; with this, the tracker sees the PR directly. This is a target; tasks in the **GH** space build it. Decisions D62 to D68 and question Q11 record the choices below with their reasons.
+**Status: built** (GH-1 to GH-12, 2026-12). Open: GH-13, the webhook receiver (waits for Q11), and GH-14, ideas. The current layout is in `packages/github-core/CLAUDE.md` and `packages/github-mcp/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right.
+
+The GitHub integration connects scaffold to the pull requests where the work on its tasks lands. An admin connects the instance to GitHub once, assigns each space the repository it works against, and from then on the pull requests of that repository link themselves to tasks: a task shows its PRs and their state (draft, open, merged, closed, review decision, checks), and a space can opt in to moving its tasks when their PRs open or merge. Today an agent records its PR by hand in `metadata.pr` and moves the task itself; with this, the tracker sees the PR directly. Tasks in the **GH** space built it. Decisions D62 to D68 and question Q11 record the choices below with their reasons.
 
 ## 1. Where the code lives
 

@@ -1,5 +1,7 @@
 # Plan
 
+**Status: historical.** Every phase below is done (PLAT-1 to PLAT-8, DOCS-1 to DOCS-10, TASKER-37 to TASKER-39, DIAG-1 to DIAG-8, GH-1 to GH-12); only GH-13 (webhooks), GH-14 and DIAG-9 (ideas) are open. Kept as a record of the order the suite was built in and of how its tasks were planned; it isn't updated any more. Current state: [README.md](README.md) and each package's `CLAUDE.md`. Later plans live in their own notes ([instance.md](instance.md) §6, [runner.md](runner.md) §9).
+
 One task per step below, in Tasker: the **PLAT**, **DOCS**, **DIAG** and **GH** spaces, and the *Evidence* list in **TASKER**. Each task's description names the doc sections it relies on and ends with a "Done when" line; this page is the map. Tasks sit in Backlog until the person moves them to To Do. Dependencies are recorded on the tasks (`depends_on`, across spaces too), so a task only shows as ready once what it needs is done.
 
 ## Phases

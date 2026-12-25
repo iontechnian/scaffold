@@ -1,5 +1,7 @@
 # One instance: Postgres, sign-in and the `scaffold` CLI
 
+**Status: mostly built** (2026-12). Steps 1 to 8 of §6 are done (PLAT-14 to PLAT-21), and so are browser approval for `scaffold login` (PLAT-22) and the CLI token screen (PLAT-26). Open: step 9, `scaffold sandbox up ...` (RUN-10, PR open), and the *later* items PLAT-23 (asset reads without signed URLs), PLAT-24 (native column types) and RUN-13 (the sandbox daemon). The current layout is in `packages/scaffold-server/CLAUDE.md` and `packages/scaffold-cli/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right.
+
 scaffold has grown two of several things: two database dialects (SQLite and Postgres), two auth modes (`SCAFFOLD_AUTH=none` and `token`), two MCP transports (stdio and `/mcp`), and an admin CLI (`scaffold-admin`) that opens the database itself and skips auth. Each pair doubles what a change has to handle and test, and the modes don't mix: today the sandbox needs a second server in token mode on the same database because the everyday loopback server, in `none` mode, ignores tokens (sandbox.md, step 1).
 
 This note makes scaffold **one independent process with one way in**: Postgres only, always authenticated (people sign in to the web app, everything else uses tokens), MCP over HTTP only, and one `scaffold` CLI that talks to an instance over HTTP and provisions sandboxes. Decisions: D86 to D89 (the person's, 2026-12-19). Tasks: the `PLAT` space (§6).
@@ -63,22 +65,22 @@ A new package, `scaffold-cli`, with a single bin, `scaffold`. It installs on its
 
 ## 6. Order and tasks
 
-Postgres comes first, so the users and sessions tables are written once, for one dialect. Refs are given when the tasks are created in `PLAT`.
+Postgres comes first, so the users and sessions tables are written once, for one dialect.
 
-| Step | Task | Depends on |
-| --- | --- | --- |
-| 1 | PGlite spike, then Postgres only: drop the SQLite adapter and branches, tests on PGlite (or Docker Postgres), compose and CI | |
-| 2 | `scaffold server import-sqlite`, and moving the person's tracker across | 1 |
-| 3 | Users, credentials and sessions; `POST/DELETE /api/session`; the middleware's cookie path and CSRF check | 1 |
-| 4 | Web: sign-in page, sign-out, change password; the client drops its stored token | 3 |
-| 5 | MCP over HTTP only: remove stdio and `upload_file`, update `.mcp.json`, the smoke test and docs | 3 |
-| 6 | `scaffold-cli`: profiles, `login`, the HTTP client, `token` and `user` groups; `scaffold server init | start | migrate | reset-admin` | 3 |
-| 7 | The remaining `scaffold-admin` groups moved to the CLI over HTTP (prompts, playbooks, settings, GitHub, runners, runs, sandbox definitions), with their missing routes | 6 |
-| 8 | Remove `none` mode and `scaffold-admin` (alias only); sandbox.md without the second server | 4, 5, 7 |
-| 9 | `scaffold sandbox up | down | status | logs | update` (replaces RUN-10) | 6 |
-| later | Browser approval for `scaffold login`; the web app without signed content URLs; `scaffold sandbox daemon` (RUN-13); native column types | |
+| Step | Task | Depends on | Ref, status |
+| --- | --- | --- | --- |
+| 1 | PGlite spike, then Postgres only: drop the SQLite adapter and branches, tests on PGlite (or Docker Postgres), compose and CI | | PLAT-14, done |
+| 2 | `scaffold server import-sqlite`, and moving the person's tracker across | 1 | PLAT-15, done |
+| 3 | Users, credentials and sessions; `POST/DELETE /api/session`; the middleware's cookie path and CSRF check | 1 | PLAT-16, done |
+| 4 | Web: sign-in page, sign-out, change password; the client drops its stored token | 3 | PLAT-17, done |
+| 5 | MCP over HTTP only: remove stdio and `upload_file`, update `.mcp.json`, the smoke test and docs | 3 | PLAT-18, done |
+| 6 | `scaffold-cli`: profiles, `login`, the HTTP client, `token` and `user` groups; `scaffold server init | start | migrate | reset-admin` | 3 | PLAT-19, done |
+| 7 | The remaining `scaffold-admin` groups moved to the CLI over HTTP (prompts, playbooks, settings, GitHub, runners, runs, sandbox definitions), with their missing routes | 6 | PLAT-20, done |
+| 8 | Remove `none` mode and `scaffold-admin` (alias only); sandbox.md without the second server | 4, 5, 7 | PLAT-21, done |
+| 9 | `scaffold sandbox up | down | status | logs | update` (replaces RUN-10) | 6 | RUN-10, PR open |
+| later | Browser approval for `scaffold login`; the web app without signed content URLs; `scaffold sandbox daemon` (RUN-13); native column types | | PLAT-22 done; PLAT-23, PLAT-24, RUN-13 open |
 
-## 7. Open points
+## 7. Open points (both settled)
 
-- **The PGlite spike** (step 1, PLAT-14) chose the fallback: every suite runs on the Docker Postgres from `compose.test.yaml` (or `SCAFFOLD_TEST_DATABASE_URL`, or the sandbox's), one schema per test. PGlite migrated everything, but a clone of a migrated instance (275 ms) was only about twice as fast as a fresh Postgres schema (540 ms), far from in-memory SQLite (35 ms), and it can't be shared with child processes or serve several connections, which the CLI, migration and race tests need. The numbers are in PLAT-14's decision comment.
-- **`TASKER_*` fallbacks** (D18): this is a breaking release anyway (no SQLite, no stdio). Should the old env names stop being read in the same release? Ask the person in step 8.
+- **The PGlite spike: settled by PLAT-14** (step 1), which chose the fallback: every suite runs on the Docker Postgres from `compose.test.yaml` (or `SCAFFOLD_TEST_DATABASE_URL`, or the sandbox's), one schema per test. PGlite migrated everything, but a clone of a migrated instance (275 ms) was only about twice as fast as a fresh Postgres schema (540 ms), far from in-memory SQLite (35 ms), and it can't be shared with child processes or serve several connections, which the CLI, migration and race tests need. The numbers are in PLAT-14's decision comment.
+- **`TASKER_*` fallbacks** (D18): **settled by PLAT-21** (step 8), the person's answer: since this is a breaking release anyway (no SQLite, no stdio), the old env names are no longer read. `readEnv` reads `SCAFFOLD_NAME` and then `SCAFFOLD_DEFAULT_NAME` only, and the server only names any `TASKER_*` variable still set at startup (`scaffold-server/src/startup-notices.ts`). This ends D18's fallback.

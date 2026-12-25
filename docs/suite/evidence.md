@@ -1,6 +1,8 @@
 # Evidence
 
-Evidence is a structured record an agent attaches to a task to show what it did and that it works. Today an agent proves its work by uploading loose screenshots and writing a "result" comment. Evidence gives that proof a shape a reviewer can scan: before/after pairs side by side, test runs with pass/fail and their output, notes and links. It is part of Tasker (decided), and its images are Docs assets. This is a target; tasks in the **TASKER** space, list *Evidence*, build it.
+**Status: built** (TASKER-37 to TASKER-39, 2026-12). The current layout is in `packages/tasker-core/CLAUDE.md` (Evidence) and `packages/tasker-mcp/CLAUDE.md`; this note keeps the design and its reasons and isn't updated per task, so where it and the code disagree, the code and the package notes are right.
+
+Evidence is a structured record an agent attaches to a task to show what it did and that it works. Today an agent proves its work by uploading loose screenshots and writing a "result" comment. Evidence gives that proof a shape a reviewer can scan: before/after pairs side by side, test runs with pass/fail and their output, notes and links. It is part of Tasker (decided), and its images are Docs assets. Tasks in the **TASKER** space, list *Evidence*, built it.
 
 ## 1. Where the code lives
 

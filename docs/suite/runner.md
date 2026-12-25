@@ -1,5 +1,7 @@
 # Runners and sandboxes
 
+**Status: in progress** (2026-12). Phase 1 is built (RUN-1 to RUN-8, with RUN-15 to RUN-17, RUN-19 and RUN-21 to RUN-29 added along the way); phase 2 is partly built (RUN-9, RUN-12, RUN-18 and RUN-20 done, RUN-10 has an open PR, RUN-11, RUN-30 and RUN-31 open); phase 3 is open. §9 has the tasks and their status. The current layout is in `packages/runner-core/CLAUDE.md`, `packages/runner-mcp/CLAUDE.md` and `packages/scaffold-runner/CLAUDE.md`; this note keeps the design and its reasons, and §9 is the part updated as tasks land.
+
 Scaffold as the entry point for getting planned work built. A space is assigned a **sandbox**, a container made from a definition (repos, setup, allowlist, required secrets). The **runner** inside it pulls the space's released tasks, builds, reviews and merges them, and calls a short-lived **decision agent** only when judgment is needed. Scaffold stores and shows sandboxes, runners and runs; a **host launcher**, a separate tool, makes the containers. Tasks: the `RUN` space. Decisions: D69 to D77 (Q12 to Q14 were settled by RUN-1 as D72 to D74).
 
 This replaces the LLM build-loop coordinator ([../build-loop.md](../build-loop.md)) and takes over phase 3 of [../pipeline.md](../pipeline.md).
@@ -128,13 +130,13 @@ How the runner asks and acts (RUN-6, D82): each agent runs on Sonnet with a turn
 
 ## 9. Phases and tasks
 
-| Phase | Tasks | Result |
-| --- | --- | --- |
-| 1. One runner | RUN-1 design, RUN-2 task scripts, RUN-3 runners and assignment, RUN-4 runs, RUN-5 the runner, RUN-6 decision agents, RUN-7 web UI, RUN-8 briefings | today's sandbox runs without a coordinator session, visible in scaffold |
-| 2. Sandboxes from scaffold | RUN-9 definitions, RUN-10 host launcher, RUN-11 several sandboxes and scoped tokens, RUN-12 budgets | any project's sandbox made from scaffold with one command |
-| 3. Scaffold as the entry point | RUN-13 launcher daemon, RUN-14 plan, release and route | plan and release in scaffold; sandboxes do the rest |
+Status as of 2026-12-25; the `RUN` space has each task's own.
 
-Start with RUN-1 and RUN-2 (RUN-2 needs no design and helps today's loop as well).
+| Phase | Tasks | Result | Status |
+| --- | --- | --- | --- |
+| 1. One runner | RUN-1 design, RUN-2 task scripts, RUN-3 runners and assignment, RUN-4 runs, RUN-5 the runner, RUN-6 decision agents, RUN-7 web UI, RUN-8 briefings; added along the way: RUN-15 removing a runner, RUN-16 ending a lost runner's runs, RUN-17 the end-to-end run, RUN-19 concurrency, RUN-21 to RUN-29 runner fixes | today's sandbox runs without a coordinator session, visible in scaffold | done |
+| 2. Sandboxes from scaffold | RUN-9 definitions, RUN-10 host launcher (`scaffold sandbox up ...`, instance.md §6 step 9), RUN-11 several sandboxes and scoped tokens, RUN-12 budgets; added: RUN-18 settings from the definition, RUN-20 `sandbox apply`, RUN-30 removing the by-hand sandbox files, RUN-31 the launcher for repos without scaffold-runner | any project's sandbox made from scaffold with one command | in progress: RUN-9, RUN-12, RUN-18 and RUN-20 done; RUN-10 has an open PR; RUN-11, RUN-30 and RUN-31 open |
+| 3. Scaffold as the entry point | RUN-13 launcher daemon, RUN-14 plan, release and route; added: RUN-32 runner-assigned spaces on the board, RUN-33 recent runs and a budget nudge on the Runners page | plan and release in scaffold; sandboxes do the rest | open |
 
 ## 10. Settled by RUN-1
 
