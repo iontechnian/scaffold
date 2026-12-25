@@ -2,7 +2,7 @@
 
 Short ADR-style records, one file each in [decisions/](decisions/); this file is the index. A reference such as "decisions.md D44" means the entry listed here. Read the files a task names rather than the whole folder.
 
-**Adding one** when a task settles something: a new file `decisions/D<n>-<short-slug>.md` holding the record in the same form as the others (`**D<n> (date, task). Title.** Text`), plus one line here. Take the next free number from this index on `origin/main` when you open the PR; if another PR takes the same number first, renumber yours when you merge `main` in. Change the status of an old one in its file (and its line here) rather than deleting it.
+**Adding one** when a task settles something: a new file `decisions/D<n>-<short-slug>.md` holding the record in the same form as the others (`**D<n> (date, task). Title.** Text`), plus one line here. Take the next free number from this index on `origin/main` when you open the PR; if another PR takes the same number first, renumber yours when you merge `main` in. Change the status of an old one in its file (and its line here) rather than deleting it. One that amends, replaces or supersedes an older decision says so in its header (`amends D<m> (k)`), and the older one points back: "(amended by D<n>)" at the end of its line here and a one-line note at the top of its file (`> **Amended by D<n>** (date): what no longer holds.`); `scripts/task/test/decision-links.test.mjs` checks it.
 
 ## Decided
 
@@ -55,7 +55,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D47](decisions/D47-custom-prompts-and-async-mcp-registrations.md) (2026-12-03, TASKER-21) Custom prompts, and async MCP registrations
 - [D48](decisions/D48-roles-and-persona-owners.md) (2026-12-03, TASKER-11) Roles and persona owners
 - [D49](decisions/D49-editing-playbooks-outside-the-cli.md) (2026-12-03, TASKER-22) Editing playbooks outside the CLI
-- [D50](decisions/D50-token-management-in-the-web-app.md) (2026-12-03, TASKER-7) Token management in the web app
+- [D50](decisions/D50-token-management-in-the-web-app.md) (2026-12-03, TASKER-7) Token management in the web app (amended by D95)
 - [D51](decisions/D51-diagram-core-the-diagram-document-and-the-diagram.md) (2026-12-04, DIAG-1; settles Q3 by its leaning) diagram-core, the diagram document and the diagram doc kind
 - [D52](decisions/D52-layout-placing-new-nodes-and-auto-arrange-with-elk.md) (2026-12-04, DIAG-3) Layout: placing new nodes and auto-arrange with ELK
 - [D53](decisions/D53-diagram-operations-and-how-diagram-writes-through.md) (2026-12-04, DIAG-2) Diagram operations and how Diagram writes through Docs
@@ -83,11 +83,11 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D75](decisions/D75-merge-mode-the-runner-leaves-the-merge-to-the-person-by-default.md) (2026-12-16, RUN-1) Merge mode: by default the runner reviews but leaves the merge to the person
 - [D76](decisions/D76-runner-settings-and-their-defaults.md) (2026-12-16, RUN-1) Runner settings and their defaults: build-loop.md's rules as code (amended by D91; D93 says what its `medium` runs)
 - [D77](decisions/D77-runners-registration-heartbeats-and-released-work.md) (2026-12-16, RUN-3) Runners: owned by the actor that registered them, heartbeats without activity, online for 90 s, released work through Tasker's services
-- [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history
+- [D78](decisions/D78-runs-stages-and-decisions-written-by-their-runner.md) (2026-12-16, RUN-4) Runs, stages and decisions: written by their runner, one open run per task and runner, logged in the task's history (amended by D80)
 - [D79](decisions/D79-an-admin-removes-a-runner-not-while-it-has-open-runs.md) (2026-12-16, RUN-15) An admin removes a runner, freeing its name; not while it has open runs; no handover; registering doesn't check the actor's kind
 - [D80](decisions/D80-an-admin-ends-a-lost-runner-s-open-run.md) (2026-12-16, RUN-16; amends D78 (1)) An admin ends a lost runner's open run: not while the runner is online, a running stage only when named, logged in the task's history
-- [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages
-- [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply
+- [D81](decisions/D81-how-the-runner-walks-a-task.md) (2026-12-16, RUN-5; confirms D72 (4)) How the runner walks a task: agents write and commit, the runner pushes, reads, reviews and hands off; its state is its run's stages ((7) and (8) amended and replaced by D82)
+- [D82](decisions/D82-decision-agents-where-the-runner-asks-and-how-it-acts.md) (2026-12-16, RUN-6; amends D81 (7) and (8)) Decision agents: where the runner asks, and how it acts on the reply (amended by D84)
 - [D83](decisions/D83-sandbox-definitions-versioned-admin-written-read-by-all.md) (2026-12-16, RUN-9) Sandbox definitions: in the runner module, versioned, written by admins and read by anyone signed in; repos default to the spaces' repos; a runner reports the version it was made from (amended by D90)
 - [D84](decisions/D84-the-runner-works-on-up-to-three-tasks-at-once.md) (2026-12-17, RUN-19; amends D82 (4)) The runner works on up to three tasks at once: a place per run, the overlapping-tasks decision before each task beside one being built, main-checkout commands one at a time (amended by D91)
 - [D85](decisions/D85-budgets-per-run-and-per-task.md) (2026-12-17, RUN-12) Budgets per run and per task: in USD, set in the runner's settings, checked before each agent step, reported at registration; usage across sandboxes shown, not enforced
