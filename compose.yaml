@@ -20,6 +20,8 @@ services:
     image: scaffold:latest
     restart: unless-stopped
     ports:
+      # Every interface by default; SCAFFOLD_PUBLISH=127.0.0.1:4317 keeps it to this machine (the
+      # sandbox still reaches it as host.docker.internal:4317, docs/sandbox.md).
       - "${SCAFFOLD_PUBLISH:-4317}:4317"
     environment:
       SCAFFOLD_DATABASE_URL: postgres://tasker:${SCAFFOLD_DB_PASSWORD:-}@postgres:5432/tasker

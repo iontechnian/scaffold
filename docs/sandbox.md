@@ -20,7 +20,7 @@ What the sandbox can still reach, and the limit on each:
 
 ## One-time setup
 
-1. **Tracker.** The sandbox uses your everyday scaffold server, the one your own Claude Code and the web app use: every request to it is authenticated (decisions.md D87), so there is no second server for the sandbox. It can stay bound to `127.0.0.1`; Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback, and the firewall opens only that server's port (`SANDBOX_TASKER_MCP_URL`'s, 4317 by default).
+1. **Tracker.** The sandbox uses your everyday scaffold server, the one your own Claude Code and the web app use: every request to it is authenticated (decisions.md D87), so there is no second server for the sandbox. That is either the repository's `compose.yaml` (`docker compose up -d --build` in the main checkout; README, "Moving a host-run server into compose") or a server run on the host; the sandbox can't tell them apart. It can stay bound to `127.0.0.1` (for the container, `SCAFFOLD_PUBLISH=127.0.0.1:4317` in the root `.env`); Docker Desktop forwards the container's `host.docker.internal` to your machine's loopback, and the firewall opens only that server's port (`SANDBOX_TASKER_MCP_URL`'s, 4317 by default).
 
    Before PLAT-21 the sandbox needed a second server in token mode (port 4318), because the everyday one, in `none` mode, ignored tokens. If you still run it, stop it and point `SANDBOX_TASKER_MCP_URL` at your usual port; the sandbox's token keeps working, since both servers used the same database.
 
@@ -106,4 +106,9 @@ One task at a time unless the definition's `concurrency` or `SCAFFOLD_RUNNER_CON
 
 ## After the loop merges
 
-Your machine's checkout, your usual tracker server and its database are never touched by the sandbox. To pick up merged work: back up `~/.scaffold/tasker/tasker.db`, then `git pull`, `npm ci` (or `npm install`; needed whenever the pull adds or renames a workspace package, since only the install creates its `node_modules` link, and harmless otherwise), `npm run build`, and restart your tracker servers (and `/mcp` in Claude Code sessions on your machine). New migrations run on that restart.
+Your machine's checkout, your usual tracker server and its database are never touched by the sandbox. To pick up merged work, back up the database (`docker compose exec postgres pg_dump -U tasker tasker > backup.sql` for compose's) and then, in the main checkout:
+
+- **Server in compose:** `git pull && docker compose up -d --build`. The image builds from the checkout, and the new container runs the new migrations as it starts.
+- **Server on the host:** `git pull`, `npm ci` (or `npm install`; needed whenever the pull adds or renames a workspace package, since only the install creates its `node_modules` link, and harmless otherwise), `npm run build`, and restart the server. New migrations run on that restart.
+
+Then reconnect `/mcp` in Claude Code sessions on your machine.
