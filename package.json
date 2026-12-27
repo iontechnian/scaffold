@@ -33,7 +33,8 @@
     "scaffold:server": "node --env-file-if-exists=.env packages/scaffold-server/dist/index.js",
     "scaffold:dev": "npm run dev -w @scaffold/scaffold-web",
     "tasker:web": "npm run scaffold:server",
-    "tasker:dev": "npm run scaffold:dev"
+    "tasker:dev": "npm run scaffold:dev",
+    "deploy": "git pull && docker compose -up -d --build"
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.0.2"
