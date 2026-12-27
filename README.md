@@ -203,6 +203,21 @@ For a tracker in `~/.scaffold/tasker/tasker.db` (its files, if any, in `~/.scaff
 6. **Point everything at Postgres**: set `SCAFFOLD_DATABASE_URL` (and `SCAFFOLD_DATA_DIR` if you chose another folder) wherever the server and the MCP server get their environment (your shell profile, or `env` in `.mcp.json`). Start the server: it runs the migrations newer than the SQLite file's. Check the web app (spaces, tasks, docs and their images), then restart the Claude Code sessions.
 7. Keep the backup until you are satisfied; the old file is no longer read by anything.
 
+### Moving a host-run server into compose
+
+A server started on the host (`npm run scaffold:server`) on `compose.yaml`'s Postgres moves into the `tasker` container without an import: the container serves the same database. Only its files move, from the host's `SCAFFOLD_DATA_DIR` (default `~/.scaffold/data`) into the `tasker-data` volume. In Git Bash, from the main checkout:
+
+```sh
+# 1. Stop the host server. Keep SCAFFOLD_SECRET_KEY in .env as it is (a new key means reconnecting GitHub).
+echo 'SCAFFOLD_PUBLISH=127.0.0.1:4317' >> .env           # optional: loopback only, as the host server was
+docker compose build tasker && docker compose create tasker
+MSYS_NO_PATHCONV=1 docker compose cp "$HOME/.scaffold/data/." tasker:/data   # blobs and content-url.key
+MSYS_NO_PATHCONV=1 docker run --rm -v scaffold_tasker-data:/data alpine chown -R 1000:1000 /data  # the image runs as node
+docker compose up -d
+```
+
+Tokens, users and the GitHub connection are in the database, so `.mcp.json`, the CLI's profile and the sandbox's token keep working on the same `http://127.0.0.1:4317`. From then on, picking up merged work is `git pull && docker compose up -d --build` (migrations run as the container starts), and `scaffold server ...` host commands run as `docker compose exec tasker scaffold server ...`.
+
 ### Configuration
 
 | Env var | Default | Purpose |
