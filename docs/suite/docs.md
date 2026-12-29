@@ -147,3 +147,125 @@ Built in DOCS-8 (decisions.md D41): the Docs section in `scaffold-web/src/compon
 ## 9. Testing
 
 Unit tests per service on a Postgres schema of their own (`testDatabaseUrl()`, D86), with files in the tests' temp data dir; `FsBlobStore` tests on a temporary directory (hash mismatch, partial write, concurrent puts of the same hash). An end-to-end server test does `request_upload`, the PUT with `fetch`, then reads the content back. The MCP smoke test gains a docs section.
+
+## 10. Composite pages: blocks in markdown (design, DOCS-15)
+
+**Status: designed, not built** (DOCS-15, decisions.md D100; built by DOCS-17 to DOCS-19 and later web tasks, §10.6). A page can hold more than prose: a diagram drawn for it, or a live list of tasks. It still **stays markdown**. Plain markdown is the "markdown section", and every other kind of section is a **block** written in the markdown text. So `get_doc`'s outline and sections, `search_docs`, `update_doc`'s section edits, conflict diffs and the raw text all keep working, and a new block kind later is a registration, not a new storage format. Two kinds come first: **diagram** (a diagram the page owns) and **tasks** (a list of tasks from a filter or explicit refs). The rule that shapes everything below: an agent reading a page sees what a block **contains**, not only the syntax it was written in.
+
+### 10.1 Syntax
+
+A **tasks block** is a fenced code block whose info string is `tasks`. Its body is a YAML mapping:
+
+````
+```tasks
+space: DOCS
+status: [todo, in_progress]
+tags: [editor]
+limit: 20
+```
+
+```tasks
+ids: [DOCS-12, DOCS-14]
+title: Follow-ups
+```
+````
+
+- **Filter keys mirror `query_tasks`** (Tasker's `queryTasksShape`), so an agent writes what it already knows: `space`, `list`, `folder`, `status`, `tags`, `assignee` (`me` is the reader, so one page shows each person their own), `priority`, `parent`, `text`, `view` (a saved view to start from, other keys overriding it, as in `query_tasks`), `fields`, `ready_only`, `include_closed`, `due_before`, `updated_since`, `sort` and `limit` (default 20, at most 200). Left out: `offset` (a page shows the first `limit`) and `include_archived`.
+- **`ids`** lists tasks by ref, shown in that order (at most 200). It can't be mixed with filter keys.
+- **Presentation keys** belong to the block, not the filter: `title` (a caption over the list) and `id` (see links below). These are the only ones for now, and more can be added the same way.
+- The body is parsed with the `yaml` package (a docs-core dependency, ISC, no dependencies of its own) as one mapping of plain values. Anchors, aliases, tags and multiple documents are refused. Each value is checked against the key's type in Tasker's shape.
+- **Validated on save.** On `create_doc` and on every `update_doc` that changes the content, an unknown key, a bad value, `ids` mixed with filters or a body that isn't a mapping is a `VALIDATION` error. The error names the block (its section and its line) and the hint lists the valid keys. Names (`space`, `list`, `view`, a ref in `ids`) are **not** resolved on save, because spaces and lists get renamed and a page shouldn't become unsaveable when they do. A name that doesn't resolve shows as the block's `error` when the page is read.
+- Only blocks the write **adds or changes** are validated (compared by text with the stored content's blocks). A page saved before blocks existed, or with a block that no longer validates, can still be edited elsewhere, and its bad block reads as an `error`.
+- Only registered info strings make blocks. ` ```ts ` stays code. To show the syntax itself on a page, wrap the example in a longer fence (four backticks), as above. The inner fence is then content, not a block.
+
+A **diagram block** is the embed that already exists (D57): `![Caption](doc://arch/doc_...)`, optionally with `#node=`/`#edge=`. A block is a diagram block when its target is a diagram, whoever owns it. The page's own diagrams (§10.4) are found by their owner, not by special syntax. So the editor, old embeds of standalone diagrams, and task descriptions and comments that embed diagrams all share one renderer and one reader. The editor inserts the stable link (`doc_...`), so renaming the diagram's slug doesn't break it.
+
+**Links to a block:** `doc://arch/page#block=<id>`. A tasks block's id is its `id` key, else `tasks-<n>` (its order among the page's tasks blocks). A diagram block's id is the diagram's slug. The markdown kind's `fragments` resolves `#block=` through the registry, so the link registry can say whether the block still exists. `get_doc` with `#block=` returns the section that holds it.
+
+### 10.2 The block registry (docs-core)
+
+Block kinds are a registry like `DocKind`'s (§2), in `entities/block/` (`block-kind.ts`, the registry, `blocks.ts` to find blocks in markdown, `tasks.block.ts`, `task-list.port.ts`). A kind declares:
+
+```ts
+interface BlockKind {
+  name: string;                         // "tasks", "diagram"
+  match: { fence: string } | { embedOf: string };    // a fenced block's info string, or a doc:// embed of a doc kind
+  description: string;                  // one line for agents and the server instructions
+  parse(source: BlockSource): ParsedBlock;           // pure; a parse error is kept on the block, not thrown
+  validate?(block: ParsedBlock, ctx: BlockWriteContext): Promise<void>;   // on save: VALIDATION with a hint
+  resolve(blocks: ParsedBlock[], ctx: BlockReadContext): Promise<ResolvedBlock[]>;   // batched; must not write
+  describe(block: ResolvedBlock): string;            // the one-line outline form
+  fragments?(block: ParsedBlock): string[];          // the #block= ids it answers
+  searchText?(block: ResolvedBlock): string | null;  // text search_docs matches as part of the page (§10.3)
+}
+```
+
+- `blocks.ts` finds blocks with marked's lexer, the parser D57's `embeddedDocLinks` and the web renderer already use. So a fence inside a list or a blockquote is a block too, and code spans and indented code never are. Each block keeps its offset, which places it in a section (`sectionAt`).
+- **Who registers what.** docs-core owns the registry and the `tasks` kind. diagram-core contributes the `diagram` kind through `DocsNeeds.blocks`, as it contributes its doc kind (D51), so docs-core still never imports diagram code. Without diagram-core loaded, a diagram embed is still listed under `embeds` (D57).
+- **Tasks need Tasker, which docs-core can't import.** `DocsNeeds.taskList` is a `TaskListPort` that Tasker implements, and the server's composition passes it in (`scaffold-server/src/modules.ts`), like `subjectActivity`:
+
+  ```ts
+  interface TaskListPort {
+    /** The query shape's keys and a check of one block's values (VALIDATION with Tasker's hint). */
+    check(filter: Record<string, unknown>): void;
+    /** Runs it as the caller: their scope and role, `me` = them. Total plus the first `limit`, compact. */
+    list(scope: Scope, query: TaskListQuery): Promise<{ total: number; tasks: TaskListItem[]; error?: ScaffoldErrorDTO }>;
+  }
+  ```
+
+  The port is evaluated **with the caller's scope**. A member sees the tasks `query_tasks` would show them, and a block never reveals more than its reader may see. Tasker answers it with its own query service (`svc.services.tasks`), so a filter means exactly what it means in `query_tasks`, `view` included. Without the port (Tasker not loaded), tasks blocks are kept as text, not validated, and read as `{ unavailable: "Tasker isn't loaded" }`.
+- **Resolution is batched per read.** All tasks blocks on a page are evaluated together (one `list` call each, run concurrently), and all diagram blocks in one query of the `docs` table. Large pages don't run one query per block in series.
+
+### 10.3 What agents see
+
+`get_doc` on a markdown page:
+
+- **The outline lists each block under its section**, as a line beside the headings:
+
+  ```
+  ## Editor work            (#editor-work, 1,240 chars)
+    [tasks: space DOCS, status todo|in_progress, tags editor: 7 tasks]
+    [diagram: System overview (doc://arch/system-overview), 6 nodes, 7 edges]
+  ```
+
+  In the DTO each outline entry gets `blocks: [{ id, kind, summary }]` (the `describe` line).
+- **A `blocks` array** for the blocks in what was returned: all of them with the default view (outline, plus content when short) or `full: true`, and only that section's with `section`. Each block has `id`, `kind`, `section` (its section slug, null before the first heading), `line`, and its resolved content:
+  - **tasks**: `filter` (as written) or `ids`, `total`, and the first `limit` (at most 20 in `get_doc`, whatever the block's `limit`) tasks compact: `ref`, `title`, `status`, `assignees`. Then `more: true` with a hint to run `query_tasks` with the same filter. An `ids` block lists refs that don't resolve under `missing`. A filter that fails (an unknown space or view) gives `error` with Tasker's code, message and hint, not a failed `get_doc`.
+  - **diagram**: `uri`, `title`, `owned` (whether this page owns it), node, edge and group counts, and the diagram's outline text (diagram.md §5) cut to 2,000 characters, with "read the rest with get_diagram" when cut. A `#node=` embed says which node it centres on. A missing target is `missing: true`, as in `embeds`.
+- **`blocks: false`** skips resolution for cheap reads. The outline and `blocks` then show only what parsing knows (kind, id, section, filter or link) and no counts, tasks or diagram text. `embeds` (D57) stays, since it is the same links.
+- **`diagrams`**: the diagrams this page owns (§10.4), each with `uri`, `title` and `used` (whether the text still embeds it). So an owned diagram whose embed was deleted shows as `used: false` and isn't lost.
+- `get_doc` on the page's `#block=<id>` link returns the section holding that block.
+
+**`search_docs`**: an owned diagram's node, edge and group labels and descriptions are searchable **as part of its page**. A hit reports the page, with the section holding the diagram's block as the matching section, a snippet from the diagram's text, and `block` (its id). An owned diagram whose embed was removed matches with section null. The SQL prefilter matches the diagram's JSON `content`, then the hit is confirmed in code against the block's `searchText`, so layout keys and coordinates never match. Every word must match within one text: the page (title and markdown) or one of its owned diagrams (with the page's title). A page and its diagram both matching is one hit, the page's own match first. Tasks blocks aren't searched (their content is other objects, and each reader sees different tasks). Standalone diagrams stay as they are, matched by title only.
+
+**Writing.** Agents write blocks as markdown text with `update_doc` (`content`, `append` or a section edit; a block is ordinary text there). A page-owned diagram is created by `create_diagram` with `page` (the page's link; `collection` and `parent` then come from the page and can't be given). It returns, besides what it returns today, `embed`: the markdown to put in the page (`![Title](doc://arch/doc_...)`). It is edited with `edit_diagram`, like any diagram. Docs' and Diagram's server instructions get a line each: what blocks are, that `get_doc` resolves them, and how to add each kind.
+
+### 10.4 Page-owned diagrams
+
+- **Storage**: a new migration adds `docs.owner_id` (text, nullable, FK to `docs.id`), with an index on it. An owned diagram also has `parent_id` = its page, in the page's collection, so the subtree rules that already exist apply unchanged:
+  - archiving the page hides it (archived ancestors hide their subtree, as in `list_docs` and `search_docs`);
+  - restoring the page brings it back;
+  - `delete_doc` deletes it with the page's subtree (D99).
+  
+  An owned diagram never gets an `archived_at` of its own.
+- **Hidden from trees**: `list_docs`, the sidebar tree, child counts and moves leave out docs with an `owner_id`. They are listed on their page as `diagrams` instead. They are still docs: `get_doc`, `get_diagram`, `doc://` links, attachments and activity all work as for any diagram.
+- **Refused on an owned diagram itself**: archive, move (parent, position) and `delete_doc`, each `VALIDATION` with the hint "it belongs to doc://arch/page: archive or delete the page, or detach it with update_doc `owner: null`". `update_doc` `owner: null` turns it into a standalone diagram under the page in the tree (logged). There is no way to make an existing diagram owned in the first version.
+- **When the embed is removed from the text**, the diagram stays owned until the page is deleted, and `get_doc` lists it with `used: false`. An accidental edit (or an agent replacing the content without the embed) loses nothing, and putting the link back restores the block. The web editor lists unused diagrams under the page with "Insert" and "Delete". Deleting one is the only way an owned diagram goes alone: allowed for an **unused** owned diagram, by an editor of the page (not only admins, since it is part of the page's content, unlike D99's deletes), logged as `doc_deleted`.
+- **Slugs**: generated as `<page slug>-<title slug>` (`auth-design-token-flow`), unique in the collection like any slug, so owned diagrams don't take the short names standalone docs want. As with every slug, they don't change when the page's slug or the diagram's title changes.
+- **Embedded elsewhere**: another page, a task or a comment can embed an owned diagram's link like any diagram. It is drawn as usual, and `get_doc`'s `embeds` adds `owner` (the owning page's link). Archiving the owning page makes those embeds missing, as for any archived doc.
+
+### 10.5 Web: rendering and editing
+
+- **Reading** (the `Markdown` renderer, everywhere it runs): a `tasks` fence becomes a placeholder `<div data-block="tasks">` holding the block's source, so the page reads sensibly before anything loads. `hooks/useBlocks.tsx` portals a `TaskListBlock` into it, the way `useDocEmbeds` draws diagrams (D57 (2)): a compact table (ref, title, status, assignees, priority) with the block's `title` and total, rows opening the task drawer, and "Open as a list" opening the board filtered the same way. Diagram blocks are D57's embeds unchanged. An owned one adds "Edit diagram". Each block sits in `EmbedBoundary`, so a failure falls back to the source.
+- **Resolving**: the web asks the server to resolve block **text**, `POST /api/docs/blocks/resolve` (`{ blocks: [{ kind, source }] }`, the same service and DTO as `get_doc`'s `blocks`, with the caller's scope). So an unsaved draft in the editor renders the same as the saved page.
+- **Refreshing**: a tasks block reloads when the app's live tick moves (`useLiveTick`, which polls the activity log and is bumped by any change, agents' included), as the board does, and when its source changes (debounced in the editor). Nothing polls per block.
+- **Editing** (the live-preview editor, D98): two new `BlockWidgetSource`s on the `blockWidgets` facet D98 (3) set up for this. Off the cursor, a `tasks` fence is drawn as its `TaskListBlock` widget. With the cursor in it, its YAML shows with a one-line status under it ("7 tasks", or the validation error with its hint). An embed of an owned diagram is drawn by the existing embed widget, plus "Edit diagram", which opens the diagram editor (D58) over the page and returns to it.
+- **Inserting**: the toolbar's Insert menu gets **Diagram** (`create_diagram` with `page` through `POST /api/diagrams`, then inserts the returned `embed` at the cursor as one undoable change) and **Task list** (a small form, space, list, status, tags, assignee, or refs, that writes the YAML; after that, the text is the source of truth). Save errors for a bad block come back as `VALIDATION` and show in the existing save error banner with the block's line.
+- Source mode shows blocks as their text. The reading view renders them as above.
+
+### 10.6 Build order
+
+- **DOCS-17**: the registry, parsing, validation on save, `get_doc`'s outline lines, `blocks`, `blocks: false` and `#block=`, with only a test kind.
+- **DOCS-18**: page-owned diagrams (the migration, `create_diagram` `page`, the cascade and refusals, `diagrams`, the `diagram` block kind, `search_docs` over owned diagrams).
+- **DOCS-19**: tasks blocks (the `tasks` kind, `TaskListPort` and Tasker's side of it).
+- **Later, to file**: the web reading view and the resolve route, then the editor's widgets and Insert menu (§10.5).

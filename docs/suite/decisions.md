@@ -105,6 +105,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D97](decisions/D97-scaffold-login-through-the-browser.md) (2026-12-24, PLAT-22; extends D50 (1), D95) `scaffold login` gets its token approved in the browser, device-code style: `POST /api/cli-login/start` and `/poll` without a credential, approval by a signed-in person in the web app, the token issued to the CLI when it collects the approval and never stored
 - [D98](decisions/D98-a-live-preview-markdown-editor-on-codemirror.md) (2026-12-29, DOCS-16; amends D42 (1)) The markdown page editor is one CodeMirror 6 pane with an Obsidian-style live preview, a source mode and a reading view, in place of the textarea beside its preview
 - [D99](decisions/D99-delete-archived-docs-for-good.md) (2026-12-29, DOCS-13) An archived doc can be deleted for good by an admin, with its subtree, in one transaction; assets stay, attachments and embeds show as missing, the slug is freed
+- [D100](decisions/D100-composite-pages-blocks-in-markdown.md) (2026-12-29, DOCS-15; extends D57, D98 (3)) Composite pages: a page stays markdown, and diagrams and task lists are blocks written in it, resolved for agents by a block registry in docs-core (designed, not built)
 
 ## Open questions
 
