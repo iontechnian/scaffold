@@ -115,6 +115,15 @@ export const Save: Story = {
   },
 };
 
+/** Ctrl+S in the editor saves, as the Save button does. */
+export const KeyboardSave: Story = {
+  play: async (ctx) => {
+    await typeAtEnd(ctx, " Restores take about an hour.");
+    await ctx.userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(ctx.args.onSaved).toHaveBeenCalledWith(expect.objectContaining({ content: expect.stringContaining("Restores take about an hour.") })));
+  },
+};
+
 /** Someone else saved first: the save is refused, their changes show, and loading theirs keeps the person's text beside it. */
 export const Conflict: Story = {
   parameters: { api: { updateDoc: () => Promise.reject(new ApiError("Doc arch/overview is at version 4, not 3.", "Reload it and apply your edit again.", undefined, "CONFLICT")) } },
