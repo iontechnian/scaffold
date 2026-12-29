@@ -40,3 +40,7 @@
 .cm-md-widget-block { padding: 4px 2px 4px 6px; }
 .cm-md-widget table { border-collapse: collapse; font-size: 14px; }
 .cm-md-widget th, .cm-md-widget td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+
+/* the plain textarea shown when the editor's chunk fails to load (EditorLoadBoundary.tsx) */
+.doc-editor-plain { flex: 1; min-height: 360px; resize: none; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 13.5px/1.55 var(--mono); tab-size: 4; }
+.doc-editor-plain:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }

@@ -38,6 +38,36 @@ export const Editing: Story = {
   },
 };
 
+/** Types at the end of the page, then the draft changes from outside the editor. */
+async function typeThenChange({ canvas, userEvent, loaded }: Parameters<NonNullable<Story["play"]>>[0], change: (s: DraftSession) => void) {
+  const session = loaded.session as DraftSession;
+  const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+  await userEvent.click(input);
+  await userEvent.keyboard("{Control>}{End}{/Control} typed");
+  await waitFor(() => expect(session.draft.content).toContain(" typed"));
+  change(session);
+  await userEvent.keyboard("{Control>}z{/Control}");
+  return session;
+}
+
+/** Undo takes back the person's typing but never the text an upload put in (the placeholder doesn't come back). */
+export const UndoKeepsUploadedLink: Story = {
+  play: async (ctx) => {
+    const session = await typeThenChange(ctx, (s) => s.update((d) => ({ ...d, content: `![shot](asset://ast_9)\n${d.content}` })));
+    await waitFor(() => expect(session.draft.content).not.toContain(" typed"));
+    await expect(session.draft.content.startsWith("![shot](asset://ast_9)\n")).toBe(true);
+  },
+};
+
+/** After a new starting point (someone else's version loaded), undo can't go back past it to the old text. */
+export const UndoStopsAtNewVersion: Story = {
+  play: async (ctx) => {
+    const theirs = docPage({ version: 4, content: "Their version." });
+    const session = await typeThenChange(ctx, (s) => s.update(() => ({ title: theirs.title, content: "Their version.", base: theirs })));
+    await expect(session.draft.content).toBe("Their version.");
+  },
+};
+
 /** Source mode: the same text, every mark shown. */
 export const Source: Story = { args: { mode: "source" } };
 

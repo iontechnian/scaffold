@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { Annotation, Compartment, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { AuthRequired } from "../../../api";
@@ -36,6 +36,7 @@ export default function LiveEditor({ session, mode, handle, onAuthRequired }: Pr
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const preview = useRef(new Compartment());
+  const undo = useRef(new Compartment());
   const authRequired = useRef(onAuthRequired);
   authRequired.current = onAuthRequired;
 
@@ -51,7 +52,7 @@ export default function LiveEditor({ session, mode, handle, onAuthRequired }: Pr
       state: EditorState.create({
         doc: session.draft.content,
         extensions: [
-          history(),
+          undo.current.of(history()),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           markdown({ base: markdownLanguage }),
           markdownHighlight,
@@ -76,10 +77,21 @@ export default function LiveEditor({ session, mode, handle, onAuthRequired }: Pr
         add(files, from, to);
       },
     };
+    let base = session.draft.base;
     const unsubscribe = session.subscribe(() => {
       const current = v.state.doc.toString();
-      const next = session.draft.content;
-      if (next !== current) v.dispatch({ changes: textChange(current, next), annotations: [fromDraft.of(true)] });
+      const { content: next, base: nextBase } = session.draft;
+      const rebased = nextBase !== base;
+      base = nextBase;
+      if (next === current) return;
+      // Not undoable: undo must never bring back text the draft replaced (an upload's placeholder,
+      // the version before someone else's save), which a save would then write over theirs.
+      v.dispatch({ changes: textChange(current, next), annotations: [fromDraft.of(true), Transaction.addToHistory.of(false)] });
+      // A new starting point (a newer version, "Load their version"): the edits before it can't be undone either.
+      if (rebased) {
+        v.dispatch({ effects: undo.current.reconfigure([]) });
+        v.dispatch({ effects: undo.current.reconfigure(history()) });
+      }
     });
     return () => {
       unsubscribe();

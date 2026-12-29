@@ -1,11 +1,12 @@
-import { lazy, Suspense, useRef } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { AuthRequired } from "../../../api";
 import { rememberAsset } from "../../../hooks/useAssetEmbeds";
 import type { DraftSession } from "./drafts";
+import { EditorLoadBoundary } from "./EditorLoadBoundary";
 import type { EditorHandle } from "./editor-mode";
 
 // CodeMirror and the live preview load with the editor, not with the app (DOCS-16).
-const LiveEditor = lazy(() => import("./LiveEditor"));
+const loadEditor = () => import("./LiveEditor");
 
 interface Props {
   /** The draft being edited: its content is the editor's text, and files added here upload through it. */
@@ -26,6 +27,9 @@ interface Props {
  */
 export function MarkdownInput({ session, mode = "live", onAuthRequired }: Props) {
   const handle = useRef<EditorHandle | null>(null);
+  // A failed import stays failed in its lazy(), so trying again takes a new one.
+  const [attempt, setAttempt] = useState(0);
+  const LiveEditor = useMemo(() => lazy(loadEditor), [attempt]);
   return (
     <>
       <div className="doc-editor-hint muted small">
@@ -51,9 +55,11 @@ export function MarkdownInput({ session, mode = "live", onAuthRequired }: Props)
         </label>
         . Ctrl+click a link to open it.
       </div>
-      <Suspense fallback={<div className="doc-editor-cm muted doc-loading">Loading the editor…</div>}>
-        <LiveEditor session={session} mode={mode} handle={handle} onAuthRequired={onAuthRequired} />
-      </Suspense>
+      <EditorLoadBoundary session={session} onRetry={() => setAttempt((n) => n + 1)}>
+        <Suspense fallback={<div className="doc-editor-cm muted doc-loading">Loading the editor…</div>}>
+          <LiveEditor session={session} mode={mode} handle={handle} onAuthRequired={onAuthRequired} />
+        </Suspense>
+      </EditorLoadBoundary>
     </>
   );
 }

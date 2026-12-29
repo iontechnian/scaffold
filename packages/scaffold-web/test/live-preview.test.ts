@@ -54,6 +54,13 @@ describe("live preview", () => {
     expect(inline(stateOf(doc, "Title")).hidden).not.toContain("# ");
   });
 
+  it("leaves bracketed text that names no reference as text, and draws reference links whose definition exists", () => {
+    const page = "Status: [WIP] draft, see [1] and [the docs][Docs] or [Docs].\n\n[docs]: https://example.com\n\nend";
+    const d = inline(stateOf(page, "end"));
+    expect(d.hidden).toEqual(["[", "][Docs]", "[", "]"]);
+    expect(d.classes.filter((c) => c === "cm-md-link")).toHaveLength(2);
+  });
+
   it("reveals nothing while the editor isn't focused", () => {
     expect(inline(stateOf(doc, "bold", false)).hidden).toContain("**");
   });
