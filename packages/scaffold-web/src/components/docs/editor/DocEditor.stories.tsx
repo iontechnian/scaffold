@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor } from "storybook/test";
 import type { DocPage } from "../../../api";
 import { ApiError } from "../../../stories/api-stub";
-import { docPage, overviewContent } from "../../../stories/fixtures";
+import { asset, docPage, overviewContent } from "../../../stories/fixtures";
 import { DocEditor } from "./DocEditor";
 import { dropDraft, openDraft } from "./drafts";
 
@@ -14,6 +14,9 @@ const seedDraft = (change: (d: { title: string; content: string }) => Partial<{ 
   const session = openDraft(base);
   session.update((d) => ({ ...d, ...change(d) }));
 };
+
+/** The editor is a lazy chunk; a cold Storybook can take a few seconds to serve it. */
+const LOAD_MS = 15_000;
 
 const meta = {
   title: "Docs/Editor/DocEditor",
@@ -33,13 +36,78 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The title, the markdown and its live preview, nothing changed yet. */
-export const Editing: Story = {};
+/** Types at the end of the page in the (lazily loaded) editor. */
+async function typeAtEnd({ canvas, userEvent }: Parameters<NonNullable<Story["play"]>>[0], text: string) {
+  const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+  await userEvent.click(input);
+  await userEvent.keyboard(`{Control>}{End}{/Control}${text.replace(/\n/g, "{Enter}")}`);
+}
+
+
+/** A page with headings, a list, tasks, a link, an image and a table. */
+const livePage = docPage({
+  version: 3,
+  content: `# Release checklist
+
+Steps for **every** release, see [the sign-in work](task://WEB-2).
+
+## Before
+
+- Run the *full* check
+- [x] Changelog written
+- [ ] Screenshots updated
+
+![Sign-in screen](asset://ast_1)
+
+| Step | Owner |
+| --- | --- |
+| Tag | release bot |
+
+\`\`\`sh
+npm run build
+\`\`\`
+`,
+});
+
+/** Live preview, nothing changed yet: the markdown renders in place, its syntax hidden off the cursor's line. */
+export const Editing: Story = {
+  args: { latest: livePage },
+  parameters: { api: { assets: () => ({ assets: [asset()] }) } },
+  beforeEach: () => dropDraft(livePage.id),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS })).toBeVisible();
+    await expect(await canvas.findByRole("img", { name: "Sign-in screen" })).toBeVisible();
+    await expect(canvas.getAllByRole("checkbox")).toHaveLength(2);
+  },
+};
+
+/** Clicking a task's checkbox ticks it in the markdown. */
+export const TickTask: Story = {
+  ...Editing,
+  play: async ({ canvas, userEvent }) => {
+    const box = (await canvas.findAllByRole("checkbox", { name: "Open task" }, { timeout: LOAD_MS }))[0]!;
+    await userEvent.click(box);
+    await waitFor(() => expect(openDraft(livePage).draft.content).toContain("- [x] Screenshots updated"));
+    await expect(canvas.getByText("Unsaved changes")).toBeVisible();
+  },
+};
+
+/** Source mode: the plain markdown, every mark shown. */
+export const SourceMode: Story = {
+  ...Editing,
+  play: async ({ canvas, userEvent }) => {
+    const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+    await userEvent.click(canvas.getByRole("tab", { name: "Source" }));
+    await waitFor(() => expect(input.textContent).toContain("[the sign-in work](task://WEB-2)"));
+    await expect(canvas.queryAllByRole("checkbox")).toHaveLength(0);
+  },
+};
 
 /** Saving sends the version the edit started from, then closes the editor. */
 export const Save: Story = {
-  play: async ({ canvas, userEvent, args }) => {
-    await userEvent.type(canvas.getByLabelText("Page content (markdown)"), "\nRestores take about an hour.");
+  play: async (ctx) => {
+    const { canvas, userEvent, args } = ctx;
+    await typeAtEnd(ctx, "\nRestores take about an hour.");
     await expect(canvas.getByText("Unsaved changes")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(args.onClose).toHaveBeenCalled());
@@ -50,8 +118,9 @@ export const Save: Story = {
 /** Someone else saved first: the save is refused, their changes show, and loading theirs keeps the person's text beside it. */
 export const Conflict: Story = {
   parameters: { api: { updateDoc: () => Promise.reject(new ApiError("Doc arch/overview is at version 4, not 3.", "Reload it and apply your edit again.", undefined, "CONFLICT")) } },
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.type(canvas.getByLabelText("Page content (markdown)"), "\nRestores take about an hour.");
+  play: async (ctx) => {
+    const { canvas, userEvent } = ctx;
+    await typeAtEnd(ctx, "\nRestores take about an hour.");
     await userEvent.click(canvas.getByRole("button", { name: "Save" }));
     await expect(await canvas.findByText("Not saved: this page changed while you were editing")).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: "Load their version" }));
@@ -85,10 +154,12 @@ export const UploadFailed: Story = {
   },
 };
 
-/** An empty page: nothing to preview yet. (On narrow screens a Write/Preview switch replaces the side-by-side panes.) */
+/** An empty page: the editor's placeholder, and nothing to read yet in Reading. */
 export const EmptyPage: Story = {
   args: { latest: docPage({ content: "" }) },
-  play: async ({ canvas }) => {
-    await expect(canvas.getByText("Nothing to preview yet.")).toBeVisible();
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText("Write the page here.", {}, { timeout: LOAD_MS })).toBeVisible();
+    await userEvent.click(canvas.getByRole("tab", { name: "Reading" }));
+    await expect(canvas.getByText("Nothing to read yet.")).toBeVisible();
   },
 };
