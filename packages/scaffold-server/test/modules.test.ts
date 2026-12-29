@@ -98,7 +98,7 @@ describe("the server's composition", () => {
 
     const composed = await surface(await connect(createMcpServer(svc, mcpModules, mcpServerInfo)));
     const taskerOnly = await surface(await connect(taskerOnlyMcpServer(before)));
-    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
+    const docsTools = ["list_docs", "get_doc", "create_doc", "update_doc", "delete_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
     const diagramTools = ["get_diagram", "create_diagram", "edit_diagram"];
     const githubTools = ["link_pull_request", "unlink_pull_request"];
     const runnerTools = ["list_runs"];
