@@ -75,3 +75,12 @@ export type CreateDocInput = z.infer<z.ZodObject<typeof createDocShape>>;
 export type UpdateDocInput = z.infer<z.ZodObject<typeof updateDocShape>>;
 export type GetDocInput = z.infer<z.ZodObject<typeof getDocShape>>;
 export type ListDocTreeInput = z.infer<z.ZodObject<typeof listDocTreeShape>>;
+
+export const deleteDocShape = {
+  doc: docRef.describe(
+    'The archived doc to delete for good, with its whole subtree: its link ("doc://arch/old-notes" or "doc://doc_..."), "arch/old-notes", or its id ("doc_..."). Archive it first with update_doc `archived: true`.',
+  ),
+  expected_version: z.number().int().optional().describe("Optimistic lock: fail with CONFLICT if the doc changed since you read this version (get_doc's `version`)."),
+};
+
+export type DeleteDocInput = z.infer<z.ZodObject<typeof deleteDocShape>>;

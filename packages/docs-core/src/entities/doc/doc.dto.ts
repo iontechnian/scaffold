@@ -46,3 +46,21 @@ export interface DocTreeDTO {
   collection: { key: string; name: string; description: string | null; uri: string };
   docs: DocNode[];
 }
+
+/** One doc `delete_doc` removed: its links as they were, for the caller to drop or report. */
+export interface DeletedDocDTO {
+  id: string;
+  /** The readable link it had, e.g. `doc://arch/system-overview`; its slug is free again. */
+  uri: string;
+  /** The stable link it had (`doc://arch/doc_...`), which attachments and embeds store; they now show as missing. */
+  stable_uri: string;
+  kind: string;
+  title: string;
+}
+
+/** What `delete_doc` returns: the doc asked for and every doc of its subtree that went with it. */
+export interface DeleteDocResultDTO {
+  deleted: DeletedDocDTO;
+  /** The doc's descendants, deleted with it (children, their children, ...), in tree order. */
+  descendants: DeletedDocDTO[];
+}

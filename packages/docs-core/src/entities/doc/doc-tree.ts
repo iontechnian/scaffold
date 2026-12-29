@@ -66,3 +66,23 @@ export function buildTree(collectionKey: string, rows: readonly DocsTable[], inc
       });
   return build(null);
 }
+
+/** The descendants of `rootId` among a collection's rows (children, their children, ...), depth first in row order. */
+export function descendantsOf(rows: readonly DocsTable[], rootId: string): DocsTable[] {
+  const children = new Map<string, DocsTable[]>();
+  for (const row of rows) {
+    if (row.parent_id === null) continue;
+    const siblings = children.get(row.parent_id) ?? [];
+    siblings.push(row);
+    children.set(row.parent_id, siblings);
+  }
+  const out: DocsTable[] = [];
+  const walk = (id: string) => {
+    for (const child of children.get(id) ?? []) {
+      out.push(child);
+      walk(child.id);
+    }
+  };
+  walk(rootId);
+  return out;
+}

@@ -49,7 +49,7 @@ describe("docs over MCP", () => {
   it("lists Docs' tools after Tasker's, and its instructions section last", async () => {
     const { client } = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names.slice(-12)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"]);
+    expect(names.slice(-13)).toEqual(["list_docs", "get_doc", "create_doc", "update_doc", "delete_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"]);
     expect(client.getInstructions()!.endsWith(DOCS_INSTRUCTIONS)).toBe(true);
   });
 
@@ -142,6 +142,21 @@ describe("docs over MCP", () => {
 
     const { entries } = await svc.services.activity.getActivity({ subject: "doc://arch/" });
     expect(entries.map((e) => e.action)).toEqual(["collection_created", "doc_created", "doc_created", "doc_updated", "doc_updated"]);
+  });
+
+  it("deletes an archived page and its subtree with delete_doc, refusing a live one with a hint", async () => {
+    const { call } = await connect();
+    await call("create_collection", { key: "arch", name: "Architecture" });
+    const page = await call("create_doc", { collection: "arch", title: "Old notes" });
+    await call("create_doc", { collection: "arch", title: "Old child", parent: "old-notes" });
+    const live = await call("delete_doc", { doc: "arch/old-notes" });
+    expect(live).toMatchObject({ isError: true, data: { error: "VALIDATION" } });
+    expect(live.data.hint).toContain("update_doc");
+    await call("update_doc", { doc: "arch/old-notes", archived: true });
+    const done = await call("delete_doc", { doc: page.data.stable_uri, expected_version: 2 });
+    expect(done.data).toMatchObject({ deleted: { id: page.data.id, uri: "doc://arch/old-notes" }, descendants: [{ uri: "doc://arch/old-child" }] });
+    expect((await call("get_doc", { doc: "arch/old-notes" })).data.error).toBe("NOT_FOUND");
+    expect((await call("list_docs", { collection: "arch", include_archived: true })).data.docs).toEqual([]);
   });
 
   it("finds a page, reads its outline and one section, and replaces that section (DOCS-5)", async () => {

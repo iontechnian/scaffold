@@ -43,6 +43,16 @@ const send = async (method: string, path: string, body?: unknown) => {
 };
 
 describe("docs routes", () => {
+  it("deletes an archived doc by id, with ?expected_version, refusing a live one", async () => {
+    const page = await send("POST", "/api/collections/arch/docs", { title: "Old notes" });
+    expect((await send("DELETE", `/api/docs/${page.body.id}`)).status).toBe(400);
+    await send("PATCH", `/api/docs/${page.body.id}`, { archived: true });
+    expect((await send("DELETE", `/api/docs/${page.body.id}?expected_version=1`)).status).toBe(409);
+    const done = await send("DELETE", `/api/docs/${page.body.id}?expected_version=2`);
+    expect(done).toMatchObject({ status: 200, body: { deleted: { id: page.body.id, uri: "doc://arch/old-notes" }, descendants: [] } });
+    expect((await send("GET", `/api/docs/${page.body.id}`)).status).toBe(404);
+  });
+
   it("creates, nests, reads, edits and archives docs", async () => {
     const page = await send("POST", "/api/collections/arch/docs", { title: "Overview", content: "# Hi" });
     expect(page).toMatchObject({ status: 201, body: { uri: "doc://arch/overview", content: "# Hi", version: 1 } });

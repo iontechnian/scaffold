@@ -1,4 +1,4 @@
-import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, isUniqueViolation, type LinkRegistry, notFound, ScaffoldError } from "@scaffold/platform-core";
+import { type ActivityLogger, type ActorScope, asPlatformDb, type Clock, describeChanges, type IdGenerator, invalid, isUniqueViolation, type LinkRegistry, notFound, requireAdmin, ScaffoldError } from "@scaffold/platform-core";
 import type { Db } from "../../shared/db.js";
 import { toAssetDto } from "../asset/asset-view.js";
 import type { AssetRepository } from "../asset/asset.repository.js";
@@ -8,11 +8,11 @@ import type { CollectionsTable } from "../collection/collection.table.js";
 import type { DocKind, DocKindRegistry, DocView } from "./doc-kind.js";
 import { sectionSlugOf } from "../markdown/sections.js";
 import { DOC_LINK_FORMS } from "./doc-link.js";
-import { buildTree, checkMove, lastPosition } from "./doc-tree.js";
+import { buildTree, checkMove, descendantsOf, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
-import type { DocDTO, DocTreeDTO } from "./doc.dto.js";
+import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO } from "./doc.dto.js";
 import type { DocRepository, DocWithCollection } from "./doc.repository.js";
-import type { CreateDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
+import type { CreateDocInput, DeleteDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
 import type { DocsTable } from "./doc.table.js";
 import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
 
@@ -21,7 +21,7 @@ const DOC_SLUG_INDEX = "docs_collection_slug_idx";
 
 /**
  * Docs in a collection's tree (docs/suite/docs.md §2, §5): create, read, edit, move, reorder and
- * archive. No version history (decisions.md D10): content is overwritten in place, guarded by
+ * archive, and delete for good once archived. No version history (decisions.md D10): content is overwritten in place, guarded by
  * `expected_version`, and the activity entry records that it changed and its new length, never the
  * text. Every mutation is logged under the doc's stable link (`doc://arch/doc_...`), inside the
  * collection's prefix, so `get_activity` with `doc://arch/` covers the collection and its docs.
@@ -225,6 +225,48 @@ export class DocService {
         changes,
       });
       return this.toDto(trx, col, row);
+    });
+  }
+
+  /**
+   * Deletes an archived doc for good, with its whole subtree, in one transaction (admin only,
+   * decisions.md D98). A file doc's asset stays (it may be used elsewhere; blob GC is a later admin
+   * command, docs.md §3). Attachments and embeds that store a deleted doc's link stay and read as
+   * missing; its slug is free again. Logs `doc_deleted` under each deleted doc's stable link.
+   */
+  async delete(input: DeleteDocInput, collection?: string): Promise<DeleteDocResultDTO> {
+    requireAdmin(this.scope, "Deleting a doc");
+    return this.db.transaction().execute(async (trx) => {
+      const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
+      const shown = `${col.key}/${doc.slug}`;
+      if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
+      if (!doc.archived_at) {
+        throw invalid(`Doc ${shown} isn't archived; only an archived doc can be deleted.`, `Archive it first with update_doc (doc: "${docUri(col.key, doc.slug)}", archived: true), then delete it.`);
+      }
+      const descendants = descendantsOf(await this.docs.tree(trx, col.id), doc.id);
+      const ids = [doc.id, ...descendants.map((d) => d.id)];
+      // One statement, so the parent_id foreign key is checked once every row of the subtree is gone;
+      // the root is guarded by the version read above, like updateDoc, and a miss rolls it all back.
+      const removed = await trx
+        .deleteFrom("docs")
+        .where((eb) => eb.or([eb.and([eb("id", "=", doc.id), eb("version", "=", doc.version)]), ...(descendants.length ? [eb("id", "in", ids.slice(1))] : [])]))
+        .executeTakeFirst();
+      if (Number(removed.numDeletedRows) !== ids.length) throw this.conflict(shown, doc.version);
+      const n = descendants.length;
+      await this.activity.log(trx, {
+        subject: docStableUri(col.key, doc.id),
+        action: "doc_deleted",
+        summary: `${this.scope.who} deleted doc ${shown} (${doc.title})${n ? ` and its ${n} descendant${n === 1 ? "" : "s"}` : ""}`,
+      });
+      for (const d of descendants) {
+        await this.activity.log(trx, {
+          subject: docStableUri(col.key, d.id),
+          action: "doc_deleted",
+          summary: `${this.scope.who} deleted doc ${col.key}/${d.slug} (${d.title}) with ${shown}`,
+        });
+      }
+      const view = (row: DocsTable): DeletedDocDTO => ({ id: row.id, uri: docUri(col.key, row.slug), stable_uri: docStableUri(col.key, row.id), kind: row.kind, title: row.title });
+      return { deleted: view(doc), descendants: descendants.map(view) };
     });
   }
 
