@@ -243,15 +243,13 @@ export class DocService {
       if (!doc.archived_at) {
         throw invalid(`Doc ${shown} isn't archived; only an archived doc can be deleted.`, `Archive it first with update_doc (doc: "${docUri(col.key, doc.slug)}", archived: true), then delete it.`);
       }
+      // Locked first, so no child can be created or moved under the subtree between this read and the
+      // DELETE, which would leave a row pointing at a deleted parent (a foreign-key error).
+      await this.docs.lockTree(trx, col.id);
       const descendants = descendantsOf(await this.docs.tree(trx, col.id), doc.id);
       const ids = [doc.id, ...descendants.map((d) => d.id)];
-      // One statement, so the parent_id foreign key is checked once every row of the subtree is gone;
-      // the root is guarded by the version read above, like updateDoc, and a miss rolls it all back.
-      const removed = await trx
-        .deleteFrom("docs")
-        .where((eb) => eb.or([eb.and([eb("id", "=", doc.id), eb("version", "=", doc.version)]), ...(descendants.length ? [eb("id", "in", ids.slice(1))] : [])]))
-        .executeTakeFirst();
-      if (Number(removed.numDeletedRows) !== ids.length) throw this.conflict(shown, doc.version);
+      // Logged while the rows still exist (the logger checks a subject exists or has history); the
+      // DELETE below rolls these back with everything else if it misses.
       const n = descendants.length;
       await this.activity.log(trx, {
         subject: docStableUri(col.key, doc.id),
@@ -265,6 +263,13 @@ export class DocService {
           summary: `${this.scope.who} deleted doc ${col.key}/${d.slug} (${d.title}) with ${shown}`,
         });
       }
+      // One statement, so the parent_id foreign key is checked once every row of the subtree is gone;
+      // the root is guarded by the version read above, like updateDoc, and a miss rolls it all back.
+      const removed = await trx
+        .deleteFrom("docs")
+        .where((eb) => eb.or([eb.and([eb("id", "=", doc.id), eb("version", "=", doc.version)]), ...(descendants.length ? [eb("id", "in", ids.slice(1))] : [])]))
+        .executeTakeFirst();
+      if (Number(removed.numDeletedRows) !== ids.length) throw this.conflict(shown, doc.version);
       const view = (row: DocsTable): DeletedDocDTO => ({ id: row.id, uri: docUri(col.key, row.slug), stable_uri: docStableUri(col.key, row.id), kind: row.kind, title: row.title });
       return { deleted: view(doc), descendants: descendants.map(view) };
     });

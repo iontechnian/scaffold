@@ -23,12 +23,18 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
+// A module with no migrations or services that hands the tests the database handle, for a write in
+// another transaction racing the delete.
+let rawDb: any;
+const probe = { name: "probe", migrations: {}, createServices: (root: { db: unknown }) => ((rawDb = root.db), {}) };
+
 async function open() {
   const db = await freshDatabase();
   cleanups.push(db.drop);
   const modules = [
     withNeeds(taskerModule, { detailEnrichers: [new AttachmentDetail()], summaryEnrichers: [new AttachmentSummary()] }),
     withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity() }),
+    probe,
   ] as const;
   const svc = await Scaffold.open({ modules, databaseUrl: db.url, actor: { id: "elly", kind: "human" } });
   cleanups.push(() => svc.close());
@@ -77,6 +83,37 @@ describe("deleting a doc", () => {
     await rejects(d.getDoc(child.id), "NOT_FOUND");
     expect((await d.createDoc({ collection: "arch", title: "Old" })).slug).toBe("old");
     expect((await d.createDoc({ collection: "arch", title: "Again", slug: "child" })).slug).toBe("child");
+  });
+
+  it("waits for a child being created under the subtree, and deletes it too, instead of failing on the foreign key", async () => {
+    const svc = await open();
+    const d = svc.services.docs;
+    const root = await d.createDoc({ collection: "arch", title: "Old" });
+    const child = await d.createDoc({ collection: "arch", title: "Child", parent: "old" });
+    await d.updateDoc({ doc: root.uri, archived: true });
+    // Another transaction inserts a grandchild under the live child and holds off committing.
+    let inserted!: () => void;
+    let commit!: () => void;
+    const insertedP = new Promise<void>((r) => (inserted = r));
+    const commitP = new Promise<void>((r) => (commit = r));
+    const ts = new Date().toISOString();
+    const { collection_id } = await rawDb.selectFrom("docs").select("collection_id").where("id", "=", child.id).executeTakeFirstOrThrow();
+    const racing = rawDb.transaction().execute(async (trx: any) => {
+      await trx
+        .insertInto("docs")
+        .values({ id: "doc_racing00000000", collection_id, parent_id: child.id, position: 1024, slug: "late", kind: "markdown", title: "Late", content: "", asset_id: null, version: 1, created_by: "elly", updated_by: "elly", created_at: ts, updated_at: ts, archived_at: null })
+        .execute();
+      inserted();
+      await commitP;
+    });
+    await insertedP;
+    const deleting = d.delete({ doc: root.id });
+    await new Promise((r) => setTimeout(r, 300)); // the delete is now waiting on the grandchild's lock on its parent
+    commit();
+    await racing;
+    const result = await deleting;
+    expect(result.descendants.map((x) => x.uri)).toEqual(["doc://arch/child", "doc://arch/late"]);
+    expect((await d.listTree({ collection: "arch", include_archived: true })).docs).toEqual([]);
   });
 
   it("checks expected_version", async () => {
