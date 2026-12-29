@@ -109,6 +109,7 @@ The root `CLAUDE.md` has the rule; `requireAdmin` is `shared/permissions.ts`, ro
     - Not admin-only: members create agent and CLI tokens for themselves, list and revoke their own and their agents', and approve a CLI login at member role.
   - Users: create, list, disable, enable, reset password, `restoreAdmin`, ending someone else's sessions.
   - GitHub: the connection (connect, disconnect), setting and clearing a space's GitHub repo, reading the GitHub sync status (`scaffold github status`), the `metadata.pr` backfill.
+  - Docs: deleting a doc for good (`DocService.delete`, `delete_doc`, D99).
   - Tasker: playbook set/reset, process settings, custom prompt set/delete, archiving/unarchiving spaces and custom fields, deleting statuses.
   - Runners: assigning and unassigning spaces to runners, removing runners, ending a lost runner's runs (D80), creating, editing and applying sandbox definitions (D83).
 - Members act only as shared agent personas and their own; admins as any.

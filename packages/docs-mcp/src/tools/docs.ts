@@ -1,4 +1,4 @@
-import { collectionRef, createDocShape, getDocShape, listCollectionsShape, updateDocShape } from "@scaffold/docs-core";
+import { collectionRef, createDocShape, deleteDocShape, getDocShape, listCollectionsShape, updateDocShape } from "@scaffold/docs-core";
 import { actingAsShape, invalid } from "@scaffold/platform-core";
 import { read, write, type McpContext } from "../context.js";
 
@@ -65,5 +65,17 @@ export function registerDocTools({ server, run }: McpContext) {
       annotations: write,
     },
     run((s, a) => s.services.docs.updateDoc(a)),
+  );
+
+  server.registerTool(
+    "delete_doc",
+    {
+      title: "Delete a doc for good",
+      description:
+        "Permanently delete an archived doc and its whole subtree (its children, theirs, ...). Admin only; there is no undo, so archive with update_doc instead unless you were asked to delete. Only an archived doc can be deleted (archive it first with update_doc `archived: true`). A file doc's asset is kept. Attachments and embeds that point at a deleted doc stay and show as missing; its slug is free again. Returns the deleted doc and its descendants.",
+      inputSchema: { ...deleteDocShape, ...actingAsShape },
+      annotations: { ...write, destructiveHint: true },
+    },
+    run((s, a) => s.services.docs.delete(a)),
   );
 }

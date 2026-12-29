@@ -36,4 +36,16 @@ describe("a page embedding a diagram", () => {
       { uri: "doc://arch/system-overview#node=queue", kind: null, title: null, missing: true },
     ]);
   });
+
+  it("lists a deleted diagram as missing, not as an error", async () => {
+    const svc = await open();
+    const created = await svc.services.docs.createDoc({ collection: "arch", title: "Old flow", kind: "diagram", content: JSON.stringify(diagram) });
+    const page = await svc.services.docs.createDoc({ collection: "arch", title: "Architecture", content: `![Flow](doc://arch/old-flow)\n\n![API](doc://arch/${created.id}#node=api)\n` });
+    await svc.services.docs.updateDoc({ doc: created.id, archived: true });
+    await svc.services.docs.delete({ doc: created.id });
+    expect((await svc.services.docs.getDoc(page.uri)).embeds).toEqual([
+      { uri: "doc://arch/old-flow", kind: null, title: null, missing: true },
+      { uri: `doc://arch/${created.id}#node=api`, kind: null, title: null, missing: true },
+    ]);
+  });
 });

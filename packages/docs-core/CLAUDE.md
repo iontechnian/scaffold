@@ -9,9 +9,11 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
 `entities/<entity>/`: table, dto, shapes, repository, service, plus:
 - `collection/`:
   - `collection-key.ts`.
+  - `collection.repository.ts`: `resolve`, and `lock` (the collection's row: `update` for a doc delete, `share` for a create or move under a parent, before the parent is read; decisions.md D99 (4)).
   - `collection-folders.ts`: `CollectionFolders`, a collection's Tasker folder, checked and shown through `folder://` links, whose resolver gives the folder's space as `parent` and `archived`; changing the space takes it out of its folder; an archived folder shows as `folder: null` (decisions.md D59).
 - `doc/`: the doc entity.
-  - `doc-tree.ts`: positions, moves, cycles.
+  - `doc.service.ts`: `DocService` (`svc.services.docs`): tree, read, create, update, archive, and `delete` (admin only, an archived doc and its subtree in one statement, `doc_deleted` per doc; decisions.md D99).
+  - `doc-tree.ts`: positions, moves, cycles, `descendantsOf` (the subtree `delete` removes).
   - `slug.ts`, `doc-link.ts`/`doc-uri.ts`.
   - `doc.links.ts`: the `doc://` resolver for collections and docs, registered on `docsModule.links`.
   - `doc-kind.ts`: the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`); a kind's optional `fragments` checks the `#fragment` of links to its docs.

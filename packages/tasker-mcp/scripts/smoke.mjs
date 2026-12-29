@@ -235,7 +235,7 @@ const callOn = (mcp, label) => async (name, args = {}, expectError) => {
   await strict("create_folder", { space: "SMK", name: "releases" }, "CONFLICT");
 }
 
-const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
+const DOCS_TOOLS = ["list_docs", "get_doc", "create_doc", "update_doc", "delete_doc", "search_docs", "create_collection", "update_collection", "create_asset", "request_upload", "attach", "detach", "list_attachments"];
 const toolNames = tools.tools.map((t) => t.name);
 check(client.getServerVersion()?.name === "scaffold", "\n/mcp is named scaffold");
 check([...DOCS_TOOLS, "get_overview"].every((n) => toolNames.includes(n)) && !toolNames.includes("upload_file"), "/mcp lists Tasker's and Docs' tools, without upload_file (D88)");
@@ -279,6 +279,16 @@ check(section.section?.content === "## Rollback\n\nRevert it.\n\n", "get_doc rea
 const replaced = await callDocs("update_doc", { doc: runbook.uri, section: "rollback-2", section_content: "## Rollback\n\nOnce more.", expected_version: 1 });
 check(replaced.version === 2 && replaced.content.endsWith("## Rollback\n\nOnce more.\n"), "update_doc replaces one section");
 await callDocs("get_doc", { doc: runbook.uri, section: "nope" }, "NOT_FOUND");
+
+// Deleting for good (DOCS-13): only an archived page, with its subtree; the slug is free again.
+const old = await callDocs("create_doc", { collection: "smk", title: "Old notes" });
+await callDocs("create_doc", { collection: "smk", title: "Old child", parent: "old-notes" });
+await callDocs("delete_doc", { doc: old.uri }, "VALIDATION");
+await callDocs("update_doc", { doc: old.uri, archived: true });
+const gone = await callDocs("delete_doc", { doc: old.stable_uri, expected_version: 2 });
+check(gone.deleted.uri === "doc://smk/old-notes" && gone.descendants.map((d) => d.uri).join() === "doc://smk/old-child", "delete_doc removes an archived page and its subtree");
+await callDocs("get_doc", { doc: old.uri }, "NOT_FOUND");
+check((await callDocs("create_doc", { collection: "smk", title: "Old notes" })).slug === "old-notes", "a deleted page's slug is free again");
 
 // Assets (DOCS-4): a text file inline, placed in the tree as a file doc.
 const asset = await callDocs("create_asset", { text: "ok 1 - smoke\n", filename: "smoke.log" });
