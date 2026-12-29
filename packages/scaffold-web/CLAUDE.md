@@ -78,7 +78,10 @@ Paths are under `scaffold-web/src/`. Keep a component file under about 150 lines
 - `DocTree`: in the sidebar.
 - `DocsMain`: with `DocsHome`, All docs, and its `ArchivedCollections`, the archived collections with Restore, over `archived-collections.ts`.
 - `DocView`, `MarkdownPage`, `AssetView` (the reusable file viewer), ...
-- `editor/`: the markdown page editor: `DocEditor`, `MarkdownInput`, `ConflictPanel`, ..., with `drafts.ts` (the kept drafts and their uploads) and `save-draft.ts` (the save).
+- `editor/`: the markdown page editor (D42, D98): `DocEditor` (title, save, conflicts, the Live/Source/Reading switch in `editor-mode.ts`), `MarkdownInput`, `ConflictPanel`, ..., with `drafts.ts` (the kept drafts and their uploads) and `save-draft.ts` (the save).
+  - `MarkdownInput` lazily loads `LiveEditor` (CodeMirror 6, its own chunk; keep every `@codemirror` import behind it). The draft is the one source of the text: edits are written to it, and its own rewrites come back as `live/text-change.ts`'s smallest change.
+  - `live/`: the live preview, one piece per file. Each in-line piece is a `NodeDecorator` table by syntax node (`headings`, `emphasis`, `links`, `lists`, `code-blocks`, `quotes`, `images`), combined in `live-preview.ts` and run by `inline-decorations.ts`. Syntax shows only where `reveal.ts` says the cursor is.
+  - Blocks drawn over their lines (`tables.ts`, `embeds.ts`) are `BlockWidgetSource`s registered with `blockWidgets.of(...)` (`block-widgets.ts`). A new block (diagram or task section) is one more source. Images, embeds and tables render through the app's `Markdown` in `markdown-widget.tsx`.
 - `DiagramDoc.tsx`: a diagram doc, loaded with `React.lazy` so React Flow stays out of the main bundle: diagram-web's `DiagramViewer` given the app's `Markdown` and link table and `api.describeLinks` (`api/links.ts`). A `#node=`/`#edge=` fragment travels in the route's `section`, and `styles/diagram-docs.css` lets the canvas fill the main area.
 - The doc's Edit button swaps in `DiagramEditor` (the app's `DiagramSaver`: `api.applyDiagramOps` in `api/diagrams.ts`; its link picker searches tasks and docs), and a collection row's "New diagram" (beside "New page", `DocsDialogs`) creates an empty one (D58).
 

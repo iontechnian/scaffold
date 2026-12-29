@@ -37,6 +37,6 @@
 .cm-md-widget .cm-md-rendered > :first-child { margin-top: 0; }
 .cm-md-widget .cm-md-rendered > :last-child { margin-bottom: 0; }
 .cm-md-widget img, .cm-md-widget video { max-width: 100%; height: auto; border-radius: 6px; }
-.cm-md-widget-block { padding: 4px 0; }
+.cm-md-widget-block { padding: 4px 2px 4px 6px; }
 .cm-md-widget table { border-collapse: collapse; font-size: 14px; }
 .cm-md-widget th, .cm-md-widget td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
