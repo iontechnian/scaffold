@@ -8,7 +8,7 @@ The layout of `@scaffold/docs-mcp`. Claude Code loads this file when you work in
 - `instructions.ts`: Docs' section.
 - `tools/<entity>.ts`:
   - `collections.ts`: `create_collection`, `update_collection`.
-  - `docs.ts`: `list_docs` (with `space`, one space's collections), `get_doc`, `create_doc`, `update_doc`.
+  - `docs.ts`: `list_docs` (with `space`, one space's collections), `get_doc`, `create_doc`, `update_doc`, `delete_doc` (admin only, an archived doc and its subtree, D98).
   - `doc-search.ts`: `search_docs`.
   - `assets.ts`: `create_asset`.
   - `uploads.ts`: `request_upload`; agents upload with it and the PUT (there is no `upload_file`, D88).

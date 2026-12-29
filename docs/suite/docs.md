@@ -108,6 +108,7 @@ Agents read docs much more than they write them, and pages can be long, so readi
 | `get_doc` | One doc. For markdown: by default the outline (headings with their section slugs and sizes) plus the content if at most 8,000 characters; `section` (or a link's `#section`) returns one section by heading slug, subsections included; `full: true` returns everything (decisions.md D37). For files: metadata and the content URL. For diagrams: see diagram.md. |
 | `create_doc` | A markdown page (or a file doc around an existing asset) in a collection, optionally under a parent. |
 | `update_doc` | Title, slug, parent, position, archive; content by `content` (replace), `append`, or `section` + `section_content` (replace one section, heading included, as `get_doc` returned it). Takes `expected_version`. |
+| `delete_doc` | Deletes an **archived** doc and its whole subtree for good, in one transaction (admin only; a doc that isn't archived is VALIDATION). A file doc's asset stays (§3); attachments and embeds of a deleted doc stay and show as missing (§7), and its slug is free again. Logs `doc_deleted` per deleted doc. Takes `expected_version`; also `DELETE /api/docs/:id?expected_version=N` (decisions.md D98). |
 | `create_collection` | Key, name, description. |
 | `request_upload`, `create_asset` | See §4. |
 | `attach` / `detach` | See §7. |
