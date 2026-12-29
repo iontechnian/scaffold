@@ -17,6 +17,18 @@ export class CollectionRepository {
     throw notFound(`Collection "${r}"`, keys.length ? `Collections: ${keys.join(", ")}. Pass a key or a collection id.` : "There are no collections yet; create one with create_collection.");
   }
 
+  /**
+   * Locks the collection's row until the transaction ends: `update` for a doc delete, `share` for a
+   * create or move under a parent, taken before the parent is read (decisions.md D99 (4)). So the
+   * delete's tree read is current, a create or move never points at a parent the delete removed (it
+   * runs first and goes with the subtree, or reads the parent afterwards and gets NOT_FOUND), and
+   * every path locks the collection before any doc row, so they can't deadlock on each other.
+   */
+  async lock(db: Db, id: string, mode: "share" | "update"): Promise<void> {
+    const q = db.selectFrom("collections").select("id").where("id", "=", id);
+    await (mode === "update" ? q.forUpdate() : q.forShare()).execute();
+  }
+
   byKey(db: Db, key: string) {
     return db.selectFrom("collections").selectAll().where("key", "=", key).executeTakeFirst();
   }

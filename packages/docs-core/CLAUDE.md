@@ -9,6 +9,7 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
 `entities/<entity>/`: table, dto, shapes, repository, service, plus:
 - `collection/`:
   - `collection-key.ts`.
+  - `collection.repository.ts`: `resolve`, and `lock` (the collection's row: `update` for a doc delete, `share` for a create or move under a parent, before the parent is read; decisions.md D99 (4)).
   - `collection-folders.ts`: `CollectionFolders`, a collection's Tasker folder, checked and shown through `folder://` links, whose resolver gives the folder's space as `parent` and `archived`; changing the space takes it out of its folder; an archived folder shows as `folder: null` (decisions.md D59).
 - `doc/`: the doc entity.
   - `doc.service.ts`: `DocService` (`svc.services.docs`): tree, read, create, update, archive, and `delete` (admin only, an archived doc and its subtree in one statement, `doc_deleted` per doc; decisions.md D99).

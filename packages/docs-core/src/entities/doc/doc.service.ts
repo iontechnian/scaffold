@@ -111,6 +111,9 @@ export class DocService {
       if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or create the page in another collection.");
       let parentId: string | null = null;
       if (input.parent !== undefined) {
+        // Before the parent is read, so a delete of its subtree either waits for this create or has
+        // already committed (the parent is then NOT_FOUND), never a foreign-key error (D99 (4)).
+        await this.collections.lock(trx, col.id, "share");
         const parent = await this.docs.resolve(trx, input.parent, col);
         if (parent.collection.id !== col.id) throw invalid(`The parent "${input.parent}" is in collection ${parent.collection.key}, not ${col.key}.`, "Pick a parent in the same collection, or omit `parent` for the top level.");
         this.checkLiveParent(parent.doc);
@@ -171,6 +174,8 @@ export class DocService {
         [patch.slug, changes.slug] = [slug, [doc.slug, slug]];
       }
       if (input.parent !== undefined) {
+        // As in insertDoc: a move under a parent locks the collection before reading the parent.
+        if (input.parent !== null) await this.collections.lock(trx, col.id, "share");
         const parent = input.parent === null ? null : (await this.docs.resolve(trx, input.parent, col)).doc;
         if ((parent?.id ?? null) !== doc.parent_id) {
           if (parent) {
@@ -237,15 +242,17 @@ export class DocService {
   async delete(input: DeleteDocInput, collection?: string): Promise<DeleteDocResultDTO> {
     requireAdmin(this.scope, "Deleting a doc");
     return this.db.transaction().execute(async (trx) => {
-      const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
+      const found = await this.resolve(trx, input.doc, collection);
+      // The collection is locked before anything is checked or the tree is read, so no create or move
+      // under the subtree can slip in before the DELETE (they lock it too, before reading their parent;
+      // D99 (4)), and the doc is read again, current, under the lock.
+      await this.collections.lock(trx, found.collection.id, "update");
+      const { doc, collection: col } = await this.docs.resolve(trx, found.doc.id, found.collection);
       const shown = `${col.key}/${doc.slug}`;
       if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
       if (!doc.archived_at) {
         throw invalid(`Doc ${shown} isn't archived; only an archived doc can be deleted.`, `Archive it first with update_doc (doc: "${docUri(col.key, doc.slug)}", archived: true), then delete it.`);
       }
-      // Locked first, so no child can be created or moved under the subtree between this read and the
-      // DELETE, which would leave a row pointing at a deleted parent (a foreign-key error).
-      await this.docs.lockTree(trx, col.id);
       const descendants = descendantsOf(await this.docs.tree(trx, col.id), doc.id);
       const ids = [doc.id, ...descendants.map((d) => d.id)];
       // Logged while the rows still exist (the logger checks a subject exists or has history); the

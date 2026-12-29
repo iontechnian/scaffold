@@ -71,15 +71,6 @@ export class DocRepository {
     return new Set(rows.map((r) => r.slug));
   }
 
-  /**
-   * Locks every doc row of a collection (`for update`) until the transaction ends, so the tree read
-   * after it is current: a create or move under one of them (whose foreign-key check takes a key-share
-   * lock on the parent row) waits, and one already in flight finishes first.
-   */
-  async lockTree(db: Db, collectionId: string): Promise<void> {
-    await db.selectFrom("docs").select("id").where("collection_id", "=", collectionId).forUpdate().execute();
-  }
-
   /** The collection's docs, ordered for a tree (by parent, position, then creation). */
   tree(db: Db, collectionId: string) {
     return db.selectFrom("docs").selectAll().where("collection_id", "=", collectionId).orderBy("position").orderBy("id").execute();

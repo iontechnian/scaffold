@@ -108,13 +108,57 @@ describe("deleting a doc", () => {
     });
     await insertedP;
     const deleting = d.delete({ doc: root.id });
-    await new Promise((r) => setTimeout(r, 300)); // the delete is now waiting on the grandchild's lock on its parent
+    await new Promise((r) => setTimeout(r, 300)); // the delete is now waiting on the collection, which the insert's foreign-key check holds
     commit();
     await racing;
     const result = await deleting;
     expect(result.descendants.map((x) => x.uri)).toEqual(["doc://arch/child", "doc://arch/late"]);
     expect((await d.listTree({ collection: "arch", include_archived: true })).docs).toEqual([]);
   });
+
+  // A delete in progress, played by another transaction that locks the collection as delete does
+  // and removes the subtree, then holds off committing: a create or move under a doc of that subtree
+  // waits, then gets NOT_FOUND, not a raw foreign-key error from a parent it read before the delete.
+  async function deleteInProgress(collectionId: string, ids: string[]) {
+    let locked!: () => void;
+    let commit!: () => void;
+    const lockedP = new Promise<void>((r) => (locked = r));
+    const commitP = new Promise<void>((r) => (commit = r));
+    const done = rawDb.transaction().execute(async (trx: any) => {
+      await trx.selectFrom("collections").select("id").where("id", "=", collectionId).forUpdate().execute();
+      await trx.deleteFrom("docs").where("id", "in", ids).execute();
+      locked();
+      await commitP;
+    });
+    await lockedP;
+    return async () => {
+      commit();
+      await done;
+    };
+  }
+
+  for (const how of ["create", "move"] as const) {
+    it(`a ${how} under the subtree while it is being deleted waits, then gets NOT_FOUND`, async () => {
+      const svc = await open();
+      const d = svc.services.docs;
+      const root = await d.createDoc({ collection: "arch", title: "Old" });
+      const child = await d.createDoc({ collection: "arch", title: "Child", parent: "old" });
+      const other = await d.createDoc({ collection: "arch", title: "Other" });
+      const { collection_id } = await rawDb.selectFrom("docs").select("collection_id").where("id", "=", child.id).executeTakeFirstOrThrow();
+      const finish = await deleteInProgress(collection_id, [root.id, child.id]);
+      const racing = how === "create" ? d.createDoc({ collection: "arch", title: "Late", parent: "child" }) : d.updateDoc({ doc: other.uri, parent: "child" });
+      const settled = racing.then(
+        () => null,
+        (e) => e,
+      );
+      await new Promise((r) => setTimeout(r, 300)); // waiting on the collection's lock
+      await finish();
+      const err = await settled;
+      expect(err).toBeInstanceOf(ScaffoldError);
+      expect(err.code).toBe("NOT_FOUND");
+      expect((await d.listTree({ collection: "arch", include_archived: true })).docs.map((n) => n.slug)).toEqual(["other"]);
+    });
+  }
 
   it("checks expected_version", async () => {
     const svc = await open();
