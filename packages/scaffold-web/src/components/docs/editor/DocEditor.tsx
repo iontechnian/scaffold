@@ -5,6 +5,7 @@ import { Markdown } from "../../../util";
 import { UploadList } from "../../UploadList";
 import { ConflictPanel } from "./ConflictPanel";
 import { dropDraft, isDirty, openDraft } from "./drafts";
+import { EDITOR_MODES, type EditorMode } from "./editor-mode";
 import { KeptText } from "./KeptText";
 import { MarkdownInput } from "./MarkdownInput";
 import { saveBlocker, saveDraft } from "./save-draft";
@@ -19,8 +20,9 @@ interface Props {
 }
 
 /**
- * A markdown page's editor: title, a textarea and a live preview (side by side on wide screens, a
- * Write/Preview switch on narrow ones). Saves send the version the edit started from
+ * A markdown page's editor: title and one pane, switched between Live (markdown rendered in place,
+ * its syntax only on the cursor's line), Source (the plain markdown) and Reading (the page as it
+ * reads), DOCS-16, D98. Saves send the version the edit started from
  * (`expected_version`), so someone else's save in between is refused rather than overwritten; the
  * conflict panel then shows what they changed. Unsaved text and its uploads are kept per doc while
  * the app is open (drafts.ts); saving is in save-draft.ts.
@@ -31,7 +33,7 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
   const setDraft = session.update.bind(session);
   const [conflict, setConflict] = useState<{ latest: DocPage; refused: boolean } | null>(null);
   const [kept, setKept] = useState<{ title: string; content: string } | null>(null);
-  const [pane, setPane] = useState<"write" | "preview">("write");
+  const [mode, setMode] = useState<EditorMode>("live");
   const [error, setError] = useState<string | null>(null);
   const { uploads, busy, dismiss } = useUploads(session.uploads);
   const preview = useDeferredValue(draft.content);
@@ -99,10 +101,10 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
             setDraft((d) => ({ ...d, title }));
           }} aria-label="Page title" maxLength={300} />
         <div className="doc-editor-actions">
-          <div className="segmented pane-switch" role="tablist">
-            {(["write", "preview"] as const).map((p) => (
-              <button key={p} role="tab" aria-selected={pane === p} className={pane === p ? "on" : ""} onClick={() => setPane(p)}>
-                {p === "write" ? "Write" : "Preview"}
+          <div className="segmented mode-switch" role="tablist" aria-label="Editor mode">
+            {EDITOR_MODES.map((m) => (
+              <button key={m.mode} role="tab" aria-selected={mode === m.mode} className={mode === m.mode ? "on" : ""} title={m.title} onClick={() => setMode(m.mode)}>
+                {m.label}
               </button>
             ))}
           </div>
@@ -127,14 +129,14 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
       {conflict && <ConflictPanel base={draft.base} latest={conflict.latest} refused={conflict.refused} onLoadTheirs={() => loadTheirs(conflict.latest)} onClose={() => setConflict(null)} />}
       {kept && <KeptText {...kept} onDismiss={() => setKept(null)} />}
       <UploadList uploads={uploads} onDismiss={dismiss} />
-      <div className={`doc-editor-panes show-${pane}`}>
-        <div className="doc-editor-write">
-          <MarkdownInput session={session} onAuthRequired={onAuthRequired} />
-        </div>
-        <div className="doc-editor-preview" aria-label="Preview">
-          {preview.trim() ? <Markdown text={preview} className="doc-md" /> : <p className="muted">Nothing to preview yet.</p>}
-        </div>
+      <div className="doc-editor-write" hidden={mode === "reading"}>
+        <MarkdownInput session={session} mode={mode === "source" ? "source" : "live"} onAuthRequired={onAuthRequired} />
       </div>
+      {mode === "reading" && (
+        <div className="doc-editor-reading" aria-label="Reading view">
+          {preview.trim() ? <Markdown text={preview} className="doc-md" /> : <p className="muted">Nothing to read yet.</p>}
+        </div>
+      )}
     </div>
   );
 }
