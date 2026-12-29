@@ -230,7 +230,7 @@ export class DocService {
 
   /**
    * Deletes an archived doc for good, with its whole subtree, in one transaction (admin only,
-   * decisions.md D98). A file doc's asset stays (it may be used elsewhere; blob GC is a later admin
+   * decisions.md D99). A file doc's asset stays (it may be used elsewhere; blob GC is a later admin
    * command, docs.md §3). Attachments and embeds that store a deleted doc's link stay and read as
    * missing; its slug is free again. Logs `doc_deleted` under each deleted doc's stable link.
    */

@@ -21,6 +21,7 @@
 @import "./styles/space-settings.css";
 @import "./styles/docs.css";
 @import "./styles/doc-editor.css";
+@import "./styles/live-editor.css";
 @import "./styles/attachments.css";
 @import "./styles/evidence.css";
 @import "./styles/tokens.css";

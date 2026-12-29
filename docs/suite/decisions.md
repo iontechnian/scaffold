@@ -47,7 +47,7 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D39](decisions/D39-agent-uploads.md) (2026-12-02, DOCS-6) Agent uploads
 - [D40](decisions/D40-one-mcp-server-scaffold-for-every-tool-with-a.md) (2026-12-02, DOCS-11; the person's decision) One MCP server, scaffold, for every tool, with a module filter (amended by D88)
 - [D41](decisions/D41-the-web-app-s-docs-section-and-signed-content-urls.md) (2026-12-03, DOCS-8; the person's decision on signed URLs) The web app's Docs section and signed content URLs
-- [D42](decisions/D42-the-web-editor-for-markdown-pages-and-uploads-from.md) (2026-12-03, DOCS-9; settles Q5 by its leaning) The web editor for markdown pages, and uploads from the web
+- [D42](decisions/D42-the-web-editor-for-markdown-pages-and-uploads-from.md) (2026-12-03, DOCS-9; settles Q5 by its leaning) The web editor for markdown pages, and uploads from the web (amended by D98)
 - [D43](decisions/D43-the-task-drawer-s-attachments.md) (2026-12-03, DOCS-10) The task drawer's attachments
 - [D44](decisions/D44-evidence.md) (2026-12-03, TASKER-37) Evidence
 - [D45](decisions/D45-the-task-drawer-s-evidence-section.md) (2026-12-03, TASKER-39) The task drawer's Evidence section
@@ -103,7 +103,8 @@ Short ADR-style records, one file each in [decisions/](decisions/); this file is
 - [D95](decisions/D95-cli-tokens-from-the-access-tokens-screen.md) (2026-12-22, PLAT-26; amends D50 (1)) A person makes a CLI token (a human token for themselves, their role or lower) on the Access tokens screen, `POST /api/tokens/cli`, for `scaffold login`
 - [D96](decisions/D96-a-build-with-nothing-to-build-closes-its-run.md) (2026-12-23, RUN-29; uses D78's statuses) A build agent that finds the task done already answers `already_done`: the build stage `succeeded`, the run `closed`, the task in review with one short comment; no decision agent, check, review or hand-off
 - [D97](decisions/D97-scaffold-login-through-the-browser.md) (2026-12-24, PLAT-22; extends D50 (1), D95) `scaffold login` gets its token approved in the browser, device-code style: `POST /api/cli-login/start` and `/poll` without a credential, approval by a signed-in person in the web app, the token issued to the CLI when it collects the approval and never stored
-- [D98](decisions/D98-delete-archived-docs-for-good.md) (2026-12-29, DOCS-13) An archived doc can be deleted for good by an admin, with its subtree, in one transaction; assets stay, attachments and embeds show as missing, the slug is freed
+- [D98](decisions/D98-a-live-preview-markdown-editor-on-codemirror.md) (2026-12-29, DOCS-16; amends D42 (1)) The markdown page editor is one CodeMirror 6 pane with an Obsidian-style live preview, a source mode and a reading view, in place of the textarea beside its preview
+- [D99](decisions/D99-delete-archived-docs-for-good.md) (2026-12-29, DOCS-13) An archived doc can be deleted for good by an admin, with its subtree, in one transaction; assets stay, attachments and embeds show as missing, the slug is freed
 
 ## Open questions
 
