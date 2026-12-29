@@ -180,7 +180,14 @@ title: Follow-ups
 
 A **diagram block** is the embed that already exists (D57): `![Caption](doc://arch/doc_...)`, optionally with `#node=`/`#edge=`. A block is a diagram block when its target is a diagram, whoever owns it. The page's own diagrams (§10.4) are found by their owner, not by special syntax. So the editor, old embeds of standalone diagrams, and task descriptions and comments that embed diagrams all share one renderer and one reader. The editor inserts the stable link (`doc_...`), so renaming the diagram's slug doesn't break it.
 
-**Links to a block:** `doc://arch/page#block=<id>`. A tasks block's id is its `id` key, else `tasks-<n>` (its order among the page's tasks blocks). A diagram block's id is the diagram's slug. The markdown kind's `fragments` resolves `#block=` through the registry, so the link registry can say whether the block still exists. `get_doc` with `#block=` returns the section that holds it.
+**Links to a block:** `doc://arch/page#block=<id>`. A block's id is always read from the page's text, so `DocKind.fragments`, which is synchronous and gets only the stored content, can resolve it without reading the database:
+
+- **A tasks block's id is its `id` key.** A block without one has no id and can't be linked. It still shows in the outline and in `blocks`, with `id: null`. The editor's Insert form always writes an `id`.
+- **A diagram block's id is its link target as written**: `doc_...` for the stable link the editor inserts, or the slug when an agent wrote `doc://arch/system-overview`. Agents are told to write the stable link, since a slug-form id breaks when the diagram's slug changes.
+- **The same diagram embedded twice**: the second embed's id gets `-2`, the third's `-3`, in page order. Only repeated embeds are numbered, so inserting another block above doesn't renumber anything else.
+- **Ids are unique per page**, checked on save over all the page's blocks: a tasks `id` used twice, or equal to a diagram block's id, is `VALIDATION`, naming both blocks. An `id` must be a slug (lowercase letters, digits, hyphens), so it can't look like a `doc_` id.
+
+The markdown kind's `fragments` resolves `#block=` through the registry, so the link registry can say whether the block still exists. `get_doc` with `#block=` returns the section that holds it.
 
 ### 10.2 The block registry (docs-core)
 
@@ -195,7 +202,7 @@ interface BlockKind {
   validate?(block: ParsedBlock, ctx: BlockWriteContext): Promise<void>;   // on save: VALIDATION with a hint
   resolve(blocks: ParsedBlock[], ctx: BlockReadContext): Promise<ResolvedBlock[]>;   // batched; must not write
   describe(block: ResolvedBlock): string;            // the one-line outline form
-  fragments?(block: ParsedBlock): string[];          // the #block= ids it answers
+  fragments?(block: ParsedBlock): string[];          // the #block= ids it answers, read from the text alone (sync)
   searchText?(block: ResolvedBlock): string | null;  // text search_docs matches as part of the page (§10.3)
 }
 ```
@@ -249,10 +256,16 @@ interface BlockKind {
   
   An owned diagram never gets an `archived_at` of its own.
 - **Hidden from trees**: `list_docs`, the sidebar tree, child counts and moves leave out docs with an `owner_id`. They are listed on their page as `diagrams` instead. They are still docs: `get_doc`, `get_diagram`, `doc://` links, attachments and activity all work as for any diagram.
-- **Refused on an owned diagram itself**: archive, move (parent, position) and `delete_doc`, each `VALIDATION` with the hint "it belongs to doc://arch/page: archive or delete the page, or detach it with update_doc `owner: null`". `update_doc` `owner: null` turns it into a standalone diagram under the page in the tree (logged). There is no way to make an existing diagram owned in the first version.
-- **When the embed is removed from the text**, the diagram stays owned until the page is deleted, and `get_doc` lists it with `used: false`. An accidental edit (or an agent replacing the content without the embed) loses nothing, and putting the link back restores the block. The web editor lists unused diagrams under the page with "Insert" and "Delete". Deleting one is the only way an owned diagram goes alone: allowed for an **unused** owned diagram, by an editor of the page (not only admins, since it is part of the page's content, unlike D99's deletes), logged as `doc_deleted`.
-- **Slugs**: generated as `<page slug>-<title slug>` (`auth-design-token-flow`), unique in the collection like any slug, so owned diagrams don't take the short names standalone docs want. As with every slug, they don't change when the page's slug or the diagram's title changes.
-- **Embedded elsewhere**: another page, a task or a comment can embed an owned diagram's link like any diagram. It is drawn as usual, and `get_doc`'s `embeds` adds `owner` (the owning page's link). Archiving the owning page makes those embeds missing, as for any archived doc.
+- **Refused on an owned diagram itself**: archive, move (parent, position) and `delete_doc` while the page still embeds it (the one exception is below). Each is `VALIDATION` with the hint "it belongs to doc://arch/page: archive or delete the page, or detach it with update_doc `owner: null`".
+- **Refused as a parent**: `create_doc`, `create_diagram` and moves refuse an owned diagram as `parent`. This is `VALIDATION`, with a hint naming the owning page to put the doc under. Otherwise a doc could end up hidden under a hidden parent, and deleting an unused owned diagram would silently take it along. `update_doc` `owner: null` turns it into a standalone diagram under the page in the tree (logged). There is no way to make an existing diagram owned in the first version.
+- **When the embed is removed from the text**, the diagram stays owned until the page is deleted, and `get_doc` lists it with `used: false`. An accidental edit (or an agent replacing the content without the embed) loses nothing, and putting the link back restores the block. The web editor lists unused diagrams under the page with "Insert" and "Delete". Deleting one is the only way an owned diagram goes alone. It is `delete_doc` (and `DELETE /api/docs/:id`) on an owned diagram the page no longer embeds:
+  - It **skips both of D99's checks**: the archived-first rule (an owned diagram has no `archived_at` of its own) and `requireAdmin`. It is removing part of a page's content, so whoever may update the owning page may do it. Today that is any caller, member or admin, the same check `update_doc` makes on the page.
+  - `delete_doc` on an owned diagram that is still embedded stays `VALIDATION`, with the hint "remove its embed from doc://arch/page first, or delete the page".
+  - It is logged as `doc_deleted`.
+  - It needs no subtree walk, since owned diagrams can't have children (above).
+  - platform-core's **Roles** list (the `delete_doc` line) gets this exception in the same PR (DOCS-18).
+- **Slugs**: generated as `<page slug>-<title slug>` (`auth-design-token-flow`), unique in the collection like any slug, so owned diagrams don't take the short names standalone docs want. When it is taken (a second diagram with the same title on the page, one detached earlier, or another doc), it gets `-2`, `-3`, ... like any generated slug (§2). So `create_diagram` with `page` never fails on a slug, and it takes no `slug` of its own. As with every slug, they don't change when the page's slug or the diagram's title changes.
+- **Embedded elsewhere**: another page, a task or a comment can embed an owned diagram's link like any diagram. It is drawn as usual, and `get_doc`'s `embeds` adds `owner` (the owning page's link). Archiving the owning page doesn't change them. Embeds of an archived doc keep rendering and stay in `embeds`, as today (the link registry reads archived docs). Only deleting the page, which deletes the diagram, makes them `missing` (D99 (5)). Hiding embeds of archived docs would be a separate change for every kind, not part of this design.
 
 ### 10.5 Web: rendering and editing
 
@@ -260,7 +273,7 @@ interface BlockKind {
 - **Resolving**: the web asks the server to resolve block **text**, `POST /api/docs/blocks/resolve` (`{ blocks: [{ kind, source }] }`, the same service and DTO as `get_doc`'s `blocks`, with the caller's scope). So an unsaved draft in the editor renders the same as the saved page.
 - **Refreshing**: a tasks block reloads when the app's live tick moves (`useLiveTick`, which polls the activity log and is bumped by any change, agents' included), as the board does, and when its source changes (debounced in the editor). Nothing polls per block.
 - **Editing** (the live-preview editor, D98): two new `BlockWidgetSource`s on the `blockWidgets` facet D98 (3) set up for this. Off the cursor, a `tasks` fence is drawn as its `TaskListBlock` widget. With the cursor in it, its YAML shows with a one-line status under it ("7 tasks", or the validation error with its hint). An embed of an owned diagram is drawn by the existing embed widget, plus "Edit diagram", which opens the diagram editor (D58) over the page and returns to it.
-- **Inserting**: the toolbar's Insert menu gets **Diagram** (`create_diagram` with `page` through `POST /api/diagrams`, then inserts the returned `embed` at the cursor as one undoable change) and **Task list** (a small form, space, list, status, tags, assignee, or refs, that writes the YAML; after that, the text is the source of truth). Save errors for a bad block come back as `VALIDATION` and show in the existing save error banner with the block's line.
+- **Inserting**: the toolbar's Insert menu gets **Diagram** (`create_diagram` with `page` through `POST /api/diagrams`, then inserts the returned `embed` at the cursor as one undoable change) and **Task list** (a small form, space, list, status, tags, assignee, or refs, that writes the YAML with a fresh unique `id`; after that, the text is the source of truth). Save errors for a bad block come back as `VALIDATION` and show in the existing save error banner with the block's line.
 - Source mode shows blocks as their text. The reading view renders them as above.
 
 ### 10.6 Build order
