@@ -69,6 +69,9 @@ export const WithArchived: Story = {
   args: { tree: docNodesWithArchived, showArchived: true },
   play: async ({ canvas, userEvent, args }) => {
     await expect(canvas.getByRole("button", { name: "Hide archived" })).toBeVisible();
+    // An archived doc can't take new pages; the pages under it can.
+    await expect(canvas.queryByRole("button", { name: "New page inside Legacy API" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "New page inside v1 endpoints" })).toBeInTheDocument();
     const menu = await openMenu(canvas, userEvent, "Legacy API");
     await expect(menu.queryByRole("menuitem", { name: "Archive" })).not.toBeInTheDocument();
     await userEvent.click(menu.getByRole("menuitem", { name: "Delete permanently" }));

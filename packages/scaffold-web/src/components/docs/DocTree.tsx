@@ -89,12 +89,17 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = 
             <span className="truncate">{node.title}</span>
             {node.archived && <span className="doc-archived small">archived</span>}
           </button>
-          <button className="icon-btn reveal" title="New diagram inside" aria-label={`New diagram inside ${node.title}`} onClick={() => onNewChild(node, "diagram")}>
-            <Icon name="diagram" size={13} />
-          </button>
-          <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node, "markdown")}>
-            <Icon name="plus" size={13} />
-          </button>
+          {!node.archived && (
+            // An archived doc can't be a parent (the server refuses it): restore it first.
+            <>
+              <button className="icon-btn reveal" title="New diagram inside" aria-label={`New diagram inside ${node.title}`} onClick={() => onNewChild(node, "diagram")}>
+                <Icon name="diagram" size={13} />
+              </button>
+              <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node, "markdown")}>
+                <Icon name="plus" size={13} />
+              </button>
+            </>
+          )}
           {actions && collection && <DocMenu node={node} collection={collection} actions={actions} />}
         </div>
         {expanded && node.children.map((child) => row(child, depth + 1, hidden))}
