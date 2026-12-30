@@ -35,25 +35,34 @@ export function findBlocks(md: string, registry: BlockKindRegistry): ParsedBlock
   for (const top of Lexer.lex(text, { gfm: true })) {
     const end = start + top.raw.length;
     let cursor = start;
+    // A nested token's raw has its container's markers (`> `, list indent) removed, so it is found
+    // in its container's text by its first line, searching on from the last code found there. Every
+    // nested code block and code span moves the search on, so a later block is never placed on an
+    // example of its fence inside earlier code.
+    const locate = (raw: string): number | null => {
+      const lines = raw.replace(/\n+$/, "").split("\n");
+      const first = lines[0]!.trim();
+      const pos = first ? text.indexOf(first, cursor) : -1;
+      if (pos < 0 || pos >= end) return null;
+      cursor = pos + first.length;
+      const last = lines.length > 1 ? lines[lines.length - 1]!.trim() : "";
+      const close = last ? text.indexOf(last, cursor) : -1;
+      if (close >= 0 && close < end) cursor = close + last.length;
+      return pos;
+    };
     const visit = (token: Token, nested: boolean) => {
+      if (token.type === "codespan") {
+        if (nested) locate(token.raw);
+        return;
+      }
       if (token.type === "code") {
         const code = token as Token & { lang?: string; text: string };
+        const at = nested ? (locate(code.raw) ?? start) : start;
         if (!FENCED.test(code.raw)) return;
         const info = (code.lang ?? "").trim();
         const word = info.split(/\s+/, 1)[0]!.toLowerCase();
         const kind = word ? registry.byFence(word) : undefined;
         if (!kind) return;
-        // A nested block's raw has its container's markers (`> `, list indent) removed, so it is
-        // found in its container by its opening fence line.
-        let at = start;
-        if (nested) {
-          const first = code.raw.split("\n", 1)[0]!.trim();
-          const pos = text.indexOf(first, cursor);
-          if (pos >= 0 && pos < end) {
-            at = pos;
-            cursor = pos + first.length;
-          }
-        }
         const offset = toPage(at);
         const source: BlockSource = { kind: kind.name, raw: code.raw.replace(/\n+$/, ""), body: code.text, info: info.slice(word.length).trim(), offset, line: lineOf(offset) };
         let parsed: ParsedBlock;

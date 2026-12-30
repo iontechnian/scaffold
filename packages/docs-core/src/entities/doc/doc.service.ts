@@ -110,8 +110,8 @@ export class DocService {
   }
 
   /** One attempt at `createDoc`, in its own transaction. */
-  private insertDoc(input: CreateDocInput, kind: DocKind, title: string, content: string | null): Promise<DocDTO> {
-    return this.db.transaction().execute(async (trx) => {
+  private async insertDoc(input: CreateDocInput, kind: DocKind, title: string, content: string | null): Promise<DocDTO> {
+    const written = await this.db.transaction().execute(async (trx) => {
       const col = await this.collections.resolve(trx, input.collection);
       if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or create the page in another collection.");
       let parentId: string | null = null;
@@ -152,8 +152,9 @@ export class DocService {
         action: "doc_created",
         summary: `${this.scope.who} created doc ${col.key}/${slug} (${title})`,
       });
-      return this.toDto(trx, col, row);
+      return { col, row };
     });
+    return this.reply(written);
   }
 
   /** Title, slug, parent, position, content (replace or append) and archive, with an optional version check. */
@@ -165,7 +166,7 @@ export class DocService {
     if ((input.section === undefined) !== (input.section_content === undefined)) {
       throw invalid("`section` and `section_content` go together.", "Pass the section's heading slug as `section` and its new markdown, heading included, as `section_content`.");
     }
-    return this.db.transaction().execute(async (trx) => {
+    const written = await this.db.transaction().execute(async (trx) => {
       const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
       const shown = `${col.key}/${doc.slug}`;
       if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
@@ -216,7 +217,7 @@ export class DocService {
         patch.archived_at = input.archived ? this.clock.now() : null;
         changes.archived = [doc.archived_at !== null, input.archived];
       }
-      if (!Object.keys(changes).length) return this.toDto(trx, col, doc);
+      if (!Object.keys(changes).length) return { col, row: doc };
       const row: DocsTable = { ...doc, ...patch, version: doc.version + 1, updated_by: this.scope.actor.id, updated_at: this.clock.now() };
       // Guarded by the version read above, so a concurrent write in between (two appends, or two
       // edits with the same expected_version on Postgres) fails instead of being silently lost.
@@ -236,8 +237,9 @@ export class DocService {
         summary: `${this.scope.who} ${what}`,
         changes,
       });
-      return this.toDto(trx, col, row);
+      return { col, row };
     });
+    return this.reply(written);
   }
 
   /**
@@ -360,6 +362,16 @@ export class DocService {
 
   private checkLiveParent(parent: DocsTable) {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
+  }
+
+  /**
+   * A write's reply, built after its transaction has committed, on the pool: reading the doc runs
+   * block kinds' `resolve` (other modules' queries), whose failure must not abort the write's
+   * transaction (a failed statement would turn its COMMIT into a rollback) and which shouldn't run
+   * while the write holds the doc's row locks.
+   */
+  private reply({ col, row }: { col: CollectionsTable; row: DocsTable }): Promise<DocDTO> {
+    return this.toDto(this.db, col, row);
   }
 
   private async toDto(db: Db, col: CollectionsTable, row: DocsTable, view: DocView = {}): Promise<DocDTO> {

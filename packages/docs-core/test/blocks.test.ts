@@ -2,6 +2,7 @@
 // save, and get_doc's outline lines, `blocks`, `blocks: false` and `#block=`, with a test kind.
 import { invalid, Scaffold, ScaffoldError, withNeeds } from "@scaffold/platform-core";
 import { taskerModule } from "@scaffold/tasker-core";
+import { sql } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BlockDTO, type BlockKind, BlockKindRegistry, docsModule, findBlocks, type OutlineEntry, type SectionDTO } from "../src/index.js";
 import { freshDatabase } from "../../tasker-core/test/db.js";
@@ -59,7 +60,20 @@ const boomKind: BlockKind = {
   describe: () => "boom",
 };
 
-const BLOCKS = [probeKind, boomKind];
+/** A kind whose resolution runs a failing SQL statement, as a kind querying a missing table would. */
+const sqlFailKind: BlockKind = {
+  name: "sqlfail",
+  match: { fence: "sqlfail" },
+  description: "Resolves with a failing query.",
+  parse: (source) => ({ ...source, id: null }),
+  resolve: async (blocks, context) => {
+    await sql`select * from no_such_table`.execute(context.db);
+    return blocks;
+  },
+  describe: () => "sqlfail",
+};
+
+const BLOCKS = [probeKind, boomKind, sqlFailKind];
 
 async function open(blocks: readonly BlockKind[] | null = BLOCKS) {
   const db = await freshDatabase();
@@ -138,6 +152,23 @@ describe("findBlocks", () => {
     expect(findBlocks(md, registry).map((b) => b.id)).toEqual(["tilde"]);
   });
 
+  it("places a nested block after an example of its fence in earlier code in the same container", () => {
+    const md = [
+      "- item", // 1
+      "",
+      "  ````md", // 3
+      "  " + fence("id: example").split("\n").join("\n  "),
+      "  ````",
+      "",
+      "  Inline `` ```probe `` too.", // 9
+      "",
+      "  " + fence("id: real").split("\n").join("\n  "), // 11
+    ].join("\n");
+    const found = findBlocks(md, registry);
+    expect(found.map((b) => [b.id, b.line])).toEqual([["real", 11]]);
+    expect(md.slice(found[0]!.offset).startsWith("```probe\n  id: real")).toBe(true);
+  });
+
   it("maps offsets back through CRLF line breaks", () => {
     const md = ["# A", "", "text", "", fence("id: crlf"), ""].join("\r\n");
     const [b] = findBlocks(md, registry);
@@ -198,6 +229,20 @@ describe("blocks on save", () => {
     // It is still read (the probe kind doesn't re-check it on read).
     const read = await svc.services.docs.getDoc(doc.uri);
     expect((read.blocks as BlockDTO[]).map((b) => [b.id, b.section])).toEqual([["old", "work"]]);
+  });
+
+  it("saves a write whose reply's block resolution fails in SQL, with the error in place", async () => {
+    const svc = await open();
+    const doc = await svc.services.docs.createDoc({ collection: "arch", title: "P", content: fence("", "sqlfail") });
+    expect((doc.blocks as BlockDTO[])[0]!.error).toBeDefined();
+    const updated = await svc.services.docs.updateDoc({ doc: doc.uri, append: "More." });
+    expect(updated.version).toBe(2);
+    expect((updated.blocks as BlockDTO[])[0]!.error).toBeDefined();
+    const read = await svc.services.docs.getDoc(doc.uri);
+    expect(read.version).toBe(2);
+    expect(read.content).toContain("More.");
+    const activity = await svc.services.activity.getActivity({ subject: doc.stable_uri });
+    expect(JSON.stringify(activity)).toContain("doc_updated");
   });
 
   it("keeps blocks as plain text without block kinds", async () => {
