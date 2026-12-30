@@ -61,6 +61,9 @@ export const ShowArchivedToggle: Story = {
   },
 };
 
+/** With Show archived on: the archived page greyed with its badge, the toggle now Hide archived. */
+export const ArchivedListed: Story = { args: { tree: docNodesWithArchived, showArchived: true } };
+
 /** With Show archived: the archived page greyed with its badge; its menu restores it or, for an admin, deletes it for good. */
 export const WithArchived: Story = {
   args: { tree: docNodesWithArchived, showArchived: true },

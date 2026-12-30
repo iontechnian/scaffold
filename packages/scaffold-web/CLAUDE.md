@@ -75,7 +75,8 @@ Paths are under `scaffold-web/src/`. Keep a component file under about 150 lines
 
 ## Docs and diagrams (`components/docs/`, docs.md §8)
 
-- `DocTree`: in the sidebar.
+- `DocTree`: in the sidebar; each row's `DocMenu`, and its foot's Show archived toggle (the tree read with `include_archived`, archived docs greyed with their badge).
+- Archive, restore and delete (DOCS-14): `doc-actions.ts` (`DocActions`, built by `useSidebarDocs`, used by `DocMenu` and the doc header's `DocHeaderActions`; Delete permanently only for admins). Archive and delete ask in `DocRemovalDialog` (opened through `DocsDialogs`), which counts the subtree from the whole tree (`doc-subtree.ts`); after it, `useSidebarDocs`'s `docRemoved` leaves the open doc for its parent and drops a deleted doc's drafts.
 - `DocsMain`: with `DocsHome`, All docs, and its `ArchivedCollections`, the archived collections with Restore, over `archived-collections.ts`.
 - `DocView`, `MarkdownPage`, `AssetView` (the reusable file viewer), ...
 - `editor/`: the markdown page editor (D42, D98): `DocEditor` (title, save, conflicts, the Live/Source/Reading switch in `editor-mode.ts`), `MarkdownInput`, `ConflictPanel`, ..., with `drafts.ts` (the kept drafts and their uploads) and `save-draft.ts` (the save).

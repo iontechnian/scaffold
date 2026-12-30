@@ -40,14 +40,16 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = 
   const [over, setOver] = useState<{ id: string; zone: DropZone } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
-  const row = (node: DocNode, depth: number) => {
+  // Docs under an archived one are hidden with it, so they're greyed too (without the badge, which names what was archived).
+  const row = (node: DocNode, depth: number, underArchived = false) => {
+    const hidden = underArchived || !!node.archived;
     const expanded = open[node.id] ?? true;
     const isActive = active === node.slug || active === node.id;
     const drop = over?.id === node.id ? `drop-${over.zone}` : "";
     return (
       <div key={node.id} role="treeitem" aria-expanded={node.children.length ? expanded : undefined} aria-selected={isActive}>
         <div
-          className={`nav-item doc-row ${node.archived ? "archived" : ""} ${isActive ? "active" : ""} ${drop} ${dragged === node.id ? "dragging" : ""}`}
+          className={`nav-item doc-row ${hidden ? "archived" : ""} ${isActive ? "active" : ""} ${drop} ${dragged === node.id ? "dragging" : ""}`}
           style={{ paddingLeft: `calc(var(--doc-indent) + ${depth * 14}px)` }}
           draggable
           onDragStart={(e) => {
@@ -95,7 +97,7 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = 
           </button>
           {actions && collection && <DocMenu node={node} collection={collection} actions={actions} />}
         </div>
-        {expanded && node.children.map((child) => row(child, depth + 1))}
+        {expanded && node.children.map((child) => row(child, depth + 1, hidden))}
       </div>
     );
   };
