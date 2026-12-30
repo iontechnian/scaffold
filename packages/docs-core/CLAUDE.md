@@ -13,19 +13,21 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
   - `collection-folders.ts`: `CollectionFolders`, a collection's Tasker folder, checked and shown through `folder://` links, whose resolver gives the folder's space as `parent` and `archived`; changing the space takes it out of its folder; an archived folder shows as `folder: null` (decisions.md D59).
 - `doc/`: the doc entity.
   - `doc.service.ts`: `DocService` (`svc.services.docs`): tree, read, create, update, archive, and `delete` (admin only, an archived doc and its subtree in one statement, `doc_deleted` per doc; decisions.md D99).
-  - `doc-tree.ts`: positions, moves, cycles, `descendantsOf` (the subtree `delete` removes).
+    - Page-owned docs (`owner_id`, docs.md §10.4): `createOwnedDoc` (`create_diagram` `page`: under the page, slug `<page>-<title>`, the embed appended in the same transaction, one `doc_created` entry); an owned doc can't be archived, moved or be a parent until `update_doc` `owner: null` detaches it; `delete` of an owned doc the page no longer embeds skips the archive rule and `requireAdmin`.
+  - `doc-tree.ts`: positions, moves, cycles, `descendantsOf` (the subtree `delete` removes); `buildTree` leaves owned docs out.
   - `slug.ts`, `doc-link.ts`/`doc-uri.ts`.
   - `doc.links.ts`: the `doc://` resolver for collections and docs, registered on `docsModule.links`.
   - `doc-kind.ts`: the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`); a kind's optional `fragments` checks the `#fragment` of links to its docs, and `validateContent` checks new content on save.
-  - `markdown.kind.ts`: `createMarkdownKind(blocks)`: outline, sections, embeds and blocks (`#block=<id>` reads the section holding it); `markdownKind` is it without block kinds.
+  - `markdown.kind.ts`: `createMarkdownKind(blocks)`: outline, sections, embeds, blocks (`#block=<id>` reads the section holding it) and `diagrams` (the docs the page owns, each `used` or not); `markdownKind` is it without block kinds.
   - `doc-kinds.ts`: `docKinds`, builds the kinds once per list for the container and for the `doc://` resolver, which `docsModule.linksWith` builds with them.
-  - `doc-search.service.ts`: `search_docs`, `svc.services.docSearch`; `doc-search.dto.ts` its answer (`DocSearchResult`, `DocSearchHit`), `doc-search.shapes.ts` its input (`searchDocsShape`).
+  - `doc-search.service.ts`: `search_docs`, `svc.services.docSearch`; a page also matches through its owned diagrams (their block kind's `searchText`), owned docs never alone; `doc-search.dto.ts` its answer (`DocSearchResult`, `DocSearchHit`), `doc-search.shapes.ts` its input (`searchDocsShape`).
   - `doc-content.port.ts`: `DocsContentPort`, Diagram's `DiagramDocsPort`: a doc read and a version-guarded content write on the caller's executor (decisions.md D53).
-  - `doc-embeds.ts`: describes a page's embeds as get_doc's `embeds` (D57).
+  - `doc-embeds.ts`: describes a page's embeds as get_doc's `embeds` (D57), with `owner` for an owned doc.
 - `block/`: blocks in markdown pages (docs.md §10, decisions.md D100).
-  - `block-kind.ts`: `BlockKind` (parse, validate, batched resolve, describe), `BlockKindRegistry` (names and fence words checked), `blockError`.
+  - `block-kind.ts`: `BlockKind` (match by fence or `embedOf` a doc kind, parse, validate, batched resolve, describe, `searchText`), `BlockKindRegistry` (names, fence words and embedded doc kinds checked), `blockError`.
   - `block-kinds.ts`: `blockKinds`, built once per list of kinds contributed as `DocsNeeds.blocks`; `docKinds` builds the markdown kind with it (`createMarkdownKind`).
-  - `blocks.ts`: `findBlocks`, a page's registered fences found with marked's lexer (in lists and quotes too, never in code), each with its offset and line, parsed by its kind.
+  - `blocks.ts`: `findBlocks`, a page's registered fences and doc embeds found with marked's lexer (in lists and quotes too, never in code), each with its offset and line, parsed by its kind; a repeated embed's id gets `-2`, `-3`.
+  - `embed-targets.ts`: `findPageBlocks` (embeds' target kinds looked up in one query, then `findBlocks`), `embedTargets`, `embedTarget`, `embedNames`/`embedsDoc` (whether a page's text embeds a doc).
   - `block-validate.ts`: `validateBlocks`, on save (`DocKind.validateContent`): only blocks the write adds or changes, ids unique per page, errors naming the block's line and section.
   - `block-read.ts`: `resolveBlocks` (one `resolve` per kind, errors kept in place), `blockDto` and `outlineBlock` for get_doc's `blocks` and outline lines.
   - `block.dto.ts`: `BlockDTO`, `OutlineBlockDTO`.
@@ -66,7 +68,7 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
 
 ## Module
 
-- `db/schema.ts`: `DocsDB extends PlatformDB`; `db/migrations/`: named `docs/NNNN_name`.
+- `db/schema.ts`: `DocsDB extends PlatformDB`; `db/migrations/`: named `docs/NNNN_name` (`0007_doc_owner`: `docs.owner_id`).
 - `shared/db.ts`.
 - `container.ts`: `createDocsServices`.
 - `module.ts`: `docsModule`; passes `docsRoot` to the container.
