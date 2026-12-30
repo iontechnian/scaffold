@@ -133,6 +133,17 @@ describe("a page's diagrams in get_doc", () => {
     expect((section.section as any).slug).toBe("flow");
   });
 
+  it("numbers a repeated embed past ids other blocks already have", async () => {
+    const { svc, page } = await open();
+    await svc.services.diagrams.createDiagram({ collection: "arch", title: "Flow" }, svc.services.docs);
+    await svc.services.diagrams.createDiagram({ collection: "arch", title: "Flow" }, svc.services.docs);
+    // doc://arch/flow twice and doc://arch/flow-2 once: the repeat can't take "flow-2".
+    await svc.services.docs.updateDoc({ doc: page.uri, append: "![A](doc://arch/flow) ![B](doc://arch/flow) ![C](doc://arch/flow-2)" });
+    const read = await svc.services.docs.getDoc(page.uri);
+    expect((read.blocks as any[]).map((b) => b.id)).toEqual(["flow", "flow-3", "flow-2"]);
+    expect((read.blocks as any[]).map((b) => b.uri)).toEqual(["doc://arch/flow", "doc://arch/flow", "doc://arch/flow-2"]);
+  });
+
   it("doesn't make a block of an embedded markdown page", async () => {
     const { svc, page } = await open();
     const other = await svc.services.docs.createDoc({ collection: "arch", title: "Other" });
@@ -237,5 +248,17 @@ describe("search_docs over owned diagrams", () => {
     // Owned diagrams aren't hits of their own, even by title; standalone ones still are.
     await svc.services.diagrams.createDiagram({ collection: "arch", title: "Token flow overview" }, svc.services.docs);
     expect((await svc.services.docSearch.searchDocs({ query: "overview" })).results.map((r) => r.uri)).toEqual(["doc://arch/token-flow-overview"]);
+  });
+
+  it("says there may be more when the prefilter read its limit, even if few of those rows were confirmed", async () => {
+    const { svc, page } = await open();
+    const created = await draw(svc, page.uri);
+    const row = await svc.db.selectFrom("docs").selectAll().where("id", "=", created.stable_uri.split("/").pop()!).executeTakeFirstOrThrow();
+    // 1,001 more owned diagrams whose JSON holds "label" (a key) but whose text doesn't.
+    const copies = Array.from({ length: 1001 }, (_, i) => ({ ...row, id: `doc_copy${String(i).padStart(10, "0")}`, slug: `copy-${i}` }));
+    for (let i = 0; i < copies.length; i += 200) await svc.db.insertInto("docs").values(copies.slice(i, i + 200)).execute();
+    const found = await svc.services.docSearch.searchDocs({ query: "label" });
+    expect(found.results).toEqual([]);
+    expect(found.more).toBe(true);
   });
 });

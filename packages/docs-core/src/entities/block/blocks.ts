@@ -97,12 +97,23 @@ export function findBlocks(md: string, registry: BlockKindRegistry, targetKind?:
     start = end;
   }
   // A repeated embed's id is numbered: the second gets `-2`, the third `-3`, so only repeats move.
+  // A number whose id another block already has (a slug that itself ends in `-2`) is skipped, so
+  // numbering never makes two blocks share an id.
+  const used = new Set(found.flatMap((b) => (b.id === null ? [] : [b.id])));
   const seen = new Map<string, number>();
   return found.map((b) => {
     if (b.target === undefined || b.id === null) return b;
-    const n = (seen.get(b.id) ?? 0) + 1;
+    if (!seen.has(b.id)) {
+      seen.set(b.id, 1);
+      return b;
+    }
+    let n = seen.get(b.id)!;
+    let id: string;
+    do id = `${b.id}-${++n}`;
+    while (used.has(id));
     seen.set(b.id, n);
-    return n === 1 ? b : { ...b, id: `${b.id}-${n}` };
+    used.add(id);
+    return { ...b, id };
   });
 }
 

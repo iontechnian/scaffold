@@ -72,7 +72,7 @@ export class DocSearchService {
       .limit(SCANNED + 1)
       .execute();
 
-    const owned = await this.ownedMatches(terms, col?.id ?? null, !!input.include_archived);
+    const { matches: owned, truncated: ownedTruncated } = await this.ownedMatches(terms, col?.id ?? null, !!input.include_archived);
     const matched = new Set(rows.map((r) => r.id));
     const viaDiagram = new Map<string, OwnedMatch>();
     for (const m of owned) if (!matched.has(m.id) && !viaDiagram.has(m.id)) viaDiagram.set(m.id, m);
@@ -90,7 +90,7 @@ export class DocSearchService {
       .map((r) => ({ ...r, archived: r.archived_at !== null || (!col && r.collection_archived_at !== null) || (r.parent_id !== null && hiddenBy(r.parent_id)) }))
       .filter((r) => input.include_archived || !r.archived);
     const page = visible.slice(0, limit);
-    const more = visible.length > limit || rows.length > SCANNED || owned.length > SCANNED;
+    const more = visible.length > limit || rows.length > SCANNED || ownedTruncated;
 
     const markdown = page.filter((r) => r.kind === "markdown").map((r) => r.id);
     const contents = markdown.length ? await this.db.selectFrom("docs").select(["id", "content"]).where("id", "in", markdown).execute() : [];
@@ -141,9 +141,9 @@ export class DocSearchService {
    * prefilter is on the diagram's stored JSON; each is confirmed against its block kind's
    * `searchText`). One row per matching diagram, with the page's columns.
    */
-  private async ownedMatches(terms: readonly string[], collectionId: string | null, includeArchived: boolean): Promise<OwnedMatch[]> {
+  private async ownedMatches(terms: readonly string[], collectionId: string | null, includeArchived: boolean): Promise<{ matches: OwnedMatch[]; truncated: boolean }> {
     const kinds = this.blocks.all().flatMap((k) => ("embedOf" in k.match && k.searchText ? [[k.match.embedOf, k] as const] : []));
-    if (!kinds.length) return [];
+    if (!kinds.length) return { matches: [], truncated: false };
     const byKind = new Map(kinds);
     let q = this.db
       .selectFrom("docs as d")
@@ -175,7 +175,10 @@ export class DocSearchService {
       if (collectionId === null) q = q.where("collections.archived_at", "is", null);
     }
     const rows = await q.orderBy("p.updated_at", "desc").orderBy("d.position").orderBy("d.id").limit(SCANNED + 1).execute();
-    return rows.flatMap(({ diagram_content, diagram_kind, diagram_title, ...r }) => {
+    // `truncated`: the prefilter found more rows than were read, so matches may lie past them even
+    // when few of those read were confirmed (a word such as "label" is in every diagram's JSON).
+    const truncated = rows.length > SCANNED;
+    const matches = rows.slice(0, SCANNED).flatMap(({ diagram_content, diagram_kind, diagram_title, ...r }) => {
       const searched = byKind.get(diagram_kind)!.searchText!(diagram_content);
       if (searched === null) return [];
       const own = `${diagram_title}\n${searched}`;
@@ -183,6 +186,7 @@ export class DocSearchService {
       const lower = text.toLowerCase();
       return terms.every((t) => lower.includes(t)) ? [{ ...r, text: own }] : [];
     });
+    return { matches, truncated };
   }
 
   /** Whether a doc or one of its ancestors is archived, for docs in these collections (one query). */
