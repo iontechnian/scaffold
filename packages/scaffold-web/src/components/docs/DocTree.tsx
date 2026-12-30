@@ -2,6 +2,8 @@ import { useState, type DragEvent } from "react";
 import type { DocNode } from "../../api";
 import type { NewDocKind } from "./DocsDialogs";
 import { Icon } from "../../util";
+import type { DocActions } from "./doc-actions";
+import { DocMenu } from "./DocMenu";
 import { planDrop, type DocMove, type DropZone } from "./tree-drop";
 
 interface Props {
@@ -15,6 +17,12 @@ interface Props {
   onMove: (moves: DocMove[]) => void;
   /** Extra classes on the tree, e.g. `in-folder`; the top-level rows' left padding is the CSS variable `--doc-indent` (sidebar.css). */
   className?: string;
+  /** The collection's key, with `actions`: each row gets a menu to archive, restore or delete it (DOCS-14). */
+  collection?: string;
+  actions?: DocActions;
+  /** Whether archived docs are listed (greyed, badged), and the toggle at the tree's foot; no toggle without it. */
+  showArchived?: boolean;
+  onShowArchived?: (show: boolean) => void;
 }
 
 const kindIcon = (kind: string) => (kind === "file" ? "image" : kind === "diagram" ? "diagram" : "doc");
@@ -26,20 +34,22 @@ function zoneOf(e: DragEvent<HTMLElement>): DropZone {
   return y < 0.25 ? "before" : y > 0.75 ? "after" : "inside";
 }
 
-/** A collection's page tree in the sidebar: click to open, drag a page onto another to reorder or nest it. */
-export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = "" }: Props) {
+/** A collection's page tree in the sidebar: click to open, drag a page onto another to reorder or nest it; a row's menu archives, restores or deletes it, and the foot's toggle shows archived docs. */
+export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = "", collection, actions, showArchived = false, onShowArchived }: Props) {
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; zone: DropZone } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
-  const row = (node: DocNode, depth: number) => {
+  // Docs under an archived one are hidden with it, so they're greyed too (without the badge, which names what was archived).
+  const row = (node: DocNode, depth: number, underArchived = false) => {
+    const hidden = underArchived || !!node.archived;
     const expanded = open[node.id] ?? true;
     const isActive = active === node.slug || active === node.id;
     const drop = over?.id === node.id ? `drop-${over.zone}` : "";
     return (
       <div key={node.id} role="treeitem" aria-expanded={node.children.length ? expanded : undefined} aria-selected={isActive}>
         <div
-          className={`nav-item doc-row ${isActive ? "active" : ""} ${drop} ${dragged === node.id ? "dragging" : ""}`}
+          className={`nav-item doc-row ${hidden ? "archived" : ""} ${isActive ? "active" : ""} ${drop} ${dragged === node.id ? "dragging" : ""}`}
           style={{ paddingLeft: `calc(var(--doc-indent) + ${depth * 14}px)` }}
           draggable
           onDragStart={(e) => {
@@ -77,22 +87,39 @@ export function DocTree({ tree, active, onOpen, onNewChild, onMove, className = 
           <button className="space-link" onClick={() => onOpen(node)} title={node.uri}>
             <Icon name={kindIcon(node.kind)} size={14} />
             <span className="truncate">{node.title}</span>
+            {node.archived && <span className="doc-archived small">archived</span>}
           </button>
-          <button className="icon-btn reveal" title="New diagram inside" aria-label={`New diagram inside ${node.title}`} onClick={() => onNewChild(node, "diagram")}>
-            <Icon name="diagram" size={13} />
-          </button>
-          <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node, "markdown")}>
-            <Icon name="plus" size={13} />
-          </button>
+          {!node.archived && (
+            // An archived doc can't be a parent (the server refuses it): restore it first.
+            <>
+              <button className="icon-btn reveal" title="New diagram inside" aria-label={`New diagram inside ${node.title}`} onClick={() => onNewChild(node, "diagram")}>
+                <Icon name="diagram" size={13} />
+              </button>
+              <button className="icon-btn reveal" title="New page inside" aria-label={`New page inside ${node.title}`} onClick={() => onNewChild(node, "markdown")}>
+                <Icon name="plus" size={13} />
+              </button>
+            </>
+          )}
+          {actions && collection && <DocMenu node={node} collection={collection} actions={actions} />}
         </div>
-        {expanded && node.children.map((child) => row(child, depth + 1))}
+        {expanded && node.children.map((child) => row(child, depth + 1, hidden))}
       </div>
     );
   };
 
   return (
-    <div className={`doc-tree ${className}`} role="tree">
-      {tree.length ? tree.map((n) => row(n, 0)) : <div className="muted small doc-tree-empty">No pages yet.</div>}
-    </div>
+    <>
+      <div className={`doc-tree ${className}`} role="tree">
+        {tree.length ? tree.map((n) => row(n, 0)) : <div className="muted small doc-tree-empty">No pages yet.</div>}
+      </div>
+      {onShowArchived && (
+        // Outside the tree (a tree holds only its items), with its classes for the same indent.
+        <div className={`doc-tree doc-tree-foot ${className}`}>
+          <button className="nav-item archived-toggle doc-archived-toggle" aria-pressed={showArchived} onClick={() => onShowArchived(!showArchived)}>
+            <Icon name="archive" size={13} /> {showArchived ? "Hide archived" : "Show archived"}
+          </button>
+        </div>
+      )}
+    </>
   );
 }

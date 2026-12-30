@@ -4,6 +4,8 @@ import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
 import { timeAgo } from "../../util";
 import { AssetView } from "./AssetView";
+import type { DocActions } from "./doc-actions";
+import { DocHeaderActions } from "./DocHeaderActions";
 import { DocEditor } from "./editor/DocEditor";
 import { draftFor, hasWork } from "./editor/drafts";
 import { MarkdownPage } from "./MarkdownPage";
@@ -17,14 +19,16 @@ interface Props {
   replaceRoute: (patch: Partial<Route>) => void;
   tick: number;
   onAuthRequired: () => void;
+  /** Archive, restore and delete (DOCS-14); without it the header offers none. */
+  actions?: DocActions;
 }
 
 /**
  * One doc: a markdown page rendered (or in the editor), a file doc in the asset viewer, a diagram on
- * its canvas (Edit makes it editable in place); reloaded on every live tick. A page left with unsaved
+ * its canvas (Edit makes it editable in place), with Archive (or Restore and Delete) in its header; reloaded on every live tick. A page left with unsaved
  * edits opens in the editor again.
  */
-export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
+export function DocView({ route, replaceRoute, tick, onAuthRequired, actions }: Props) {
   const [doc, setDoc] = useState<DocPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = route.doc!;
@@ -110,6 +114,7 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired }: Props) {
               {editing === doc.id ? (finishing ? "Saving…" : "Done") : "Edit"}
             </button>
           )}
+          {actions && editing !== doc.id && <DocHeaderActions doc={doc} actions={actions} />}
         </div>
         <div className="doc-meta muted small">
           <code title="Link to this page: paste it in a task, comment or page">{doc.uri}</code>

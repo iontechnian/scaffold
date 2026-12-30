@@ -40,6 +40,10 @@ export function CollectionRow({ collection: c, inFolder, folders = [], docs }: P
           onOpen={(n) => docs.openDoc(c, n)}
           onNewChild={(n, kind) => docs.newDoc(c, kind, { id: n.id, title: n.title })}
           onMove={docs.move}
+          collection={c.key}
+          actions={docs.docActions}
+          showArchived={docs.showArchived}
+          onShowArchived={docs.setShowArchived}
         />
       )}
     </>

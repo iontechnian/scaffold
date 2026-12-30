@@ -33,6 +33,12 @@ export const docNodes: DocNode[] = [
   docNode({ slug: "sign-in-screenshot", title: "Sign-in screenshot", kind: "file", position: 2 }),
 ];
 
+/** Architecture's pages with its archived one, as `api.docTree("arch", true)` lists them: Legacy API, archived, with a page under it. */
+export const docNodesWithArchived: DocNode[] = [
+  ...docNodes,
+  docNode({ slug: "legacy-api", title: "Legacy API", position: 3, archived: true, version: 4, children: [docNode({ slug: "v1-endpoints", title: "v1 endpoints" })] }),
+];
+
 export function docTree(patch: Partial<DocTreeDTO> = {}): DocTreeDTO {
   const c = collections[0]!;
   return { collection: { key: c.key, name: c.name, description: "How the site and the app fit together.\n\nStart with **Overview**; the diagram shows the services.", uri: c.uri }, docs: docNodes, ...patch };

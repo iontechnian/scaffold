@@ -3,7 +3,7 @@ import { expect, fn } from "storybook/test";
 import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
 import { ApiError, pending } from "../../stories/api-stub";
-import { asset, diagramEdits, diagramPage, docPage, fileDocPage, systemDiagram } from "../../stories/fixtures";
+import { asset, diagramEdits, diagramPage, docPage, fileDocPage, storyDocActions, systemDiagram } from "../../stories/fixtures";
 import { dropDraft } from "./editor/drafts";
 import { DocView } from "./DocView";
 
@@ -21,7 +21,7 @@ const meta = {
     edits.reset();
   },
   decorators: [(Story) => <div className="doc-scroll"><Story /></div>],
-  args: { route: route("overview"), replaceRoute: fn(), tick: 0, onAuthRequired: fn() },
+  args: { route: route("overview"), replaceRoute: fn(), tick: 0, onAuthRequired: fn(), actions: storyDocActions(fn) },
 } satisfies Meta<typeof DocView>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -53,7 +53,43 @@ export const OpenedById: Story = {
 
 export const EmptyPage: Story = { parameters: { api: { doc: () => docPage({ content: "", outline: [] }) } } };
 
-export const Archived: Story = { parameters: { api: { doc: () => docPage({ archived: true }) } } };
+/** Archive in the header asks first (the workspace's dialog). */
+export const ArchiveButton: Story = {
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Archive" }));
+    await expect(args.actions!.archive).toHaveBeenCalledWith({ id: "doc_overview", title: "Overview", kind: "markdown", collection: "arch" });
+  },
+};
+
+/** An archived doc: its badge, Restore, and for an admin Delete permanently. */
+export const Archived: Story = {
+  parameters: { api: { doc: () => docPage({ archived: true }) } },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Restore" }));
+    await expect(args.actions!.restore).toHaveBeenCalledWith(expect.objectContaining({ id: "doc_overview" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Delete permanently" }));
+    await expect(args.actions!.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "doc_overview" }));
+  },
+};
+
+/** A member sees Restore on an archived doc, but no Delete permanently. */
+export const ArchivedForMember: Story = {
+  args: { actions: storyDocActions(fn, false) },
+  parameters: { api: { doc: () => docPage({ archived: true }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Restore" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Delete permanently" })).not.toBeInTheDocument();
+  },
+};
+
+/** An archived diagram offers the same. */
+export const ArchivedDiagram: Story = {
+  args: { route: route("system-overview") },
+  parameters: { api: { doc: () => diagramPage({ archived: true, document: null, content_problem: "Not drawn in this story." }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("button", { name: "Delete permanently" })).toBeVisible();
+  },
+};
 
 /** A file doc, in the asset viewer. */
 export const FileDoc: Story = { args: { route: route("sign-in-screenshot") }, parameters: { api: { doc: () => fileDocPage() } } };

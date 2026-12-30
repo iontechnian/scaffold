@@ -37,3 +37,18 @@ describe("planDrop", () => {
     expect(planDrop(tree(), "x", "a", "after")).toBeNull();
   });
 });
+
+describe("planDrop and archived docs (DOCS-14)", () => {
+  const archived = { ...node("old", 2048, [node("kid", 1024)]), archived: true };
+  const tree = [node("a", 1024), archived];
+
+  it("refuses a drop inside an archived doc, or beside a doc under one: the server refuses an archived parent", () => {
+    expect(planDrop(tree, "a", "old", "inside")).toBeNull();
+    expect(planDrop(tree, "a", "kid", "before")).toBeNull();
+  });
+
+  it("still moves an archived doc itself, and into a doc under one", () => {
+    expect(planDrop(tree, "old", "a", "before")).toEqual([{ id: "old", parent: null, position: 0 }]);
+    expect(planDrop(tree, "a", "kid", "inside")).toEqual([{ id: "a", parent: "kid" }]);
+  });
+});

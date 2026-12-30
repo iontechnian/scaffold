@@ -1,4 +1,5 @@
 import type { CollectionChanges, CollectionDTO, DocNode, DocTreeDTO } from "../../api";
+import type { DocActions } from "../docs/doc-actions";
 import type { NewDocKind } from "../docs/DocsDialogs";
 import type { DocMove } from "../docs/tree-drop";
 
@@ -12,6 +13,11 @@ export interface SidebarDocs {
   showsItem: boolean;
   /** The open collection's page tree (null while loading). */
   tree: DocTreeDTO | null;
+  /** Whether the tree includes archived docs (greyed, badged), and its toggle (DOCS-14). */
+  showArchived: boolean;
+  setShowArchived: (show: boolean) => void;
+  /** Archive, restore and delete a doc (DOCS-14), from a tree row's menu or the doc's header. */
+  docActions: DocActions;
   open: (c: CollectionDTO) => void;
   openDoc: (c: CollectionDTO, node: DocNode) => void;
   newDoc: (c: CollectionDTO, kind: NewDocKind, parent?: { id: string; title: string }) => void;

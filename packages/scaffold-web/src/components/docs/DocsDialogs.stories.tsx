@@ -14,7 +14,7 @@ const meta = {
       updateCollection: (key: string) => collections.find((c) => c.key === key)!,
     },
   },
-  args: { modal: { kind: "collection" }, onClose: fn(), navigate: fn(), onChanged: fn(), spaces: [space()], onAuthRequired: fn() },
+  args: { modal: { kind: "collection" }, onClose: fn(), navigate: fn(), onChanged: fn(), spaces: [space()], onAuthRequired: fn(), onDocRemoved: fn() },
 } satisfies Meta<typeof DocsDialogs>;
 export default meta;
 type Story = StoryObj<typeof meta>;

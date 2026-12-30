@@ -68,3 +68,9 @@
 .archived-collection-name { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
 .archived-collection-name code { font-family: var(--mono); }
 .archived-collection .btn { flex: none; }
+
+/* archived docs in the tree, shown with Show archived (DOCS-14) */
+.doc-row.archived .space-link { color: var(--text-3); }
+.doc-row.archived .space-link .doc-archived { font-size: 11px; flex: none; }
+.doc-tree-foot { margin-top: -3px; }
+.doc-tree .doc-archived-toggle { padding-left: calc(var(--doc-indent) + 22px); min-height: 26px; }
