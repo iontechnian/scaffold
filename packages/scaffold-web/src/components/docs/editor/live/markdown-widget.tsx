@@ -30,7 +30,7 @@ export class MarkdownWidget extends WidgetType {
     roots.set(el, root);
     root.render(<Markdown text={this.source} className="cm-md-rendered" />);
     el.addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || (e.target as Element).closest("a, button, input, video, .react-flow")) return;
+      if (e.button !== 0 || (e.target as Element).closest("a, button, input, video, .react-flow, .task-block-row")) return;
       e.preventDefault();
       view.dispatch({ selection: { anchor: view.posAtDOM(el) } });
       view.focus();

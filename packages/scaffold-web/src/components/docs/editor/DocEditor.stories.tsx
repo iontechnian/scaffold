@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor } from "storybook/test";
 import type { DocPage } from "../../../api";
 import { ApiError } from "../../../stories/api-stub";
-import { asset, docPage, docsWithDiagrams, overviewContent, ownedDiagramPage, pageWithDiagrams } from "../../../stories/fixtures";
+import { asset, docPage, docsWithDiagrams, failedBlock, filterBlock, overviewContent, ownedDiagramPage, pageWithDiagrams } from "../../../stories/fixtures";
+import { clearTaskBlockCache } from "../../../task-block-cache";
 import { DocEditor } from "./DocEditor";
 import { dropDraft, openDraft } from "./drafts";
 
@@ -29,7 +30,10 @@ const meta = {
     },
   },
   // Drafts are kept per doc while the app is open: each story starts from none, or from the one it seeds.
-  beforeEach: () => dropDraft(base.id),
+  beforeEach: () => {
+    dropDraft(base.id);
+    clearTaskBlockCache();
+  },
   decorators: [(Story) => <article className="doc-view editing"><Story /></article>],
   args: { latest: base, onSaved: fn(), onClose: fn(), onAuthRequired: fn() },
 } satisfies Meta<typeof DocEditor>;
@@ -202,5 +206,31 @@ export const InsertADiagram: Story = {
     // The cursor is just after it, so its markdown shows (the diagram is drawn once the cursor leaves).
     await waitFor(() => expect(input).toHaveTextContent("Intro.![Token flow](doc://arch/doc_tokenflow)More text."));
     await expect(canvas.getByText("Unsaved changes")).toBeVisible();
+  },
+};
+
+const taskListPage = docPage({ version: 3, content: "## Open work\n\nWhat the web team has on.\n\n```tasks\nid: ui-work\ntitle: UI work\nspace: WEB\ntags: [ui]\n```\n\nMore notes below." });
+
+/** A tasks block in the live preview, off the cursor: drawn as its live list, as reading the page shows it (DOCS-21). */
+export const WithTaskList: Story = {
+  args: { latest: taskListPage },
+  parameters: { api: { resolveBlocks: (blocks: { source: string }[]) => ({ blocks: blocks.map(() => filterBlock()) }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole("link", { name: "WEB-12" }, { timeout: LOAD_MS })).toBeVisible();
+    await expect(canvas.getByText("4 tasks")).toBeVisible();
+  },
+};
+
+/** The cursor in the block: its YAML to edit, with the status line under it, here the server's error and hint. */
+export const EditingTaskList: Story = {
+  args: { latest: taskListPage },
+  parameters: { api: { resolveBlocks: (blocks: { source: string }[]) => ({ blocks: blocks.map(() => failedBlock()) }) } },
+  play: async ({ canvas, userEvent }) => {
+    const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+    await userEvent.click(input);
+    await userEvent.click(await canvas.findByText("Tasks", { selector: ".task-block-title" }, { timeout: LOAD_MS }));
+    const status = await canvas.findByRole("status", {}, { timeout: LOAD_MS });
+    await waitFor(() => expect(status).toHaveTextContent("No space with key NOPE. Valid spaces: WEB, OPS."));
+    await expect(input).toHaveTextContent("space: WEB");
   },
 };

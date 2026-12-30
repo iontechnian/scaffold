@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, AuthRequired, type SessionDTO } from "./api";
 import { SignIn } from "./components/SignIn";
 import { sessionRetryDelay } from "./session-retry";
+import { clearTaskBlockCache } from "./task-block-cache";
 import { Workspace } from "./Workspace";
 
 export type { Route, ViewKind } from "./route";
@@ -17,7 +18,11 @@ type Auth = { state: "checking" } | { state: "signed-out" } | { state: "signed-i
 export function App() {
   const [auth, setAuth] = useState<Auth>({ state: "checking" });
   const [generation, setGeneration] = useState(0);
-  const signedOut = () => setAuth({ state: "signed-out" });
+  // Pages' task lists were resolved as whoever was signed in: none of them carries over to the next person.
+  const signedOut = () => {
+    clearTaskBlockCache();
+    setAuth({ state: "signed-out" });
+  };
   // Who is signed in: asked at start and, while the answer is unknown (`method: null`, the server was
   // unreachable or failed), asked again with a growing wait (`sessionRetryDelay`), so Sign out and
   // Change password appear once the server answers. A 401 shows the sign-in page.
@@ -63,6 +68,7 @@ export function App() {
     return (
       <SignIn
         onSignedIn={(s) => {
+          clearTaskBlockCache();
           setAttempt(0);
           setAuth({ state: "signed-in", method: s.method });
           setGeneration((g) => g + 1);

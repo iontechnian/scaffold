@@ -10,6 +10,7 @@ import { linkClicks, links } from "./links";
 import { lists } from "./lists";
 import { quotes } from "./quotes";
 import { tableBlocks } from "./tables";
+import { taskBlocks } from "./task-blocks";
 
 /** Every in-line decorator, by syntax node; one entry per piece of the preview. */
 export const liveDecorators = { ...headings, ...emphasis, ...links, ...lists, ...codeBlocks, ...quotes, ...images };
@@ -21,5 +22,5 @@ export const liveDecorators = { ...headings, ...emphasis, ...links, ...lists, ..
  * part of the editor's base setup (LiveEditor), so it survives switching modes.
  */
 export function livePreview(): Extension {
-  return [inlineDecorations(liveDecorators), blockWidgets.of(tableBlocks), blockWidgets.of(embedBlocks), blockWidgetField, linkClicks];
+  return [inlineDecorations(liveDecorators), blockWidgets.of(tableBlocks), blockWidgets.of(embedBlocks), blockWidgets.of(taskBlocks), blockWidgetField, linkClicks];
 }

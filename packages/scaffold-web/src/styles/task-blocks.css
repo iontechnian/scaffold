@@ -1,0 +1,40 @@
+/* ---------- task-list blocks in pages (docs.md §10.5, DOCS-21) ---------- */
+.task-block-host { margin: 12px 0; }
+.task-block { display: flex; flex-direction: column; gap: 6px; }
+.task-block-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.task-block-title { font-weight: 650; font-size: 14px; }
+.task-block-open { margin-left: auto; }
+.task-block-note { padding: 4px 0; }
+.task-block-hint { color: var(--text-2); }
+.task-block-missing { color: var(--text-2); }
+.task-block-source { font: 12.5px var(--mono); background: var(--panel-2); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; white-space: pre-wrap; }
+.listview.task-block-list { flex: none; overflow: visible; padding: 0; }
+/* The list view's table, kept over the page's own table rules (docs.css, live-editor.css). */
+.md .task-block table, .cm-md-widget .task-block table { margin: 0; width: 100%; font-size: 13.5px; border-collapse: collapse; }
+.md .task-block td, .cm-md-widget .task-block td { border: 0; border-bottom: 1px solid var(--border); padding: 6px 10px; vertical-align: middle; }
+.md .task-block tr:last-child td, .cm-md-widget .task-block tr:last-child td { border-bottom: 0; }
+.task-block .ref { width: 1%; white-space: nowrap; font: 12.5px var(--mono); }
+.task-block .ref a { color: var(--text-2); text-decoration: none; }
+.task-block .ref a:hover { color: var(--accent-text); text-decoration: underline; }
+.task-block-name { display: flex; align-items: center; gap: 6px; }
+.task-block .w-status, .task-block .w-who, .task-block .w-prio { width: 1%; white-space: nowrap; }
+.task-block .status-pill { font-size: 10.5px; padding: 1px 7px; }
+
+/* the line under a tasks block being edited in the live preview */
+.cm-task-block-status { padding: 2px 12px 6px; }
+.task-block-status.error { color: var(--danger); }
+
+/* the editor's Insert task list */
+.insert-diagram .menu.insert-task-list-form { min-width: 380px; max-width: 440px; max-height: min(640px, calc(100vh - 140px)); }
+.task-list-filter, .task-picker { display: flex; flex-direction: column; gap: 8px; }
+.task-list-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.task-list-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 0; margin: 0; }
+.task-list-checks legend { padding: 0; margin-bottom: 4px; color: var(--text-2); }
+.insert-diagram-form .task-list-checks label, .insert-diagram-form label.task-list-inline { flex-direction: row; align-items: center; gap: 4px; }
+.task-picker-picked { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; }
+.task-picker-picked .chip { display: inline-flex; align-items: center; gap: 2px; }
+.task-picker-results { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+.task-picker-results button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 8px; color: var(--text); cursor: pointer; font: inherit; font-size: 13px; }
+.task-picker-results button:hover:not(:disabled) { background: var(--panel-2); }
+.task-picker-results button:disabled { color: var(--text-3); cursor: default; }
+.task-picker-results .ref { font: 12px var(--mono); color: var(--text-2); }

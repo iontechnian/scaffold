@@ -1,7 +1,7 @@
 // Default answers of the stubbed `api` (api-stub.ts) for the reads many components share, built from
 // the fixtures. A story overrides any of them, or answers another call, with `parameters.api`.
 import type { ApiHandlers } from "./api-stub";
-import { activityEntries, overview, space, taskDetail, tasks } from "./fixtures";
+import { activityEntries, overview, resolveAs, space, taskDetail, tasks } from "./fixtures";
 
 export const apiDefaults: ApiHandlers = {
   overview: () => overview(),
@@ -16,4 +16,5 @@ export const apiDefaults: ApiHandlers = {
   activity: ({ task }) => ({ entries: task ? activityEntries.filter((a) => a.task_ref === task) : activityEntries, cursor: null }),
   collections: () => [],
   describeLinks: () => ({}),
+  resolveBlocks: resolveAs(),
 };
