@@ -40,7 +40,7 @@ export function InsertDiagram({ pageId, onCreated, onAuthRequired }: Props) {
   };
 
   return (
-    <details className="dropdown insert-diagram" ref={ref} onKeyDown={onKeyDown}>
+    <details className="dropdown insert-diagram" ref={ref} onKeyDown={onKeyDown} onToggle={(e) => e.currentTarget.open && e.currentTarget.querySelector("input")?.focus()}>
       <summary className="btn" title="Draw a new diagram for this page, at the cursor">
         Insert diagram
       </summary>

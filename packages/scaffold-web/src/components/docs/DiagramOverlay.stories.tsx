@@ -39,3 +39,6 @@ export const Editing: Story = {
 
 /** A standalone diagram embedded in a page: Full screen only, no Edit. */
 export const NotOwned: Story = { args: { editable: false } };
+
+/** The editor open over the page, its toolbar and canvas, before anything changes. */
+export const EditorOpen: Story = { args: { editing: true } };

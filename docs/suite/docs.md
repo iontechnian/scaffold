@@ -290,4 +290,9 @@ interface BlockKind {
   - `searchText` is the block kind's, given the owned doc's stored content; the search adds the owned diagram's title to it and to the SQL prefilter, so a page also matches by its diagram's title. A hit found through a diagram carries `block` and `diagram` (its link).
   - A block's `describe` adds ", not owned by this page" for an embed of another page's or a standalone diagram; a `#node=` embed's content gives `node_label`, or `node_missing`.
 - **DOCS-19**: tasks blocks (the `tasks` kind, `TaskListPort` and Tasker's side of it).
-- **Later, to file**: the web reading view and the resolve route, then the editor's widgets and Insert menu (§10.5).
+- **DOCS-20** (built): the web's diagram sections. As built:
+  - An embed's caption has "Full screen" (the viewer and inspector over the window) and, for an owned diagram, "Edit diagram" (the editor over the page, saving through the ops route; closing waits for the save and asks before leaving unsaved edits) in place of "Open diagram". The embed shows what was saved at once.
+  - The page editor's header has **Insert diagram** (a title, then `POST /api/diagrams` with `page` and `embed: false`, so the page's version is untouched; the embed goes in at the cursor as its own paragraph, one undoable change).
+  - **Unused diagrams** is drawn under the page and under the editor (there checked against the draft), each with Insert (editor) and Delete (once the saved page no longer embeds it).
+  - An owned diagram's own link opens its page at section `block=<doc id>`, a `#node=`/`#edge=` carried as `block=<doc id>:node=api`: the page scrolls to that embed and its diagram selects the node. A `block=<id>` section is matched by block id (or the doc's id or slug).
+- **Later, to file**: the resolve route and the tasks block's widgets and Insert menu entry (§10.5).
