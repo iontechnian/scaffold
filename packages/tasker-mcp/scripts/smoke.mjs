@@ -375,6 +375,16 @@ check(
 );
 await callDocs("create_diagram", { collection: "smk", title: "Bad flowchart", mermaid: "flowchart TD\n  a --> b\n  style a fill:#f00" }, "VALIDATION");
 
+// Page-owned diagrams (DOCS-18): create_diagram with `page` appends the embed; get_doc resolves the
+// block and lists the page's diagrams; list_docs leaves the diagram out of the tree.
+const designPage = await callDocs("create_doc", { collection: "smk", title: "Smoke design", content: "# Smoke design\n\n## Flow" });
+const owned = await callDocs("create_diagram", { page: designPage.uri, title: "Flow", expected_version: designPage.version, nodes: [{ id: "a", label: "Alpha" }] });
+check(owned.uri === "doc://smk/smoke-design-flow" && owned.owner === designPage.uri && owned.page_version === designPage.version + 1, "create_diagram with page creates a diagram the page owns");
+const designRead = await callDocs("get_doc", { doc: designPage.uri });
+check(designRead.blocks?.[0]?.kind === "diagram" && designRead.blocks[0].owned === true && designRead.blocks[0].nodes === 1 && designRead.diagrams?.[0]?.used === true, "get_doc resolves the page's diagram block and lists its diagrams");
+const smkTree = await callDocs("list_docs", { collection: "smk" });
+check(!JSON.stringify(smkTree).includes("smoke-design-flow"), "list_docs leaves a page's diagrams out of the tree");
+
 // What else the HTTP server does on the same database: custom prompts, request_upload's one-time
 // URLs, evidence and the REST API the web UI reads.
 try {
