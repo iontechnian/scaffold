@@ -36,3 +36,16 @@ export const Empty: Story = {
 
 /** Nodes without a position are laid out on load (ELK, loaded lazily). */
 export const Unplaced: Story = { args: { doc: { ...systemDiagram(), layout: { nodes: {}, groups: {}, edges: {} } } } };
+
+/** The app's own controls in the caption (Full screen, Edit diagram), as for a diagram a page owns: no "Open diagram". */
+export const WithActions: Story = {
+  args: {
+    openHref: () => null,
+    actions: (
+      <>
+        <button type="button" className="dg-embed-action">Full screen</button>
+        <button type="button" className="dg-embed-action">Edit diagram</button>
+      </>
+    ),
+  },
+};

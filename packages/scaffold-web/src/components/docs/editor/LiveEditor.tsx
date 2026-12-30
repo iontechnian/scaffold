@@ -5,6 +5,7 @@ import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { AuthRequired } from "../../../api";
 import { rememberAsset } from "../../../hooks/useAssetEmbeds";
+import { blockInsertion } from "./block-insert";
 import type { DraftSession } from "./drafts";
 import type { EditorHandle } from "./editor-mode";
 import { fileInput } from "./live/file-input";
@@ -75,6 +76,11 @@ export default function LiveEditor({ session, mode, handle, onAuthRequired }: Pr
       addFiles: (files) => {
         const { from, to } = v.state.selection.main;
         add(files, from, to);
+      },
+      insertBlock: (markdown) => {
+        const r = blockInsertion(v.state.doc.toString(), v.state.selection.main.head, markdown);
+        v.dispatch({ changes: { from: r.from, to: r.to, insert: r.insert }, selection: { anchor: r.cursor }, scrollIntoView: true, userEvent: "input" });
+        v.focus();
       },
     };
     let base = session.draft.base;

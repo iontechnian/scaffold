@@ -72,6 +72,7 @@ Paths are under `scaffold-web/src/`. Keep a component file under about 150 lines
 - `link-target-settler.ts`: `LinkTargetSettler` applies it (a describe in flight survives re-renders, a failed one is retried), through `hooks/useLinkTargets.ts`.
 - `hooks/useAssetEmbeds.ts`: fills embedded `asset://` images in with signed URLs.
 - Embedded diagrams (`![caption](doc://...)`, a placeholder from `doc-embeds.ts`) are drawn by `hooks/useDocEmbeds.tsx` with the lazily loaded `components/docs/EmbeddedDiagram.tsx`, each inside `EmbedBoundary.tsx` (the plain link on failure), its reads cached in `doc-embed-cache.ts` (D57).
+- A page's own diagrams (docs.md §10.4 and §10.5, DOCS-20): `diagram-blocks.ts` (block ids, the `block=doc_x:node=api` section, which owned diagrams the text embeds). `EmbeddedDiagram` adds "Full screen" and, for an owned one, "Edit diagram" (no "Open diagram"), both `components/docs/DiagramOverlay.tsx`, `DiagramDoc` over the window. `DocView` sends an owned diagram's own link to its page at that section; `MarkdownPage` scrolls to the block and passes the selection down through `embed-focus.ts`'s context, read by `useDocEmbeds`. `components/docs/UnusedDiagrams.tsx` lists those the text no longer embeds, under the page and the editor.
 
 ## Docs and diagrams (`components/docs/`, docs.md §8)
 
@@ -80,6 +81,7 @@ Paths are under `scaffold-web/src/`. Keep a component file under about 150 lines
 - `DocsMain`: with `DocsHome`, All docs, and its `ArchivedCollections`, the archived collections with Restore, over `archived-collections.ts`.
 - `DocView`, `MarkdownPage`, `AssetView` (the reusable file viewer), ...
 - `editor/`: the markdown page editor (D42, D98): `DocEditor` (title, save, conflicts, the Live/Source/Reading switch in `editor-mode.ts`), `MarkdownInput`, `ConflictPanel`, ..., with `drafts.ts` (the kept drafts and their uploads) and `save-draft.ts` (the save).
+  - `InsertDiagram`: Insert diagram, `api.createPageDiagram` (`embed: false`), its embed put in by the editor handle's `insertBlock` at `block-insert.ts`'s place.
   - `MarkdownInput` lazily loads `LiveEditor` (CodeMirror 6, its own chunk; keep every `@codemirror` import behind it). The draft is the one source of the text: edits are written to it, and its own rewrites come back as `live/text-change.ts`'s smallest change, kept out of undo (and a new base resets it), so undo never restores text the draft replaced. `EditorLoadBoundary` falls back to a plain textarea if the chunk fails to load.
   - `live/`: the live preview, one piece per file. Each in-line piece is a `NodeDecorator` table by syntax node (`headings`, `emphasis`, `links`, `lists`, `code-blocks`, `quotes`, `images`), combined in `live-preview.ts` and run by `inline-decorations.ts`. Syntax shows only where `reveal.ts` says the cursor is.
   - Blocks drawn over their lines (`tables.ts`, `embeds.ts`) are `BlockWidgetSource`s registered with `blockWidgets.of(...)` (`block-widgets.ts`). A new block (diagram or task section) is one more source. Images, embeds and tables render through the app's `Markdown` in `markdown-widget.tsx`.

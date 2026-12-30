@@ -38,3 +38,10 @@
 .kept-text { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .kept-text header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .kept-text textarea { display: block; width: 100%; box-sizing: border-box; height: 160px; border: 0; resize: vertical; padding: 10px 12px; background: transparent; color: var(--text-2); font: 12.5px/1.5 var(--mono); }
+
+/* ---------- the editor's Insert diagram (DOCS-20) ---------- */
+.insert-diagram > summary { list-style: none; }
+.insert-diagram > summary::-webkit-details-marker { display: none; }
+.insert-diagram .menu.insert-diagram-form { left: auto; right: 0; min-width: 260px; padding: 10px; gap: 8px; }
+.insert-diagram-form label { display: flex; flex-direction: column; gap: 4px; }
+.insert-diagram-actions { display: flex; justify-content: flex-end; gap: 6px; }

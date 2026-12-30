@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, type RefObject } from "react";
 import { AuthRequired } from "../../../api";
 import { rememberAsset } from "../../../hooks/useAssetEmbeds";
 import type { DraftSession } from "./drafts";
@@ -15,6 +15,8 @@ interface Props {
   mode?: "live" | "source";
   /** An upload's request found the sign-in expired. */
   onAuthRequired: () => void;
+  /** Filled with the loaded editor's handle, for the page editor's Insert (null while it loads). */
+  handle?: RefObject<EditorHandle | null>;
 }
 
 /**
@@ -25,8 +27,9 @@ interface Props {
  * file picker. The uploads belong to the draft (DraftSession.addFiles), so they finish into it
  * even if the editor is left meanwhile.
  */
-export function MarkdownInput({ session, mode = "live", onAuthRequired }: Props) {
-  const handle = useRef<EditorHandle | null>(null);
+export function MarkdownInput({ session, mode = "live", onAuthRequired, handle: outer }: Props) {
+  const own = useRef<EditorHandle | null>(null);
+  const handle = outer ?? own;
   // A failed import stays failed in its lazy(), so trying again takes a new one.
   const [attempt, setAttempt] = useState(0);
   const LiveEditor = useMemo(() => lazy(loadEditor), [attempt]);
