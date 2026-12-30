@@ -19,3 +19,4 @@
 .unused-diagrams { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--border); }
 .unused-diagrams h2 { font-size: 14px; margin: 0 0 4px; }
 .unused-diagram-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: -4px; }
+.diagram-overlay:focus { outline: none; }

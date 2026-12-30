@@ -6,6 +6,9 @@ import { linkHref } from "../../links";
 import { Markdown } from "../../util";
 import { matchHeadings, renderedHeadings } from "./heading-anchors";
 
+/** How long the scroll to a section follows its target's size changes as the page lays out. */
+const SETTLE_MS = 4000;
+
 interface Props {
   content: string;
   /** The page's headings with their section slugs, in order (get_doc's outline). */
@@ -48,7 +51,8 @@ export function MarkdownPage({ content, outline, uri, section }: Props) {
   const block = useMemo(() => parseBlockSection(section), [section]);
 
   // Scrolls to the section, and again as embedded images, videos and diagrams above it load and push
-  // it down (or, for a block, as its diagram is drawn), until the reader scrolls themselves. Only
+  // it down (or, for a block, as its diagram is drawn, for a few seconds), until the reader scrolls,
+  // types, clicks or touches. Only
   // when the page or the section changes: a live reload after someone else's edit keeps the reader
   // where they are.
   useLayoutEffect(() => {
@@ -66,10 +70,15 @@ export function MarkdownPage({ content, outline, uri, section }: Props) {
     const where: ScrollIntoViewOptions = { block: block ? "center" : "start" };
     first?.scrollIntoView(where);
     const follow = () => find()?.scrollIntoView(where);
+    // Sizes settle while the page and its diagrams lay out; a later change (a live reload, a saved
+    // diagram edit) mustn't pull the reader back.
     const resized = new ResizeObserver(follow);
     resized.observe(root);
+    const settled = setTimeout(() => resized.disconnect(), SETTLE_MS);
     const stop = () => {
+      clearTimeout(settled);
       resized.disconnect();
+      window.removeEventListener("pointerdown", stop, true);
       root.removeEventListener("load", follow, true);
       root.removeEventListener("loadedmetadata", follow, true);
       window.removeEventListener("wheel", stop);
@@ -79,6 +88,7 @@ export function MarkdownPage({ content, outline, uri, section }: Props) {
     root.addEventListener("load", follow, true);
     root.addEventListener("loadedmetadata", follow, true);
     window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("pointerdown", stop, true);
     window.addEventListener("keydown", stop);
     window.addEventListener("touchmove", stop, { passive: true });
     return stop;

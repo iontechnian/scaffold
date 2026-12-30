@@ -1,5 +1,5 @@
 import type { DiagramDocument, DiagramEditorHandle } from "@scaffold/diagram-web";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { AuthRequired } from "../../api";
 import DiagramDoc from "./DiagramDoc";
@@ -57,25 +57,29 @@ export function DiagramOverlay({ diagram, editing: startEditing, editable, secti
       setEditing(false);
       return stored;
     }
-    return window.confirm("Your last diagram changes aren't saved yet (the toolbar says why). Leave them anyway?") ? saved : undefined;
+    if (!window.confirm("Your last diagram changes aren't saved yet (the toolbar says why). Leave them anyway?")) return undefined;
+    setEditing(false);
+    return saved;
   };
   const close = async () => {
     const result = await finishEditing();
     if (result !== undefined) onClose(result);
   };
-  const closeRef = useRef(close);
-  closeRef.current = close;
-
-  useEffect(() => {
-    if (editing) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && void closeRef.current();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [editing]);
+  const dialog = useRef<HTMLDivElement>(null);
+  // Focus moves into the overlay, so its keys are its own: Escape here never reaches the page or a task drawer under it.
+  useEffect(() => dialog.current?.focus(), []);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    // In the editor, Escape belongs to the canvas (clearing the selection).
+    if (e.key === "Escape" && !editing) {
+      e.preventDefault();
+      void close();
+    }
+  };
 
   return createPortal(
-    // Its events stay here: a key or click in it isn't also the page editor's (Ctrl+S) or the embed's.
-    <div className="diagram-overlay" role="dialog" aria-modal="true" aria-label={`Diagram: ${diagram.title}`} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
+    // Its events stay here: a key or click in it isn't also the page editor's (Ctrl+S), a drawer's (Escape) or the embed's.
+    <div className="diagram-overlay" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Diagram: ${diagram.title}`} onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
       <header className="diagram-overlay-head">
         <h2>{diagram.title}</h2>
         {editable && (

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { api, AuthRequired, type DocPage } from "../api";
 import { EmbedBoundary } from "../components/docs/EmbedBoundary";
 import { cachedEmbedDoc } from "../doc-embed-cache";
-import { embedBlockIds } from "../diagram-blocks";
+import { blockNames, embedBlocks, type EmbedBlock } from "../diagram-blocks";
 import { EMBED_ATTR, embedTarget } from "../doc-embeds";
 import { EmbedFocus } from "../embed-focus";
 
@@ -31,8 +31,8 @@ interface Slot {
   el: HTMLDivElement;
   uri: string;
   caption: string;
-  /** Its block id on the page (docs.md §10.1). */
-  block: string;
+  /** Its block on the page (docs.md §10.1). */
+  block: EmbedBlock;
   page: DocPage;
 }
 
@@ -41,7 +41,7 @@ interface Placeholder {
   key: string;
   uri: string;
   caption: string;
-  block: string;
+  block: EmbedBlock;
 }
 
 /**
@@ -51,19 +51,18 @@ interface Placeholder {
 function placeholders(root: HTMLElement | null): Placeholder[] {
   const seen = new Map<string, number>();
   const hosts = [...(root?.querySelectorAll<HTMLElement>(`span[${EMBED_ATTR}]`) ?? [])];
-  const blocks = embedBlockIds(hosts.map((host) => host.getAttribute(EMBED_ATTR)!));
+  const blocks = embedBlocks(hosts.map((host) => host.getAttribute(EMBED_ATTR)!));
   return hosts.map((host, i) => {
     const uri = host.getAttribute(EMBED_ATTR)!;
     const n = seen.get(uri) ?? 0;
     seen.set(uri, n + 1);
-    host.dataset.block = blocks[i]!;
+    host.dataset.block = blocks[i]!.id;
     return { host, key: `${uri} ${n}`, uri, caption: host.dataset.caption ?? "", block: blocks[i]! };
   });
 }
 
-/** Whether a deep link's block names this drawn diagram: by its block id, or by the doc's id or slug (its first embed). */
-const focused = (focus: { block: string } | null, s: Slot) =>
-  !!focus && (s.block === focus.block || (!/-\d+$/.test(s.block) && (focus.block === s.page.id || focus.block === s.page.slug)));
+/** Whether a deep link's block names this drawn diagram. */
+const focused = (focus: { block: string } | null, s: Slot) => !!focus && blockNames(focus.block, s.block, s.page);
 
 /** Shows `el` in the placeholder in place of its link (hidden, not removed, so `detach` can bring it back). */
 function attach(host: HTMLElement, el: HTMLElement) {
@@ -153,4 +152,4 @@ export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: str
   );
 }
 
-const sameSlot = (a: Slot | undefined, b: Slot) => !!a && a.el === b.el && a.caption === b.caption && a.block === b.block && a.page === b.page;
+const sameSlot = (a: Slot | undefined, b: Slot) => !!a && a.el === b.el && a.caption === b.caption && a.block.id === b.block.id && a.block.first === b.block.first && a.page === b.page;

@@ -1,3 +1,4 @@
+import { marked, type Tokens } from "marked";
 import type { DocPage } from "./api/types";
 import { embedTarget } from "./doc-embeds";
 
@@ -20,20 +21,36 @@ export function ownedDiagrams(page: DocPage): OwnedDiagram[] {
   return Array.isArray(page.diagrams) ? (page.diagrams as OwnedDiagram[]) : [];
 }
 
+/** An embed's block on the page: its id, and whether it is the first embed of its target (not a repeat). */
+export interface EmbedBlock {
+  id: string;
+  first: boolean;
+}
+
 /**
- * Each embed's block id, in page order (docs.md §10.1): the link's target as written (`doc_...` or
+ * Each embed's block, in page order (docs.md §10.1): the link's target as written (`doc_...` or
  * the slug), with `-2`, `-3`, ... on repeats of the same target. (The server also skips a number
  * another block already has; that rare case isn't repeated here.)
  */
-export function embedBlockIds(uris: readonly string[]): string[] {
+export function embedBlocks(uris: readonly string[]): EmbedBlock[] {
   const seen = new Map<string, number>();
   return uris.map((uri) => {
     const base = embedTarget(uri)?.doc ?? uri;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return n === 1 ? base : `${base}-${n}`;
+    return { id: n === 1 ? base : `${base}-${n}`, first: n === 1 };
   });
 }
+
+/** Each embed's block id, in page order (`embedBlocks`). */
+export const embedBlockIds = (uris: readonly string[]): string[] => embedBlocks(uris).map((b) => b.id);
+
+/**
+ * Whether a deep link's block names an embed: by its block id, or, for the first embed of the doc
+ * (a repeat is told apart by its place, not by a `-N` its slug may end in), by the doc's id or slug.
+ */
+export const blockNames = (block: string, embed: EmbedBlock, doc: { id: string; slug: string }) =>
+  embed.id === block || (embed.first && (block === doc.id || block === doc.slug));
 
 const BLOCK = "block=";
 
@@ -48,12 +65,6 @@ export function parseBlockSection(section: string | undefined): { block: string;
   return colon < 0 ? { block: rest, fragment: null } : { block: rest.slice(0, colon), fragment: rest.slice(colon + 1) || null };
 }
 
-/** Whether a block id (`doc_x`, `doc_x-2`, `slug`) is one of the doc's, given its id and slug. */
-export function blockOfDoc(block: string, doc: { id: string; slug?: string }): boolean {
-  const base = block.replace(/-\d+$/, "");
-  return block === doc.id || base === doc.id || (!!doc.slug && (block === doc.slug || base === doc.slug));
-}
-
 /**
  * Where an owned diagram's own link opens: its page, at the diagram's block, carrying a `#node=` or
  * `#edge=` along (null for a standalone diagram).
@@ -64,9 +75,16 @@ export function ownerRoute(doc: DocPage, section: string | undefined): { collect
   return { collection: owner.collection, doc: owner.doc, section: blockSection(doc.id, section && /^(node|edge)=/.test(section) ? section : null) };
 }
 
-/** Every `doc://` link the markdown embeds (`![...](doc://...)`). */
+/**
+ * Every `doc://` link the markdown embeds (`![...](doc://...)`), as `marked` reads it: not the
+ * syntax shown in a code block or code span, which the server doesn't count either.
+ */
 export function embeddedDocLinks(content: string): string[] {
-  return [...content.matchAll(/!\[(?:\\.|[^\]\\\n])*\]\(\s*<?(doc:\/\/[^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)].map((m) => m[1]!);
+  const links: string[] = [];
+  marked.walkTokens(marked.lexer(content), (t) => {
+    if (t.type === "image" && /^doc:\/\//.test((t as Tokens.Image).href)) links.push((t as Tokens.Image).href);
+  });
+  return links;
 }
 
 /** The doc id in a stable link (`doc://arch/doc_...`). */

@@ -19,7 +19,10 @@ type Story = StoryObj<typeof meta>;
 /** Full screen: the viewer with its inspector; Close (or Escape) returns to the page. */
 export const FullScreen: Story = {
   play: async ({ args, userEvent }) => {
-    await expect(await screen.findByRole("dialog", { name: "Diagram: Token flow" })).toBeVisible();
+    const dialog = await screen.findByRole("dialog", { name: "Diagram: Token flow" });
+    await expect(dialog).toHaveFocus();
+    // Still closes after a click inside it (its own key handler, not a window listener).
+    await userEvent.click(screen.getByRole("heading", { name: "Token flow" }));
     await userEvent.keyboard("{Escape}");
     await expect(args.onClose).toHaveBeenCalledWith(null);
   },
@@ -27,6 +30,16 @@ export const FullScreen: Story = {
 
 /** At a node a deep link named: selected, its inspector open. */
 export const AtNode: Story = { args: { section: "node=api" } };
+
+/** Escape in the editor belongs to the canvas: the overlay stays open. */
+export const EscapeWhileEditing: Story = {
+  args: { editing: true },
+  play: async ({ args, userEvent }) => {
+    await screen.findByRole("button", { name: "Done" });
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onClose).not.toHaveBeenCalled();
+  },
+};
 
 /** Edit diagram: the editor over the page; Done saves and goes back to viewing. */
 export const Editing: Story = {
