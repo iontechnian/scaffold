@@ -61,9 +61,9 @@ export function taskBlockSummary(view: TaskBlockView): string {
 /** Filter keys the board's filters can show; a filter with any other key (a saved view, a custom field, ...) has no "Open as a list". */
 const ROUTE_KEYS = new Set(["space", "list", "status", "tags", "assignee", "priority", "text", "ready_only", "include_closed", "sort", "limit"]);
 
+// Lists only, as `query_tasks` takes them: the server refuses a bare `status: todo`, so it has no link either.
 const strings = (v: unknown): string[] | null => {
   if (v === undefined) return [];
-  if (typeof v === "string") return [v];
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : null;
 };
 
@@ -72,8 +72,11 @@ const strings = (v: unknown): string[] | null => {
  * (or every space's) tasks with the same list, status, tags, assignee, priority, text, ready and
  * closed filters. Null when the filter holds what the board can't show (a saved view, custom fields,
  * parent, folder, dates), or for an `ids` block. `sort` and `limit` only order and cut the list.
+ * The board is routed by space key, while a block may name its space by key, name or id: the key is
+ * taken from the refs it lists (`tasks`), else the value when it is written as a key (uppercase);
+ * otherwise there is no link, rather than one to an empty board.
  */
-export function taskBlockRoute(filter: Record<string, unknown> | undefined): Partial<Route> | null {
+export function taskBlockRoute(filter: Record<string, unknown> | undefined, tasks: readonly { ref: string }[] = []): Partial<Route> | null {
   if (!filter || Object.keys(filter).some((k) => !ROUTE_KEYS.has(k))) return null;
   const { space, list, assignee, text } = filter;
   const status = strings(filter.status);
@@ -82,6 +85,8 @@ export function taskBlockRoute(filter: Record<string, unknown> | undefined): Par
   if (!status || !tags || !priority) return null;
   if ([space, list, assignee, text].some((v) => v !== undefined && typeof v !== "string")) return null;
   if (list !== undefined && space === undefined) return null; // a list is found by name in its space
+  const key = space === undefined ? undefined : (tasks[0]?.ref.replace(/-\d+$/, "") ?? (/^[A-Z][A-Z0-9]*$/.test(space as string) ? (space as string) : null));
+  if (key === null) return null;
   const filters: UiFilters = {
     ...defaultFilters(),
     assignee: assignee as string | undefined,
@@ -92,8 +97,8 @@ export function taskBlockRoute(filter: Record<string, unknown> | undefined): Par
     ready: filter.ready_only === true,
     closed: filter.include_closed === true,
   };
-  return space
-    ? { view: "space", space: (space as string).toUpperCase(), list: list as string | undefined, task: undefined, saved: undefined, mode: "list", filters }
+  return key
+    ? { view: "space", space: key, list: list as string | undefined, task: undefined, saved: undefined, mode: "list", filters }
     : { view: "all", space: undefined, list: undefined, task: undefined, saved: undefined, mode: "list", filters };
 }
 
@@ -109,7 +114,8 @@ export function yamlScalar(s: string): string {
   return /^[A-Za-z_/][A-Za-z0-9_ ./-]*$/.test(s) && !/ $/.test(s) && !RESERVED.test(s) ? s : JSON.stringify(s);
 }
 
-const yamlList = (xs: string[]) => (xs.length === 1 ? yamlScalar(xs[0]!) : `[${xs.map(yamlScalar).join(", ")}]`);
+/** Always a flow list, even of one: `query_tasks` takes `status`, `tags` and `priority` as lists and refuses a bare scalar. */
+const yamlList = (xs: string[]) => `[${xs.map(yamlScalar).join(", ")}]`;
 
 /** The block's YAML body for what the form holds, with `id` first, so links to it (#block=<id>) are easy to find. */
 export function tasksBlockBody(spec: TaskListSpec, id: string): string {

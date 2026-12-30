@@ -40,7 +40,7 @@ function OpenAsList({ route }: { route: Partial<Route> }) {
  * filter that fails (an unknown space or status), show in place, with the hint.
  */
 export function TaskListBlock({ view, source }: Props) {
-  const route = view && !view.problem ? taskBlockRoute(view.filter) : null;
+  const route = view && !view.problem ? taskBlockRoute(view.filter, view.tasks) : null;
   const open = (ref: string) => followLink(`task://${ref}`);
   return (
     <section className="task-block" aria-label={view?.title ?? "Task list"}>

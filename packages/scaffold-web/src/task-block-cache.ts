@@ -20,7 +20,14 @@ type Resolve = typeof api.resolveBlocks;
  * block's problem, not kept; a 401 rejects, for the sign-in screen.
  */
 export function resolveTaskBlocks(sources: string[], generation: number, resolve: Resolve = api.resolveBlocks): Promise<TaskBlockView[]> {
-  const todo = [...new Set(sources)].filter((s) => cache.get(s)?.generation !== generation);
+  // This call's entries, kept apart from the cache, so trimming the cache below never loses one.
+  const mine = new Map<string, Entry>();
+  const todo: string[] = [];
+  for (const s of new Set(sources)) {
+    const hit = cache.get(s);
+    if (hit?.generation === generation) mine.set(s, hit);
+    else todo.push(s);
+  }
   if (todo.length) {
     const batch = resolve(todo.map((source) => ({ kind: "tasks", source }))).then((r) => r.blocks);
     todo.forEach((source, i) => {
@@ -35,15 +42,19 @@ export function resolveTaskBlocks(sources: string[], generation: number, resolve
           },
         ),
       };
-      cache.delete(source);
-      cache.set(source, entry);
+      mine.set(source, entry);
     });
-    while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
   }
-  return Promise.all(sources.map((s) => cache.get(s)!.view));
+  // Most recently used last, so the oldest go first when the cache is full.
+  for (const [s, entry] of mine) {
+    cache.delete(s);
+    cache.set(s, entry);
+  }
+  while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value!);
+  return Promise.all(sources.map((s) => mine.get(s)!.view));
 }
 
-/** For tests. */
+/** Forgets every read: on sign-in and sign-out (App), since blocks are resolved as the reader; and for tests. */
 export function clearTaskBlockCache(): void {
   cache.clear();
 }

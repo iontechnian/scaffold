@@ -52,7 +52,7 @@ describe("taskBlockView and its summary", () => {
 
 describe("taskBlockRoute", () => {
   it("opens a space's filtered list", () => {
-    expect(taskBlockRoute({ space: "docs", list: "Pages", status: ["todo", "review"], tags: "ui", assignee: "me", priority: "high", include_closed: true, limit: 5 })).toMatchObject({
+    expect(taskBlockRoute({ space: "DOCS", list: "Pages", status: ["todo", "review"], tags: ["ui"], assignee: "me", priority: ["high"], include_closed: true, limit: 5 })).toMatchObject({
       view: "space",
       space: "DOCS",
       list: "Pages",
@@ -65,7 +65,16 @@ describe("taskBlockRoute", () => {
     expect(taskBlockRoute({ tags: ["ui"] })).toMatchObject({ view: "all", space: undefined, filters: { tags: ["ui"], closed: false } });
   });
 
+  it("takes the space's key from the refs listed, as a block may name its space by name or id", () => {
+    expect(taskBlockRoute({ space: "Documentation" }, [task("DOCS-4")])).toMatchObject({ view: "space", space: "DOCS" });
+    expect(taskBlockRoute({ space: "spc_1abc" }, [task("DOCS-4")])).toMatchObject({ space: "DOCS" });
+    // Nothing listed: only a value written as a key is one.
+    expect(taskBlockRoute({ space: "Documentation" })).toBeNull();
+    expect(taskBlockRoute({ space: "docs" })).toBeNull();
+  });
+
   it("has none for what the board can't show", () => {
+    expect(taskBlockRoute({ space: "DOCS", status: "todo" })).toBeNull(); // the server refuses a bare scalar
     expect(taskBlockRoute(undefined)).toBeNull();
     expect(taskBlockRoute({ view: "Mine" })).toBeNull();
     expect(taskBlockRoute({ space: "DOCS", fields: { Area: "UI" } })).toBeNull();
@@ -78,7 +87,8 @@ describe("the Insert form's text", () => {
   it("writes a filter as YAML that reads back the same", () => {
     const body = tasksBlockBody({ kind: "filter", title: "Open UI: now", space: "DOCS", list: "Pages & KB", status: ["To do", "review"], tags: ["ui"], assignee: "me", priority: [], includeClosed: true }, "open-ui");
     expect(body.split("\n")[0]).toBe("id: open-ui");
-    expect(parseDocument(body).toJS()).toEqual({ id: "open-ui", title: "Open UI: now", space: "DOCS", list: "Pages & KB", status: ["To do", "review"], tags: "ui", assignee: "me", include_closed: true });
+    expect(parseDocument(body).toJS()).toEqual({ id: "open-ui", title: "Open UI: now", space: "DOCS", list: "Pages & KB", status: ["To do", "review"], tags: ["ui"], assignee: "me", include_closed: true });
+    expect(body).toContain("tags: [ui]");
   });
 
   it("writes picked refs", () => {
@@ -110,6 +120,14 @@ describe("resolveTaskBlocks", () => {
     expect(resolve.mock.calls[1]![0]).toEqual([{ kind: "tasks", source: "cccc" }]);
     await resolveTaskBlocks(["aa"], 2, resolve);
     expect(resolve).toHaveBeenCalledTimes(3);
+  });
+
+  it("never evicts a block it is about to return when the cache is full", async () => {
+    const resolve = vi.fn(async (blocks: { kind: string; source: string }[]) => answer(blocks));
+    await resolveTaskBlocks(["kept"], 1, resolve);
+    await resolveTaskBlocks(Array.from({ length: 200 }, (_, i) => `draft ${i}`), 1, resolve);
+    const [kept, fresh] = await resolveTaskBlocks(["kept", "new"], 1, resolve);
+    expect([kept!.total, fresh!.total]).toEqual([4, 3]);
   });
 
   it("turns a failed request into each block's problem, and doesn't keep it", async () => {

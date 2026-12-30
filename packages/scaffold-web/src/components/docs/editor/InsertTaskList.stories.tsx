@@ -29,7 +29,7 @@ export const InsertFilter: Story = {
     await userEvent.selectOptions(canvas.getByLabelText("Space"), await canvas.findByRole("option", { name: /WEB · / }));
     await userEvent.click(canvas.getByRole("checkbox", { name: "To Do" }));
     await userEvent.click(canvas.getByRole("button", { name: "Insert" }));
-    await expect(args.onInsert).toHaveBeenCalledWith("```tasks\nid: tasks-2\nspace: WEB\nstatus: To Do\n```");
+    await expect(args.onInsert).toHaveBeenCalledWith("```tasks\nid: tasks-2\nspace: WEB\nstatus: [To Do]\n```");
   },
 };
 
