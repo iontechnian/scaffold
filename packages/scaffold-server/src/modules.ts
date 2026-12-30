@@ -8,7 +8,7 @@ import { Scaffold, envName, readEnv, systemClock, withNeeds, type ComposedServic
 import { SCAFFOLD_SERVER_INFO, selectMcpModules } from "@scaffold/platform-mcp";
 import { RUNNER_PROCESS_SETTINGS, runnerModule } from "@scaffold/runner-core";
 import { runnerMcp } from "@scaffold/runner-mcp";
-import { TaskerSubjectActivity, taskerModule } from "@scaffold/tasker-core";
+import { TaskerSubjectActivity, TaskerTaskList, taskerModule } from "@scaffold/tasker-core";
 import { taskerMcp } from "@scaffold/tasker-mcp";
 
 /**
@@ -21,7 +21,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  *
  * Cross-module ports (decisions.md D38): Docs' attachment enrichers go into Tasker's needs (get_task's
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskerSubjectActivity` into Docs' needs
- * (attach and detach entries in the task's or list's history, D61). Each side matches the other's interface
+ * (attach and detach entries in the task's or list's history, D61), and Tasker's `TaskerTaskList` (`taskList`: a
+ * page's tasks blocks checked and listed as the reader, docs.md §10.2). Each side matches the other's interface
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
  * Docs' needs (`kinds`), which also checks its `#node=` links, and its block kind (`blocks`: a diagram
  * embedded in a page, docs.md §10), so docs-core never imports
@@ -51,7 +52,10 @@ export const serverModules = [
     }),
     mcp: taskerMcp,
   },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds, blocks: diagramBlockKinds }), mcp: docsMcp },
+  {
+    core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), taskList: new TaskerTaskList(), kinds: diagramDocKinds, blocks: diagramBlockKinds }),
+    mcp: docsMcp,
+  },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
   { core: withNeeds(githubModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: githubMcp },
   { core: withNeeds(runnerModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: runnerMcp },

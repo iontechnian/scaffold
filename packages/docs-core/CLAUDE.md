@@ -2,7 +2,7 @@
 
 The layout of `@scaffold/docs-core`. Claude Code loads this file when you work in this package; the rules for the whole repo are in the root `CLAUDE.md`.
 
-`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)), laid out like tasker-core. It depends only on platform-core (and marked, which `embeds.ts` and `blocks.ts` read markdown with) at runtime and reaches Tasker's objects through `platform.links`, never by importing Tasker.
+`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)), laid out like tasker-core. It depends only on platform-core (plus marked, which `embeds.ts` and `blocks.ts` read markdown with, and yaml, which `tasks.block.ts` reads blocks with) at runtime and reaches Tasker's objects through `platform.links` and the ports in `needs.ts`, never by importing Tasker.
 
 ## Entities
 
@@ -25,11 +25,14 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
   - `doc-embeds.ts`: describes a page's embeds as get_doc's `embeds` (D57), with `owner` for an owned doc.
 - `block/`: blocks in markdown pages (docs.md §10, decisions.md D100).
   - `block-kind.ts`: `BlockKind` (match by fence or `embedOf` a doc kind, parse, validate, batched resolve, describe, `searchText`), `BlockKindRegistry` (names, fence words and embedded doc kinds checked), `blockError`.
-  - `block-kinds.ts`: `blockKinds`, built once per list of kinds contributed as `DocsNeeds.blocks`; `docKinds` builds the markdown kind with it (`createMarkdownKind`).
+  - `block-kinds.ts`: `blockKinds`, Docs' `tasks` kind plus the kinds contributed as `DocsNeeds.blocks`, built once per list; `docKinds` builds the markdown kind with it (`createMarkdownKind`).
+  - `tasks.block.ts`: `tasksBlockKind`, a ```` ```tasks ```` fence of YAML (one mapping of plain values: no anchors, aliases, tags or second documents): `query_tasks` filter keys or `ids`, plus `title` and `id`. Checked on save through the port (unknown keys, bad values; names aren't resolved), resolved as the reader (get_doc: at most `GET_DOC_TASKS`, 20, with `more` and a hint; `ids`' unknown refs under `missing`; a failing filter as the block's `error`); without the port, read as `unavailable`.
+  - `task-list.port.ts`: `TaskListPort` (`DocsNeeds.taskList`, Tasker's `TaskerTaskList`: `filterKeys`, `check`, `list(caller, query)`), `bindTaskList` (the container binds it to its scope's root, scope and platform services; the bound `TaskListAccess` reaches block kinds through `DocReadContext`/`DocWriteContext` and the block contexts).
+  - `block.service.ts`: `BlockService` (`svc.services.blocks`), `resolve`: block text (`blocks: [{ kind, source }]`, each answered in order, a source that isn't one block of its kind as an error in place) or a page's stored blocks (`page`), with the tasks blocks' own `limit`; `POST /api/docs/blocks/resolve`, the web's read. `block.shapes.ts`: `resolveBlocksShape`.
   - `blocks.ts`: `findBlocks`, a page's registered fences and doc embeds found with marked's lexer (in lists and quotes too, never in code), each with its offset and line, parsed by its kind; a repeated embed's id gets `-2`, `-3`.
   - `embed-targets.ts`: `findPageBlocks` (embeds' target kinds looked up in one query, then `findBlocks`), `embedTargets`, `embedTarget`, `embedNames`/`embedsDoc` (whether a page's text embeds a doc).
   - `block-validate.ts`: `validateBlocks`, on save (`DocKind.validateContent`): only blocks the write adds or changes, ids unique per page, errors naming the block's line and section.
-  - `block-read.ts`: `resolveBlocks` (one `resolve` per kind, errors kept in place), `blockDto` and `outlineBlock` for get_doc's `blocks` and outline lines.
+  - `block-read.ts`: `resolveBlocks` (one `resolve` per kind, errors kept in place), `blockDto` and `outlineBlock` for get_doc's `blocks` and outline lines. `BlockReadContext.page` is null for text resolved without a page.
   - `block.dto.ts`: `BlockDTO`, `OutlineBlockDTO`.
 - `markdown/`: pure text functions (decisions.md D37).
   - `sections.ts`: headings, outline, one section read or replaced.

@@ -4,6 +4,7 @@ import { blockKinds, NO_BLOCKS } from "../block/block-kinds.js";
 import { blockDto, outlineBlock, resolveBlocks } from "../block/block-read.js";
 import { validateBlocks } from "../block/block-validate.js";
 import { findBlocks } from "../block/blocks.js";
+import { GET_DOC_TASKS } from "../block/tasks.block.js";
 import { findSection, outline, parseSections, replaceSection, type Section, sectionAt, sectionDto } from "../markdown/sections.js";
 import { describeEmbeds } from "./doc-embeds.js";
 import { embedNames, findPageBlocks } from "../block/embed-targets.js";
@@ -47,7 +48,7 @@ export function createMarkdownKind(blocks: BlockKindRegistry): DocKind {
       if (view.block !== undefined) section = blockSection(found, view.block, sections) ?? undefined;
       // The blocks in what is returned: those inside the section read, else all of them.
       const shown = section ? found.filter((b) => b.offset >= section!.start && b.offset < section!.end) : found;
-      const resolved = view.blocks === false || !shown.length ? shown : await resolveBlocks(shown, blocks, { page: { id: row.id, uri: context.uri }, links: context.links, db: context.db });
+      const resolved = view.blocks === false || !shown.length ? shown : await resolveBlocks(shown, blocks, { page: { id: row.id, uri: context.uri }, links: context.links, db: context.db, taskList: context.taskList, maxTasks: GET_DOC_TASKS });
       const diagrams = await ownedDocs(row.id, content, context);
       const extras = async (text: string) => {
         const embeds = await describeEmbeds(text, context);

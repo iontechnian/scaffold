@@ -1,5 +1,6 @@
 import type { SubjectActivityPort } from "./entities/attachment/subject-activity.port.js";
 import type { BlockKind } from "./entities/block/block-kind.js";
+import type { TaskListPort } from "./entities/block/task-list.port.js";
 import type { DocKind } from "./entities/doc/doc-kind.js";
 
 /**
@@ -19,4 +20,9 @@ export interface DocsNeeds {
    * a task's `task_id` and `space_id`, a list's `space_id`; D61). Without it they are logged under the doc or asset only.
    */
   subjectActivity?: SubjectActivityPort;
+  /**
+   * Checks and lists the tasks of a page's tasks blocks as the reader (Tasker's `TaskerTaskList`,
+   * docs.md §10.2). Without it, tasks blocks are kept as text, not checked, and read as unavailable.
+   */
+  taskList?: TaskListPort;
 }

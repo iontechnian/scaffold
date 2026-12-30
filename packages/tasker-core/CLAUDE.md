@@ -83,6 +83,13 @@ A list may be a milestone (`lists.milestone` 0/1 and `lists.due_at`, migration `
 - Routes `GET /api/prompts`, `GET`/`PUT`/`DELETE /api/prompts/:name` in `scaffold-server/src/routes/custom-prompts.ts`; the CLI's `scaffold prompt` in `scaffold-cli/src/commands/prompt.ts`.
 - Writes are admin-only, like playbooks (decisions.md D48), and made with the CLI.
 
+## Tasks blocks in Docs pages
+
+A page's ```` ```tasks ```` blocks (docs/suite/docs.md §10, D100; Docs owns the kind, `docs-core/src/entities/block/tasks.block.ts`) are answered by Tasker:
+- `entities/task/task-list.service.ts`: `TaskListService` (`svc.services.taskLists`): a filter through `TaskQueryService.queryTasks` (so `view` and `me` mean what they mean in `query_tasks`), after checking its statuses (a name in the space, any space without one, or a category; VALIDATION listing them), or `ids` in order with unknown refs as `missing` and archived ones kept, flagged `archived: true`. Also `taskListFilterShape`/`TASK_LIST_FILTER_KEYS` (`queryTasksShape` without `offset` and `include_archived`) and `checkTaskListFilter`, the save-time check (no names resolved).
+- `src/task-list.ts`: `TaskerTaskList`, Docs' `TaskListPort` matched structurally, passed as `DocsNeeds.taskList` in `scaffold-server/src/modules.ts`: builds Tasker's services for the reader's scope (once per caller) and calls `taskLists`, so a block shows only what that reader's `query_tasks` would.
+- HTTP: `POST /api/docs/blocks/resolve` (`scaffold-server/src/routes/doc-blocks.ts`, `svc.services.blocks`); MCP: Docs' instructions describe the syntax.
+
 ## Evidence
 
 `entities/evidence/` (docs/suite/evidence.md, decisions.md D44): structured proof of work on a task. Besides the usual files:

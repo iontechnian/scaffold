@@ -23,14 +23,15 @@
     "@scaffold/platform-core": "0.1.0",
     "kysely": "^0.29.8",
     "marked": "^18.1.3",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@scaffold/tasker-core": "0.1.0",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.15.0",
-    "pg": "^8.23.1",
     "@typescript/native": "npm:typescript@^7.0.2",
+    "pg": "^8.23.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.0"
   }
