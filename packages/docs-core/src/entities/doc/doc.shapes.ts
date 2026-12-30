@@ -64,6 +64,12 @@ export const getDocShape = {
   doc: docRef,
   section: sectionSlug.optional().describe("Return only this section (a heading slug from the outline, e.g. \"setup\"), with its subsections, instead of the outline."),
   full: z.boolean().optional().describe("Return the whole content however long it is. By default a long page returns only its outline."),
+  blocks: z
+    .boolean()
+    .optional()
+    .describe(
+      "false: a cheaper read that doesn't resolve the page's blocks (live content such as a task list or a diagram written in the markdown); the outline and `blocks` then show only each block's kind, id, section and what is written in it. Default true.",
+    ),
 };
 
 export const listDocTreeShape = {

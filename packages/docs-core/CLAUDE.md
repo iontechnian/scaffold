@@ -2,7 +2,7 @@
 
 The layout of `@scaffold/docs-core`. Claude Code loads this file when you work in this package; the rules for the whole repo are in the root `CLAUDE.md`.
 
-`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)), laid out like tasker-core. It depends only on platform-core (and marked, which `embeds.ts` reads markdown with) at runtime and reaches Tasker's objects through `platform.links`, never by importing Tasker.
+`packages/docs-core/src/` (`@scaffold/docs-core`, Docs as a module; see [docs/suite/docs.md](docs/suite/docs.md)), laid out like tasker-core. It depends only on platform-core (and marked, which `embeds.ts` and `blocks.ts` read markdown with) at runtime and reaches Tasker's objects through `platform.links`, never by importing Tasker.
 
 ## Entities
 
@@ -16,11 +16,19 @@ The layout of `@scaffold/docs-core`. Claude Code loads this file when you work i
   - `doc-tree.ts`: positions, moves, cycles, `descendantsOf` (the subtree `delete` removes).
   - `slug.ts`, `doc-link.ts`/`doc-uri.ts`.
   - `doc.links.ts`: the `doc://` resolver for collections and docs, registered on `docsModule.links`.
-  - `doc-kind.ts`: the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`); a kind's optional `fragments` checks the `#fragment` of links to its docs.
+  - `doc-kind.ts`: the `DocKindRegistry` of kinds (`markdown.kind.ts`, `file.kind.ts`, plus kinds other modules supply as `DocsNeeds.kinds` in `needs.ts`); a kind's optional `fragments` checks the `#fragment` of links to its docs, and `validateContent` checks new content on save.
+  - `markdown.kind.ts`: `createMarkdownKind(blocks)`: outline, sections, embeds and blocks (`#block=<id>` reads the section holding it); `markdownKind` is it without block kinds.
   - `doc-kinds.ts`: `docKinds`, builds the kinds once per list for the container and for the `doc://` resolver, which `docsModule.linksWith` builds with them.
   - `doc-search.service.ts`: `search_docs`, `svc.services.docSearch`; `doc-search.dto.ts` its answer (`DocSearchResult`, `DocSearchHit`), `doc-search.shapes.ts` its input (`searchDocsShape`).
   - `doc-content.port.ts`: `DocsContentPort`, Diagram's `DiagramDocsPort`: a doc read and a version-guarded content write on the caller's executor (decisions.md D53).
   - `doc-embeds.ts`: describes a page's embeds as get_doc's `embeds` (D57).
+- `block/`: blocks in markdown pages (docs.md §10, decisions.md D100).
+  - `block-kind.ts`: `BlockKind` (parse, validate, batched resolve, describe), `BlockKindRegistry` (names and fence words checked), `blockError`.
+  - `block-kinds.ts`: `blockKinds`, built once per list of kinds contributed as `DocsNeeds.blocks`; `docKinds` builds the markdown kind with it (`createMarkdownKind`).
+  - `blocks.ts`: `findBlocks`, a page's registered fences found with marked's lexer (in lists and quotes too, never in code), each with its offset and line, parsed by its kind.
+  - `block-validate.ts`: `validateBlocks`, on save (`DocKind.validateContent`): only blocks the write adds or changes, ids unique per page, errors naming the block's line and section.
+  - `block-read.ts`: `resolveBlocks` (one `resolve` per kind, errors kept in place), `blockDto` and `outlineBlock` for get_doc's `blocks` and outline lines.
+  - `block.dto.ts`: `BlockDTO`, `OutlineBlockDTO`.
 - `markdown/`: pure text functions (decisions.md D37).
   - `sections.ts`: headings, outline, one section read or replaced.
   - `search.ts`: search words, escaped `like`, snippets.

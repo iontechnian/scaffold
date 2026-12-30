@@ -37,6 +37,12 @@ export interface DocKind {
    */
   storeLinks?(content: string, context: DocWriteContext): Promise<string>;
   /**
+   * Further checks of content, after `content` and `storeLinks`, inside the write's transaction, on
+   * `create_doc` and on every `update_doc` that changes the content (markdown: the blocks it adds or
+   * changes, docs.md §10.1). `previous` is the stored content (null on create). Throws VALIDATION.
+   */
+  validateContent?(content: string, previous: string | null, context: DocWriteContext): Promise<void>;
+  /**
    * The kind's own fields on `get_doc` (markdown: its outline and content); a wrapped asset is
    * added by the service. `view` asks for part of the content (`section`) or all of it (`full`); a
    * kind without sections ignores it. `context` gives what a kind needs to describe its content
@@ -70,6 +76,8 @@ export interface DocFragment {
 
 /** What `DocKind.read` is given besides the row: where the doc is and how to describe its links. */
 export interface DocReadContext {
+  /** The doc's id. */
+  id: string;
   /** The doc's readable link, `doc://arch/system-overview`. */
   uri: string;
   /** The scope's link registry (platform.md §5), for describing links the content holds. */
@@ -91,6 +99,10 @@ export interface DocView {
   section?: string;
   /** The whole content, however long. */
   full?: boolean;
+  /** The section holding this block, by its id (a `#block=<id>` link; markdown, docs.md §10.3). */
+  block?: string;
+  /** false: list blocks with only what parsing knows, without resolving their content (a cheap read). */
+  blocks?: boolean;
 }
 
 /** A kind name: lowercase, as stored in `docs.kind` and matched by `get`. */

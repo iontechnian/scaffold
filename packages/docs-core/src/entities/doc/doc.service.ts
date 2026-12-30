@@ -8,6 +8,7 @@ import type { CollectionsTable } from "../collection/collection.table.js";
 import type { DocKind, DocKindRegistry, DocView } from "./doc-kind.js";
 import { sectionSlugOf } from "../markdown/sections.js";
 import { DOC_LINK_FORMS } from "./doc-link.js";
+import { blockFragment } from "./markdown.kind.js";
 import { buildTree, checkMove, descendantsOf, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO } from "./doc.dto.js";
@@ -68,9 +69,13 @@ export class DocService {
       if (view.section !== undefined && sectionSlugOf(view.section) !== sectionSlugOf(fragment)) {
         throw invalid(`"${ref}" names section "${fragment}", but \`section\` is "${view.section}".`, "Name the section once: in the link's #fragment or in `section`.");
       }
-      view = { ...view, section: fragment };
+      const block = blockFragment(fragment);
+      if (block !== null) {
+        if (view.section !== undefined) throw invalid(`"${ref}" names block "${block}", which can't go with \`section\`.`, "Pass either the link's #block=<id> or `section`, not both.");
+        view = { ...view, block };
+      } else view = { ...view, section: fragment };
     }
-    if (view.section !== undefined && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
+    if ((view.section !== undefined || view.block !== undefined) && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
     if (view.section !== undefined) this.sectioned(kind);
     return this.toDto(this.db, col, doc, view);
   }
@@ -121,6 +126,7 @@ export class DocService {
       }
       const assetId = await this.wrappedAsset(trx, kind, input.asset);
       const stored = await this.storeLinks(trx, kind, content);
+      await this.validateContent(trx, kind, stored, null);
       const slug = input.slug !== undefined ? await this.freeSlug(trx, col, input.slug) : uniqueSlug(slugify(title), await this.docs.slugsLike(trx, col.id, slugify(title)));
       const ts = this.clock.now();
       const row: DocsTable = {
@@ -203,6 +209,7 @@ export class DocService {
           next = kind.content(input.content);
         }
         next = await this.storeLinks(trx, kind, next);
+        if (next !== doc.content) await this.validateContent(trx, kind, next, doc.content);
         if (next !== doc.content) [patch.content, changes.content_length] = [next, [doc.content?.length ?? 0, next?.length ?? 0]];
       }
       if (input.archived !== undefined && input.archived !== (doc.archived_at !== null)) {
@@ -285,6 +292,11 @@ export class DocService {
   /** The content with its links in stored form, for a kind that holds links (`DocKind.storeLinks`). */
   private async storeLinks(trx: Db, kind: DocKind, content: string | null): Promise<string | null> {
     return content !== null && kind.storeLinks ? kind.storeLinks(content, { links: this.links, db: asPlatformDb(trx) }) : content;
+  }
+
+  /** The kind's further checks of new content (`DocKind.validateContent`: markdown's blocks). */
+  private async validateContent(trx: Db, kind: DocKind, content: string | null, previous: string | null): Promise<void> {
+    if (content !== null && kind.validateContent) await kind.validateContent(content, previous, { links: this.links, db: asPlatformDb(trx) });
   }
 
   private conflict(shown: string, read: number, expected?: number) {
@@ -370,7 +382,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
-      ...(await kind.read(row, view, { uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
+      ...(await kind.read(row, view, { id: row.id, uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }

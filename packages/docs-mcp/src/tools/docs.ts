@@ -36,11 +36,11 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Read a doc",
       description:
-        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent and version. A markdown page comes with its outline (each heading's section slug, level and size in characters) and, when it is at most 8000 characters, its content; for a longer page, read the sections you need with `section` (or a link ending in #slug, e.g. from search_docs) rather than `full: true`. When the page (or section) embeds other docs with ![caption](doc://...), such as a diagram the web UI draws inline, `embeds` lists each with its `uri`, `kind` and `title` (or `missing: true`); read those with get_doc (a diagram with get_diagram). A file doc comes with its `asset` (media type, size, content_url); docs of other kinds with their own fields (a diagram: its `outline`, as get_diagram returns it, and its `document`). Pass `version` back to update_doc as `expected_version`.",
+        "Read one doc: title, links (`uri` to show, `stable_uri` to store), parent and version. A markdown page comes with its outline (each heading's section slug, level and size in characters) and, when it is at most 8000 characters, its content; for a longer page, read the sections you need with `section` (or a link ending in #slug, e.g. from search_docs) rather than `full: true`. When the page (or section) embeds other docs with ![caption](doc://...), such as a diagram the web UI draws inline, `embeds` lists each with its `uri`, `kind` and `title` (or `missing: true`); read those with get_doc (a diagram with get_diagram). A page can hold blocks, live content written in its markdown (a fenced block whose info string names a block kind): the outline lists each under its section as a one-line `summary`, and `blocks` gives each block in what was returned (`id`, `kind`, `section`, `line` and what it contains, or an `error` in its place); a link ending in #block=<id> reads the section holding that block, and `blocks: false` skips resolving them. A file doc comes with its `asset` (media type, size, content_url); docs of other kinds with their own fields (a diagram: its `outline`, as get_diagram returns it, and its `document`). Pass `version` back to update_doc as `expected_version`.",
       inputSchema: { ...getDocShape, ...actingAsShape },
       annotations: read,
     },
-    run((s, a) => s.services.docs.getDoc(a.doc, undefined, { section: a.section, full: a.full })),
+    run((s, a) => s.services.docs.getDoc(a.doc, undefined, { section: a.section, full: a.full, blocks: a.blocks })),
   );
 
   server.registerTool(
@@ -60,7 +60,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Update a doc",
       description:
-        "Change a doc: title, slug, parent (move), position (reorder), archive, or content by `content` (replace all), `append`, or `section` + `section_content` (replace one section, heading included, leaving the rest of the page as it is). Pass `expected_version` from get_doc so you don't overwrite someone else's edit; on CONFLICT, re-read and merge. Docs have no version history, so replacing content loses the old text.",
+        "Change a doc: title, slug, parent (move), position (reorder), archive, or content by `content` (replace all), `append`, or `section` + `section_content` (replace one section, heading included, leaving the rest of the page as it is). Pass `expected_version` from get_doc so you don't overwrite someone else's edit; on CONFLICT, re-read and merge. Docs have no version history, so replacing content loses the old text. Blocks the edit adds or changes are checked: a bad one is VALIDATION naming its line and section, with a hint listing the valid keys.",
       inputSchema: { ...updateDocShape, ...actingAsShape },
       annotations: write,
     },

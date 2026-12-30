@@ -11,6 +11,7 @@ import { AttachmentService } from "./entities/attachment/attachment.service.js";
 import { CollectionFolders } from "./entities/collection/collection-folders.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
+import { NO_BLOCKS } from "./entities/block/block-kinds.js";
 import { docKinds, NO_KINDS } from "./entities/doc/doc-kinds.js";
 import { DocSearchService } from "./entities/doc/doc-search.service.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
@@ -40,7 +41,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   // An upload's PUT and expiry carry no caller of their own, so they are logged as whoever requested the upload.
   const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
   const assetRepo = new AssetRepository(new UploadExpiry(uploadRepo, activityFor, clock));
-  const kinds = docKinds(needs.kinds ?? NO_KINDS);
+  const kinds = docKinds(needs.kinds ?? NO_KINDS, needs.blocks ?? NO_BLOCKS);
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
 

@@ -150,7 +150,7 @@ Unit tests per service on a Postgres schema of their own (`testDatabaseUrl()`, D
 
 ## 10. Composite pages: blocks in markdown (design, DOCS-15)
 
-**Status: designed, not built** (DOCS-15, decisions.md D100; built by DOCS-17 to DOCS-19 and later web tasks, §10.6). A page can hold more than prose: a diagram drawn for it, or a live list of tasks. It still **stays markdown**. Plain markdown is the "markdown section", and every other kind of section is a **block** written in the markdown text. So `get_doc`'s outline and sections, `search_docs`, `update_doc`'s section edits, conflict diffs and the raw text all keep working, and a new block kind later is a registration, not a new storage format. Two kinds come first: **diagram** (a diagram the page owns) and **tasks** (a list of tasks from a filter or explicit refs). The rule that shapes everything below: an agent reading a page sees what a block **contains**, not only the syntax it was written in.
+**Status: designed; the registry, parsing, validation and `get_doc`'s blocks are built (DOCS-17), the kinds are not** (DOCS-15, decisions.md D100; built by DOCS-17 to DOCS-19 and later web tasks, §10.6). A page can hold more than prose: a diagram drawn for it, or a live list of tasks. It still **stays markdown**. Plain markdown is the "markdown section", and every other kind of section is a **block** written in the markdown text. So `get_doc`'s outline and sections, `search_docs`, `update_doc`'s section edits, conflict diffs and the raw text all keep working, and a new block kind later is a registration, not a new storage format. Two kinds come first: **diagram** (a diagram the page owns) and **tasks** (a list of tasks from a filter or explicit refs). The rule that shapes everything below: an agent reading a page sees what a block **contains**, not only the syntax it was written in.
 
 ### 10.1 Syntax
 
@@ -278,7 +278,11 @@ interface BlockKind {
 
 ### 10.6 Build order
 
-- **DOCS-17**: the registry, parsing, validation on save, `get_doc`'s outline lines, `blocks`, `blocks: false` and `#block=`, with only a test kind.
+- **DOCS-17** (built): the registry, parsing, validation on save, `get_doc`'s outline lines, `blocks`, `blocks: false` and `#block=`, with only a test kind. As built:
+  - Only `match: { fence }` is matched. `embedOf` is in the interface but embeds become blocks in DOCS-18, which knows a target's doc kind.
+  - The outline lists a block under the innermost section holding it; a block before the first heading is only in `blocks` (`section: null`), and `#block=` on it reads the page as a whole.
+  - Two blocks sharing an id are refused only when one of them is new or changed, so an old page stays editable.
+  - `DocKind.validateContent(content, previous, context)` is the save hook; markdown checks its blocks there. `DocReadContext` gained the doc's `id`, which `BlockReadContext.page` passes on.
 - **DOCS-18**: page-owned diagrams (the migration, `create_diagram` `page`, the cascade and refusals, `diagrams`, the `diagram` block kind, `search_docs` over owned diagrams).
 - **DOCS-19**: tasks blocks (the `tasks` kind, `TaskListPort` and Tasker's side of it).
 - **Later, to file**: the web reading view and the resolve route, then the editor's widgets and Insert menu (§10.5).

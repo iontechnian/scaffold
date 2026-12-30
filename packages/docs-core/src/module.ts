@@ -17,7 +17,8 @@ export const docsModule: ScaffoldModule<DocsServices, DocsNeeds> = {
   name: "docs",
   migrations,
   links: [new DocLinkResolver(), new AssetLinkResolver()],
-  // Other modules' kinds check their own `#fragment`s (a diagram's `#node=api`; decisions.md D51).
-  linksWith: (needs) => [new DocLinkResolver(needs.kinds), new AssetLinkResolver()],
+  // Other modules' kinds check their own `#fragment`s (a diagram's `#node=api`; decisions.md D51),
+  // and block kinds let markdown check `#block=<id>` (docs.md §10.1).
+  linksWith: (needs) => [new DocLinkResolver(needs.kinds, needs.blocks), new AssetLinkResolver()],
   createServices: (root, scope, needs, platform) => createDocsServices(docsRoot(root), scope, platform, needs),
 };
