@@ -1,4 +1,5 @@
 import { type Db, invalid, type LinkRegistry, ScaffoldError } from "@scaffold/platform-core";
+import type { TaskListAccess } from "./task-list.port.js";
 
 /**
  * A kind of block in a markdown page (docs/suite/docs.md §10.2, decisions.md D100): a section of a
@@ -91,14 +92,20 @@ export interface ResolvedBlock extends ParsedBlock {
 export interface BlockWriteContext {
   links: LinkRegistry;
   db: Db<any>;
+  /** Tasker's task lists, bound to the caller (`DocsNeeds.taskList`); absent when Tasker isn't loaded. */
+  taskList?: TaskListAccess;
 }
 
 /** What `BlockKind.resolve` is given: the page read, the scope's link registry and the read's executor. */
 export interface BlockReadContext {
-  /** The page's id and readable link. */
-  page: { id: string; uri: string };
+  /** The page's id and readable link; null for block text resolved without a page (the web's resolve of a draft). */
+  page: { id: string; uri: string } | null;
   links: LinkRegistry;
   db: Db<any>;
+  /** Tasker's task lists, bound to the caller (`DocsNeeds.taskList`); absent when Tasker isn't loaded. */
+  taskList?: TaskListAccess;
+  /** The most tasks one tasks block lists here, whatever its `limit` (get_doc: 20); its own `limit` when absent. */
+  maxTasks?: number;
 }
 
 /** A block kind's name or fence word: lowercase, so matching doesn't depend on case. */

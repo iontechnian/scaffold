@@ -12,6 +12,8 @@ import { CollectionFolders } from "./entities/collection/collection-folders.js";
 import { CollectionRepository } from "./entities/collection/collection.repository.js";
 import { CollectionService } from "./entities/collection/collection.service.js";
 import { blockKinds, NO_BLOCKS } from "./entities/block/block-kinds.js";
+import { BlockService } from "./entities/block/block.service.js";
+import { bindTaskList } from "./entities/block/task-list.port.js";
 import { docKinds, NO_KINDS } from "./entities/doc/doc-kinds.js";
 import { DocSearchService } from "./entities/doc/doc-search.service.js";
 import { DocRepository } from "./entities/doc/doc.repository.js";
@@ -42,14 +44,17 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
   const activityFor = (requester: ActorScope) => new ActivityLogger(requester, clock, ids, links);
   const assetRepo = new AssetRepository(new UploadExpiry(uploadRepo, activityFor, clock));
   const kinds = docKinds(needs.kinds ?? NO_KINDS, needs.blocks ?? NO_BLOCKS);
+  // Tasks blocks are checked and read as this scope's caller (docs.md §10.2).
+  const taskList = needs.taskList ? bindTaskList(needs.taskList, { root, scope, platform }) : undefined;
   // Docs' entries carry explicit subjects (`doc://...`), so the logger needs no default.
   const activity = new ActivityLogger(scope, clock, ids, links);
 
   // Services.
   const collections = new CollectionService(db, scope, collectionRepo, new CollectionFolders(links), links, activity, clock, ids);
-  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo, links);
+  const docs = new DocService(db, scope, collectionRepo, docRepo, kinds, activity, clock, ids, assetRepo, links, taskList);
   const assets = new AssetService(db, scope, assetRepo, blobs, activity, clock, ids);
   const docSearch = new DocSearchService(db, collectionRepo, blockKinds(needs.blocks ?? NO_BLOCKS));
+  const blocks = new BlockService(db, docRepo, blockKinds(needs.blocks ?? NO_BLOCKS), links, taskList);
   const uploads = new UploadService(db, scope, assetRepo, uploadRepo, assets, activity, activityFor, clock, ids);
   const attachments = new AttachmentService(db, scope, new AttachmentRepository(), docRepo, assetRepo, links, activity, clock, ids, needs.subjectActivity);
 
@@ -57,6 +62,7 @@ export function createDocsServices(root: DocsRoot, scope: ActorScope, platform: 
     collections,
     docs,
     docSearch,
+    blocks,
     assets,
     uploads,
     attachments,

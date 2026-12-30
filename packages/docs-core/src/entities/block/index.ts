@@ -4,3 +4,7 @@ export { blockKinds } from "./block-kinds.js";
 export { findBlocks } from "./blocks.js";
 export type { BlockDTO, OutlineBlockDTO } from "./block.dto.js";
 export { embedNames, embedsDoc, embedTarget, embedTargets, findPageBlocks, type EmbeddedDoc, type EmbedTarget } from "./embed-targets.js";
+export { BlockService, type ResolveBlocksResult } from "./block.service.js";
+export { MAX_BLOCK_SOURCE, MAX_RESOLVE_BLOCKS, resolveBlocksShape, type ResolveBlocksInput } from "./block.shapes.js";
+export { bindTaskList, type TaskListAccess, type TaskListCaller, type TaskListItem, type TaskListPort, type TaskListQuery, type TaskListResult } from "./task-list.port.js";
+export { DEFAULT_TASK_LIMIT, GET_DOC_TASKS, MAX_TASK_IDS, tasksBlockKind } from "./tasks.block.js";

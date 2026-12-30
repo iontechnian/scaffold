@@ -40,6 +40,7 @@ import { TaskClaimService } from "./entities/task/task-claim.service.js";
 import type { TaskCreateHook, TaskDetailEnricher, TaskQueryExtension, TaskSummaryEnricher, TaskUpdateHook } from "./entities/task/task-extensions.js";
 import { TaskHydrator } from "./entities/task/task-hydrator.js";
 import { TaskQueryService } from "./entities/task/task-query.service.js";
+import { TaskListService } from "./entities/task/task-list.service.js";
 import { TaskWriteService } from "./entities/task/task-write.service.js";
 import { TaskRepository } from "./entities/task/task.repository.js";
 import { ViewQueryFilters } from "./entities/view/view.extensions.js";
@@ -103,6 +104,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
   const folders = new FolderService(db, scope, spaceRepo, folderRepo, listRepo, activity, clock, ids);
   const comments = new CommentService(db, scope, taskRepo, activity, clock, ids);
   const taskQuery = new TaskQueryService(db, scope, taskRepo, spaceRepo, listRepo, hydrator, commentRepo, activityService, queryExtensions, detailEnrichers, clock);
+  const taskLists = new TaskListService(db, taskQuery, taskRepo, spaceRepo, statusRepo, hydrator);
   const taskWrite = new TaskWriteService(
     db,
     scope,
@@ -139,6 +141,7 @@ export function createServices(root: Root, scope: ActorScope, platform: Platform
     lists,
     folders,
     tasks: taskQuery,
+    taskLists,
     taskWrites: taskWrite,
     claims,
     comments,

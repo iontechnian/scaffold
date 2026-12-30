@@ -88,7 +88,7 @@ async function resolveDiagramBlocks(blocks: ParsedBlock[], context: BlockReadCon
     const stored = t ? docs.get(t.id) : undefined;
     if (!t || !stored) return { ...b, content: { uri: written, missing: true } };
     const uri = docUri(t.key, t.slug);
-    const base = { uri, title: t.title, owned: t.owner_id === context.page.id };
+    const base = { uri, title: t.title, owned: context.page !== null && t.owner_id === context.page.id };
     if (stored.doc instanceof Error) return { ...b, content: { ...base, content_problem: stored.doc.message } };
     const doc = stored.doc;
     let outline = diagramOutline(doc, { title: t.title, uri, version: stored.version }, links);

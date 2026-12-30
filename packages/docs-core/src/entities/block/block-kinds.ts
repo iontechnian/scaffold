@@ -1,14 +1,15 @@
 import { type BlockKind, BlockKindRegistry } from "./block-kind.js";
+import { tasksBlockKind } from "./tasks.block.js";
 
 const registries = new WeakMap<readonly BlockKind[], BlockKindRegistry>();
 
 /**
- * Every block kind loaded: those other modules contribute through Docs' needs (`DocsNeeds.blocks`;
- * Docs' own `tasks` kind joins them in DOCS-19). Built and checked once per list, like `docKinds`.
+ * Every block kind loaded: Docs' own `tasks` kind, then those other modules contribute through
+ * Docs' needs (`DocsNeeds.blocks`). Built and checked once per list, like `docKinds`.
  */
 export function blockKinds(contributed: readonly BlockKind[]): BlockKindRegistry {
   let registry = registries.get(contributed);
-  if (!registry) registries.set(contributed, (registry = new BlockKindRegistry(contributed)));
+  if (!registry) registries.set(contributed, (registry = new BlockKindRegistry([tasksBlockKind, ...contributed])));
   return registry;
 }
 

@@ -15,6 +15,7 @@ import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO, OwnedDocCre
 import type { DocRepository, DocWithCollection } from "./doc.repository.js";
 import type { CreateDocInput, CreateOwnedDocInput, DeleteDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
 import { embedsDoc } from "../block/embed-targets.js";
+import type { TaskListAccess } from "../block/task-list.port.js";
 import type { DocsTable } from "./doc.table.js";
 import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
 
@@ -40,6 +41,8 @@ export class DocService {
     private readonly ids: IdGenerator,
     private readonly assets: AssetRepository,
     private readonly links: LinkRegistry,
+    /** Tasker's task lists bound to the caller, which tasks blocks are checked and read with; absent when Tasker isn't loaded. */
+    private readonly taskList?: TaskListAccess,
   ) {}
 
   /** A collection's docs as a tree: titles, slugs, kinds and child counts, no content. */
@@ -447,7 +450,7 @@ export class DocService {
 
   /** The kind's further checks of new content (`DocKind.validateContent`: markdown's blocks). */
   private async validateContent(trx: Db, kind: DocKind, content: string | null, previous: string | null): Promise<void> {
-    if (content !== null && kind.validateContent) await kind.validateContent(content, previous, { links: this.links, db: asPlatformDb(trx) });
+    if (content !== null && kind.validateContent) await kind.validateContent(content, previous, { links: this.links, db: asPlatformDb(trx), taskList: this.taskList });
   }
 
   private conflict(shown: string, read: number, expected?: number) {
@@ -549,7 +552,7 @@ export class DocService {
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
       ...(row.owner_id !== null ? { owner: await this.pageUri(db, row.owner_id, col.key) } : {}),
-      ...(await kind.read(row, view, { id: row.id, uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
+      ...(await kind.read(row, view, { id: row.id, uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db), taskList: this.taskList })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }

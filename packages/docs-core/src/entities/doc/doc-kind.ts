@@ -1,5 +1,6 @@
 import { type Db, invalid, type LinkRegistry, ScaffoldError } from "@scaffold/platform-core";
 import type { DocsTable } from "./doc.table.js";
+import type { TaskListAccess } from "../block/task-list.port.js";
 
 /**
  * A kind of doc (docs/suite/docs.md §2): how its content is checked, what `get_doc` returns for it
@@ -84,6 +85,8 @@ export interface DocReadContext {
   links: LinkRegistry;
   /** The executor the doc was read on (`trx` inside a transaction). */
   db: Db<any>;
+  /** Tasker's task lists bound to the caller, for tasks blocks (docs.md §10.2); absent when Tasker isn't loaded. */
+  taskList?: TaskListAccess;
 }
 
 /** What `DocKind.storeLinks` is given: the scope's link registry and the write's executor. */
@@ -91,6 +94,8 @@ export interface DocWriteContext {
   links: LinkRegistry;
   /** The write's transaction. */
   db: Db<any>;
+  /** Tasker's task lists bound to the caller, which checks tasks blocks' filters; absent when Tasker isn't loaded. */
+  taskList?: TaskListAccess;
 }
 
 /** What part of a doc `get_doc` returns: by default an outline, plus the content when it is short. */

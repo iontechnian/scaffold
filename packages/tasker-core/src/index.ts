@@ -7,6 +7,7 @@ export { migrateToLatest } from "./db/migrate.js";
 export { taskerModule } from "./module.js";
 export type { TaskerNeeds } from "./needs.js";
 export { TaskerSubjectActivity } from "./subject-activity.js";
+export { TaskerTaskList } from "./task-list.js";
 export type { Services, TaskerServices } from "./container.js";
 export type { DB } from "./db/schema.js";
 export * from "./entities/index.js";

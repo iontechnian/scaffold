@@ -40,7 +40,7 @@ const probeKind: BlockKind = {
     resolveCalls.push(blocks.length);
     return blocks.map((b) => {
       const data = b.data as Record<string, string>;
-      return data.fail ? { ...b, error: { code: "NOT_FOUND", message: `Nothing called ${data.fail}.`, hint: "Name something that exists." } } : { ...b, content: { value: data.value, page: context.page.uri } };
+      return data.fail ? { ...b, error: { code: "NOT_FOUND", message: `Nothing called ${data.fail}.`, hint: "Name something that exists." } } : { ...b, content: { value: data.value, page: context.page?.uri } };
     });
   },
   describe(block) {
