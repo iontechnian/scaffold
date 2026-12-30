@@ -77,9 +77,11 @@ export function TaskListBlock({ view, source }: Props) {
                       {t.ref}
                     </a>
                   </td>
-                  <td className="task-block-name">
-                    <span>{t.title}</span>
-                    {t.archived && <span className="chip">archived</span>}
+                  <td>
+                    <div className="task-block-name">
+                      <span>{t.title}</span>
+                      {t.archived && <span className="chip">archived</span>}
+                    </div>
                   </td>
                   <td className="w-status">
                     <span className="status-pill" style={{ background: CATEGORY_COLOR[t.status_category as StatusCategory] ?? CATEGORY_COLOR.todo }}>

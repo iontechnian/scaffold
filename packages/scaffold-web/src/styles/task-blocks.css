@@ -8,6 +8,7 @@
 .task-block-hint { color: var(--text-2); }
 .task-block-missing { color: var(--text-2); }
 .task-block-source { font: 12.5px var(--mono); background: var(--panel-2); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; white-space: pre-wrap; }
+.listview.task-block-list { flex: none; overflow: visible; padding: 0; }
 /* The list view's table, kept over the page's own table rules (docs.css, live-editor.css). */
 .md .task-block table, .cm-md-widget .task-block table { margin: 0; width: 100%; font-size: 13.5px; border-collapse: collapse; }
 .md .task-block td, .cm-md-widget .task-block td { border: 0; border-bottom: 1px solid var(--border); padding: 6px 10px; vertical-align: middle; }
@@ -24,7 +25,7 @@
 .task-block-status.error { color: var(--danger); }
 
 /* the editor's Insert task list */
-.insert-diagram .menu.insert-task-list-form { min-width: 380px; max-width: 440px; }
+.insert-diagram .menu.insert-task-list-form { min-width: 380px; max-width: 440px; max-height: min(640px, calc(100vh - 140px)); }
 .task-list-filter, .task-picker { display: flex; flex-direction: column; gap: 8px; }
 .task-list-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .task-list-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 0; margin: 0; }
