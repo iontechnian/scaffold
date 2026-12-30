@@ -58,8 +58,9 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
   const saved = useSavedViews({ route, overview, space, list, tick, navigate, refresh, onError: setError });
   // Every collection (each sits in its space's tree, SCAFF-6) and the open collection's tree, loaded once here for the sidebar and the main area.
   const collections = useCollections(tick, setError, onAuthRequired);
-  const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, tick, setError, onAuthRequired);
-  const sidebarDocs = useSidebarDocs({ route, tree: docTree, navigate: navigateClean, onChanged: refresh, onError: setError, onAuthRequired });
+  const [showArchivedDocs, setShowArchivedDocs] = useState(false);
+  const docTree = useDocTree(route.view === "docs" ? route.collection : undefined, showArchivedDocs, tick, setError, onAuthRequired);
+  const sidebarDocs = useSidebarDocs({ route, tree: docTree, navigate: navigateClean, onChanged: refresh, onError: setError, onAuthRequired, admin: overview?.you.role === "admin", showArchived: showArchivedDocs, setShowArchived: setShowArchivedDocs });
   const knownTags = useMemo(() => [...new Set(tasks.flatMap((t) => t.tags))].sort(), [tasks]);
 
   const quickAdd = async (title: string) => {
@@ -126,7 +127,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         ) : route.view === "docs" ? (
           <>
             {banner}
-            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} onNewCollection={() => sidebarDocs.docs.newCollection()} onChanged={refresh} onError={setError} />
+            <DocsMain collections={collections} tree={docTree} route={route} navigate={navigate} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} onNewCollection={() => sidebarDocs.docs.newCollection()} onChanged={refresh} onError={setError} docActions={sidebarDocs.docs.docActions} />
           </>
         ) : (
           <>
@@ -188,7 +189,7 @@ export function Workspace({ onAuthRequired, onSignOut }: { onAuthRequired: () =>
         refresh={refresh}
         onAuthRequired={onAuthRequired}
       />
-      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} onAuthRequired={onAuthRequired} />
+      <DocsDialogs modal={sidebarDocs.modal} onClose={sidebarDocs.closeModal} navigate={navigate} onChanged={refresh} spaces={overview?.spaces ?? []} onAuthRequired={onAuthRequired} onDocRemoved={sidebarDocs.docRemoved} />
     </div>
   );
 }

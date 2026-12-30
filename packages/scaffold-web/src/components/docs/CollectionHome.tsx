@@ -22,6 +22,7 @@ export function CollectionHome({ tree, navigate }: { tree: DocTreeDTO | null; na
               <button className="doc-card" onClick={() => open(n)}>
                 <Icon name={n.kind === "file" ? "image" : "doc"} size={16} />
                 <span className="truncate">{n.title}</span>
+                {n.archived && <span className="doc-archived small">archived</span>}
                 {n.child_count > 0 && <span className="muted small">{n.child_count} inside</span>}
               </button>
             </li>

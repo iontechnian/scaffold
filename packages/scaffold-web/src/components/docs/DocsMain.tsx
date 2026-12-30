@@ -2,6 +2,7 @@ import type { CollectionDTO, DocTreeDTO } from "../../api";
 import type { Route } from "../../route";
 import { Icon } from "../../util";
 import { AssetPage } from "./AssetPage";
+import type { DocActions } from "./doc-actions";
 import { CollectionHome } from "./CollectionHome";
 import { DocsHome } from "./DocsHome";
 import { DocView } from "./DocView";
@@ -20,10 +21,12 @@ interface Props {
   /** Reloads the workspace after a change made here (an archived collection restored). */
   onChanged: () => void;
   onError: (message: string) => void;
+  /** Archive, restore and delete the open doc (DOCS-14). */
+  docActions?: DocActions;
 }
 
 /** Docs' main area: an asset, a doc, a collection's page, or every collection, with a header naming where you are. */
-export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired, onNewCollection, onChanged, onError }: Props) {
+export function DocsMain({ collections, tree, route, navigate, replaceRoute, tick, onAuthRequired, onNewCollection, onChanged, onError, docActions }: Props) {
   const collection = collections?.find((c) => c.key === route.collection?.toLowerCase());
 
   return (
@@ -50,7 +53,7 @@ export function DocsMain({ collections, tree, route, navigate, replaceRoute, tic
         {route.asset ? (
           <AssetPage id={route.asset} tick={tick} onAuthRequired={onAuthRequired} />
         ) : route.doc ? (
-          <DocView route={route} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} />
+          <DocView route={route} replaceRoute={replaceRoute} tick={tick} onAuthRequired={onAuthRequired} actions={docActions} />
         ) : route.collection ? (
           <CollectionHome tree={tree} navigate={navigate} />
         ) : (

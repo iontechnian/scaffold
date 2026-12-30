@@ -4,7 +4,9 @@ import { enc, req } from "./client";
 import type { DocPage } from "./types";
 
 export const docApi = {
-  docTree: (collection: string) => req<DocTreeDTO>("GET", `/api/collections/${enc(collection)}/docs`),
+  /** A collection's page tree; `includeArchived` adds archived docs and their subtrees (marked `archived`). */
+  docTree: (collection: string, includeArchived = false) =>
+    req<DocTreeDTO>("GET", `/api/collections/${enc(collection)}/docs${includeArchived ? "?include_archived=true" : ""}`),
   /**
    * One doc by its slug (or id) in a collection, or by id alone, with the whole content: the web view
    * renders all of it and scrolls to a section. File docs come with their asset and a signed content URL.
