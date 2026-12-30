@@ -327,6 +327,20 @@ const GITHUB_TOOLS = ["link_pull_request", "unlink_pull_request"];
 check(GITHUB_TOOLS.every((n) => toolNames.includes(n)), "/mcp lists GitHub's tools");
 await callDocs("link_pull_request", { task: "SMK-1", pull_request: "acme/web#1" }, "VALIDATION");
 
+// Tasks blocks (DOCS-19): a page lists tasks from a filter and by ref, resolved by get_doc as the reader; a bad key is refused on save.
+const taskPage = await callDocs("create_doc", {
+  collection: "smk",
+  title: "Smoke task list",
+  content: "# Work\n\n```tasks\nspace: SMK\ninclude_closed: true\nparent: none\nid: smk-tasks\n```\n\n```tasks\nids: [SMK-1, SMK-999]\n```\n",
+});
+const taskBlocks = (await callDocs("get_doc", { doc: taskPage.uri })).blocks;
+check(
+  taskBlocks?.[0]?.id === "smk-tasks" && taskBlocks[0].total >= 2 && taskBlocks[0].tasks.some((t) => t.ref === "SMK-1" && t.priority === "high"),
+  "get_doc resolves a tasks block's filter to its tasks",
+);
+check(taskBlocks?.[1]?.total === 1 && taskBlocks[1].missing?.join(",") === "SMK-999", "get_doc lists a tasks block's refs, with missing ones");
+await callDocs("update_doc", { doc: taskPage.uri, append: "```tasks\nowner: me\n```" }, "VALIDATION");
+
 // Diagrams (DIAG-4): create one with nodes and an edge, add to it with ops, read it back as an outline.
 const DIAGRAM_TOOLS = ["get_diagram", "create_diagram", "edit_diagram"];
 check(DIAGRAM_TOOLS.every((n) => toolNames.includes(n)), "/mcp lists Diagram's tools");
