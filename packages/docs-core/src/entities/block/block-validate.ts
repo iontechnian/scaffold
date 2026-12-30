@@ -1,7 +1,7 @@
 import { invalid, ScaffoldError } from "@scaffold/platform-core";
 import { parseSections, sectionAt, type Section } from "../markdown/sections.js";
 import type { BlockKindRegistry, BlockWriteContext, ParsedBlock } from "./block-kind.js";
-import { findBlocks } from "./blocks.js";
+import { findPageBlocks } from "./embed-targets.js";
 
 /**
  * Checks the blocks a write adds or changes (docs/suite/docs.md §10.1), on `create_doc` and on
@@ -13,11 +13,11 @@ import { findBlocks } from "./blocks.js";
  */
 export async function validateBlocks(content: string, previous: string | null, registry: BlockKindRegistry, context: BlockWriteContext): Promise<void> {
   if (registry.empty) return;
-  const blocks = findBlocks(content, registry);
+  const blocks = await findPageBlocks(content, registry, context.db);
   if (!blocks.length) return;
   const sections = parseSections(content);
   const stored = new Map<string, number>();
-  for (const b of findBlocks(previous ?? "", registry)) stored.set(keyOf(b), (stored.get(keyOf(b)) ?? 0) + 1);
+  for (const b of await findPageBlocks(previous ?? "", registry, context.db)) stored.set(keyOf(b), (stored.get(keyOf(b)) ?? 0) + 1);
   const changed = new Set<ParsedBlock>();
   for (const b of blocks) {
     const left = stored.get(keyOf(b)) ?? 0;

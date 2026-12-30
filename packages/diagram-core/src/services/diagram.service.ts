@@ -68,6 +68,14 @@ export interface DiagramCreatedDTO {
   version: number;
   /** What it starts with, by label; null when empty. */
   summary: string | null;
+  /** The page that owns it (created with `page`), as its readable link; null for a standalone diagram. */
+  owner: string | null;
+  /** With `page`: the markdown that embeds it, `![Title](doc://arch/doc_...)`. */
+  embed?: string;
+  /** With `page`: whether `embed` was appended to the page. */
+  embedded?: boolean;
+  /** With `page`: the page's version now, its next `expected_version`. */
+  page_version?: number;
 }
 
 /**
@@ -130,15 +138,32 @@ export class DiagramService {
    * the slug and position and logs `doc_created`. One write (decisions.md D55). With `mermaid`, the
    * groups, nodes and edges come from the flowchart (`importMermaid`) and take the same path as
    * given ones: checked as add ops, then placed by auto layout (decisions.md D56).
+   *
+   * With `page`, the diagram is the page's own (docs.md §10.4): Docs' `createOwnedDoc` puts it in
+   * the page's collection under the page, appends its embed (unless `embed` is false) and logs one
+   * entry, "added diagram X to page Y".
    */
   async createDiagram(input: CreateDiagramInput, docs: DiagramDocCreator): Promise<DiagramCreatedDTO> {
-    const { collection, title, parent, slug, mermaid, ...parts } = input;
+    const { collection, title, parent, slug, mermaid, page, embed, expected_version, ...parts } = input;
+    if (page !== undefined) {
+      const given = [collection !== undefined && "`collection`", parent !== undefined && "`parent`", slug !== undefined && "`slug`"].filter(Boolean);
+      if (given.length) {
+        throw invalid(`A diagram for a page goes in the page's collection, under it, with a slug made from the page's; ${given.join(", ")} can't go with \`page\`.`, "Leave them out to draw it for the page, or leave out `page` for a standalone diagram.");
+      }
+    } else {
+      if (collection === undefined) throw invalid("create_diagram needs `collection` (or `page`).", 'Pass `collection` (a key from list_docs, e.g. "arch") for a standalone diagram, or `page` (a page\'s link) to draw it for that page.');
+      if (embed !== undefined || expected_version !== undefined) throw invalid("`embed` and `expected_version` go with `page`.", "Pass `page` to draw the diagram for a page, or leave them out.");
+    }
     if (mermaid !== undefined && (parts.groups?.length || parts.nodes?.length || parts.edges?.length)) {
       throw invalid("create_diagram takes either a Mermaid flowchart or groups, nodes and edges, not both.", "Send `mermaid` alone, then add more with edit_diagram; or leave `mermaid` out.");
     }
     const { content, summary } = await this.newContent(mermaid === undefined ? parts : fromMermaid(mermaid));
-    const doc = await docs.createDoc({ collection, title, parent, slug, kind: "diagram", content });
-    return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary };
+    if (page !== undefined) {
+      const doc = await docs.createOwnedDoc({ page, title, kind: "diagram", content, embed, expected_version });
+      return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary, owner: doc.page, embed: doc.embed, embedded: doc.embedded, page_version: doc.page_version };
+    }
+    const doc = await docs.createDoc({ collection: collection!, title, parent, slug, kind: "diagram", content });
+    return { uri: doc.uri, stable_uri: doc.stable_uri, title: doc.title, version: doc.version, summary, owner: null };
   }
 
   /**

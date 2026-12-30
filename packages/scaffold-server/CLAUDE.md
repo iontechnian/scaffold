@@ -51,7 +51,7 @@ Routes are thin: `routes/<entity>.ts` exports `register<Entity>Routes(app)`, lis
 - `routes/body.ts`: validates JSON bodies against the shared shapes; `routes/query.ts`: query strings (`"true"`/`"false"` become booleans for boolean fields).
 - `routes/claims.ts` (Tasker's group): `POST /api/tasks/:ref/claim` and `/release`, mirroring `claim_task` and `release_task` for the runner (D81 (9)).
 - `routes/links.ts` (platform group): `GET /api/links?uri=...` describes links through the link registry for the web app (titles of a diagram's links, D54).
-- `routes/diagram-ops.ts` (Diagram's group `routes/diagram.ts`): `POST /api/diagrams/:doc/ops` applies the canvas editor's ops through `svc.services.diagrams.applyOps` (D58).
+- `routes/diagram-ops.ts` (Diagram's group `routes/diagram.ts`): `POST /api/diagrams/:doc/ops` applies the canvas editor's ops through `svc.services.diagrams.applyOps` (D58); `routes/diagram-create.ts`: `POST /api/diagrams` creates one (`page` for a page-owned diagram, docs.md §10.4).
 - `session.ts`, `users.ts`, `tokens.ts`, `cli-logins.ts`: see **Auth**.
 - GitHub's group (`routes/github.ts`): `github-connection.ts`, `github-repos.ts`, `github-sync.ts`, `github-backfill.ts`, `pull-requests.ts`; see **GitHub**.
 - The runner group (`routes/runner.ts`): `runners.ts`, `runner-spaces.ts`, `runner-work.ts`, `runs.ts`, `runner-usage.ts`, `runner-questions.ts`, `sandboxes.ts`, `briefings.ts`; see **Runners**.

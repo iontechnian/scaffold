@@ -32,7 +32,7 @@ export async function resolveBlocks(blocks: readonly ParsedBlock[], registry: Bl
 
 /** The parts of a block its kind may not change: where and what it is. */
 function sourceOf(b: ParsedBlock) {
-  return { kind: b.kind, raw: b.raw, body: b.body, info: b.info, offset: b.offset, line: b.line, id: b.id };
+  return { kind: b.kind, raw: b.raw, body: b.body, info: b.info, ...(b.target !== undefined ? { target: b.target } : {}), offset: b.offset, line: b.line, id: b.id };
 }
 
 /** A block as `get_doc` lists it: where it is, then its content, or what parsing knows when unresolved. */

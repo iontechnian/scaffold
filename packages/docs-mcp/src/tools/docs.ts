@@ -72,7 +72,7 @@ export function registerDocTools({ server, run }: McpContext) {
     {
       title: "Delete a doc for good",
       description:
-        "Permanently delete an archived doc and its whole subtree (its children, theirs, ...). Admin only; there is no undo, so archive with update_doc instead unless you were asked to delete. Only an archived doc can be deleted (archive it first with update_doc `archived: true`). A file doc's asset is kept. Attachments and embeds that point at a deleted doc stay and show as missing; its slug is free again. Returns the deleted doc and its descendants.",
+        "Permanently delete an archived doc and its whole subtree (its children, theirs, ...). Admin only; there is no undo, so archive with update_doc instead unless you were asked to delete. Only an archived doc can be deleted (archive it first with update_doc `archived: true`). A file doc's asset is kept. Attachments and embeds that point at a deleted doc stay and show as missing; its slug is free again. Returns the deleted doc and its descendants. The exception is a diagram a page owns (get_doc's `owner`): it goes with its page, and alone only once the page no longer embeds it (get_doc's `diagrams` shows it `used: false`), by anyone who may edit the page, without archiving it first.",
       inputSchema: { ...deleteDocShape, ...actingAsShape },
       annotations: { ...write, destructiveHint: true },
     },

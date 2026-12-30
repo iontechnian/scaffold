@@ -54,6 +54,10 @@ export const updateDocShape = {
   append: z.string().min(1).optional().describe("Appended to the end of the content, after a blank line. Not with `content` or `section`."),
   archived: z.boolean().optional().describe("true hides the doc and its subtree from the tree; false restores it. Its link keeps working."),
   section: sectionSlug.optional().describe("Replace this section (a heading slug from get_doc's outline) with `section_content`. Not with `content` or `append`."),
+  owner: z
+    .null()
+    .optional()
+    .describe("null detaches a diagram its page owns (get_doc's `owner`): it becomes a standalone diagram under the page in the tree, which can then be moved, archived and deleted on its own."),
   section_content: z
     .string()
     .optional()
@@ -90,3 +94,20 @@ export const deleteDocShape = {
 };
 
 export type DeleteDocInput = z.infer<z.ZodObject<typeof deleteDocShape>>;
+
+/**
+ * What `DocService.createOwnedDoc` takes (docs.md §10.4): not a tool's shape of its own, since
+ * `create_diagram` with `page` reaches it through Diagram's `DiagramDocCreator`.
+ */
+export interface CreateOwnedDocInput {
+  /** The owning markdown page, by link, `key/slug` or id. */
+  page: string;
+  title: string;
+  /** The owned doc's kind ("diagram"). */
+  kind: string;
+  content?: string;
+  /** false: don't append the embed to the page (the caller puts the returned `embed` where it wants). */
+  embed?: boolean;
+  /** The page's version, checked before it is changed (CONFLICT otherwise). */
+  expected_version?: number;
+}

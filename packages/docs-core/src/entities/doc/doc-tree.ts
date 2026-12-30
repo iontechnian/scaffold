@@ -37,7 +37,8 @@ export async function checkMove(db: Db, doc: DocsTable, parent: DocsTable): Prom
 
 /**
  * A collection's rows (ordered by position) as a nested tree. Without `includeArchived`, an
- * archived doc and its whole subtree are left out.
+ * archived doc and its whole subtree are left out. Docs a page owns (its diagrams, docs.md §10.4)
+ * are never in it: their page lists them as `diagrams`.
  */
 export function buildTree(collectionKey: string, rows: readonly DocsTable[], includeArchived: boolean): DocNode[] {
   const children = new Map<string | null, DocsTable[]>();
@@ -48,7 +49,7 @@ export function buildTree(collectionKey: string, rows: readonly DocsTable[], inc
   }
   const build = (parentId: string | null): DocNode[] =>
     (children.get(parentId) ?? [])
-      .filter((r) => includeArchived || r.archived_at === null)
+      .filter((r) => r.owner_id === null && (includeArchived || r.archived_at === null))
       .map((r) => {
         const kids = build(r.id);
         return {

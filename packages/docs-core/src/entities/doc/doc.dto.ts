@@ -38,6 +38,8 @@ export interface DocDTO {
   created_at: string;
   updated_at: string;
   archived?: boolean;
+  /** The page that owns this doc (a diagram drawn for it, docs.md §10.4), as its readable link; absent for a standalone doc. */
+  owner?: string;
   [kindField: string]: unknown;
 }
 
@@ -64,3 +66,15 @@ export interface DeleteDocResultDTO {
   /** The doc's descendants, deleted with it (children, their children, ...), in tree order. */
   descendants: DeletedDocDTO[];
 }
+
+/** What `DocService.createOwnedDoc` returns: the new doc (its `owner` the page), and its embed. */
+export type OwnedDocCreatedDTO = DocDTO & {
+  /** The markdown that embeds it, `![Title](doc://arch/doc_...)`: appended to the page unless `embedded` is false. */
+  embed: string;
+  /** Whether `embed` was appended to the page. */
+  embedded: boolean;
+  /** The owning page's readable link. */
+  page: string;
+  /** The page's version after this (bumped when the embed was appended): pass it as the page's next `expected_version`. */
+  page_version: number;
+};

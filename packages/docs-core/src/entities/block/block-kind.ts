@@ -11,8 +11,8 @@ export interface BlockKind {
   readonly name: string;
   /**
    * What makes a block of this kind: a fenced code block whose info string's first word is `fence`
-   * (```` ```tasks ````), or an embed of a doc of kind `embedOf` (`![...](doc://...)`). Only `fence`
-   * is matched for now; embeds are matched once a kind needs them (the diagram kind, DOCS-18).
+   * (```` ```tasks ````), or an embed of a doc of kind `embedOf` (`![...](doc://...)`, the diagram
+   * kind; the target's kind is looked up when the page is read or saved, `embedTargets`).
    */
   readonly match: { fence: string } | { embedOf: string };
   /** One line for agents and the server instructions: what the block shows and how to write one. */
@@ -36,6 +36,12 @@ export interface BlockKind {
    * given unresolved blocks (`get_doc` with `blocks: false`), which carry only what `parse` found.
    */
   describe(block: ResolvedBlock): string;
+  /**
+   * The text `search_docs` matches as part of the page, for a block whose content is its own doc
+   * (a page's owned diagram: its labels and descriptions, docs.md §10.3). Given the doc's stored
+   * content; null when it has none to search.
+   */
+  searchText?(content: string | null): string | null;
 }
 
 /** A block as found in the page's text, before its kind reads it. */
@@ -48,6 +54,8 @@ export interface BlockSource {
   body: string;
   /** A fenced block's info string after the kind's word (```` ```tasks extra ```` gives "extra"). */
   info: string;
+  /** An embed's link as written (`doc://arch/doc_...#node=api`); absent on a fenced block. */
+  target?: string;
   /** Where it starts in the page's content (a string index). */
   offset: number;
   /** Its first line, from 1. */
@@ -109,6 +117,7 @@ export function blockError(error: unknown): BlockError {
 export class BlockKindRegistry {
   private readonly kinds = new Map<string, BlockKind>();
   private readonly fences = new Map<string, BlockKind>();
+  private readonly embeds = new Map<string, BlockKind>();
 
   constructor(kinds: readonly BlockKind[]) {
     for (const kind of kinds) {
@@ -124,6 +133,11 @@ export class BlockKindRegistry {
         const taken = this.fences.get(fence);
         if (taken) throw new ScaffoldError("CONFLICT", `Block kinds "${taken.name}" and "${kind.name}" both match \`\`\`${fence} fences.`, "Give each block kind its own fence word.");
         this.fences.set(fence, kind);
+      } else {
+        const docKind = kind.match.embedOf;
+        const taken = this.embeds.get(docKind);
+        if (taken) throw new ScaffoldError("CONFLICT", `Block kinds "${taken.name}" and "${kind.name}" both match embeds of ${docKind} docs.`, "Give each doc kind one block kind.");
+        this.embeds.set(docKind, kind);
       }
       this.kinds.set(kind.name, kind);
     }
@@ -141,6 +155,21 @@ export class BlockKindRegistry {
   /** The kind whose fence word is this info string's first word (lowercase), if any. */
   byFence(word: string): BlockKind | undefined {
     return this.fences.get(word);
+  }
+
+  /** Whether any kind matches embeds: only then are a page's `doc://` embeds looked at. */
+  get matchesEmbeds(): boolean {
+    return this.embeds.size > 0;
+  }
+
+  /** The kind matching embeds of docs of this doc kind, if any. */
+  byEmbedOf(docKind: string): BlockKind | undefined {
+    return this.embeds.get(docKind);
+  }
+
+  /** The kind that answers for an embed whose target's kind isn't known (a synchronous read of the text alone, `fragments`): the first embed kind. */
+  anyEmbedKind(): BlockKind | undefined {
+    return this.embeds.values().next().value;
   }
 
   /** A kind by name; blocks are only ever made by registered kinds. */

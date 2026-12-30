@@ -1,6 +1,6 @@
 import { Lexer, type Token } from "marked";
 import { children } from "../markdown/embeds.js";
-import { blockError, type BlockKindRegistry, type BlockSource, type ParsedBlock } from "./block-kind.js";
+import { blockError, type BlockKind, type BlockKindRegistry, type BlockSource, type ParsedBlock } from "./block-kind.js";
 
 /** A fenced code block's opening fence (marked keeps it in the token's `raw`); indented code has none. */
 const FENCED = /^ {0,3}(?:`{3,}|~{3,})/;
@@ -11,8 +11,14 @@ const FENCED = /^ {0,3}(?:`{3,}|~{3,})/;
  * `embeddedDocLinks` reads embeds with, so a fence inside a list or a blockquote is a block too,
  * while indented code, code spans and a fence wrapped in a longer fence never are. Only fences whose
  * info string's first word a registered kind matches are blocks (```` ```ts ```` stays code).
+ *
+ * An embed (`![caption](doc://...)`, not inside a link) is a block of the kind matching its target's
+ * doc kind (`match: { embedOf }`), which `targetKind` says by link as written (`embedTargets` looks
+ * them up). Without `targetKind` (a read of the text alone, such as `fragments`), every doc embed
+ * goes to the first embed kind. An embed's id is its kind's (the diagram kind: the link's target);
+ * the same id again on the page gets `-2`, `-3`, ... in page order (docs.md §10.1).
  */
-export function findBlocks(md: string, registry: BlockKindRegistry): ParsedBlock[] {
+export function findBlocks(md: string, registry: BlockKindRegistry, targetKind?: (href: string) => string | undefined): ParsedBlock[] {
   if (registry.empty || !md) return [];
   // marked reads "\r\n" as "\n", so offsets in its text are mapped back to the page's.
   const text = md.replace(/\r\n?/g, "\n");
@@ -51,6 +57,23 @@ export function findBlocks(md: string, registry: BlockKindRegistry): ParsedBlock
       return pos;
     };
     const visit = (token: Token, nested: boolean) => {
+      if (token.type === "link") {
+        // An image inside a link is shown as the link's text, not embedded (as `embeddedDocLinks`).
+        if (nested) locate(token.raw);
+        return;
+      }
+      if (token.type === "image") {
+        const image = token as Token & { href: string };
+        const at = locate(image.raw);
+        const href = image.href.trim();
+        if (at === null || !registry.matchesEmbeds || !href.startsWith("doc://") || href.endsWith("/")) return;
+        const kind = targetKind ? registry.byEmbedOf(targetKind(href) ?? "") : registry.anyEmbedKind();
+        if (!kind) return;
+        const offset = toPage(at);
+        const source: BlockSource = { kind: kind.name, raw: image.raw, body: "", info: "", target: href, offset, line: lineOf(offset) };
+        found.push(parse(kind, source));
+        return;
+      }
       if (token.type === "codespan") {
         if (nested) locate(token.raw);
         return;
@@ -65,14 +88,7 @@ export function findBlocks(md: string, registry: BlockKindRegistry): ParsedBlock
         if (!kind) return;
         const offset = toPage(at);
         const source: BlockSource = { kind: kind.name, raw: code.raw.replace(/\n+$/, ""), body: code.text, info: info.slice(word.length).trim(), offset, line: lineOf(offset) };
-        let parsed: ParsedBlock;
-        try {
-          parsed = kind.parse(source);
-        } catch (error) {
-          // `parse` shouldn't throw; if it does, the block still shows, with the error.
-          parsed = { ...source, id: null, error: blockError(error) };
-        }
-        found.push({ ...parsed, ...source });
+        found.push(parse(kind, source));
         return;
       }
       for (const child of children(token)) visit(child, true);
@@ -80,7 +96,36 @@ export function findBlocks(md: string, registry: BlockKindRegistry): ParsedBlock
     visit(top, false);
     start = end;
   }
-  return found;
+  // A repeated embed's id is numbered: the second gets `-2`, the third `-3`, so only repeats move.
+  // A number whose id another block already has (a slug that itself ends in `-2`) is skipped, so
+  // numbering never makes two blocks share an id.
+  const used = new Set(found.flatMap((b) => (b.id === null ? [] : [b.id])));
+  const seen = new Map<string, number>();
+  return found.map((b) => {
+    if (b.target === undefined || b.id === null) return b;
+    if (!seen.has(b.id)) {
+      seen.set(b.id, 1);
+      return b;
+    }
+    let n = seen.get(b.id)!;
+    let id: string;
+    do id = `${b.id}-${++n}`;
+    while (used.has(id));
+    seen.set(b.id, n);
+    used.add(id);
+    return { ...b, id };
+  });
+}
+
+/** A block as its kind parses it; `parse` shouldn't throw, and if it does the block still shows, with the error. */
+function parse(kind: BlockKind, source: BlockSource): ParsedBlock {
+  let parsed: ParsedBlock;
+  try {
+    parsed = kind.parse(source);
+  } catch (error) {
+    parsed = { ...source, id: null, error: blockError(error) };
+  }
+  return { ...parsed, ...source };
 }
 
 /** Maps an offset in `text` (the page with "\r\n" and "\r" read as "\n") to the same place in `md`. */

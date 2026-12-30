@@ -16,6 +16,7 @@ The layout of `@scaffold/diagram-core`. Claude Code loads this file when you wor
 - `kind.ts`: `diagramKind` and `diagramDocKinds`, the list the composition passes as Docs' `kinds` need (docs-core never imports diagram-core).
   - Content is checked by `parseDiagram` and stored canonical; its node and edge links are checked and stored stable through `storeLinks`, which Docs runs in the write's transaction.
   - `get_doc` returns `document` and its `outline`; a kind's `read` gets a `DocReadContext` with the link registry and may be async (D55).
+- `block.ts`: `diagramBlockKind` and `diagramBlockKinds`, the `diagram` block kind (an embed of a diagram in a page, docs.md §10) the composition passes as Docs' `blocks` need: resolved to title, link, `owned`, counts and the outline cut to `BLOCK_OUTLINE_CHARS`; `searchText` (labels and descriptions) for `search_docs` over a page's owned diagrams.
 - `links/diagram-fragments.ts`: the `#node=`/`#edge=` fragments of `doc://` links, which Docs' resolver calls through the kind.
 
 ## Ops (decisions.md D53)
@@ -39,7 +40,7 @@ The layout of `@scaffold/diagram-core`. Claude Code loads this file when you wor
 
 - `services/diagram.service.ts`: `DiagramService`, `svc.services.diagrams`:
   - `getDiagram`.
-  - `createDiagram`: content from `newContent`, the doc from Docs' `createDoc`, passed in as a `DiagramDocCreator` (`diagram-doc-creator.port.ts`).
+  - `createDiagram`: content from `newContent`, the doc from Docs' `createDoc`, passed in as a `DiagramDocCreator` (`diagram-doc-creator.port.ts`); with `page`, `createOwnedDoc` (the page owns it and gets its embed, docs.md §10.4).
   - `applyOps`, which runs `placeNew` on the result before saving.
 - `services/diagram.shapes.ts`: `getDiagramShape`, `createDiagramShape`.
 - `services/stable-links.ts`: `stableLinks`: links checked through the registry, stored stable, missing ones kept, duplicates dropped; used by `op-links.ts` (`normalizeOpLinks`, for ops) and `document-links.ts` (`normalizeDiagramLinks`, for content written whole).
