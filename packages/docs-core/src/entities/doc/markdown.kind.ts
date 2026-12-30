@@ -6,7 +6,10 @@ import { validateBlocks } from "../block/block-validate.js";
 import { findBlocks } from "../block/blocks.js";
 import { findSection, outline, parseSections, replaceSection, type Section, sectionAt, sectionDto } from "../markdown/sections.js";
 import { describeEmbeds } from "./doc-embeds.js";
-import type { DocKind } from "./doc-kind.js";
+import { embedNames, findPageBlocks } from "../block/embed-targets.js";
+import { embeddedDocLinks } from "../markdown/embeds.js";
+import type { DocKind, DocReadContext } from "./doc-kind.js";
+import { docStableUri, docUri } from "./doc-uri.js";
 
 /** The largest markdown page stored, in characters. Long pages are read by section, but there is still a ceiling. */
 export const MAX_MARKDOWN = 1_000_000;
@@ -39,15 +42,20 @@ export function createMarkdownKind(blocks: BlockKindRegistry): DocKind {
     async read(row, view = {}, context) {
       const content = row.content ?? "";
       const sections = parseSections(content);
-      const found = findBlocks(content, blocks);
+      const found = await findPageBlocks(content, blocks, context.db);
       let section = view.section !== undefined ? findSection(content, view.section, sections) : undefined;
       if (view.block !== undefined) section = blockSection(found, view.block, sections) ?? undefined;
       // The blocks in what is returned: those inside the section read, else all of them.
       const shown = section ? found.filter((b) => b.offset >= section!.start && b.offset < section!.end) : found;
       const resolved = view.blocks === false || !shown.length ? shown : await resolveBlocks(shown, blocks, { page: { id: row.id, uri: context.uri }, links: context.links, db: context.db });
+      const diagrams = await ownedDocs(row.id, content, context);
       const extras = async (text: string) => {
         const embeds = await describeEmbeds(text, context);
-        return { ...(embeds.length ? { embeds } : {}), ...(resolved.length ? { blocks: resolved.map((b) => blockDto(b, sections)) } : {}) };
+        return {
+          ...(embeds.length ? { embeds } : {}),
+          ...(resolved.length ? { blocks: resolved.map((b) => blockDto(b, sections)) } : {}),
+          ...(diagrams.length ? { diagrams } : {}),
+        };
       };
       if (section) {
         const dto = sectionDto(content, section);
@@ -82,6 +90,37 @@ export function createMarkdownKind(blocks: BlockKindRegistry): DocKind {
       };
     },
   };
+}
+
+/** A diagram a page owns, as `get_doc` lists it under `diagrams` (docs.md §10.4). */
+export interface OwnedDiagramDTO {
+  /** Its readable link. */
+  uri: string;
+  /** Its stable link (`doc://arch/doc_...`), what an embed of it writes. */
+  stable_uri: string;
+  title: string;
+  /** Whether the page's text still embeds it; an unused one stays owned until it or the page is deleted. */
+  used: boolean;
+}
+
+/** The docs this page owns (its diagrams), in tree order, each with whether the text still embeds it. */
+async function ownedDocs(pageId: string, content: string, context: DocReadContext): Promise<OwnedDiagramDTO[]> {
+  const rows: { id: string; slug: string; title: string; key: string }[] = await context.db
+    .selectFrom("docs")
+    .innerJoin("collections", "collections.id", "docs.collection_id")
+    .select(["docs.id", "docs.slug", "docs.title", "collections.key"])
+    .where("docs.owner_id", "=", pageId)
+    .orderBy("docs.position")
+    .orderBy("docs.id")
+    .execute();
+  if (!rows.length) return [];
+  const hrefs = embeddedDocLinks(content);
+  return rows.map((r) => ({
+    uri: docUri(r.key, r.slug),
+    stable_uri: docStableUri(r.key, r.id),
+    title: r.title,
+    used: hrefs.some((href) => embedNames(href, r, r.key)),
+  }));
 }
 
 /** The block id a `#block=<id>` fragment names, or null when the fragment names no block. */

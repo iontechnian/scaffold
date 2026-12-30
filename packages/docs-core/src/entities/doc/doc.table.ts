@@ -21,4 +21,9 @@ export interface DocsTable {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  /**
+   * The page that owns this doc (a diagram drawn for it, docs.md §10.4), or null. An owned doc's
+   * `parent_id` is its page too; it is hidden from trees and listed on its page as `diagrams`.
+   */
+  owner_id: string | null;
 }

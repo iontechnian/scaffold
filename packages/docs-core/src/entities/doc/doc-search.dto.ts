@@ -17,6 +17,13 @@ export interface DocSearchHit {
   snippet: string | null;
   version: number;
   updated_at: string;
+  /**
+   * When the page matched only through a diagram it owns (docs.md §10.3): the diagram's block id on
+   * the page (null when the page no longer embeds it); `section` is the section holding the block.
+   */
+  block?: string | null;
+  /** With `block`: the owned diagram that matched, as its readable link (read it with get_diagram). */
+  diagram?: string;
   /** Present (true) for an archived doc, one under an archived parent, or one in an archived collection. */
   archived?: boolean;
 }

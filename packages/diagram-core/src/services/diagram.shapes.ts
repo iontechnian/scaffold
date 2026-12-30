@@ -48,8 +48,23 @@ const diagramContentObject = z.object(diagramContentShape);
 export type DiagramContentInput = z.input<typeof diagramContentObject>;
 
 export const createDiagramShape = {
-  collection: createDocShape.collection.describe('The docs collection to put it in: key (e.g. "arch") or id. list_docs lists them.'),
-  title: z.string().min(1).max(300).describe('The diagram\'s title, e.g. "System overview". Its slug (doc://KEY/<slug>) is made from it unless `slug` is given.'),
+  collection: createDocShape.collection
+    .optional()
+    .describe('The docs collection to put a standalone diagram in: key (e.g. "arch") or id. list_docs lists them. Required unless `page` is given; not with `page`.'),
+  page: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Draw the diagram for this markdown page (its link, "doc://arch/auth-design", or "doc_..."): the page owns it, so it is hidden from the doc tree, listed on the page (get_doc\'s `diagrams`), and archived, restored and deleted with the page. Its embed is appended to the page unless `embed` is false. Not with `collection`, `parent` or `slug`, which come from the page.',
+    ),
+  embed: z.boolean().optional().describe("With `page`: false creates the diagram without appending its embed to the page; put the returned `embed` in the page yourself with update_doc. Default true."),
+  expected_version: z
+    .number()
+    .int()
+    .optional()
+    .describe("With `page`: the page's version (get_doc's `version`); CONFLICT if the page changed since, and nothing is created. The answer's `page_version` is its new version."),
+  title: z.string().min(1).max(300).describe('The diagram\'s title, e.g. "System overview". Its slug (doc://KEY/<slug>) is made from it unless `slug` is given; with `page`, from the page\'s slug and the title ("auth-design-token-flow").'),
   parent: createDocShape.parent,
   slug: createDocShape.slug,
   ...diagramContentShape,

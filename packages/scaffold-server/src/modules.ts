@@ -1,4 +1,4 @@
-import { diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
+import { diagramBlockKinds, diagramDocKinds, diagramModule } from "@scaffold/diagram-core";
 import { diagramMcp } from "@scaffold/diagram-mcp";
 import { AttachmentDetail, AttachmentSummary, DocsAssetPort, DocsContentPort, docsModule } from "@scaffold/docs-core";
 import { docsMcp } from "@scaffold/docs-mcp";
@@ -23,7 +23,8 @@ import { taskerMcp } from "@scaffold/tasker-mcp";
  * `attachments`, summaries' `attachment_count`), and Tasker's `TaskerSubjectActivity` into Docs' needs
  * (attach and detach entries in the task's or list's history, D61). Each side matches the other's interface
  * structurally, so this is where the compiler checks that they fit. Diagram's doc kind goes into
- * Docs' needs (`kinds`), which also checks its `#node=` links, so docs-core never imports
+ * Docs' needs (`kinds`), which also checks its `#node=` links, and its block kind (`blocks`: a diagram
+ * embedded in a page, docs.md §10), so docs-core never imports
  * diagram-core (decisions.md D51), and Docs' `DocsContentPort` into Diagram's (`docs`: diagrams' content
  * is read and written through it, D53). GitHub takes Tasker's `TaskerSubjectActivity` as Docs does (pull
  * request entries in the linked task's history, decisions.md D62), its `SpaceRepoPart` goes into Tasker's
@@ -50,7 +51,7 @@ export const serverModules = [
     }),
     mcp: taskerMcp,
   },
-  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds }), mcp: docsMcp },
+  { core: withNeeds(docsModule, { subjectActivity: new TaskerSubjectActivity(), kinds: diagramDocKinds, blocks: diagramBlockKinds }), mcp: docsMcp },
   { core: withNeeds(diagramModule, { docs: new DocsContentPort() }), mcp: diagramMcp },
   { core: withNeeds(githubModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: githubMcp },
   { core: withNeeds(runnerModule, { subjectActivity: new TaskerSubjectActivity() }), mcp: runnerMcp },

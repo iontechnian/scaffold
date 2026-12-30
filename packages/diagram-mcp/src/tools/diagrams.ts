@@ -23,7 +23,7 @@ export function registerDiagramTools({ server, run }: McpContext) {
     {
       title: "Create a diagram",
       description:
-        "Create a diagram doc in a docs collection, optionally under a parent doc, with the groups, nodes and edges it starts with (each as edit_diagram's add_group, add_node and add_edge take them, without `op`), or with `mermaid`, a Mermaid flowchart to import (a line it can't read is refused, naming the line). Nodes are placed on the canvas for you. Returns its link, version and a summary of what it holds; read it back with get_diagram. Check list_docs first so you don't duplicate an existing diagram.",
+        "Create a diagram doc in a docs collection, optionally under a parent doc, or drawn for a markdown page with `page` (the page owns it: hidden from the doc tree, archived and deleted with the page; its embed, returned as `embed`, is appended to the page unless `embed` is false), with the groups, nodes and edges it starts with (each as edit_diagram's add_group, add_node and add_edge take them, without `op`), or with `mermaid`, a Mermaid flowchart to import (a line it can't read is refused, naming the line). Nodes are placed on the canvas for you. Returns its link, version, `owner` (the page, or null) and a summary of what it holds; read it back with get_diagram. Check list_docs first so you don't duplicate an existing diagram.",
       inputSchema: { ...createDiagramShape, ...actingAsShape },
       annotations: write,
     },

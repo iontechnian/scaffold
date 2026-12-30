@@ -11,9 +11,10 @@ import { DOC_LINK_FORMS } from "./doc-link.js";
 import { blockFragment } from "./markdown.kind.js";
 import { buildTree, checkMove, descendantsOf, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
-import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO } from "./doc.dto.js";
+import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO, OwnedDocCreatedDTO } from "./doc.dto.js";
 import type { DocRepository, DocWithCollection } from "./doc.repository.js";
-import type { CreateDocInput, DeleteDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
+import type { CreateDocInput, CreateOwnedDocInput, DeleteDocInput, ListDocTreeInput, UpdateDocInput } from "./doc.shapes.js";
+import { embedsDoc } from "../block/embed-targets.js";
 import type { DocsTable } from "./doc.table.js";
 import { DOC_SLUG, MAX_SLUG, slugify, uniqueSlug } from "./slug.js";
 
@@ -121,7 +122,7 @@ export class DocService {
         await this.collections.lock(trx, col.id, "share");
         const parent = await this.docs.resolve(trx, input.parent, col);
         if (parent.collection.id !== col.id) throw invalid(`The parent "${input.parent}" is in collection ${parent.collection.key}, not ${col.key}.`, "Pick a parent in the same collection, or omit `parent` for the top level.");
-        this.checkLiveParent(parent.doc);
+        await this.checkLiveParent(trx, parent.doc, col.key);
         parentId = parent.doc.id;
       }
       const assetId = await this.wrappedAsset(trx, kind, input.asset);
@@ -145,6 +146,7 @@ export class DocService {
         created_at: ts,
         updated_at: ts,
         archived_at: null,
+        owner_id: null,
       };
       await trx.insertInto("docs").values(row).execute();
       await this.activity.log(trx, {
@@ -172,6 +174,16 @@ export class DocService {
       if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
       const patch: Partial<DocsTable> = {};
       const changes: Record<string, [unknown, unknown]> = {};
+      // A doc its page owns goes with the page (docs.md §10.4): it is archived and moved only by
+      // archiving or moving the page, unless this write detaches it (`owner: null`).
+      if (doc.owner_id !== null) {
+        if (input.owner === null) {
+          patch.owner_id = null;
+          changes.owner = [await this.pageUri(trx, doc.owner_id, col.key), null];
+        } else if (input.archived === true || input.parent !== undefined || input.position !== undefined) {
+          throw await this.ownedRefusal(trx, doc, col.key, input.archived === true ? "archived on its own" : "moved");
+        }
+      }
       if (input.title !== undefined) {
         const title = this.title(input.title);
         if (title !== doc.title) [patch.title, changes.title] = [title, [doc.title, title]];
@@ -187,7 +199,7 @@ export class DocService {
         if ((parent?.id ?? null) !== doc.parent_id) {
           if (parent) {
             await checkMove(trx, doc, parent);
-            this.checkLiveParent(parent);
+            await this.checkLiveParent(trx, parent, col.key);
           }
           const was = doc.parent_id === null ? null : await trx.selectFrom("docs").select("slug").where("id", "=", doc.parent_id).executeTakeFirst();
           patch.parent_id = parent?.id ?? null;
@@ -247,11 +259,14 @@ export class DocService {
    * decisions.md D99). A file doc's asset stays (it may be used elsewhere; blob GC is a later admin
    * command, docs.md §3). Attachments and embeds that store a deleted doc's link stay and read as
    * missing; its slug is free again. Logs `doc_deleted` under each deleted doc's stable link.
+   *
+   * A diagram its page owns (docs.md §10.4) is the exception: it goes with its page, and alone only
+   * once the page no longer embeds it, by anyone who may edit the page, without being archived first.
    */
   async delete(input: DeleteDocInput, collection?: string): Promise<DeleteDocResultDTO> {
-    requireAdmin(this.scope, "Deleting a doc");
     return this.db.transaction().execute(async (trx) => {
       const found = await this.resolve(trx, input.doc, collection);
+      if (found.doc.owner_id === null) requireAdmin(this.scope, "Deleting a doc");
       // The collection is locked before anything is checked or the tree is read, so no create or move
       // under the subtree can slip in before the DELETE (they lock it too, before reading their parent;
       // D99 (4)), and the doc is read again, current, under the lock.
@@ -259,6 +274,10 @@ export class DocService {
       const { doc, collection: col } = await this.docs.resolve(trx, found.doc.id, found.collection);
       const shown = `${col.key}/${doc.slug}`;
       if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
+      const view = (row: DocsTable): DeletedDocDTO => ({ id: row.id, uri: docUri(col.key, row.slug), stable_uri: docStableUri(col.key, row.id), kind: row.kind, title: row.title });
+      if (doc.owner_id !== null) return { deleted: view(await this.deleteOwned(trx, doc, col)), descendants: [] };
+      // Detached since it was first read: a standalone doc again, under D99's rules.
+      if (found.doc.owner_id !== null) requireAdmin(this.scope, "Deleting a doc");
       if (!doc.archived_at) {
         throw invalid(`Doc ${shown} isn't archived; only an archived doc can be deleted.`, `Archive it first with update_doc (doc: "${docUri(col.key, doc.slug)}", archived: true), then delete it.`);
       }
@@ -286,9 +305,139 @@ export class DocService {
         .where((eb) => eb.or([eb.and([eb("id", "=", doc.id), eb("version", "=", doc.version)]), ...(descendants.length ? [eb("id", "in", ids.slice(1))] : [])]))
         .executeTakeFirst();
       if (Number(removed.numDeletedRows) !== ids.length) throw this.conflict(shown, doc.version);
-      const view = (row: DocsTable): DeletedDocDTO => ({ id: row.id, uri: docUri(col.key, row.slug), stable_uri: docStableUri(col.key, row.id), kind: row.kind, title: row.title });
       return { deleted: view(doc), descendants: descendants.map(view) };
     });
+  }
+
+  /**
+   * Deletes a doc its page owns, alone (docs.md §10.4): only once the page's text no longer embeds
+   * it (the page's row is locked while that is checked, so an edit putting the embed back waits).
+   * It has no children (an owned doc can't be a parent) and no `archived_at` of its own.
+   */
+  private async deleteOwned(trx: Db, doc: DocsTable, col: CollectionsTable): Promise<DocsTable> {
+    const shown = `${col.key}/${doc.slug}`;
+    const page = await trx.selectFrom("docs").selectAll().where("id", "=", doc.owner_id!).forUpdate().executeTakeFirstOrThrow();
+    const pageUri = docUri(col.key, page.slug);
+    if (embedsDoc(page.content ?? "", doc, col.key)) {
+      throw invalid(`${shown} belongs to page ${pageUri}, which still embeds it.`, `Remove its embed from ${pageUri} first (update_doc), or delete the page.`);
+    }
+    await this.activity.log(trx, {
+      subject: docStableUri(col.key, doc.id),
+      action: "doc_deleted",
+      summary: `${this.scope.who} deleted doc ${shown} (${doc.title}) from page ${col.key}/${page.slug}`,
+    });
+    const removed = await trx.deleteFrom("docs").where("id", "=", doc.id).where("version", "=", doc.version).executeTakeFirst();
+    if (Number(removed.numDeletedRows) !== 1) throw this.conflict(shown, doc.version);
+    return doc;
+  }
+
+  /**
+   * Creates a doc owned by a markdown page (a diagram drawn for it, docs.md §10.4; `create_diagram`
+   * with `page`): in the page's collection, under it in the tree but hidden from trees, its slug
+   * `<page slug>-<title slug>` (made unique), and, unless `embed` is false, its embed appended to
+   * the page, all in one transaction. Logs one entry, "added diagram X to page Y".
+   */
+  async createOwnedDoc(input: CreateOwnedDocInput): Promise<OwnedDocCreatedDTO> {
+    const kind = this.kinds.get(input.kind);
+    if (kind.creatable !== true) throw invalid(`Docs of kind "${kind.name}" can't be created.`, kind.creatable.hint);
+    const title = this.title(input.title);
+    const content = kind.content(input.content);
+    // As in createDoc: a slug taken by a concurrent create is picked again once.
+    try {
+      return await this.insertOwnedDoc(input, kind, title, content);
+    } catch (error) {
+      if (!isUniqueViolation(error, DOC_SLUG_INDEX)) throw error;
+    }
+    try {
+      return await this.insertOwnedDoc(input, kind, title, content);
+    } catch (error) {
+      if (!isUniqueViolation(error, DOC_SLUG_INDEX)) throw error;
+      throw new ScaffoldError("CONFLICT", `Another create took the slug for "${title}" on ${input.page} at the same time, twice.`, "Call it again; it picks the next free slug.");
+    }
+  }
+
+  /** One attempt at `createOwnedDoc`, in its own transaction. */
+  private async insertOwnedDoc(input: CreateOwnedDocInput, kind: DocKind, title: string, content: string | null): Promise<OwnedDocCreatedDTO> {
+    const written = await this.db.transaction().execute(async (trx) => {
+      const found = await this.docs.resolve(trx, input.page);
+      // As a create under a parent: the collection is locked before the page is read (D99 (4)).
+      await this.collections.lock(trx, found.collection.id, "share");
+      const { doc: page, collection: col } = await this.docs.resolve(trx, found.doc.id, found.collection);
+      const pageShown = `${col.key}/${page.slug}`;
+      if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or add the diagram to a page in another collection.");
+      if (page.kind !== "markdown") {
+        throw invalid(`${docUri(col.key, page.slug)} is a ${page.kind} doc; only a markdown page owns diagrams.`, "Pass a markdown page as `page`, or leave out `page` and pass `collection` (and `parent`) for a standalone diagram.");
+      }
+      if (page.archived_at) throw invalid(`Page ${pageShown} is archived.`, "Unarchive it first with update_doc (archived: false), or pick another page.");
+      if (input.expected_version !== undefined && input.expected_version !== page.version) throw this.conflict(pageShown, page.version, input.expected_version);
+      const stored = await this.storeLinks(trx, kind, content);
+      await this.validateContent(trx, kind, stored, null);
+      const base = slugify(`${page.slug}-${slugify(title)}`);
+      const slug = uniqueSlug(base, await this.docs.slugsLike(trx, col.id, base));
+      const ts = this.clock.now();
+      const row: DocsTable = {
+        id: this.ids.newId("doc"),
+        collection_id: col.id,
+        parent_id: page.id,
+        position: await lastPosition(trx, col.id, page.id),
+        slug,
+        kind: kind.name,
+        title,
+        content: stored,
+        asset_id: null,
+        version: 1,
+        created_by: this.scope.actor.id,
+        updated_by: this.scope.actor.id,
+        created_at: ts,
+        updated_at: ts,
+        archived_at: null,
+        owner_id: page.id,
+      };
+      await trx.insertInto("docs").values(row).execute();
+      const embed = `![${title.replace(/[\\[\]]/g, "\\$&")}](${docStableUri(col.key, row.id)})`;
+      let pageVersion = page.version;
+      const changes: Record<string, [unknown, unknown]> = {};
+      if (input.embed !== false) {
+        const pageKind = this.kinds.of(page);
+        const current = (page.content ?? "").replace(/\s+$/, "");
+        const next = pageKind.content(current ? `${current}\n\n${embed}` : embed);
+        await this.validateContent(trx, pageKind, next, page.content);
+        const updated = await trx
+          .updateTable("docs")
+          .set({ content: next, version: page.version + 1, updated_by: this.scope.actor.id, updated_at: ts })
+          .where("id", "=", page.id)
+          .where("version", "=", page.version)
+          .executeTakeFirst();
+        if (Number(updated.numUpdatedRows) !== 1) throw this.conflict(pageShown, page.version);
+        pageVersion = page.version + 1;
+        changes.page_version = [page.version, pageVersion];
+        changes.page_content_length = [page.content?.length ?? 0, next?.length ?? 0];
+      }
+      await this.activity.log(trx, {
+        subject: docStableUri(col.key, row.id),
+        action: "doc_created",
+        summary: `${this.scope.who} added ${kind.name} ${col.key}/${slug} (${title}) to page ${pageShown}${input.embed === false ? " (not embedded)" : ""}`,
+        ...(Object.keys(changes).length ? { changes } : {}),
+      });
+      return { col, row, embed, embedded: input.embed !== false, page: docUri(col.key, page.slug), pageVersion };
+    });
+    const dto = await this.reply(written);
+    return { ...dto, embed: written.embed, embedded: written.embedded, page: written.page, page_version: written.pageVersion };
+  }
+
+  /** The readable link of the page that owns a doc. */
+  private async pageUri(db: Db, ownerId: string, key: string): Promise<string> {
+    const page = await db.selectFrom("docs").select("slug").where("id", "=", ownerId).executeTakeFirst();
+    return page ? docUri(key, page.slug) : `doc://${key}/${ownerId}`;
+  }
+
+  /** Why a doc its page owns can't be archived or moved on its own. */
+  private async ownedRefusal(db: Db, doc: DocsTable, key: string, what: string) {
+    const page = await this.pageUri(db, doc.owner_id!, key);
+    return invalid(
+      `${key}/${doc.slug} belongs to page ${page}, so it can't be ${what}.`,
+      `It belongs to ${page}: archive, move or delete the page, or detach it with update_doc (doc: "${docUri(key, doc.slug)}", owner: null).`,
+    );
   }
 
   /** The content with its links in stored form, for a kind that holds links (`DocKind.storeLinks`). */
@@ -360,8 +509,13 @@ export class DocService {
     return row ? toAssetDto(row) : null;
   }
 
-  private checkLiveParent(parent: DocsTable) {
+  /** A doc may go under this parent: not archived, and not a doc a page owns (docs.md §10.4), which can't have children. */
+  private async checkLiveParent(db: Db, parent: DocsTable, key: string) {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
+    if (parent.owner_id !== null) {
+      const page = await this.pageUri(db, parent.owner_id, key);
+      throw invalid(`The parent "${parent.slug}" is a diagram owned by page ${page}, so nothing can go under it.`, `Put it under the page itself (parent: "${page}"), or detach the diagram first with update_doc owner: null.`);
+    }
   }
 
   /**
@@ -394,6 +548,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
+      ...(row.owner_id !== null ? { owner: await this.pageUri(db, row.owner_id, col.key) } : {}),
       ...(await kind.read(row, view, { id: row.id, uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
