@@ -8,6 +8,8 @@ export interface TaskListItem {
   status_category: string;
   assignees: string[];
   priority: string | null;
+  /** `ids` only: the task is archived (filters leave archived tasks out, as `query_tasks` does). */
+  archived?: true;
 }
 
 /** What a tasks block asks for: a filter (`query_tasks`' keys, `view` included) with how many to list, or refs in order. */

@@ -161,6 +161,16 @@ describe("get_doc with tasks blocks", () => {
     expect(b!.more).toBeUndefined();
   });
 
+  it("keeps an archived task an ids block names, flagged archived, while a filter leaves it out", async () => {
+    const { s } = await open();
+    await s.taskWrites.updateTask({ task: "WEB-1", archived: true });
+    const doc = await s.docs.createDoc({ collection: "arch", title: "P", content: page(tasks("ids: [WEB-1, WEB-2]"), tasks("space: WEB\ntags: [ui]")) });
+    const [ids, filter] = blocksOf(await s.docs.getDoc(doc.id));
+    expect(ids!.tasks).toEqual([expect.objectContaining({ ref: "WEB-1", archived: true }), expect.not.objectContaining({ archived: expect.anything() })]);
+    expect((ids!.tasks as { ref: string }[])[1]!.ref).toBe("WEB-2");
+    expect(filter).toMatchObject({ total: 1, tasks: [{ ref: "WEB-2" }] });
+  });
+
   it("starts from a saved view and gives an unknown status, list or view as the block's error", async () => {
     const { s } = await open();
     await s.views.createView({ name: "UI", space: "WEB", filters: { tags: ["ui"] } });

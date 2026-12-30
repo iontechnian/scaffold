@@ -28,6 +28,8 @@ export interface TaskListItem {
   status_category: string;
   assignees: string[];
   priority: string | null;
+  /** `ids` only: the task is archived (filters leave archived tasks out, as `query_tasks` does). */
+  archived?: true;
 }
 
 export type TaskListQuery = { filter: Record<string, unknown>; limit: number } | { ids: string[] };
@@ -57,7 +59,7 @@ export function checkTaskListFilter(filter: Record<string, unknown>): void {
 /**
  * Tasks blocks' lists (docs.md §10.2, `svc.services.taskLists`), what Docs' `TaskListPort` runs as
  * the reader: a filter through `query_tasks`' own query (`view` included) after checking its space
- * and statuses, or refs in order with those that name no task reported as missing. Reads only.
+ * and statuses, or refs in order with those that name no task reported as missing and archived ones flagged `archived: true`. Reads only.
  */
 export class TaskListService {
   constructor(
@@ -110,6 +112,7 @@ export class TaskListService {
           .where((eb) => eb.or(pairs.map((p) => eb.and([eb("s.key", "=", p.key), eb("t.number", "=", p.number)]))))
           .execute()) as TaskRow[])
       : [];
+    const archived = new Set(rows.filter((r) => r.archived_at !== null).map((r) => r.id));
     const byRef = new Map((await this.hydrator.hydrate(this.db, rows)).map((s) => [s.ref, s]));
     const tasks: TaskListItem[] = [];
     const missing: string[] = [];
@@ -118,7 +121,8 @@ export class TaskListService {
       if (seen.has(ref)) continue;
       seen.add(ref);
       const s = byRef.get(ref);
-      if (s) tasks.push(toItem(s));
+      // A ref the page names stays listed when archived, flagged so it doesn't read as live.
+      if (s) tasks.push(archived.has(s.id) ? { ...toItem(s), archived: true } : toItem(s));
       else missing.push(ref);
     }
     return { total: tasks.length, tasks, ...(missing.length ? { missing } : {}) };
