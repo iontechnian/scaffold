@@ -23,7 +23,7 @@ The layout of `@scaffold/diagram-web`. Claude Code loads this file when you work
 - `selection.ts`.
 - `fragment.ts`: `#node=`/`#edge=` to a selection and back; also the `./fragment` subpath, for the app's link table.
 - `styles/diagram.css`: exported as `@scaffold/diagram-web/diagram.css`, imported by the web app's `styles.css`; it brings React Flow's styles.
-- `embed/`: a diagram embedded in a page (`DiagramEmbed`, sized by `embed-size.ts`; styles `@scaffold/diagram-web/embed.css`; D57).
+- `embed/`: a diagram embedded in a page (`DiagramEmbed`, sized by `embed-size.ts`, the app's own caption controls in `actions`; styles `@scaffold/diagram-web/embed.css`; D57).
 
 ## Editor (decisions.md D58)
 

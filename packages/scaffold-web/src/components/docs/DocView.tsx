@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { DiagramDocument, DiagramEditorHandle } from "@scaffold/diagram-web";
 import { api, AuthRequired, type DocPage } from "../../api";
 import type { Route } from "../../route";
+import { ownedDiagrams, ownerRoute } from "../../diagram-blocks";
 import { timeAgo } from "../../util";
 import { AssetView } from "./AssetView";
 import type { DocActions } from "./doc-actions";
@@ -9,6 +10,7 @@ import { DocHeaderActions } from "./DocHeaderActions";
 import { DocEditor } from "./editor/DocEditor";
 import { draftFor, hasWork } from "./editor/drafts";
 import { MarkdownPage } from "./MarkdownPage";
+import { UnusedDiagrams } from "./UnusedDiagrams";
 
 // The canvas brings React Flow (and, for unplaced nodes, ELK): loaded only when a diagram is opened.
 const DiagramDoc = lazy(() => import("./DiagramDoc"));
@@ -47,6 +49,10 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired, actions }: 
     api.doc(ref, route.collection).then(
       (d) => {
         if (!live) return;
+        // A diagram a page owns is part of that page (docs.md §10.4): its link opens the page at it,
+        // a #node= or #edge= selected there (DOCS-20).
+        const owner = ownerRoute(d, route.section);
+        if (owner) return replaceRoute(owner);
         loaded.current = { doc: d, tick };
         setDoc(d);
         setError(null);
@@ -125,7 +131,10 @@ export function DocView({ route, replaceRoute, tick, onAuthRequired, actions }: 
         </div>
       </header>
       {doc.viewer === "markdown" ? (
-        doc.content ? <MarkdownPage content={doc.content} outline={Array.isArray(doc.outline) ? doc.outline : []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>
+        <>
+          {doc.content ? <MarkdownPage content={doc.content} outline={Array.isArray(doc.outline) ? doc.outline : []} uri={doc.uri} section={route.section} /> : <p className="muted">This page is empty.</p>}
+          <UnusedDiagrams key={doc.id} diagrams={ownedDiagrams(doc)} content={doc.content ?? ""} onAuthRequired={onAuthRequired} />
+        </>
       ) : doc.viewer === "file" ? (
         doc.asset ? <AssetView asset={doc.asset} /> : <div className="banner error">This file doc's asset no longer exists.</div>
       ) : diagram ? (
