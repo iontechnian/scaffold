@@ -2,6 +2,8 @@ import { chunk, type LinkResolver, type LinkTarget, type ParsedLink } from "@sca
 import type { Db } from "../../shared/db.js";
 import { collectionUri } from "../collection/collection-key.js";
 import type { DocFragment, DocKind, DocKindRegistry } from "./doc-kind.js";
+import type { BlockKind } from "../block/block-kind.js";
+import { NO_BLOCKS } from "../block/block-kinds.js";
 import { docKinds, NO_KINDS } from "./doc-kinds.js";
 import { type DocTarget, parseDocLink } from "./doc-link.js";
 import { docStableUri, docUri } from "./doc-uri.js";
@@ -29,7 +31,10 @@ import { docStableUri, docUri } from "./doc-uri.js";
 export class DocLinkResolver implements LinkResolver {
   readonly schemes = ["doc"] as const;
 
-  constructor(private readonly contributed: readonly DocKind[] = NO_KINDS) {}
+  constructor(
+    private readonly contributed: readonly DocKind[] = NO_KINDS,
+    private readonly blocks: readonly BlockKind[] = NO_BLOCKS,
+  ) {}
 
   parse(uri: string): ParsedLink {
     return parseDocLink(uri).link;
@@ -65,7 +70,7 @@ export class DocLinkResolver implements LinkResolver {
         const doc = t.type === "path" ? docByPath.get(`${t.key}/${t.slug}`) : docById.get(t.id);
         return !doc || (t.type === "path-id" && doc.key !== t.key) ? undefined : doc;
       };
-      const kinds = docKinds(this.contributed);
+      const kinds = docKinds(this.contributed, this.blocks);
       const checksFragments = (kind: string) => kinds.names().includes(kind) && kinds.get(kind).fragments !== undefined;
       const fragmentsOf = await this.fragments(
         db,

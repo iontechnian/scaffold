@@ -1,4 +1,5 @@
 import { notFound } from "@scaffold/platform-core";
+import type { OutlineBlockDTO } from "../block/block.dto.js";
 import { slugify, uniqueSlug } from "../doc/slug.js";
 
 /**
@@ -26,6 +27,8 @@ export interface OutlineEntry {
   level: number;
   /** The section's length in characters, subsections included. */
   size: number;
+  /** The blocks directly in this section (not its subsections'), each as one line (docs.md §10.3). */
+  blocks?: OutlineBlockDTO[];
 }
 
 /** One section as `get_doc` with `section` returns it. */

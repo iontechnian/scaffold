@@ -1,7 +1,7 @@
 import { Lexer, type Token } from "marked";
 
 /** Tokens a container holds: a block's or inline's `tokens`, a list's `items`, a table's cells. */
-function children(token: Token): Token[] {
+export function children(token: Token): Token[] {
   const t = token as Token & { tokens?: Token[]; items?: Token[]; header?: { tokens: Token[] }[]; rows?: { tokens: Token[] }[][] };
   return [
     ...(t.tokens ?? []),

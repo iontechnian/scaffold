@@ -8,6 +8,7 @@ import type { CollectionsTable } from "../collection/collection.table.js";
 import type { DocKind, DocKindRegistry, DocView } from "./doc-kind.js";
 import { sectionSlugOf } from "../markdown/sections.js";
 import { DOC_LINK_FORMS } from "./doc-link.js";
+import { blockFragment } from "./markdown.kind.js";
 import { buildTree, checkMove, descendantsOf, lastPosition } from "./doc-tree.js";
 import { docStableUri, docUri } from "./doc-uri.js";
 import type { DeleteDocResultDTO, DeletedDocDTO, DocDTO, DocTreeDTO } from "./doc.dto.js";
@@ -68,9 +69,13 @@ export class DocService {
       if (view.section !== undefined && sectionSlugOf(view.section) !== sectionSlugOf(fragment)) {
         throw invalid(`"${ref}" names section "${fragment}", but \`section\` is "${view.section}".`, "Name the section once: in the link's #fragment or in `section`.");
       }
-      view = { ...view, section: fragment };
+      const block = blockFragment(fragment);
+      if (block !== null) {
+        if (view.section !== undefined) throw invalid(`"${ref}" names block "${block}", which can't go with \`section\`.`, "Pass either the link's #block=<id> or `section`, not both.");
+        view = { ...view, block };
+      } else view = { ...view, section: fragment };
     }
-    if (view.section !== undefined && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
+    if ((view.section !== undefined || view.block !== undefined) && view.full) throw invalid("Pass either `section` or `full`, not both.", "Use `section` for one section, or `full: true` for the whole page.");
     if (view.section !== undefined) this.sectioned(kind);
     return this.toDto(this.db, col, doc, view);
   }
@@ -105,8 +110,8 @@ export class DocService {
   }
 
   /** One attempt at `createDoc`, in its own transaction. */
-  private insertDoc(input: CreateDocInput, kind: DocKind, title: string, content: string | null): Promise<DocDTO> {
-    return this.db.transaction().execute(async (trx) => {
+  private async insertDoc(input: CreateDocInput, kind: DocKind, title: string, content: string | null): Promise<DocDTO> {
+    const written = await this.db.transaction().execute(async (trx) => {
       const col = await this.collections.resolve(trx, input.collection);
       if (col.archived_at) throw invalid(`Collection ${col.key} is archived.`, "Unarchive it first (in the web UI), or create the page in another collection.");
       let parentId: string | null = null;
@@ -121,6 +126,7 @@ export class DocService {
       }
       const assetId = await this.wrappedAsset(trx, kind, input.asset);
       const stored = await this.storeLinks(trx, kind, content);
+      await this.validateContent(trx, kind, stored, null);
       const slug = input.slug !== undefined ? await this.freeSlug(trx, col, input.slug) : uniqueSlug(slugify(title), await this.docs.slugsLike(trx, col.id, slugify(title)));
       const ts = this.clock.now();
       const row: DocsTable = {
@@ -146,8 +152,9 @@ export class DocService {
         action: "doc_created",
         summary: `${this.scope.who} created doc ${col.key}/${slug} (${title})`,
       });
-      return this.toDto(trx, col, row);
+      return { col, row };
     });
+    return this.reply(written);
   }
 
   /** Title, slug, parent, position, content (replace or append) and archive, with an optional version check. */
@@ -159,7 +166,7 @@ export class DocService {
     if ((input.section === undefined) !== (input.section_content === undefined)) {
       throw invalid("`section` and `section_content` go together.", "Pass the section's heading slug as `section` and its new markdown, heading included, as `section_content`.");
     }
-    return this.db.transaction().execute(async (trx) => {
+    const written = await this.db.transaction().execute(async (trx) => {
       const { doc, collection: col } = await this.resolve(trx, input.doc, collection);
       const shown = `${col.key}/${doc.slug}`;
       if (input.expected_version !== undefined && input.expected_version !== doc.version) throw this.conflict(shown, doc.version, input.expected_version);
@@ -203,13 +210,14 @@ export class DocService {
           next = kind.content(input.content);
         }
         next = await this.storeLinks(trx, kind, next);
+        if (next !== doc.content) await this.validateContent(trx, kind, next, doc.content);
         if (next !== doc.content) [patch.content, changes.content_length] = [next, [doc.content?.length ?? 0, next?.length ?? 0]];
       }
       if (input.archived !== undefined && input.archived !== (doc.archived_at !== null)) {
         patch.archived_at = input.archived ? this.clock.now() : null;
         changes.archived = [doc.archived_at !== null, input.archived];
       }
-      if (!Object.keys(changes).length) return this.toDto(trx, col, doc);
+      if (!Object.keys(changes).length) return { col, row: doc };
       const row: DocsTable = { ...doc, ...patch, version: doc.version + 1, updated_by: this.scope.actor.id, updated_at: this.clock.now() };
       // Guarded by the version read above, so a concurrent write in between (two appends, or two
       // edits with the same expected_version on Postgres) fails instead of being silently lost.
@@ -229,8 +237,9 @@ export class DocService {
         summary: `${this.scope.who} ${what}`,
         changes,
       });
-      return this.toDto(trx, col, row);
+      return { col, row };
     });
+    return this.reply(written);
   }
 
   /**
@@ -285,6 +294,11 @@ export class DocService {
   /** The content with its links in stored form, for a kind that holds links (`DocKind.storeLinks`). */
   private async storeLinks(trx: Db, kind: DocKind, content: string | null): Promise<string | null> {
     return content !== null && kind.storeLinks ? kind.storeLinks(content, { links: this.links, db: asPlatformDb(trx) }) : content;
+  }
+
+  /** The kind's further checks of new content (`DocKind.validateContent`: markdown's blocks). */
+  private async validateContent(trx: Db, kind: DocKind, content: string | null, previous: string | null): Promise<void> {
+    if (content !== null && kind.validateContent) await kind.validateContent(content, previous, { links: this.links, db: asPlatformDb(trx) });
   }
 
   private conflict(shown: string, read: number, expected?: number) {
@@ -350,6 +364,16 @@ export class DocService {
     if (parent.archived_at) throw invalid(`The parent "${parent.slug}" is archived.`, "Unarchive it first with update_doc, or pick another parent.");
   }
 
+  /**
+   * A write's reply, built after its transaction has committed, on the pool: reading the doc runs
+   * block kinds' `resolve` (other modules' queries), whose failure must not abort the write's
+   * transaction (a failed statement would turn its COMMIT into a rollback) and which shouldn't run
+   * while the write holds the doc's row locks.
+   */
+  private reply({ col, row }: { col: CollectionsTable; row: DocsTable }): Promise<DocDTO> {
+    return this.toDto(this.db, col, row);
+  }
+
   private async toDto(db: Db, col: CollectionsTable, row: DocsTable, view: DocView = {}): Promise<DocDTO> {
     const parent = row.parent_id === null ? null : await db.selectFrom("docs").select("slug").where("id", "=", row.parent_id).executeTakeFirst();
     const kind = this.kinds.of(row);
@@ -370,7 +394,7 @@ export class DocService {
       created_at: row.created_at,
       updated_at: row.updated_at,
       ...(row.archived_at ? { archived: true } : {}),
-      ...(await kind.read(row, view, { uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
+      ...(await kind.read(row, view, { id: row.id, uri: docUri(col.key, row.slug), links: this.links, db: asPlatformDb(db) })),
       ...(kind.wrapsAsset ? { asset: await this.wrapped(db, row.asset_id) } : {}),
     };
   }

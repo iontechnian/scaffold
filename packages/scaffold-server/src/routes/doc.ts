@@ -25,5 +25,5 @@ export function registerDocRoutes(app: App) {
   app.delete("/api/docs/:id", async (c) => c.json(await c.get("svc").services.docs.delete(query(c, deleteDocShape, { doc: c.req.param("id") }))));
 }
 
-/** `?section=<heading slug>` reads one section, `?full=true` the whole page (get_doc's `section` and `full`). */
-const docView = (c: Context) => ({ section: c.req.query("section") || undefined, full: c.req.query("full") === "true" });
+/** `?section=<heading slug>` reads one section, `?full=true` the whole page, `?blocks=false` leaves blocks unresolved (get_doc's `section`, `full` and `blocks`). */
+const docView = (c: Context) => ({ section: c.req.query("section") || undefined, full: c.req.query("full") === "true", ...(c.req.query("blocks") === "false" ? { blocks: false } : {}) });
