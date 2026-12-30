@@ -23,6 +23,9 @@ const emptyFilter = (title?: string): TaskListSpec => ({ kind: "filter", title, 
 export function InsertTaskList({ content, onInsert, onAuthRequired }: Props) {
   const { ref, onKeyDown, run } = useDropdown();
   const [spec, setSpec] = useState<TaskListSpec>(() => emptyFilter());
+  // The form is drawn only while open: it reads the overview and views when it opens, and a closed
+  // <details> would still leave its fields in the page's accessibility tree.
+  const [open, setOpen] = useState(false);
   const ready = specReady(spec);
 
   const submit = (e: FormEvent) => {
@@ -36,39 +39,42 @@ export function InsertTaskList({ content, onInsert, onAuthRequired }: Props) {
     if (kind === spec.kind) return;
     setSpec(kind === "ids" ? { kind: "ids", title: spec.title, ids: [] } : emptyFilter(spec.title));
   };
+  const tab = (kind: TaskListSpec["kind"], label: string) => (
+    <button type="button" role="tab" aria-selected={spec.kind === kind} className={spec.kind === kind ? "on" : ""} onClick={() => setKind(kind)}>
+      {label}
+    </button>
+  );
 
   return (
-    <details className="dropdown insert-diagram insert-task-list" ref={ref} onKeyDown={onKeyDown} onToggle={(e) => e.currentTarget.open && e.currentTarget.querySelector("input")?.focus()}>
+    <details className="dropdown insert-diagram insert-task-list" ref={ref} onKeyDown={onKeyDown} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="btn" title="Add a live list of tasks to this page, at the cursor">
         Insert task list
       </summary>
-      <form className="menu insert-diagram-form insert-task-list-form" onSubmit={submit} aria-label="New task list">
-        <label className="small">
-          Title
-          <input value={spec.title ?? ""} maxLength={200} placeholder="e.g. Open UI work (optional)" onChange={(e) => setSpec({ ...spec, title: e.target.value })} />
-        </label>
-        <div className="segmented" role="tablist" aria-label="List tasks by">
-          <button type="button" role="tab" aria-selected={spec.kind === "filter"} className={spec.kind === "filter" ? "on" : ""} onClick={() => setKind("filter")}>
-            Filter
-          </button>
-          <button type="button" role="tab" aria-selected={spec.kind === "ids"} className={spec.kind === "ids" ? "on" : ""} onClick={() => setKind("ids")}>
-            Pick tasks
-          </button>
-        </div>
-        {spec.kind === "filter" ? (
-          <FilterFields spec={spec} onChange={setSpec} onAuthRequired={onAuthRequired} />
-        ) : (
-          <TaskPicker ids={spec.ids} onChange={(ids) => setSpec({ ...spec, ids })} onAuthRequired={onAuthRequired} />
-        )}
-        <div className="insert-diagram-actions">
-          <button type="button" className="btn" onClick={() => run(() => setSpec(emptyFilter()))}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary" disabled={!ready} title={ready ? undefined : "Pick tasks, or choose at least one filter"}>
-            Insert
-          </button>
-        </div>
-      </form>
+      {open && (
+        <form className="menu insert-diagram-form insert-task-list-form" onSubmit={submit} aria-label="New task list">
+          <label className="small">
+            List title
+            <input autoFocus value={spec.title ?? ""} maxLength={200} placeholder="e.g. Open UI work (optional)" onChange={(e) => setSpec({ ...spec, title: e.target.value })} />
+          </label>
+          <div className="segmented" role="tablist" aria-label="List tasks by">
+            {tab("filter", "Filter")}
+            {tab("ids", "Pick tasks")}
+          </div>
+          {spec.kind === "filter" ? (
+            <FilterFields spec={spec} onChange={setSpec} onAuthRequired={onAuthRequired} />
+          ) : (
+            <TaskPicker ids={spec.ids} onChange={(ids) => setSpec({ ...spec, ids })} onAuthRequired={onAuthRequired} />
+          )}
+          <div className="insert-diagram-actions">
+            <button type="button" className="btn" onClick={() => run(() => setSpec(emptyFilter()))}>
+              Cancel
+            </button>
+            <button type="submit" className="btn primary" disabled={!ready} title={ready ? undefined : "Pick tasks, or choose at least one filter"}>
+              Insert
+            </button>
+          </div>
+        </form>
+      )}
     </details>
   );
 }

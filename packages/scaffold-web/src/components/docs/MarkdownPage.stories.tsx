@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
-import { diagramPage, overviewContent, overviewOutline } from "../../stories/fixtures";
+import { diagramPage, filterBlock, idsBlock, overviewContent, overviewOutline } from "../../stories/fixtures";
+import { clearTaskBlockCache } from "../../task-block-cache";
 import { MarkdownPage } from "./MarkdownPage";
 
 const meta = {
@@ -26,4 +27,18 @@ export const AtSection: Story = { args: { section: "backups" } };
 export const WithEmbeddedDiagram: Story = {
   args: { content: "The services at a glance:\n\n![The system](doc://arch/system-overview)\n\nDetails below.", outline: [] },
   parameters: { api: { doc: () => diagramPage() } },
+};
+
+/** Task-list sections (DOCS-21): each ```tasks block drawn as its live list, resolved as the reader through `api.resolveBlocks`. */
+export const WithTaskLists: Story = {
+  args: {
+    content: "## Open work\n\n```tasks\nid: ui-work\ntitle: UI work\nspace: WEB\ntags: [ui]\n```\n\n## Picked for the launch\n\n```tasks\nid: picked\nids: [WEB-12, WEB-3, WEB-404]\n```",
+    outline: [],
+  },
+  beforeEach: () => clearTaskBlockCache(),
+  parameters: { api: { resolveBlocks: (blocks: { source: string }[]) => ({ blocks: blocks.map((b) => (b.source.includes("ids:") ? idsBlock() : filterBlock())) }) } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText("Not found: WEB-404")).toBeVisible();
+    await expect(canvas.getByRole("link", { name: "Open as a list" })).toBeVisible();
+  },
 };
