@@ -5,6 +5,8 @@ interface Props {
   /** The embedded link, shown instead when the embed fails. */
   uri: string;
   caption: string;
+  /** Shown instead of the link when it fails (a task list falls back to its source). */
+  fallback?: ReactNode;
   children: ReactNode;
 }
 
@@ -26,7 +28,8 @@ export class EmbedBoundary extends Component<Props, { failed: boolean }> {
 
   render() {
     if (!this.state.failed) return this.props.children;
-    const { uri, caption } = this.props;
+    const { uri, caption, fallback } = this.props;
+    if (fallback !== undefined) return fallback;
     // The portal sits outside Markdown's click handler, so the link opens itself.
     const open = (e: MouseEvent<HTMLAnchorElement>) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

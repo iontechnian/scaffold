@@ -7,8 +7,7 @@ import { revealed } from "./reveal";
 
 /**
  * A kind of block the live preview draws in place of its lines while the cursor is outside them
- * (tables.ts, embeds.ts). The way in for the blocks still to come (a diagram or tasks section, a
- * composite page's task list): one file declaring the node it draws and its widget, registered
+ * (tables.ts, embeds.ts, task-blocks.ts). The way in for more blocks: one file declaring the node it draws and its widget, registered
  * with `blockWidgets.of(...)` in live-preview.ts; nothing else changes.
  */
 export interface BlockWidgetSource {
@@ -16,6 +15,8 @@ export interface BlockWidgetSource {
   node: string;
   /** The widget for this node, or null to leave it as text (e.g. a paragraph that isn't only an image). */
   widget(state: EditorState, node: SyntaxNode): WidgetType | null;
+  /** While the cursor is in it, a widget under its last line (a tasks block's one-line status), or null for none. */
+  revealed?(state: EditorState, node: SyntaxNode): WidgetType | null;
 }
 
 export const blockWidgets = Facet.define<BlockWidgetSource>();
@@ -34,7 +35,11 @@ export function buildBlockWidgets(state: EditorState): DecorationSet {
       if (!source) return;
       const from = state.doc.lineAt(ref.from).from;
       const to = state.doc.lineAt(ref.to).to;
-      if (revealed(state, from, to)) return false;
+      if (revealed(state, from, to)) {
+        const below = source.revealed?.(state, ref.node);
+        if (below) out.push(Decoration.widget({ widget: below, block: true, side: 1 }).range(to));
+        return false;
+      }
       const widget = source.widget(state, ref.node);
       if (!widget) return;
       out.push(Decoration.replace({ widget, block: true }).range(from, to));

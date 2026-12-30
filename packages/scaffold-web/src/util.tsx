@@ -3,8 +3,10 @@ import { useRef, type MouseEvent } from "react";
 import type { Priority, StatusCategory } from "./api";
 import { useAssetEmbeds } from "./hooks/useAssetEmbeds";
 import { useDocEmbeds } from "./hooks/useDocEmbeds";
+import { useTaskBlocks } from "./hooks/useTaskBlocks";
 import { followLink } from "./links";
 import { markdownLinks } from "./markdown-links";
+import { taskBlockMarkdown } from "./task-block-markdown";
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -21,6 +23,8 @@ marked.use({
 });
 // task://, space:// and the other schemes in links.ts become links that open in the app.
 marked.use(markdownLinks);
+// ```tasks fences become placeholders where useTaskBlocks draws the live list (docs.md §10.5).
+marked.use(taskBlockMarkdown);
 
 /** A plain click on an app link navigates from the current route; modified clicks keep the browser's behaviour (new tab). */
 function onLinkClick(e: MouseEvent<HTMLDivElement>) {
@@ -29,16 +33,21 @@ function onLinkClick(e: MouseEvent<HTMLDivElement>) {
   if (followLink(a.getAttribute("data-link")!)) e.preventDefault();
 }
 
-/** Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs; embedded diagrams (`![caption](doc://...)`) draw their canvas. */
+/**
+ * Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs; embedded
+ * diagrams (`![caption](doc://...)`) draw their canvas; ```tasks blocks list their tasks.
+ */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   const html = marked.parse(text, { async: false }) as string;
   const ref = useRef<HTMLDivElement>(null);
   useAssetEmbeds(ref, html);
   const diagrams = useDocEmbeds(ref, html);
+  const taskLists = useTaskBlocks(ref, html);
   return (
     <>
       <div ref={ref} className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />
       {diagrams}
+      {taskLists}
     </>
   );
 }

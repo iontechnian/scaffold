@@ -10,6 +10,7 @@ import { ConflictPanel } from "./ConflictPanel";
 import { dropDraft, isDirty, openDraft } from "./drafts";
 import { EDITOR_MODES, type EditorHandle, type EditorMode } from "./editor-mode";
 import { InsertDiagram } from "./InsertDiagram";
+import { InsertTaskList } from "./InsertTaskList";
 import { KeptText } from "./KeptText";
 import { MarkdownInput } from "./MarkdownInput";
 import { saveBlocker, saveDraft } from "./save-draft";
@@ -91,7 +92,7 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
     setConflict(null);
   }
 
-  /** A diagram's embed at the cursor; while the editor is still loading (or failed to), after the text. */
+  /** A diagram's embed or a task list at the cursor; while the editor is still loading (or failed to), after the text. */
   function insertBlock(markdown: string) {
     if (editor.current) return editor.current.insertBlock(markdown);
     setDraft((d) => {
@@ -116,6 +117,7 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
           }} aria-label="Page title" maxLength={300} />
         <div className="doc-editor-actions">
           <InsertDiagram pageId={draft.base.id} onCreated={insertBlock} onAuthRequired={onAuthRequired} />
+          <InsertTaskList content={draft.content} onInsert={insertBlock} onAuthRequired={onAuthRequired} />
           <div className="segmented mode-switch" role="tablist" aria-label="Editor mode">
             {EDITOR_MODES.map((m) => (
               <button key={m.mode} role="tab" aria-selected={mode === m.mode} className={mode === m.mode ? "on" : ""} title={m.title} onClick={() => setMode(m.mode)}>

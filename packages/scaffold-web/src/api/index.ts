@@ -1,6 +1,7 @@
 import { activityApi } from "./activity";
 import { assetApi } from "./assets";
 import { attachmentApi } from "./attachments";
+import { blockApi } from "./blocks";
 import { checklistApi } from "./checklists";
 import { cliLoginApi } from "./cli-logins";
 import { collectionApi } from "./collections";
@@ -52,6 +53,7 @@ export const api = {
   ...fieldApi,
   ...collectionApi,
   ...docApi,
+  ...blockApi,
   ...assetApi,
   ...uploadApi,
   ...attachmentApi,

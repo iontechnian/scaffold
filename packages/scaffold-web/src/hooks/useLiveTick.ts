@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, AuthRequired } from "../api";
+import { refreshTaskBlocks } from "../task-block-refresh";
 
 /** Polls the activity log so changes made by agents (via MCP) show up live. */
 export function useLiveTick(): [number, () => void] {
@@ -28,5 +29,9 @@ export function useLiveTick(): [number, () => void] {
       clearTimeout(timer);
     };
   }, []);
+  // Pages' task lists read their tasks again with every move (docs.md §10.5).
+  useEffect(() => {
+    if (tick) refreshTaskBlocks();
+  }, [tick]);
   return [tick, () => setTick((t) => t + 1)];
 }
