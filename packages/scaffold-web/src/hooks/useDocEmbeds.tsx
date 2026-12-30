@@ -1,9 +1,11 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { api, AuthRequired, type DocPage } from "../api";
 import { EmbedBoundary } from "../components/docs/EmbedBoundary";
 import { cachedEmbedDoc } from "../doc-embed-cache";
+import { embedBlockIds } from "../diagram-blocks";
 import { EMBED_ATTR, embedTarget } from "../doc-embeds";
+import { EmbedFocus } from "../embed-focus";
 
 // Loaded only when a page embeds a diagram, so React Flow and ELK stay out of the main bundle (D54 (3)).
 const EmbeddedDiagram = lazy(() => import("../components/docs/EmbeddedDiagram"));
@@ -29,6 +31,8 @@ interface Slot {
   el: HTMLDivElement;
   uri: string;
   caption: string;
+  /** Its block id on the page (docs.md §10.1). */
+  block: string;
   page: DocPage;
 }
 
@@ -37,18 +41,29 @@ interface Placeholder {
   key: string;
   uri: string;
   caption: string;
+  block: string;
 }
 
-/** The placeholders in the rendered html, each keyed by its link and its count among the same link. */
+/**
+ * The placeholders in the rendered html, each keyed by its link and its count among the same link,
+ * with its block id, also set as `data-block` so a deep link to the block can scroll to it.
+ */
 function placeholders(root: HTMLElement | null): Placeholder[] {
   const seen = new Map<string, number>();
-  return [...(root?.querySelectorAll<HTMLElement>(`span[${EMBED_ATTR}]`) ?? [])].map((host) => {
+  const hosts = [...(root?.querySelectorAll<HTMLElement>(`span[${EMBED_ATTR}]`) ?? [])];
+  const blocks = embedBlockIds(hosts.map((host) => host.getAttribute(EMBED_ATTR)!));
+  return hosts.map((host, i) => {
     const uri = host.getAttribute(EMBED_ATTR)!;
     const n = seen.get(uri) ?? 0;
     seen.set(uri, n + 1);
-    return { host, key: `${uri} ${n}`, uri, caption: host.dataset.caption ?? "" };
+    host.dataset.block = blocks[i]!;
+    return { host, key: `${uri} ${n}`, uri, caption: host.dataset.caption ?? "", block: blocks[i]! };
   });
 }
+
+/** Whether a deep link's block names this drawn diagram: by its block id, or by the doc's id or slug (its first embed). */
+const focused = (focus: { block: string } | null, s: Slot) =>
+  !!focus && (s.block === focus.block || (!/-\d+$/.test(s.block) && (focus.block === s.page.id || focus.block === s.page.slug)));
 
 /** Shows `el` in the placeholder in place of its link (hidden, not removed, so `detach` can bring it back). */
 function attach(host: HTMLElement, el: HTMLElement) {
@@ -78,6 +93,7 @@ function detach(el: HTMLElement) {
  * rethrown unhandled, which App turns into the sign-in screen.
  */
 export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: string): ReactNode {
+  const focus = useContext(EmbedFocus);
   const slots = useRef(new Map<string, Slot>());
   const [shown, setShown] = useState<Slot[]>([]);
   useLayoutEffect(() => {
@@ -106,8 +122,9 @@ export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: str
             return;
           }
           const slot: Slot = old
-            ? { ...old, caption: p.caption, page: old.page.version === page.version && old.page.title === page.title ? old.page : page }
-            : { key: p.key, el: document.createElement("div"), uri: p.uri, caption: p.caption, page };
+            ? { ...old, caption: p.caption, block: p.block, page: old.page.version === page.version && old.page.title === page.title ? old.page : page }
+            : { key: p.key, el: document.createElement("div"), uri: p.uri, caption: p.caption, block: p.block, page };
+          p.host.dataset.doc = page.id;
           attach(p.host, slot.el);
           next.set(p.key, slot);
         });
@@ -127,7 +144,7 @@ export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: str
     createPortal(
       <EmbedBoundary uri={s.uri} caption={s.caption}>
         <Suspense fallback={<div className="muted doc-loading">Loading the diagram…</div>}>
-          <EmbeddedDiagram uri={s.uri} caption={s.caption} page={s.page} />
+          <EmbeddedDiagram uri={s.uri} caption={s.caption} page={s.page} focusFragment={focused(focus, s) ? focus!.fragment : undefined} />
         </Suspense>
       </EmbedBoundary>,
       s.el,
@@ -136,4 +153,4 @@ export function useDocEmbeds(container: RefObject<HTMLElement | null>, html: str
   );
 }
 
-const sameSlot = (a: Slot | undefined, b: Slot) => !!a && a.el === b.el && a.caption === b.caption && a.page === b.page;
+const sameSlot = (a: Slot | undefined, b: Slot) => !!a && a.el === b.el && a.caption === b.caption && a.block === b.block && a.page === b.page;

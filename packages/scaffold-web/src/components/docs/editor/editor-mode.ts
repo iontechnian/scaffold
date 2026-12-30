@@ -11,7 +11,10 @@ export const EDITOR_MODES: { mode: EditorMode; label: string; title: string }[] 
   { mode: "reading", label: "Reading", title: "The page as it reads" },
 ];
 
-/** What MarkdownInput asks of the loaded editor: files from the picker go in place of its selection. */
+/** What the page editor asks of the loaded CodeMirror editor. */
 export interface EditorHandle {
+  /** Files from the picker go in place of its selection. */
   addFiles(files: File[]): void;
+  /** A block (a diagram's embed) goes in as its own paragraph at the cursor, one undoable change (DOCS-20). */
+  insertBlock(markdown: string): void;
 }

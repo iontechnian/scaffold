@@ -1,11 +1,15 @@
-import { useDeferredValue, useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useDeferredValue, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { api, ApiError, AuthRequired, type DocPage } from "../../../api";
+import { ownedDiagrams } from "../../../diagram-blocks";
 import { useUploads } from "../../../hooks/useUploads";
 import { Markdown } from "../../../util";
 import { UploadList } from "../../UploadList";
+import { UnusedDiagrams } from "../UnusedDiagrams";
+import { blockInsertion } from "./block-insert";
 import { ConflictPanel } from "./ConflictPanel";
 import { dropDraft, isDirty, openDraft } from "./drafts";
-import { EDITOR_MODES, type EditorMode } from "./editor-mode";
+import { EDITOR_MODES, type EditorHandle, type EditorMode } from "./editor-mode";
+import { InsertDiagram } from "./InsertDiagram";
 import { KeptText } from "./KeptText";
 import { MarkdownInput } from "./MarkdownInput";
 import { saveBlocker, saveDraft } from "./save-draft";
@@ -36,6 +40,7 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
   const [mode, setMode] = useState<EditorMode>("live");
   const [error, setError] = useState<string | null>(null);
   const { uploads, busy, dismiss } = useUploads(session.uploads);
+  const editor = useRef<EditorHandle | null>(null);
   const preview = useDeferredValue(draft.content);
   const dirty = isDirty(draft);
   const newer = latest.id === draft.base.id && latest.version > draft.base.version ? latest : null;
@@ -86,6 +91,15 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
     setConflict(null);
   }
 
+  /** A diagram's embed at the cursor; while the editor is still loading (or failed to), after the text. */
+  function insertBlock(markdown: string) {
+    if (editor.current) return editor.current.insertBlock(markdown);
+    setDraft((d) => {
+      const r = blockInsertion(d.content, d.content.length, markdown);
+      return { ...d, content: d.content.slice(0, r.from) + r.insert + d.content.slice(r.to) };
+    });
+  }
+
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
@@ -101,6 +115,7 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
             setDraft((d) => ({ ...d, title }));
           }} aria-label="Page title" maxLength={300} />
         <div className="doc-editor-actions">
+          <InsertDiagram pageId={draft.base.id} onCreated={insertBlock} onAuthRequired={onAuthRequired} />
           <div className="segmented mode-switch" role="tablist" aria-label="Editor mode">
             {EDITOR_MODES.map((m) => (
               <button key={m.mode} role="tab" aria-selected={mode === m.mode} className={mode === m.mode ? "on" : ""} title={m.title} onClick={() => setMode(m.mode)}>
@@ -130,13 +145,14 @@ export function DocEditor({ latest, onSaved, onClose, onAuthRequired }: Props) {
       {kept && <KeptText {...kept} onDismiss={() => setKept(null)} />}
       <UploadList uploads={uploads} onDismiss={dismiss} />
       <div className="doc-editor-write" hidden={mode === "reading"}>
-        <MarkdownInput session={session} mode={mode === "source" ? "source" : "live"} onAuthRequired={onAuthRequired} />
+        <MarkdownInput session={session} mode={mode === "source" ? "source" : "live"} onAuthRequired={onAuthRequired} handle={editor} />
       </div>
       {mode === "reading" && (
         <div className="doc-editor-reading" aria-label="Reading view">
           {preview.trim() ? <Markdown text={preview} className="doc-md" /> : <p className="muted">Nothing to read yet.</p>}
         </div>
       )}
+      <UnusedDiagrams diagrams={ownedDiagrams(latest)} content={draft.content} onInsert={insertBlock} onAuthRequired={onAuthRequired} />
     </div>
   );
 }

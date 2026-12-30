@@ -1,5 +1,5 @@
 import type { DiagramDocument } from "@scaffold/diagram-core";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { DiagramCanvas } from "../DiagramCanvas.js";
 import type { DiagramSelection } from "../selection.js";
 import { usePlacedDiagram } from "../usePlacedDiagram.js";
@@ -18,6 +18,8 @@ export interface DiagramEmbedProps {
   openHref: (selection: DiagramSelection | null) => string | null;
   /** A plain click on "Open diagram"; call `preventDefault` to open it in the app rather than follow the href. */
   onOpen?: (selection: DiagramSelection | null, event: MouseEvent<HTMLAnchorElement>) => void;
+  /** The app's own controls for the embed (full screen, edit), shown in the caption beside "Open diagram". */
+  actions?: ReactNode;
   /** A fixed width, for rendering without a browser to measure the container (tests). */
   width?: number;
 }
@@ -30,7 +32,7 @@ export interface DiagramEmbedProps {
  * The wheel scrolls the page, not the canvas, unless Ctrl or Cmd is held, so a page with a diagram
  * in it still scrolls; the controls zoom.
  */
-export function DiagramEmbed({ doc, title, caption, focus = null, openHref, onOpen, width: fixedWidth }: DiagramEmbedProps) {
+export function DiagramEmbed({ doc, title, caption, focus = null, openHref, onOpen, actions, width: fixedWidth }: DiagramEmbedProps) {
   const unframed = useMemo(() => withoutViewport(doc), [doc]);
   const { placed, error } = usePlacedDiagram(unframed);
   const stage = useRef<HTMLDivElement>(null);
@@ -76,6 +78,7 @@ export function DiagramEmbed({ doc, title, caption, focus = null, openHref, onOp
       </div>
       <figcaption className="dg-embed-caption">
         <span className="dg-embed-title">{caption || title}</span>
+        {actions}
         {href && (
           <a className="dg-embed-open" href={href} onClick={(e) => onOpen?.(shown, e)}>
             Open diagram{shown && shown.kind !== "group" ? ` at ${shown.kind} "${shown.id}"` : ""}
