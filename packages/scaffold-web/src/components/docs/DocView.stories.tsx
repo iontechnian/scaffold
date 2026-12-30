@@ -3,7 +3,7 @@ import { expect, fn } from "storybook/test";
 import { defaultFilters } from "../../filters";
 import type { Route } from "../../route";
 import { ApiError, pending } from "../../stories/api-stub";
-import { asset, diagramEdits, diagramPage, docPage, fileDocPage, storyDocActions, systemDiagram } from "../../stories/fixtures";
+import { asset, diagramEdits, diagramPage, docPage, docsWithDiagrams, fileDocPage, storyDocActions, systemDiagram } from "../../stories/fixtures";
 import { dropDraft } from "./editor/drafts";
 import { DocView } from "./DocView";
 
@@ -124,5 +124,29 @@ export const NotFound: Story = {
   parameters: { api: { doc: () => Promise.reject(new ApiError("Doc arch/missing not found.", "Check the link; list_docs shows the collection's pages.")) } },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText(/Doc arch\/missing not found\./)).toBeVisible();
+  },
+};
+
+/** A page with a diagram section and an unused diagram under it (DOCS-20). */
+export const PageWithDiagrams: Story = {
+  parameters: { api: { doc: docsWithDiagrams() } },
+  play: async ({ canvas }) => {
+    await expect((await canvas.findAllByRole("button", { name: "Edit diagram" }, { timeout: 5000 }))[0]).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Unused diagrams" })).toBeVisible();
+  },
+};
+
+/** A deep link into the page's diagram (`block=doc_tokenflow:node=db`): scrolled to it, the node selected. */
+export const DiagramDeepLink: Story = {
+  parameters: { api: { doc: docsWithDiagrams() } },
+  args: { route: route("overview", "block=doc_tokenflow:node=db") },
+};
+
+/** An owned diagram's own link opens its page at it, carrying the #node= along. */
+export const OwnedDiagramOpensItsPage: Story = {
+  parameters: { api: { doc: docsWithDiagrams() } },
+  args: { route: route("overview-token-flow", "node=api") },
+  play: async ({ args }) => {
+    await expect(args.replaceRoute).toHaveBeenCalledWith({ collection: "arch", doc: "overview", section: "block=doc_tokenflow:node=api" });
   },
 };

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor } from "storybook/test";
 import type { DocPage } from "../../../api";
 import { ApiError } from "../../../stories/api-stub";
-import { asset, docPage, overviewContent } from "../../../stories/fixtures";
+import { asset, docPage, docsWithDiagrams, overviewContent, ownedDiagramPage, pageWithDiagrams } from "../../../stories/fixtures";
 import { DocEditor } from "./DocEditor";
 import { dropDraft, openDraft } from "./drafts";
 
@@ -170,5 +170,37 @@ export const EmptyPage: Story = {
     await expect(await canvas.findByText("Write the page here.", {}, { timeout: LOAD_MS })).toBeVisible();
     await userEvent.click(canvas.getByRole("tab", { name: "Reading" }));
     await expect(canvas.getByText("Nothing to read yet.")).toBeVisible();
+  },
+};
+
+/** A page with a diagram section: drawn in the live preview with "Edit diagram", and its unused diagram listed under the editor (DOCS-20). */
+export const WithDiagrams: Story = {
+  args: { latest: pageWithDiagrams() },
+  parameters: { api: { doc: docsWithDiagrams() } },
+  play: async ({ canvas }) => {
+    await expect((await canvas.findAllByRole("button", { name: "Edit diagram" }, { timeout: LOAD_MS }))[0]).toBeVisible();
+    await expect(canvas.getByRole("heading", { name: "Unused diagrams" })).toBeVisible();
+  },
+};
+
+/** Insert diagram: a new diagram the page owns, its embed put in at the cursor as its own paragraph. */
+export const InsertADiagram: Story = {
+  args: { latest: docPage({ content: "Intro.\n\nMore text." }) },
+  parameters: {
+    api: {
+      doc: docsWithDiagrams(),
+      createPageDiagram: () => ({ ...ownedDiagramPage(), embed: "![Token flow](doc://arch/doc_tokenflow)", embedded: false, page: "doc://arch/overview", page_version: 3 }),
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+    await userEvent.click(input);
+    await userEvent.keyboard("{Control>}{Home}{/Control}");
+    await userEvent.click(canvas.getByText("Insert diagram"));
+    await userEvent.type(canvas.getByLabelText("Title"), "Token flow");
+    await userEvent.click(canvas.getByRole("button", { name: "Insert" }));
+    // The cursor is just after it, so its markdown shows (the diagram is drawn once the cursor leaves).
+    await waitFor(() => expect(input).toHaveTextContent("Intro.![Token flow](doc://arch/doc_tokenflow)More text."));
+    await expect(canvas.getByText("Unsaved changes")).toBeVisible();
   },
 };

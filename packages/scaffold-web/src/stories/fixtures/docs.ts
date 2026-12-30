@@ -157,3 +157,45 @@ export function fileDocPage(patch: Partial<DocPage> = {}): DocPage {
 export function uploadTickets(filename: string, mediaType: string): RequestUploadsDTO {
   return { uploads: [{ uri: "asset://ast_9", filename, media_type: mediaType, upload_url: "/api/uploads/ast_9?t=story", command: "" }], expires_at: "2026-12-07T12:15:00.000Z", max_bytes: 50 * 1024 * 1024 };
 }
+
+/** A diagram Overview owns (docs.md §10.4, DOCS-20): Token flow, hidden from the tree, part of the page. */
+export function ownedDiagramPage(patch: Partial<DocPage> = {}): DocPage {
+  return diagramPage({
+    id: "doc_tokenflow",
+    slug: "overview-token-flow",
+    uri: "doc://arch/overview-token-flow",
+    stable_uri: "doc://arch/doc_tokenflow",
+    title: "Token flow",
+    parent: "doc://arch/overview",
+    owner: "doc://arch/overview",
+    ...patch,
+  });
+}
+
+/** Overview's own diagrams as `get_doc` lists them: Token flow, embedded, and Old deployment, whose embed was removed. */
+export const overviewDiagrams = [
+  { uri: "doc://arch/overview-token-flow", stable_uri: "doc://arch/doc_tokenflow", title: "Token flow", used: true },
+  { uri: "doc://arch/overview-old-deployment", stable_uri: "doc://arch/doc_olddeploy", title: "Old deployment", used: false },
+];
+
+/** Overview with a diagram section (Token flow embedded) and one unused diagram. */
+export function pageWithDiagrams(patch: Partial<DocPage> = {}): DocPage {
+  return docPage({
+    content: "Website is a React app talking to one Node server.\n\n## Sign-in\n\nHow a browser gets its session:\n\n![Token flow](doc://arch/doc_tokenflow)\n\nThe cookie is renewed as it is used.\n",
+    outline: [{ slug: "sign-in", title: "Sign-in", level: 2, size: 120 }],
+    diagrams: overviewDiagrams,
+    ...patch,
+  });
+}
+
+/** `api.doc` for stories of a page with diagrams: the page, its owned diagrams, or the system diagram. */
+export function docsWithDiagrams(page: () => DocPage = pageWithDiagrams) {
+  return (doc: string): DocPage =>
+    doc === "doc_tokenflow" || doc === "overview-token-flow"
+      ? ownedDiagramPage()
+      : doc === "doc_olddeploy" || doc === "overview-old-deployment"
+        ? ownedDiagramPage({ id: "doc_olddeploy", slug: "overview-old-deployment", uri: "doc://arch/overview-old-deployment", stable_uri: "doc://arch/doc_olddeploy", title: "Old deployment" })
+        : doc === "system-overview" || doc === "doc_system-overview"
+          ? diagramPage()
+          : page();
+}
