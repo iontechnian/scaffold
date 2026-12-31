@@ -3,7 +3,8 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { Marked } from "marked";
-import { describe, expect, it } from "vitest";
+import mermaid, { MermaidError } from "mermaid";
+import { describe, expect, it, vi } from "vitest";
 import { blockWidgets, buildBlockWidgets } from "../src/components/docs/editor/live/block-widgets";
 import { focusField } from "../src/components/docs/editor/live/focus";
 import { mermaidBlocks } from "../src/components/docs/editor/live/mermaid-blocks";
@@ -69,6 +70,21 @@ describe("drawing a diagram", () => {
     const r = await renderMermaid("flowchart LR\n  A -->", "light");
     expect(r).toEqual({ error: expect.stringContaining("line 2") });
     expect(JSON.stringify(r)).not.toContain("<svg");
+  });
+
+  it("throws a failure that isn't about the diagram, uncached, so the next render tries again", async () => {
+    const source = "flowchart LR\n  Retry --> Me";
+    const render = vi.spyOn(mermaid, "render");
+    render.mockRejectedValueOnce(new MermaidError("INTERNAL", "Diagram \"flowchart\" failed to load: network"));
+    await expect(renderMermaid(source, "light")).rejects.toThrow("failed to load");
+    expect(cachedMermaid(source, "light")).toBeUndefined();
+    render.mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"));
+    await expect(renderMermaid(source, "light")).rejects.toThrow(TypeError);
+    expect(cachedMermaid(source, "light")).toBeUndefined();
+    render.mockRestore();
+    const drawn = await renderMermaid(source, "light");
+    expect(drawn).toHaveProperty("svg");
+    expect(cachedMermaid(source, "light")).toBe(drawn);
   });
 
   it("keeps malicious sources inert: no handlers, HTML labels, script links or callbacks", async () => {

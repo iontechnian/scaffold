@@ -57,6 +57,9 @@ function loadMermaid(): Promise<MermaidModule> {
   return loading;
 }
 
+/** Mermaid's error codes that are about the diagram's text, so drawing it again would fail the same way. */
+const DIAGRAM_ERRORS: ReadonlySet<string> = new Set(["SYNTAX", "SEMANTIC", "UNSUPPORTED_DIAGRAM", "LIMIT"]);
+
 /** The drawing named for screen readers ("flowchart diagram") unless its source gave it a title (`accTitle`). */
 function labelled(svg: string, diagramType: string): string {
   const root = svg.slice(0, svg.indexOf(">"));
@@ -67,8 +70,10 @@ function labelled(svg: string, diagramType: string): string {
 
 /**
  * Draws a diagram (`securityLevel: "strict"`, which checks the SVG is inert: no script, event
- * handlers, HTML labels or `javascript:` links; D101). A diagram Mermaid refuses comes back as its
- * message, cached like a drawing; anything else (the library failing to load) is thrown and not cached.
+ * handlers, HTML labels or `javascript:` links; D101). A diagram Mermaid refuses for what it says
+ * (`DIAGRAM_ERRORS`) comes back as its message, cached like a drawing. Anything else (the library or
+ * a diagram type's chunk failing to load, Mermaid's own INTERNAL or NOT_LOADED errors) is thrown and
+ * not cached, so `EmbedBoundary` shows the source and the next render tries again.
  */
 export async function renderMermaid(source: string, theme: MermaidTheme): Promise<MermaidResult> {
   const k = key(source, theme);
@@ -80,7 +85,8 @@ export async function renderMermaid(source: string, theme: MermaidTheme): Promis
     const { svg, diagramType } = await mermaid.render(DRAW_ID, source, { config: { theme: theme === "dark" ? "dark" : "default" } });
     result = { svg: labelled(svg, diagramType) };
   } catch (e) {
-    if (!(e instanceof MermaidError)) throw e; // not about the diagram: EmbedBoundary shows the source
+    // Not about the diagram (a failed load, an internal error): not cached, EmbedBoundary shows the source.
+    if (!(e instanceof MermaidError) || !DIAGRAM_ERRORS.has(e.code)) throw e;
     result = { error: e.message };
   }
   cache.delete(k);
