@@ -7,7 +7,7 @@ import { revealed } from "./reveal";
 
 /**
  * A kind of block the live preview draws in place of its lines while the cursor is outside them
- * (tables.ts, embeds.ts, task-blocks.ts). The way in for more blocks: one file declaring the node it draws and its widget, registered
+ * (tables.ts, embeds.ts, task-blocks.ts, mermaid-blocks.ts). The way in for more blocks: one file declaring the node it draws and its widget, registered
  * with `blockWidgets.of(...)` in live-preview.ts; nothing else changes.
  */
 export interface BlockWidgetSource {
@@ -31,19 +31,26 @@ export function buildBlockWidgets(state: EditorState): DecorationSet {
   const out: Range<Decoration>[] = [];
   tree.iterate({
     enter: (ref) => {
-      const source = sources.find((s) => s.node === ref.name);
-      if (!source) return;
+      // Several sources may draw one node (a tasks and a mermaid fence are both FencedCode): the first that answers wins.
+      const matching = sources.filter((s) => s.node === ref.name);
+      if (!matching.length) return;
       const from = state.doc.lineAt(ref.from).from;
       const to = state.doc.lineAt(ref.to).to;
       if (revealed(state, from, to)) {
-        const below = source.revealed?.(state, ref.node);
-        if (below) out.push(Decoration.widget({ widget: below, block: true, side: 1 }).range(to));
+        for (const source of matching) {
+          const below = source.revealed?.(state, ref.node);
+          if (!below) continue;
+          out.push(Decoration.widget({ widget: below, block: true, side: 1 }).range(to));
+          break;
+        }
         return false;
       }
-      const widget = source.widget(state, ref.node);
-      if (!widget) return;
-      out.push(Decoration.replace({ widget, block: true }).range(from, to));
-      return false;
+      for (const source of matching) {
+        const widget = source.widget(state, ref.node);
+        if (!widget) continue;
+        out.push(Decoration.replace({ widget, block: true }).range(from, to));
+        return false;
+      }
     },
   });
   return Decoration.set(out, true);

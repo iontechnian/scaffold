@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, waitFor } from "storybook/test";
 import type { DocPage } from "../../../api";
 import { ApiError } from "../../../stories/api-stub";
-import { asset, docPage, docsWithDiagrams, failedBlock, filterBlock, overviewContent, ownedDiagramPage, pageWithDiagrams } from "../../../stories/fixtures";
+import { asset, docPage, mermaidFence, mermaidFlowchart, docsWithDiagrams, failedBlock, filterBlock, overviewContent, ownedDiagramPage, pageWithDiagrams } from "../../../stories/fixtures";
 import { clearTaskBlockCache } from "../../../task-block-cache";
 import { DocEditor } from "./DocEditor";
 import { dropDraft, openDraft } from "./drafts";
@@ -232,5 +232,28 @@ export const EditingTaskList: Story = {
     const status = await canvas.findByRole("status", {}, { timeout: LOAD_MS });
     await waitFor(() => expect(status).toHaveTextContent("No space with key NOPE. Valid spaces: WEB, OPS."));
     await expect(input).toHaveTextContent("space: WEB");
+  },
+};
+
+const mermaidPage = docPage({ version: 3, content: `## The pieces\n\nHow the server is reached.\n\n${mermaidFence(mermaidFlowchart)}\n\nMore notes below.` });
+
+/** A mermaid block in the live preview, off the cursor: drawn as its diagram, as reading the page shows it (DOCS-22). */
+export const WithMermaid: Story = {
+  args: { latest: mermaidPage },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".cm-md-widget .mermaid-diagram svg")).not.toBeNull(), { timeout: LOAD_MS });
+  },
+};
+
+/** A click on the diagram puts the cursor in the block: its source to edit, with the live diagram under it. */
+export const EditingMermaid: Story = {
+  args: { latest: mermaidPage },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const input = await canvas.findByRole("textbox", { name: "Page content (markdown)" }, { timeout: LOAD_MS });
+    let diagram: Element | null = null;
+    await waitFor(() => expect((diagram = canvasElement.querySelector(".cm-md-widget .mermaid-diagram"))).not.toBeNull(), { timeout: LOAD_MS });
+    await userEvent.click(diagram!);
+    await waitFor(() => expect(canvasElement.querySelector(".cm-mermaid-preview .mermaid-diagram svg")).not.toBeNull(), { timeout: LOAD_MS });
+    await expect(input).toHaveTextContent("Agent -->|update_doc| Server");
   },
 };

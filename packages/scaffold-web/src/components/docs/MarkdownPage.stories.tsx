@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
-import { diagramPage, filterBlock, idsBlock, overviewContent, overviewOutline } from "../../stories/fixtures";
+import { expect, waitFor } from "storybook/test";
+import { diagramPage, filterBlock, idsBlock, mermaidBroken, mermaidFence, mermaidFlowchart, mermaidSequence, overviewContent, overviewOutline } from "../../stories/fixtures";
 import { clearTaskBlockCache } from "../../task-block-cache";
 import { MarkdownPage } from "./MarkdownPage";
 
@@ -40,5 +40,17 @@ export const WithTaskLists: Story = {
   play: async ({ canvas }) => {
     await expect(await canvas.findByText("Not found: WEB-404")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Open as a list" })).toBeVisible();
+  },
+};
+
+/** Mermaid blocks (DOCS-22): each ```mermaid fence drawn as its diagram; a bad one keeps its source with Mermaid's message. */
+export const WithMermaid: Story = {
+  args: {
+    content: `## How a build runs\n\n${mermaidFence(mermaidSequence)}\n\n## The pieces\n\n${mermaidFence(mermaidFlowchart)}\n\n## A typo\n\n${mermaidFence(mermaidBroken)}`,
+    outline: [],
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll(".mermaid-diagram svg")).toHaveLength(2), { timeout: 15_000 });
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("line 2");
   },
 };

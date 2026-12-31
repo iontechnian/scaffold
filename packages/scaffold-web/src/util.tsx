@@ -3,9 +3,11 @@ import { useRef, type MouseEvent } from "react";
 import type { Priority, StatusCategory } from "./api";
 import { useAssetEmbeds } from "./hooks/useAssetEmbeds";
 import { useDocEmbeds } from "./hooks/useDocEmbeds";
+import { useMermaidBlocks } from "./hooks/useMermaidBlocks";
 import { useTaskBlocks } from "./hooks/useTaskBlocks";
 import { followLink } from "./links";
 import { markdownLinks } from "./markdown-links";
+import { mermaidMarkdown } from "./mermaid-markdown";
 import { taskBlockMarkdown } from "./task-block-markdown";
 
 const escapeHtml = (s: string) =>
@@ -25,6 +27,8 @@ marked.use({
 marked.use(markdownLinks);
 // ```tasks fences become placeholders where useTaskBlocks draws the live list (docs.md §10.5).
 marked.use(taskBlockMarkdown);
+// ```mermaid fences become placeholders where useMermaidBlocks draws the diagram (D101).
+marked.use(mermaidMarkdown);
 
 /** A plain click on an app link navigates from the current route; modified clicks keep the browser's behaviour (new tab). */
 function onLinkClick(e: MouseEvent<HTMLDivElement>) {
@@ -35,7 +39,8 @@ function onLinkClick(e: MouseEvent<HTMLDivElement>) {
 
 /**
  * Rendered markdown. Embedded assets (`![alt](asset://...)`) load through signed content URLs; embedded
- * diagrams (`![caption](doc://...)`) draw their canvas; ```tasks blocks list their tasks.
+ * diagrams (`![caption](doc://...)`) draw their canvas; ```tasks blocks list their tasks; ```mermaid
+ * blocks draw their diagram.
  */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   const html = marked.parse(text, { async: false }) as string;
@@ -43,11 +48,13 @@ export function Markdown({ text, className }: { text: string; className?: string
   useAssetEmbeds(ref, html);
   const diagrams = useDocEmbeds(ref, html);
   const taskLists = useTaskBlocks(ref, html);
+  const mermaid = useMermaidBlocks(ref, html);
   return (
     <>
       <div ref={ref} className={`md ${className ?? ""}`} onClick={onLinkClick} dangerouslySetInnerHTML={{ __html: html }} />
       {diagrams}
       {taskLists}
+      {mermaid}
     </>
   );
 }

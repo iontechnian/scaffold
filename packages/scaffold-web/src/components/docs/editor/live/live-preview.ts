@@ -8,6 +8,7 @@ import { images } from "./images";
 import { inlineDecorations } from "./inline-decorations";
 import { linkClicks, links } from "./links";
 import { lists } from "./lists";
+import { mermaidBlocks } from "./mermaid-blocks";
 import { quotes } from "./quotes";
 import { tableBlocks } from "./tables";
 import { taskBlocks } from "./task-blocks";
@@ -22,5 +23,5 @@ export const liveDecorators = { ...headings, ...emphasis, ...links, ...lists, ..
  * part of the editor's base setup (LiveEditor), so it survives switching modes.
  */
 export function livePreview(): Extension {
-  return [inlineDecorations(liveDecorators), blockWidgets.of(tableBlocks), blockWidgets.of(embedBlocks), blockWidgets.of(taskBlocks), blockWidgetField, linkClicks];
+  return [inlineDecorations(liveDecorators), blockWidgets.of(tableBlocks), blockWidgets.of(embedBlocks), blockWidgets.of(taskBlocks), blockWidgets.of(mermaidBlocks), blockWidgetField, linkClicks];
 }

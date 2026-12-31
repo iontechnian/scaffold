@@ -12,10 +12,10 @@ function isTasks(state: EditorState, node: SyntaxNode): boolean {
 }
 
 /**
- * The block's fence as the server reads it: its body without the markers of a list or quote it sits
- * in (each line's first characters up to the opening fence's column, when they are only spaces and `>`).
+ * A fenced block's body: the lines between its fences, without the markers of a list or quote it
+ * sits in (each line's first characters up to the opening fence's column, when they are only spaces and `>`).
  */
-export function fenceSource(state: EditorState, node: SyntaxNode): string {
+export function fenceBody(state: EditorState, node: SyntaxNode): string {
   const { doc } = state;
   const first = doc.lineAt(node.from);
   const last = doc.lineAt(node.to);
@@ -26,8 +26,11 @@ export function fenceSource(state: EditorState, node: SyntaxNode): string {
     const l = doc.line(n).text;
     lines.push(/^[\s>]*$/.test(l.slice(0, column)) ? l.slice(column) : l);
   }
-  return tasksFence(lines.join("\n"));
+  return lines.join("\n");
 }
+
+/** A tasks block's fence as the server reads it (`fenceBody` in a ```` ```tasks ```` fence). */
+export const fenceSource = (state: EditorState, node: SyntaxNode): string => tasksFence(fenceBody(state, node));
 
 /**
  * A ```` ```tasks ```` block (docs.md §10.5, DOCS-21) drawn as its live task list while the cursor is
