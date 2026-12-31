@@ -39,15 +39,15 @@ export function cachedMermaid(source: string, theme: MermaidTheme): MermaidResul
   return cache.get(key(source, theme));
 }
 
-type MermaidApi = typeof import("mermaid").default;
-let loading: Promise<MermaidApi> | null = null;
+type MermaidModule = typeof import("mermaid");
+let loading: Promise<MermaidModule> | null = null;
 
 /** The library, imported on first use; a failed import (a stale chunk, the network) is tried again next time. */
-function loadMermaid(): Promise<MermaidApi> {
+function loadMermaid(): Promise<MermaidModule> {
   loading ??= import("mermaid").then(
     (m) => {
       m.default.initialize({ startOnLoad: false, securityLevel: "strict" });
-      return m.default;
+      return m;
     },
     (e: unknown) => {
       loading = null;
@@ -57,9 +57,12 @@ function loadMermaid(): Promise<MermaidApi> {
   return loading;
 }
 
-/** Whether a thrown value is Mermaid's report on the diagram (its syntax, a limit), not a failure to run. */
-function isMermaidError(e: unknown): e is Error & { code: string } {
-  return e instanceof Error && typeof (e as { code?: unknown }).code === "string" && e.name !== "ChunkLoadError";
+/** The drawing named for screen readers ("flowchart diagram") unless its source gave it a title (`accTitle`). */
+function labelled(svg: string, diagramType: string): string {
+  const root = svg.slice(0, svg.indexOf(">"));
+  if (/\saria-label(?:ledby)?=/.test(root)) return svg;
+  const name = diagramType.replace(/-v\d+$/, "").replace(/[^\w -]/g, "");
+  return svg.replace(/^<svg\b/, `<svg aria-label="${name} diagram"`);
 }
 
 /**
@@ -71,13 +74,13 @@ export async function renderMermaid(source: string, theme: MermaidTheme): Promis
   const k = key(source, theme);
   const hit = cache.get(k);
   if (hit) return hit;
-  const mermaid = await loadMermaid();
+  const { default: mermaid, MermaidError } = await loadMermaid();
   let result: MermaidResult;
   try {
-    const { svg } = await mermaid.render(DRAW_ID, source, { config: { theme: theme === "dark" ? "dark" : "default" } });
-    result = { svg };
+    const { svg, diagramType } = await mermaid.render(DRAW_ID, source, { config: { theme: theme === "dark" ? "dark" : "default" } });
+    result = { svg: labelled(svg, diagramType) };
   } catch (e) {
-    if (!isMermaidError(e)) throw e;
+    if (!(e instanceof MermaidError)) throw e; // not about the diagram: EmbedBoundary shows the source
     result = { error: e.message };
   }
   cache.delete(k);

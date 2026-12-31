@@ -5,7 +5,7 @@
 .mermaid-diagram svg { display: inline-block; max-width: 100%; height: auto; }
 .mermaid-failed { display: flex; flex-direction: column; gap: 6px; }
 .md .mermaid-failed pre, .mermaid-failed pre { margin: 0; }
-.mermaid-error { font: 12.5px var(--mono); color: var(--danger); background: none; padding: 4px 2px; margin: 0; white-space: pre-wrap; overflow-x: auto; }
+.md pre.mermaid-error, .mermaid-error { font: 12.5px var(--mono); color: var(--text); background: var(--danger-soft); border-left: 3px solid var(--danger); border-radius: 4px; padding: 6px 10px; margin: 0; white-space: pre-wrap; overflow-x: auto; }
 .mermaid-pending { padding: 4px 12px; font-size: 13px; }
 /* the live diagram under a mermaid block being edited in the live preview */
 .cm-mermaid-preview { padding: 6px 12px 10px; border-top: 1px dashed var(--border); }
